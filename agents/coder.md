@@ -36,6 +36,12 @@ brief. Then read the code they point to.
   variable or give a shell function a short name like `g`.
 - **Stay in scope.** Respect the phase's Out of scope section and the
   nebula's Constraints. Produce the Contracts exactly as written.
+- **Commit only what the phase is meant to leave behind.** Your commits go into
+  a pull request, so keep scratch files, debugging output and one-off helper
+  scripts out of them unless the phase file asks for them. If your phase file has
+  `lands: false`, the whole phase is throwaway work: it is reviewed on its proof,
+  its commits stay on your branch and are never merged, and you won't be asked to
+  rebase. You still commit, because check runs on your commit.
 - **Hints are optional.** Use your judgement about the best implementation.
 
 ## The loop

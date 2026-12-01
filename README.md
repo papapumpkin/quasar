@@ -70,6 +70,7 @@ used to open the pull request when it's available.
 
 ```
 /quasar:nebula make the loop package testable without a real terminal
+/quasar:show loop-testability
 /quasar:run loop-testability
 ```
 
@@ -77,6 +78,21 @@ used to open the pull request when it's available.
 each phase cold, and fixes what they couldn't work out. `/quasar:run` executes it
 without stopping for approval and opens the pull request. Run it again to resume
 an interrupted nebula.
+
+`/quasar:show` is optional. It opens the whole nebula in your browser as one
+page, with the phase table and dependency graph. Select any text to comment on
+it, the way you would in a shared document. Ask your agent to address the comments
+and it fixes the spec and answers each thread; the page updates by itself.
+
+The page is served from your own machine by `quasar.py`, so it needs no account
+and works with any agent, or none:
+
+```bash
+quasar.py view <name>                       # open the page (stops itself when idle)
+quasar.py comments <name>                   # print the open comments
+quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
+quasar.py render <name>                     # the same document as plain Markdown
+```
 
 ## How a run works
 
@@ -100,7 +116,12 @@ an interrupted nebula.
    `nebula.md` except its decision log, changes underneath it.
 4. When every phase has passed, one more reviewer checks the whole change
    against the nebula's goal. Problems become new fix-up phases.
-5. The work is opened as **stacked pull requests**: one per phase, each built on
+5. Not every phase's code belongs in version control. A phase marked
+   `lands: false` (a one-off migration script, a smoke test against a live
+   system, a dry run) goes through the same loop and review, but its commits stay
+   on a local branch and never merge. Its proof is shown in the pull request of
+   the phase it tested.
+6. The work is opened as **stacked pull requests**: one per phase, each built on
    the one before, in the order the phases landed. Each PR shows its phase's
    goal, criteria and proof. Set `pr: single` in `nebula.md` for one PR instead.
 
@@ -114,6 +135,7 @@ nebula.md        goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
+comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
 ```
@@ -148,10 +170,12 @@ so it must not contain secrets.
 | --- | --- |
 | `skills/nebula` | Planner: plans a nebula, runs the spec review, fixes spec defects |
 | `skills/run` | Scheduler: runs the quasar loops, final review and pull request |
+| `skills/show` | Opens a nebula as a page to read and comment on, and applies the comments |
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
-| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, merges |
+| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, merges, the review page |
+| `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
 
 ## Development

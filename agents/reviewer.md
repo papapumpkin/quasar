@@ -38,6 +38,11 @@ actually do.
    written, and that nothing violates the nebula's **Constraints** or the phase's
    **Out of scope**.
 6. Flag clear bugs the diff introduces, even if no criterion names them.
+7. Check what the diff adds to the repository. Unless the phase file has
+   `lands: false`, the diff goes into a pull request, so scratch files, debugging
+   output or one-off scripts the spec doesn't ask for are a scope violation. With
+   `lands: false` the code is throwaway and never merges: judge the Done when
+   items and the proof, and don't fail it for code quality.
 
 FAIL the phase only for: an unmet criterion, proof that doesn't demonstrate the
 Goal, a missing or different contract, a constraint or scope violation, or a
@@ -49,7 +54,9 @@ by its most reasonable reading and say so.
 
 You receive `nebula.md`, the `phases/` and `proofs/` folders, the repository path,
 the base sha and the nebula branch. Read every phase's proof, not just the last
-one. Each proof should name the commit where its phase merged. Review `git diff <base_sha>..<nebula_branch>` as a whole.
+one. Each proof should name the commit where its phase merged. A phase with
+`lands: false` in its file never merged: its proof names a commit on its own
+branch, `quasar/<nebula>--<phase>`, and its code is rightly absent from the diff. Review `git diff <base_sha>..<nebula_branch>` as a whole.
 Ask: does it achieve the nebula's Goal? Do the phases fit together (contracts
 honoured on both sides, no duplicated or dead code between phases)? Are the
 Constraints respected everywhere? Read files on the branch with

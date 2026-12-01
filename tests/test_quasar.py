@@ -13,7 +13,10 @@ import tempfile
 import textwrap
 import time
 import unittest
+import threading
 import unittest.mock
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import guard  # noqa: E402
 import quasar  # noqa: E402
+import view  # noqa: E402
 
 
 def sh(*args, cwd):
@@ -41,9 +45,9 @@ Demonstrate the scheduler.
 """
 
 
-def phase(pid, deps=(), checks=(), done="- it works", proof=("ls",)):
-    lines = ["---", f"id: {pid}", f"title: Phase {pid}", "depends_on: [" + ", ".join(deps) + "]",
-             "checks:"] + [f'  - "{c}"' for c in checks] + \
+def phase(pid, deps=(), checks=(), done="- it works", proof=("ls",), lands=None):
+    lines = ["---", f"id: {pid}", f"title: Phase {pid}", "depends_on: [" + ", ".join(deps) + "]"] + \
+            ([] if lands is None else [f"lands: {lands}"]) + ["checks:"] + [f'  - "{c}"' for c in checks] + \
             ["proof:"] + [f'  - "{c}"' for c in proof] + ["---"]
     body = f"""
 ## Goal
@@ -243,6 +247,99 @@ class FlowTests(Fixture):
         code, out = self.run_cli(*argv)
         self.assertEqual(code, 0, out)
         return sha
+
+    def branch_head(self, branch):
+        return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+    def test_a_phase_that_does_not_land_passes_without_changing_the_nebula_branch(self):
+        self.write_nebula([phase("feature"), phase("smoke", ["feature"], lands="false")])
+        feature_sha = self.pass_phase("feature", "feature.txt")
+        smoke_sha = self.pass_phase("smoke", "smoke.sh", note="smoke test passed")
+        self.assertEqual(self.branch_head("quasar/demo"), feature_sha)
+        self.assertEqual(self.branch_head("quasar/demo--smoke"), smoke_sha)   # kept locally
+        code, out = self.run_cli("status", "demo")
+        self.assertRegex(out, r"smoke\s+passed\s+deps: feature  does not land")
+
+    def test_a_phase_that_does_not_land_needs_the_same_check_and_approval(self):
+        self.write_nebula([phase("smoke", checks=["test -f smoke.sh"], lands="false")])
+        info = self.start("smoke")
+        self.assertIs(info["lands"], False)
+        sha = self.commit_in(info["worktree"], "notes.txt")
+        code, out = self.run_cli("merge", "demo", "smoke")
+        self.assertEqual(code, 1)
+        self.assertIn("no reviewer approval", out)
+        code, out = self.run_cli("approve", "demo", "smoke", sha)
+        self.assertEqual(code, 1)
+        self.assertIn("checks and proof have not passed", out)
+
+    def test_a_phase_that_does_not_land_never_needs_a_rebase(self):
+        self.write_nebula([phase("a"), phase("smoke", lands="false")])
+        smoke = self.start("smoke")
+        self.pass_phase("a", "a.txt")          # the nebula branch moves on meanwhile
+        sha = self.commit_in(smoke["worktree"], "smoke.sh")
+        self.assertEqual(self.run_cli("check", "demo", "smoke")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "smoke", sha)[0], 0)
+        code, out = self.run_cli("merge", "demo", "smoke")
+        self.assertEqual(code, 0, out)
+        self.assertIn("passed without landing", out)
+
+    def test_phases_waiting_on_one_that_does_not_land_become_ready_but_get_none_of_its_files(self):
+        self.write_nebula([phase("dry-run", lands="false"), phase("cleanup", ["dry-run"])])
+        self.pass_phase("dry-run", "migrate.py")
+        self.assertEqual(self.run_cli("ready", "demo")[1].split(), ["cleanup"])
+        info = self.start("cleanup")
+        self.assertFalse(Path(info["worktree"], "migrate.py").exists())
+
+    def test_the_stack_leaves_out_phases_that_did_not_land(self):
+        self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false"), phase("b", ["a"])])
+        self.pass_phase("a", "a.txt")
+        self.pass_phase("smoke", "smoke.sh")
+        self.pass_phase("b", "b.txt")
+        stack = json.loads(self.run_cli("stack", "demo")[1])
+        self.assertEqual([(e["phase"], e["base"]) for e in stack["entries"]],
+                         [("a", "main"), ("b", "quasar/demo--a")])
+        self.assertEqual(stack["not_landed"], ["smoke"])
+        self.assertEqual(stack["unfinished"], [])
+
+    def test_proof_of_a_phase_that_did_not_land_is_shown_in_the_pr_of_the_phase_it_tested(self):
+        self.write_nebula([phase("a"), phase("b", ["a"]),
+                           phase("smoke", ["a"], lands="false", proof=("echo smoke-ok",))])
+        self.pass_phase("a", "a.txt")
+        self.pass_phase("b", "b.txt")
+        self.pass_phase("smoke", "smoke.sh")
+        code, out = self.run_cli("summary", "demo", "--phase", "a")
+        self.assertEqual(code, 0, out)
+        self.assertIn("### Also run, not merged", out)
+        self.assertIn("Phase smoke (<code>smoke</code>)", out)
+        self.assertIn("smoke-ok", out)
+        self.assertNotIn("quasar/demo--smoke", out)                   # not part of the stack
+        self.assertNotIn("smoke-ok", self.run_cli("summary", "demo", "--phase", "b")[1])
+        code, out = self.run_cli("summary", "demo", "--phase", "smoke")
+        self.assertEqual(code, 1)
+        self.assertIn("passed without landing, so it has no pull request", out)
+
+    def test_single_pr_body_says_which_phases_did_not_land(self):
+        self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false", proof=("echo smoke-ok",))])
+        self.pass_phase("a", "a.txt")
+        self.pass_phase("smoke", "smoke.sh")
+        code, out = self.run_cli("summary", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("- [x] **Phase smoke** (`smoke`) (run for its proof; its code is not in "
+                      "this pull request)", out)
+        self.assertIn("smoke-ok", out)
+
+    def test_lands_must_be_true_or_false(self):
+        self.write_nebula([phase("a", lands="sometimes")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("'lands' must be true or false", out)
+
+    def test_review_document_marks_phases_that_do_not_land(self):
+        self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false")])
+        out = self.run_cli("render", "demo")[1]
+        self.assertIn("| 2 | Phase smoke (`smoke`) | `a` | Pending, does not land |", out)
+        self.assertIn("| 1 | Phase a (`a`) | none | Pending |", out)
 
     def test_stack_follows_merge_order(self):
         # c is listed first but depends on nothing; b merges before a.
@@ -754,6 +851,213 @@ class FlowTests(Fixture):
         copy.parent.mkdir()
         shutil.copy(ROOT / "scripts" / "quasar.py", copy)
         self.assertIn("usage:", self.out("bash", "-c", f'Q="{copy}"; "$Q" --help'))
+
+
+class RenderTests(Fixture):
+    def test_render_is_one_document_with_every_phase(self):
+        self.write_nebula([phase("a", checks=("true",)), phase("b", deps=("a",))])
+        code, out = self.run_cli("render", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("# Demo nebula\n"))
+        self.assertIn("`demo` · 2 phases (2 pending)", out)
+        self.assertIn("| 2 | Phase b (`b`) | `a` | Pending |", out)
+        self.assertIn("## Goal\nDemonstrate the scheduler.", out)
+        self.assertIn("## Phase 1: Phase a", out)
+        self.assertIn("### Done when\n- it works", out)
+        self.assertIn("**Checks, run after every phase**\n\n```bash\ntest -f README.md\n```", out)
+        self.assertIn("**Proof**\n\n```bash\nls\n```", out)
+        self.assertIn("```mermaid\ngraph LR\n  p1[\"a\"]\n  p2[\"b\"]\n  p1 --> p2\n```", out)
+        self.assertNotIn("\n---\nid:", out)          # no raw frontmatter
+
+    def test_render_leaves_headings_inside_code_alone(self):
+        text = phase("a", done="- it works\n\n```\n## not a heading\n```\n\n### Detail")
+        self.write_nebula([text])
+        code, out = self.run_cli("render", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("```\n## not a heading\n```", out)
+        self.assertIn("#### Detail", out)
+        self.assertNotIn("mermaid", out)               # no dependencies, no graph
+
+    def test_render_shows_status_and_spec_problems(self):
+        d = self.write_nebula([phase("a"), phase("b", deps=("missing",))])
+        code, out = self.run_cli("render", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("> - error: 02-b.md: depends_on unknown phase 'missing'", out)
+        (d / "phases" / "02-b.md").write_text(phase("b", deps=("a",)))
+        self.assertEqual(self.run_cli("start", "demo", "a")[0], 0)
+        code, out = self.run_cli("render", "demo")
+        self.assertIn("| 1 | Phase a (`a`) | none | Running |", out)
+        self.assertNotIn("The spec has errors", out)
+
+    def test_render_out_writes_the_file(self):
+        self.write_nebula([phase("a")])
+        target = Path(self.tmp.name) / "view" / "demo.md"
+        code, out = self.run_cli("render", "demo", "--out", str(target))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(Path(out.strip()), target.resolve())
+        self.assertTrue(target.read_text().startswith("# Demo nebula"))
+
+    def test_render_unknown_nebula_fails_without_creating_it(self):
+        code, out = self.run_cli("render", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("missing", out)
+        self.assertFalse((self.home / quasar.repo_key(self.repo) / "nope").exists())
+
+
+class MarkdownTests(unittest.TestCase):
+    def html(self, text):
+        return view.md_to_html(textwrap.dedent(text))
+
+    def test_blocks(self):
+        out = self.html("""\
+            # Title
+            Some *text* with `a < b` and **bold**
+            wrapped.
+
+            - one
+              continued
+              - nested `x`
+            - two
+
+            1. first
+            2. second
+
+            > quoted
+
+            | A | B |
+            | --- | --- |
+            | `x \\| y` | 2 |
+
+            ```bash
+            ## not a heading <b>
+            ```
+            ---
+            """)
+        self.assertIn("<h1>Title</h1>", out)
+        self.assertIn("<p>Some <em>text</em> with <code>a &lt; b</code> and <strong>bold</strong>\nwrapped.</p>", out)
+        self.assertIn("<li>one\ncontinued\n<ul>\n<li>nested <code>x</code></li>\n</ul></li>\n<li>two</li>", out)
+        self.assertIn("<ol>\n<li>first</li>\n<li>second</li>\n</ol>", out)
+        self.assertIn("<blockquote>\n<p>quoted</p>\n</blockquote>", out)
+        self.assertIn("<th>A</th>", out)
+        self.assertIn("<td><code>x | y</code></td>", out)
+        self.assertIn('<pre data-lang="bash"><code>## not a heading &lt;b&gt;</code></pre>', out)
+        self.assertTrue(out.endswith("<hr>"))
+
+    def test_html_and_unsafe_links_are_not_live(self):
+        out = self.html("""\
+            <script>alert(1)</script> [x](javascript:alert(1)) [ok](https://example.com/a?b=1&c=2)
+            see https://example.com/page. snake_case_name and 2 * 3 * 4 stay plain
+            """)
+        self.assertNotIn("<script>", out)
+        self.assertNotIn('href="javascript', out)
+        self.assertIn('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener">ok</a>', out)
+        self.assertIn('rel="noopener">https://example.com/page</a>.', out)
+        self.assertIn("snake_case_name and 2 * 3 * 4 stay plain", out)
+
+
+class ViewTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.write_nebula([phase("a"), phase("b", deps=("a",))])
+        self.neb = quasar.Nebula("demo")
+
+    def serve(self):
+        server = view.make_server(self.neb, lambda: quasar.nebula_document(self.neb, mermaid=False))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def call(self, url, body=None, headers=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data, headers={
+            **({"Content-Type": "application/json"} if data else {}), **(headers or {})})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read().decode()
+
+    def test_page_and_document(self):
+        base = self.serve()
+        code, page = self.call(base + "/")
+        self.assertEqual(code, 200)
+        self.assertIn("<title>demo</title>", page)
+        code, body = self.call(base + "/api/doc")
+        doc = json.loads(body)
+        self.assertEqual(doc["title"], "Demo nebula")
+        self.assertIn("<h2>Phase 2: Phase b</h2>", doc["html"])
+        self.assertIn('<figure class="graph"><svg', doc["html"])
+        self.assertNotIn("mermaid", doc["html"])
+        # the page picks up spec edits
+        before = json.loads(self.call(base + "/api/state")[1])["hash"]
+        self.assertEqual(before, doc["hash"])
+        path = self.neb.dir / "nebula.md"
+        path.write_text(path.read_text().replace("Demonstrate", "Show"))
+        self.assertNotEqual(json.loads(self.call(base + "/api/state")[1])["hash"], before)
+
+    def test_comment_round_trip_between_page_and_cli(self):
+        base = self.serve()
+        code, body = self.call(base + "/api/comments", {
+            "body": "Is this enough?", "quote": "it works", "section": "Phase 1: Phase a › Done when"})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(json.loads(body)["id"], "c1")
+        code, out = self.run_cli("comments", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("c1  open  Phase 1: Phase a › Done when", out)
+        self.assertIn("    > it works", out)
+        self.assertIn("): Is this enough?", out)
+        self.assertEqual(self.run_cli("comments", "demo", "--reply", "c1", "Added a criterion.",
+                                      "--resolve", "c1")[0], 0)
+        state = json.loads(self.call(base + "/api/state")[1])
+        self.assertTrue(state["comments"][0]["resolved"])
+        self.assertEqual([e["author"] for e in state["comments"][0]["thread"]], ["you", "agent"])
+        self.assertEqual(self.run_cli("comments", "demo"), (0, "no open comments\n"))
+        self.assertIn("c1  resolved", self.run_cli("comments", "demo", "--all")[1])
+        self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": False})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "One more thing"})[0], 200)
+        self.assertEqual(len(json.loads(self.run_cli("comments", "demo", "--json")[1])[0]["thread"]), 3)
+        self.assertEqual(self.call(base + "/api/comments/c1/delete", {})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "again"})[0], 200)
+        self.assertEqual(view.load_comments(self.neb)[0]["id"], "c2")     # ids are not reused
+
+    def test_bad_requests(self):
+        base = self.serve()
+        self.assertEqual(self.call(base + "/api/comments", {"body": "  "})[0], 400)
+        self.assertEqual(self.call(base + "/api/comments/c9/reply", {"body": "x"})[0], 400)
+        self.assertEqual(self.call(base + "/api/nope")[0], 404)
+        code, out = self.run_cli("comments", "demo", "--resolve", "c9")
+        self.assertEqual(code, 1)
+        self.assertIn("no comment 'c9'", out)
+
+    def test_other_sites_are_refused(self):
+        base = self.serve()
+        self.assertEqual(self.call(base + "/api/doc", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "x"},
+                                   headers={"Origin": "https://evil.example"})[0], 403)
+        request = urllib.request.Request(base + "/api/comments", data=b'{"body": "x"}',
+                                         headers={"Content-Type": "text/plain"})
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(caught.exception.code, 400)
+        caught.exception.close()
+        self.assertEqual(view.load_comments(self.neb), [])
+
+    def test_view_starts_reuses_and_stops_a_background_server(self):
+        code, out = self.run_cli("view", "demo", "--no-open")
+        self.assertEqual(code, 0, out)
+        self.addCleanup(lambda: self.run_cli("view", "demo", "--stop"))
+        url = out.strip()
+        self.assertEqual(self.call(url + "api/ping")[0], 200)
+        self.assertEqual(self.run_cli("view", "demo", "--no-open"), (0, url + "\n"))
+        self.assertEqual(self.run_cli("view", "demo", "--stop"), (0, "ok: viewer stopped\n"))
+        for _ in range(50):
+            if not (self.neb.dir / "view.json").exists():
+                break
+            time.sleep(0.1)
+        self.assertFalse((self.neb.dir / "view.json").exists())
+        self.assertIsNone(view.running(self.neb))
 
 
 class GuardTests(unittest.TestCase):

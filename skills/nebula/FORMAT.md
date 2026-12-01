@@ -12,6 +12,7 @@ A nebula is a folder outside the repository, at
     02-<id>.md
   state.json         written by quasar.py only; never edit it by hand
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
+  comments.json      review comments, written by quasar.py view and comments
   worktrees/         one git worktree per running phase, managed by quasar.py
   checkouts/         temporary clean checkouts used by quasar.py check
 ```
@@ -113,6 +114,7 @@ check and approval.
 id: extract-ui-interface          # lowercase letters, digits, '-'; unique
 title: Loop depends on a UI interface
 depends_on: []                    # ids of phases whose work this one needs
+lands: true                       # optional; false for throwaway work (see "What lands")
 checks:                           # optional; phase-specific commands
   - go test ./internal/loop/...
 proof:                            # required; output that shows the phase working
@@ -169,6 +171,31 @@ what it says?", for the reviewer and for whoever reads the pull request.
 - For a refactor with no new behaviour, prove the behaviour is unchanged: run the
   affected tests verbosely, or show the old and new outputs match.
 
+
+## What lands
+
+Only permanent parts of the codebase belong in version control. By default a
+phase lands: its commits merge into the nebula branch and go into a pull request.
+Set `lands: false` on a phase whose code is throwaway and whose value is its
+result: a one-off migration or backfill script, a smoke test against a live
+system, a dry run, a benchmark run, an investigation.
+
+- A phase with `lands: false` runs the same loop: a coder, the checks, the
+  proof and a fresh reviewer judging its Done when. Its proof is the deliverable,
+  so make the proof show the result plainly.
+- When it passes, the nebula branch doesn't move. The phase's commits stay on
+  its own local branch, which is never pushed and is deleted by `clean --all`.
+  Its proof is shown in the pull request of the phase it depends on.
+- A phase that depends on it starts once it has passed and gets its handoff
+  note, but none of its files. If a later phase needs a file, the phase that
+  writes the file must land.
+- It never rebases, so its proof describes the nebula branch as it was when the
+  phase started. Make it depend on every phase whose work it exercises.
+- Tests and scripts the project will keep running (unit tests, a smoke test
+  wired into CI, a migration the repository's tooling replays) are permanent:
+  they land, in the phase whose behaviour they cover.
+- In a phase that lands, name any scratch files the work needs in Out of scope
+  ("this phase's diff adds no one-off scripts"), so the reviewer holds the line.
 
 ## Sizing and dependencies
 
