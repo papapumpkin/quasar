@@ -1,0 +1,12 @@
+{
+  "name": "quasar",
+  "description": "The quasar plugin: nebula specs executed by looping coder and reviewer agents.",
+  "owner": { "name": "papapumpkin", "url": "https://github.com/papapumpkin" },
+  "plugins": [
+    {
+      "name": "quasar",
+      "source": "./",
+      "description": "Plan work as a nebula and run quasar loops until every phase's success criteria pass."
+    }
+  ]
+}

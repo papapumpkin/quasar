@@ -1,0 +1,470 @@
+"""Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import guard  # noqa: E402
+import quasar  # noqa: E402
+
+
+def sh(*args, cwd):
+    subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
+
+
+NEBULA_MD = """\
+---
+title: Demo nebula
+checks:
+  - test -f README.md
+---
+## Goal
+Demonstrate the scheduler.
+
+## Decisions
+- Start small.
+"""
+
+
+def phase(pid, deps=(), checks=(), done="- it works", proof=("ls",)):
+    lines = ["---", f"id: {pid}", f"title: Phase {pid}", "depends_on: [" + ", ".join(deps) + "]",
+             "checks:"] + [f'  - "{c}"' for c in checks] + \
+            ["proof:"] + [f'  - "{c}"' for c in proof] + ["---"]
+    body = f"""
+## Goal
+Do {pid}.
+
+## Context
+None.
+
+## Contracts
+None.
+
+## Done when
+{done}
+
+## Out of scope
+Everything else.
+"""
+    return "\n".join(lines) + body
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.repo = base / "repo"
+        self.repo.mkdir()
+        self.home = base / "home"
+        self._env = os.environ.get("QUASAR_HOME")
+        os.environ["QUASAR_HOME"] = str(self.home)
+        sh("git", "init", "-q", "-b", "main", cwd=self.repo)
+        sh("git", "config", "user.email", "t@example.com", cwd=self.repo)
+        sh("git", "config", "user.name", "Test", cwd=self.repo)
+        (self.repo / "README.md").write_text("hello\n")
+        sh("git", "add", ".", cwd=self.repo)
+        sh("git", "commit", "-qm", "init", cwd=self.repo)
+        self._cwd = os.getcwd()
+        os.chdir(self.repo)
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        if self._env is None:
+            os.environ.pop("QUASAR_HOME", None)
+        else:
+            os.environ["QUASAR_HOME"] = self._env
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = quasar.main(list(argv))
+        return code, out.getvalue() + err.getvalue()
+
+    def write_nebula(self, phases, name="demo"):
+        code, out = self.run_cli("dir", name)
+        self.assertEqual(code, 0, out)
+        d = Path(out.strip())
+        (d / "nebula.md").write_text(NEBULA_MD)
+        for i, text in enumerate(phases, 1):
+            pid = text.split("id: ", 1)[1].split("\n", 1)[0]
+            (d / "phases" / f"{i:02d}-{pid}.md").write_text(text)
+        return d
+
+    def commit_in(self, worktree, filename, content="x\n"):
+        Path(worktree, filename).write_text(content)
+        sh("git", "add", ".", cwd=worktree)
+        sh("git", "commit", "-qm", f"add {filename}", cwd=worktree)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+
+class FrontmatterTests(unittest.TestCase):
+    def test_scalars_lists_and_quotes(self):
+        meta, body = quasar.parse_frontmatter(textwrap.dedent("""\
+            ---
+            id: a  # comment
+            depends_on: [b, "c"]
+            checks:
+              - "go test ./..."
+              - grep -q 'x: y' file
+            empty: []
+            ---
+            ## Goal
+            text
+            """))
+        self.assertEqual(meta["id"], "a")
+        self.assertEqual(meta["depends_on"], ["b", "c"])
+        self.assertEqual(meta["checks"], ["go test ./...", "grep -q 'x: y' file"])
+        self.assertEqual(meta["empty"], [])
+        self.assertEqual(quasar.sections(body)["goal"], "text")
+
+    def test_unclosed_frontmatter(self):
+        with self.assertRaises(quasar.QuasarError):
+            quasar.parse_frontmatter("---\nid: a\n")
+
+
+class ValidateTests(Fixture):
+    def test_valid_nebula(self):
+        self.write_nebula([phase("a"), phase("b", ["a"])])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 phases", out)
+
+    def test_unknown_dependency_and_cycle(self):
+        self.write_nebula([phase("a", ["c"]), phase("b", ["c"]), phase("c", ["b"])])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"dependency cycle: (b -> c -> b|c -> b -> c)")
+
+    def test_missing_dependency(self):
+        self.write_nebula([phase("a", ["ghost"])])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("unknown phase 'ghost'", out)
+
+    def test_missing_done_when(self):
+        self.write_nebula([phase("a").replace("## Done when", "## Something")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("## Done when", out)
+
+    def test_duplicate_ids(self):
+        d = self.write_nebula([phase("a")])
+        (d / "phases" / "02-dup.md").write_text(phase("a"))
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("duplicate id", out)
+
+    def test_nebula_lives_outside_repo(self):
+        d = self.write_nebula([phase("a")])
+        self.assertTrue(str(d).startswith(str(self.home.resolve())))
+        self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.repo,
+                                        capture_output=True, text=True).stdout, "")
+
+
+class FlowTests(Fixture):
+    def start(self, pid):
+        code, out = self.run_cli("start", "demo", pid)
+        self.assertEqual(code, 0, out)
+        return json.loads(out)
+
+    def test_ready_order_follows_dependencies(self):
+        self.write_nebula([phase("a"), phase("b"), phase("c", ["a", "b"])])
+        code, out = self.run_cli("ready", "demo")
+        self.assertEqual(out.split(), ["a", "b"])
+
+    def test_full_phase_lifecycle(self):
+        self.write_nebula([phase("a", checks=["test -f a.txt"]), phase("b", ["a"])])
+        info = self.start("a")
+        self.assertTrue(Path(info["worktree"]).is_dir())
+        # cannot start b before a passes
+        code, out = self.run_cli("start", "demo", "b")
+        self.assertEqual(code, 1)
+        # checks fail before the work exists
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL [phase] test -f a.txt", out)
+        sha = self.commit_in(info["worktree"], "a.txt")
+        # merging needs approval and passing checks
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("no reviewer approval", out)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertIn("checks and proof have not passed", out)
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("merge", "demo", "a", "--note", "added a.txt")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(Path(info["worktree"]).exists())
+        nebula_head = subprocess.run(["git", "rev-parse", "quasar/demo"], cwd=self.repo,
+                                     capture_output=True, text=True).stdout.strip()
+        self.assertEqual(nebula_head, sha)
+        code, out = self.run_cli("ready", "demo")
+        self.assertEqual(out.split(), ["b"])
+        code, out = self.run_cli("summary", "demo")
+        self.assertIn("- [x] **Phase a** (`a`): added a.txt", out)
+
+    def test_merge_refuses_when_nebula_branch_checked_out(self):
+        self.write_nebula([phase("a")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.run_cli("approve", "demo", "a", sha)
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        sh("git", "checkout", "-q", "quasar/demo", cwd=self.repo)
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("checked out", out)
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        self.assertEqual(self.run_cli("merge", "demo", "a")[0], 0)
+
+    def pass_phase(self, pid, filename, note=None):
+        info = self.start(pid)
+        sha = self.commit_in(info["worktree"], filename)
+        self.run_cli("approve", "demo", pid, sha)
+        self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
+        argv = ["merge", "demo", pid] + (["--note", note] if note else [])
+        code, out = self.run_cli(*argv)
+        self.assertEqual(code, 0, out)
+        return sha
+
+    def test_stack_follows_merge_order(self):
+        # c is listed first but depends on nothing; b merges before a.
+        self.write_nebula([phase("c"), phase("b"), phase("a", ["b"])])
+        sha_b = self.pass_phase("b", "b.txt", note="b exists")
+        sha_c = self.pass_phase("c", "c.txt")
+        sha_a = self.pass_phase("a", "a.txt")
+        code, out = self.run_cli("stack", "demo")
+        self.assertEqual(code, 0, out)
+        stack = json.loads(out)
+        self.assertEqual(stack["mode"], "stacked")
+        self.assertEqual(stack["unfinished"], [])
+        rows = [(e["phase"], e["base"], e["branch"]) for e in stack["entries"]]
+        self.assertEqual(rows, [
+            ("b", "main", "quasar/demo--b"),
+            ("c", "quasar/demo--b", "quasar/demo--c"),
+            ("a", "quasar/demo--c", "quasar/demo--a"),
+        ])
+        self.assertEqual([e["commit"] for e in stack["entries"]][0], sha_b)
+        self.assertNotEqual(sha_c, sha_a)
+
+    def test_phase_pr_body(self):
+        self.write_nebula([phase("a"), phase("b", ["a"])])
+        self.pass_phase("a", "a.txt", note="a.txt now exists")
+        self.pass_phase("b", "b.txt")
+        code, out = self.run_cli("summary", "demo", "--phase", "b")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Part 2 of 2 of **Demo nebula**", out)
+        self.assertIn("### Done when", out)
+        self.assertIn("**`quasar/demo--b`: Phase b (this PR)**", out)
+        self.assertIn("Base: `quasar/demo--a`", out)
+        code, out = self.run_cli("summary", "demo", "--phase", "a")
+        self.assertIn("### Handoff\n\na.txt now exists", out)
+
+    def test_stack_detects_moved_branch(self):
+        self.write_nebula([phase("a")])
+        self.pass_phase("a", "a.txt")
+        sh("git", "branch", "-f", "quasar/demo--a", "main", cwd=self.repo)
+        code, out = self.run_cli("stack", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("moved after a passed", out)
+
+    def test_pr_mode_is_validated(self):
+        d = self.write_nebula([phase("a")])
+        (d / "nebula.md").write_text(NEBULA_MD.replace("title: Demo nebula", "title: Demo nebula\npr: weekly"))
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("'pr' must be one of", out)
+
+    def test_proof_is_required(self):
+        self.write_nebula([phase("a", proof=())])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1)
+        self.assertIn("'proof' needs at least one command", out)
+
+    def test_proof_is_captured_at_the_checked_commit(self):
+        d = self.write_nebula([phase("a", proof=["cat a.txt", "printf '\\033[32mgreen\\033[0m'"])])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt", "hello from a\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+        proof = (d / "proofs" / "a.md").read_text()
+        self.assertIn(f"Commit: `{sha}`", proof)
+        self.assertIn("## `cat a.txt`", proof)
+        self.assertIn("hello from a", proof)
+        self.assertIn("green", proof)
+        self.assertNotIn("\x1b", proof)
+
+    def test_failing_proof_fails_check(self):
+        self.write_nebula([phase("a", proof=["cat missing.txt"])])
+        self.start("a")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL [proof] cat missing.txt", out)
+
+    def test_proof_may_not_change_tracked_files(self):
+        self.write_nebula([phase("a", proof=["echo changed > README.md"])])
+        self.start("a")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("changed tracked files", out)
+
+    def test_phase_pr_body_includes_proof(self):
+        self.write_nebula([phase("a", proof=["cat a.txt"])])
+        self.pass_phase("a", "a.txt")
+        code, out = self.run_cli("summary", "demo", "--phase", "a")
+        self.assertIn("### Proof", out)
+        self.assertIn("#### `cat a.txt`", out)
+        self.assertIn("````text\nx\n````", out)
+        code, out = self.run_cli("summary", "demo")
+        self.assertIn("<details><summary>Proof</summary>", out)
+
+    def test_uncommitted_changes_fail_check(self):
+        self.write_nebula([phase("a")])
+        info = self.start("a")
+        Path(info["worktree"], "README.md").write_text("changed\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("uncommitted", out)
+
+    def test_parallel_phases_require_rebase(self):
+        self.write_nebula([phase("a"), phase("b")])
+        a, b = self.start("a"), self.start("b")
+        sha_a = self.commit_in(a["worktree"], "a.txt")
+        sha_b = self.commit_in(b["worktree"], "b.txt")
+        for pid, sha in (("a", sha_a), ("b", sha_b)):
+            self.run_cli("approve", "demo", pid, sha)
+            self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
+        self.assertEqual(self.run_cli("merge", "demo", "a")[0], 0)
+        code, out = self.run_cli("merge", "demo", "b")
+        self.assertEqual(code, quasar.EXIT_BEHIND)
+        self.assertIn("behind", out)
+        sh("git", "rebase", "-q", "quasar/demo", cwd=b["worktree"])
+        code, out = self.run_cli("merge", "demo", "b")
+        self.assertIn("checks and proof have not passed", out)   # rebased commit is new
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("merge", "demo", "b")[0], 0)
+        log = subprocess.run(["git", "log", "--format=%s", "quasar/demo"], cwd=self.repo,
+                             capture_output=True, text=True).stdout
+        self.assertIn("add a.txt", log)
+        self.assertIn("add b.txt", log)
+
+    def test_editing_spec_mid_run_is_detected(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        spec = d / "phases" / "01-a.md"
+        spec.write_text(spec.read_text().replace("- it works", "- it sort of works"))
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("changed after the phase started", out)
+        # the planner accepts a deliberate fix by starting the phase again
+        self.assertEqual(self.run_cli("set", "demo", "a", "pending")[0], 0)
+        again = self.start("a")
+        self.assertEqual(again["worktree"], info["worktree"])
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+
+    def test_spec_defect_blocks_readiness(self):
+        self.write_nebula([phase("a"), phase("b", ["a"])])
+        self.start("a")
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "criteria contradict")
+        code, out = self.run_cli("ready", "demo")
+        self.assertEqual(out.split(), [])
+        code, out = self.run_cli("status", "demo")
+        self.assertIn("spec-defect", out)
+        self.assertIn("criteria contradict", out)
+
+    def test_set_cannot_mark_passed(self):
+        self.write_nebula([phase("a")])
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                quasar.main(["set", "demo", "a", "passed"])
+
+    def test_commands_work_from_inside_a_worktree(self):
+        self.write_nebula([phase("a")])
+        info = self.start("a")
+        os.chdir(info["worktree"])
+        code, out = self.run_cli("status", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("running", out)
+
+
+class GuardTests(unittest.TestCase):
+    def setUp(self):
+        self._env = os.environ.get("QUASAR_HOME")
+        os.environ["QUASAR_HOME"] = "/tmp/qhome"
+
+    def tearDown(self):
+        if self._env is None:
+            os.environ.pop("QUASAR_HOME", None)
+        else:
+            os.environ["QUASAR_HOME"] = self._env
+
+    def test_blocks_inside_quasar_home(self):
+        wt = "/tmp/qhome/repo-1/demo/worktrees/a"
+        for cmd in ["git push origin HEAD", "git branch -D main", "git branch -f main HEAD",
+                    "git update-ref refs/heads/main HEAD", "git worktree remove x",
+                    "git commit --no-verify -m x", "git filter-branch", "git -C . push"]:
+            self.assertIsNotNone(guard.violation(cmd, wt), cmd)
+
+    def test_blocks_commands_that_target_quasar_home(self):
+        self.assertIsNotNone(guard.violation("cd /tmp/qhome/r/demo/worktrees/a && git push", "/src/repo"))
+        self.assertIsNotNone(guard.violation("git -C /tmp/qhome/r/x push", "/src/repo"))
+
+    def test_allows_normal_work(self):
+        wt = "/tmp/qhome/repo-1/demo/worktrees/a"
+        for cmd in ["git commit -m 'fix push handling'", "git rebase quasar/demo", "git status",
+                    "git log --branches", "go test ./...", "git branch --show-current",
+                    "echo push | git hash-object --stdin"]:
+            self.assertIsNone(guard.violation(cmd, wt), cmd)
+
+    def test_ignores_sessions_outside_quasar_home(self):
+        self.assertIsNone(guard.violation("git push origin main", "/src/repo"))
+
+    def test_hook_exit_codes(self):
+        script = str(ROOT / "scripts" / "guard.py")
+        env = dict(os.environ)
+        blocked = json.dumps({"tool_name": "Bash", "cwd": "/tmp/qhome/r/d/worktrees/a",
+                              "tool_input": {"command": "git push"}})
+        proc = subprocess.run([sys.executable, script], input=blocked, capture_output=True,
+                              text=True, env=env)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("quasar guard", proc.stderr)
+        allowed = json.dumps({"tool_name": "Bash", "cwd": "/src", "tool_input": {"command": "ls"}})
+        proc = subprocess.run([sys.executable, script], input=allowed, capture_output=True,
+                              text=True, env=env)
+        self.assertEqual(proc.returncode, 0)
+
+
+class FormatDocTests(unittest.TestCase):
+    """The examples in FORMAT.md must parse and validate as documented."""
+
+    def test_format_examples_parse(self):
+        import re as _re
+        text = (ROOT / "skills" / "nebula" / "FORMAT.md").read_text()
+        blocks = _re.findall(r"```markdown\n(.*?)```", text, _re.S)
+        self.assertEqual(len(blocks), 2)
+        nebula_meta, nebula_body = quasar.parse_frontmatter(blocks[0])
+        self.assertEqual(nebula_meta["base"], "main")
+        self.assertEqual(nebula_meta["checks"], ["go vet ./...", "go test ./..."])
+        self.assertIn("goal", quasar.sections(nebula_body))
+        phase_meta, phase_body = quasar.parse_frontmatter(blocks[1])
+        self.assertEqual(phase_meta["id"], "extract-ui-interface")
+        self.assertEqual(phase_meta["depends_on"], [])
+        self.assertEqual(phase_meta["checks"], ["go test ./internal/loop/..."])
+        self.assertTrue(phase_meta["proof"])
+        self.assertTrue({"goal", "context", "contracts", "done when", "out of scope"}
+                        <= set(quasar.sections(phase_body)))
+
+
+if __name__ == "__main__":
+    unittest.main()
