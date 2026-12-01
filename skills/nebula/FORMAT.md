@@ -1,0 +1,181 @@
+# Nebula format
+
+A nebula is a folder outside the repository, at
+`$QUASAR_HOME/<repo>-<hash>/<nebula-name>/` (`QUASAR_HOME` defaults to `~/.quasar`).
+`quasar.py dir <name>` prints it and creates it.
+
+```
+<nebula-name>/
+  nebula.md          the planner's memory: goal, background, constraints, decisions
+  phases/
+    01-<id>.md       one file per phase; the number only orders the listing
+    02-<id>.md
+  state.json         written by quasar.py only; never edit it by hand
+  proofs/<id>.md     each phase's captured proof, written by quasar.py check
+  worktrees/         one git worktree per running phase, managed by quasar.py
+  checkouts/         temporary clean checkouts used by quasar.py check
+```
+
+This guide is complete: you don't need to read `quasar.py` to write a nebula.
+
+## Frontmatter
+
+Frontmatter is a small YAML subset: `key: value`, `key: [a, b]`, and `key:`
+followed by `  - item` lines. Every value fits on one line.
+
+- **Commands:** write each one unquoted on its own `- ` line. Everything after
+  `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.
+- **The one exception:** if an item starts and ends with the same kind of quote,
+  that outer pair is removed. So `"my tool" --name "x"` would break. Wrap the whole
+  item in single quotes, and double any single quotes inside it:
+  `- '"my tool" --name "x"'`. Inside an outer pair of double quotes, only `\"` is
+  an escape.
+- **Comments:** a line starting with `#` is a comment. After an unquoted
+  `key: value`, ` #` starts one too, but not after a `- ` item.
+- **Inline lists** (`[a, b]`) are for simple values such as phase ids. Use `- `
+  lines for commands.
+
+## How commands run
+
+- Each command runs separately with `bash -c`, from the top of the checkout, so
+  `cd` and variables don't carry over to the next one. Files do.
+- Output and errors are recorded together. There is no input: anything that
+  reads it gets end-of-file. Color is turned off.
+- Each command may take up to `timeout` seconds (600 by default). After that, it
+  fails and everything in its process group is killed. Background processes are
+  also killed when their command ends, so start and use a server in one command.
+- A command passes only if it exits 0. To check for an expected failure, test its
+  status: `tool bad-input; test $? -eq 2`. Also check its output, because other
+  mistakes can give the same status (`python3 missing.py` also exits 2). In proof,
+  print the status: `tool bad-input; echo "exit status $?"`.
+- A pipeline's status is its last command's, unless you add `set -o pipefail;`.
+
+## How phases merge
+
+Phases merge one at a time, by fast-forward. If another phase merged first, the
+coder rebases and fixes any conflicts, then runs the checks again. If the phase's
+changes are identical to the approved ones, the approval carries over. Otherwise
+it needs a new review. Parallel phases may edit the same file, so you don't need to
+rehearse merges. If they'd edit the same lines, give each its own area or add a
+`depends_on`. Word criteria about what changed in terms of "this phase's diff",
+because after a rebase the file also contains other phases' work.
+
+## nebula.md
+
+```markdown
+---
+title: Make the loop testable
+base: main                # optional; defaults to the branch checked out when the run starts
+pr: stacked               # optional; stacked (one PR per phase, the default) or single
+setup:                    # optional; prepares each clean checkout, e.g. installs dependencies
+  - go mod download
+timeout: 600              # optional; seconds allowed for each command
+checks:                   # optional; run after every phase, from the checkout root
+  - go vet ./...
+  - go test ./...
+---
+## Goal
+What the finished work achieves and why it matters. One or two paragraphs.
+
+## Background
+What a newcomer needs to know about the code and the situation: the relevant
+packages, existing patterns to follow, how to build and test, known traps.
+
+## Constraints
+Rules every phase must respect (public API stays stable, no new dependencies, ...).
+
+## Out of scope
+Work that is deliberately not part of this nebula.
+
+## Decisions
+Append-only log. Each entry: the decision, why, and what was ruled out.
+- 2026-12-01: Use an interface rather than a function field, because the loop
+  calls five printer methods. Ruled out: a global logger.
+```
+
+Only `## Goal` is required. `quasar.py check` makes a temporary checkout of the
+phase's exact commit, then runs `setup:`, the checks and the proof there.
+Untracked and ignored files from the phase worktree (`node_modules`, `.venv`,
+`.env`, build output) are not in it, so `setup:` must create whatever the commands
+need. Submodules need a setup command too. Every command must exit 0, leave
+tracked files unchanged and need no interactive input. Only `setup:` should use
+the network.
+
+Once a phase starts, everything in `nebula.md` except `## Decisions` is fixed for
+it, just like its phase file. After a deliberate fix, the planner runs
+`quasar.py start` again for each running phase. That clears the phase's earlier
+check and approval.
+
+## Phase file
+
+```markdown
+---
+id: extract-ui-interface          # lowercase letters, digits, '-'; unique
+title: Loop depends on a UI interface
+depends_on: []                    # ids of phases whose work this one needs
+checks:                           # optional; phase-specific commands
+  - go test ./internal/loop/...
+proof:                            # required; output that shows the phase working
+  - go test -run TestLoopWithFakeUI -v ./internal/loop/
+---
+## Goal
+The outcome and why it matters. Say what, not how.
+
+## Context
+Everything a capable engineer who missed the planning conversation needs:
+where the relevant code lives, the patterns already in use, decisions that
+apply, pitfalls. Point at files and symbols; do not dictate the edit list.
+
+## Contracts
+Consumes: interfaces, files or behaviour this phase relies on from its
+dependencies, written exactly (signatures, names, paths).
+Produces: what this phase must leave for later phases, written just as exactly.
+If phase B consumes something, the phase that produces it must be in B's depends_on.
+
+## Done when
+- Statements a reviewer can judge true or false by reading the diff and the code.
+- Prefer observable outcomes ("Loop has no reference to *ui.Printer") over
+  procedures ("refactor runLoop").
+- Anything a command can decide belongs in `checks:` instead.
+
+## Out of scope
+Nearby work this phase must not do (it belongs to another phase or to no phase).
+
+## Hints
+Optional. Ideas the coder may use or ignore.
+```
+
+`## Goal`, `## Done when` and at least one `proof:` command are required;
+`quasar.py validate` warns when Context, Contracts or Out of scope are missing.
+
+## Proof
+
+Checks answer "did anything break?". Proof answers "does this phase actually do
+what it says?", for the reviewer and for whoever reads the pull request.
+
+- Each `proof:` command runs after the checks pass, in the same clean checkout of
+  the commit being reviewed. `quasar.py` captures the output into
+  `proofs/<id>.md` and records its hash. Approving, merging and writing the PR
+  body all fail if that file is later edited.
+- Proof goes into the pull request, which may be public. Never print secrets or
+  personal data.
+- A proof must exit 0 and must not change tracked files.
+- Good proof exercises the new behaviour and prints evidence a person can read:
+  run the new command or endpoint against sample input, run the new tests
+  verbosely, show before/after output, or print a benchmark. Plain `go test ./...`
+  proves nothing about this phase specifically.
+- If the proof needs something to exist (a sample file, a demo script), make
+  creating it part of the phase's Done when.
+- For a refactor with no new behaviour, prove the behaviour is unchanged: run the
+  affected tests verbosely, or show the old and new outputs match.
+
+
+## Sizing and dependencies
+
+- A phase is one coherent, reviewable change: roughly one pull request's worth.
+  Splitting finer makes each coder re-learn the codebase; coarser makes review
+  unreliable.
+- Add a `depends_on` edge only when a phase consumes something another produces,
+  or would conflict heavily with it. Independent phases run in parallel.
+- A coder never edits its phase file. If the spec is wrong, the coder reports a
+  spec defect and the planner fixes the spec.
