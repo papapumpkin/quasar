@@ -35,6 +35,7 @@ EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # output lines kept per proof command
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
+VIEW_START_SECONDS = 60  # how long `view` waits for its server; slow machines need it
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
@@ -1073,13 +1074,13 @@ def cmd_view(args) -> int:
             [sys.executable, "-W", "ignore", "-c", DETACH, str(log), sys.executable,
              str(Path(__file__).resolve()), "view", neb.name, "--foreground", "--port", str(args.port)],
             cwd=neb.repo, stdin=subprocess.DEVNULL, check=True)
-        for _ in range(100):
-            live = view.running(neb)
-            if live:
-                break
+        deadline = time.monotonic() + VIEW_START_SECONDS
+        while not live and time.monotonic() < deadline:
             time.sleep(0.1)
+            live = view.running(neb)
         if not live:
-            raise QuasarError("the viewer did not start:\n" + log.read_text().strip())
+            raise QuasarError(f"the viewer did not start within {VIEW_START_SECONDS} seconds:\n"
+                              + log.read_text().strip())
     print(live["url"])
     if not args.no_open:
         import webbrowser
