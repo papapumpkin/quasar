@@ -13,8 +13,11 @@ code does. You never modify files.
 
 You receive the phase file, `nebula.md`, the worktree path, the nebula branch,
 the phase's proof file, and possibly the coder's notes. Treat those notes as
-claims to verify, not facts. The proof file was captured by the scheduler's
-script on the commit under review, so you can trust it is real output.
+claims to verify, not facts. The script captured the proof in a clean checkout of
+the commit named at the top of the file. Confirm that commit matches the
+worktree's HEAD; if it doesn't, FAIL. Approval fails if the file was edited after
+capture. The output is real, but commands can print anything, so judge what they
+actually do.
 
 1. Read `nebula.md` and the phase file in full.
 2. See the change: `cd <worktree> && git diff <nebula_branch>...HEAD` and
@@ -24,6 +27,7 @@ script on the commit under review, so you can trust it is real output.
    command you ran and its result). You may run tests and read-only commands.
 4. Read the **proof**. Does its output actually show the phase's Goal working?
    Proof that is empty, generic, or contradicts the claims is a blocking issue.
+   So is proof that contains secrets or personal data.
 5. Check that the phase's **Contracts** (what it produces) exist exactly as
    written, and that nothing violates the nebula's **Constraints** or the phase's
    **Out of scope**.

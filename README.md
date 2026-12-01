@@ -63,7 +63,7 @@ claude plugin marketplace add papapumpkin/quasar
 claude plugin install quasar@quasar
 ```
 
-Requires `git` and `python3` (standard library only). The GitHub CLI (`gh`) is
+Requires macOS or Linux, `git` and `python3` (standard library only). The GitHub CLI (`gh`) is
 used to open the pull request when it's available.
 
 ## Use
@@ -84,16 +84,19 @@ an interrupted nebula.
    one in its own git worktree, on a branch off `quasar/<nebula>`.
 2. **The quasar loop** for each phase:
    - the coder implements, commits and runs the phase's checks until they pass;
-   - the phase's **proof** commands run on that exact commit, and their output
-     is captured as evidence that the phase works (not just that nothing broke);
+   - the checks and then the phase's **proof** commands run in a clean checkout of
+     that exact commit. The proof output is captured as evidence that the phase
+     works (not just that nothing broke);
    - a new reviewer judges each "Done when" item and the proof against the code;
    - a failing review goes back to the same coder, which keeps its context;
-   - once a review passes, the phase fast-forwards onto `quasar/<nebula>`. If
-     another phase got there first, the coder rebases and checks again.
+   - once a review passes, the approved commit fast-forwards onto
+     `quasar/<nebula>`. Any other commit is refused. If another phase got there
+     first, the coder rebases and checks again, and the new commit needs approval.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
-   the scheduler refuses to run checks after a phase file changes underneath it.
+   the scheduler refuses to run checks after the phase file, or anything in
+   `nebula.md` except its decision log, changes underneath it.
 4. When every phase has passed, one more reviewer checks the whole change
    against the nebula's goal. Problems become new fix-up phases.
 5. The work is opened as **stacked pull requests**: one per phase, each built on
@@ -111,6 +114,7 @@ phases/*.md      one file per phase: goal, context, contracts, done when, out of
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
 worktrees/       one worktree per running phase
+checkouts/       temporary clean checkouts for checks and proof
 ```
 
 The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md).
@@ -118,11 +122,20 @@ The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md)
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. There, nothing may push, delete or move branches, rewrite refs
-or history, remove worktrees or skip git hooks. Only the scheduler pushes, and
-only the `quasar/<nebula>` branch, from your repository. Commands outside
-`QUASAR_HOME` are untouched, so the plugin doesn't change git in your other
-sessions.
+`QUASAR_HOME`. It blocks common commands that push, open or merge pull requests,
+delete or move branches, rewrite refs or history, remove worktrees or skip git
+hooks. Only the scheduler pushes, and only `quasar/` branches, from your
+repository. Commands outside `QUASAR_HOME` are untouched, so the plugin doesn't
+change git in your other sessions.
+
+The script records a hash of each phase's proof and refuses to approve it, merge
+it or put it in a pull request if the file was edited.
+
+**These protections catch mistakes; they are not a sandbox.** Agents run with your
+permissions. Scripts and git aliases can get around the hook, and an agent that
+edits `state.json` can get around the script's checks. Use a container or
+restricted account for code you don't trust. Proof output goes into pull requests,
+so it must not contain secrets.
 
 ## Plugin contents
 

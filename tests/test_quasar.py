@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -200,10 +201,11 @@ class FlowTests(Fixture):
         code, out = self.run_cli("merge", "demo", "a")
         self.assertEqual(code, 1)
         self.assertIn("no reviewer approval", out)
-        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
-        code, out = self.run_cli("merge", "demo", "a")
+        code, out = self.run_cli("approve", "demo", "a", sha)
+        self.assertEqual(code, 1)
         self.assertIn("checks and proof have not passed", out)
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
         code, out = self.run_cli("merge", "demo", "a", "--note", "added a.txt")
         self.assertEqual(code, 0, out)
         self.assertFalse(Path(info["worktree"]).exists())
@@ -219,8 +221,8 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a")])
         info = self.start("a")
         sha = self.commit_in(info["worktree"], "a.txt")
-        self.run_cli("approve", "demo", "a", sha)
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
         sh("git", "checkout", "-q", "quasar/demo", cwd=self.repo)
         code, out = self.run_cli("merge", "demo", "a")
         self.assertEqual(code, 1)
@@ -231,8 +233,8 @@ class FlowTests(Fixture):
     def pass_phase(self, pid, filename, note=None):
         info = self.start(pid)
         sha = self.commit_in(info["worktree"], filename)
-        self.run_cli("approve", "demo", pid, sha)
         self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", pid, sha)[0], 0)
         argv = ["merge", "demo", pid] + (["--note", note] if note else [])
         code, out = self.run_cli(*argv)
         self.assertEqual(code, 0, out)
@@ -343,8 +345,8 @@ class FlowTests(Fixture):
         sha_a = self.commit_in(a["worktree"], "a.txt")
         sha_b = self.commit_in(b["worktree"], "b.txt")
         for pid, sha in (("a", sha_a), ("b", sha_b)):
-            self.run_cli("approve", "demo", pid, sha)
             self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
+            self.assertEqual(self.run_cli("approve", "demo", pid, sha)[0], 0)
         self.assertEqual(self.run_cli("merge", "demo", "a")[0], 0)
         code, out = self.run_cli("merge", "demo", "b")
         self.assertEqual(code, quasar.EXIT_BEHIND)
@@ -353,6 +355,9 @@ class FlowTests(Fixture):
         code, out = self.run_cli("merge", "demo", "b")
         self.assertIn("checks and proof have not passed", out)   # rebased commit is new
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        code, out = self.run_cli("merge", "demo", "b")
+        self.assertIn("not the approved commit", out)
+        self.assertEqual(self.run_cli("approve", "demo", "b", "quasar/demo--b")[0], 0)
         self.assertEqual(self.run_cli("merge", "demo", "b")[0], 0)
         log = subprocess.run(["git", "log", "--format=%s", "quasar/demo"], cwd=self.repo,
                              capture_output=True, text=True).stdout
@@ -397,6 +402,170 @@ class FlowTests(Fixture):
         self.assertEqual(code, 0, out)
         self.assertIn("running", out)
 
+    # -- regressions: shared state, approvals, exact commits, spec and proof edits
+
+    def cli_command(self, *argv):
+        return shlex.join([sys.executable, "-B", str(ROOT / "scripts" / "quasar.py"), *argv])
+
+    def phase_state(self, d, pid):
+        return json.loads((d / "state.json").read_text())["phases"][pid]
+
+    def test_check_keeps_changes_other_phases_make_while_it_runs(self):
+        # a's check merges b, so b's merge always lands in the middle of a's check.
+        d = self.write_nebula([phase("a", checks=[self.cli_command("merge", "demo", "b")]),
+                               phase("b")])
+        a, b = self.start("a"), self.start("b")
+        self.commit_in(a["worktree"], "a.txt")
+        sha_b = self.commit_in(b["worktree"], "b.txt")
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "b", sha_b)[0], 0)
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "b")["status"], "passed")
+        self.assertEqual(self.phase_state(d, "b")["commit"], sha_b)
+
+    def test_check_result_is_dropped_if_the_phase_changes_while_it_runs(self):
+        d = self.write_nebula([phase("a", checks=[
+            self.cli_command("set", "demo", "a", "spec-defect")])])
+        info = self.start("a")
+        self.commit_in(info["worktree"], "a.txt")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.phase_state(d, "a")["status"], "spec-defect")
+        self.assertNotIn("checked_sha", self.phase_state(d, "a"))
+
+    def test_commit_added_after_approval_cannot_merge(self):
+        self.write_nebula([phase("a")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
+        new = self.commit_in(info["worktree"], "unreviewed.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not the approved commit", out)
+        self.assertEqual(self.run_cli("approve", "demo", "a", new)[0], 0)
+        self.assertEqual(self.run_cli("merge", "demo", "a")[0], 0)
+
+    def test_checks_cannot_use_untracked_files(self):
+        self.write_nebula([phase("a", checks=["test -f needed.txt"])])
+        info = self.start("a")
+        self.commit_in(info["worktree"], "a.txt")
+        Path(info["worktree"], "needed.txt").write_text("x\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL [phase] test -f needed.txt", out)
+
+    def test_checks_cannot_use_ignored_files(self):
+        self.write_nebula([phase("a", checks=["test -f needed.txt"])])
+        info = self.start("a")
+        self.commit_in(info["worktree"], ".gitignore", "needed.txt\n")
+        Path(info["worktree"], "needed.txt").write_text("x\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL [phase] test -f needed.txt", out)
+
+    def test_proof_cannot_use_untracked_files(self):
+        self.write_nebula([phase("a", proof=["cat needed.txt"])])
+        info = self.start("a")
+        self.commit_in(info["worktree"], "a.txt")
+        Path(info["worktree"], "needed.txt").write_text("x\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL [proof] cat needed.txt", out)
+
+    def test_setup_runs_before_checks_in_the_clean_checkout(self):
+        d = self.write_nebula([phase("a", checks=["test -f deps/ok"])])
+        (d / "nebula.md").write_text(NEBULA_MD.replace(
+            "checks:\n", "setup:\n  - mkdir deps && touch deps/ok\nchecks:\n", 1))
+        info = self.start("a")
+        self.commit_in(info["worktree"], "a.txt")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(Path(info["worktree"], "deps").exists())
+
+    def test_check_removes_its_temporary_checkout(self):
+        self.write_nebula([phase("a", checks=["false"])])
+        info = self.start("a")
+        self.commit_in(info["worktree"], "a.txt")
+
+        def worktrees():
+            return subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=self.repo,
+                                  capture_output=True, text=True, check=True).stdout
+        before = worktrees()
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
+        self.assertEqual(worktrees(), before)
+
+    def test_editing_shared_checks_mid_run_is_detected(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        md = d / "nebula.md"
+        md.write_text(md.read_text().replace("test -f README.md", "true"))
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("nebula.md changed after the phase started", out)
+        # the planner accepts a deliberate fix by starting the phase again
+        self.start("a")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+
+    def test_adding_a_decision_mid_run_is_allowed(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        md = d / "nebula.md"
+        md.write_text(md.read_text() + "- Another decision.\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+
+    def test_accepting_a_spec_fix_clears_the_old_check_and_approval(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
+        spec = d / "phases" / "01-a.md"
+        spec.write_text(spec.read_text().replace("- it works", "- it works twice"))
+        self.start("a")
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no reviewer approval", out)
+
+    def tamper_with_proof(self, d):
+        path = d / "proofs" / "a.md"
+        path.write_text(path.read_text() + "invented\n")
+
+    def test_edited_proof_blocks_approval(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.tamper_with_proof(d)
+        code, out = self.run_cli("approve", "demo", "a", sha)
+        self.assertEqual(code, 1, out)
+        self.assertIn("proof for a", out)
+
+    def test_edited_proof_blocks_merge(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "a", sha)[0], 0)
+        self.tamper_with_proof(d)
+        code, out = self.run_cli("merge", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("proof for a", out)
+
+    def test_edited_proof_blocks_pr_bodies(self):
+        d = self.write_nebula([phase("a")])
+        self.pass_phase("a", "a.txt")
+        self.tamper_with_proof(d)
+        for argv in (["summary", "demo", "--phase", "a"], ["summary", "demo"]):
+            with self.subTest(argv=argv):
+                code, out = self.run_cli(*argv)
+                self.assertEqual(code, 1, out)
+                self.assertIn("proof for a", out)
+                self.assertNotIn("invented", out)
+
 
 class GuardTests(unittest.TestCase):
     def setUp(self):
@@ -429,6 +598,28 @@ class GuardTests(unittest.TestCase):
 
     def test_ignores_sessions_outside_quasar_home(self):
         self.assertIsNone(guard.violation("git push origin main", "/src/repo"))
+
+    def test_allows_safe_commands_that_mention_blocked_words(self):
+        wt = "/tmp/qhome/repo-1/demo/worktrees/a"
+        for cmd in ["git add src/push.py", "git stash push", "git log --grep push",
+                    "git diff -- scripts/update-ref", "git checkout -b topic", "git log -n 5",
+                    "git commit -m 'explain --no-verify'", "git commit -F notes/push",
+                    "git commit -am 'note -n here'", "git worktree list", "gh pr view 1",
+                    "git commit -F - <<'EOF'\ngit push is blocked\nEOF"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(guard.violation(cmd, wt))
+
+    def test_blocks_equivalent_forms(self):
+        wt = "/tmp/qhome/repo-1/demo/worktrees/a"
+        for cmd in ["git commit -n -m x", "git commit -anm x", "git checkout -B main",
+                    "git switch -C main", "git switch --force-create=main",
+                    "git worktree --force remove x", "git worktree remove --force x",
+                    "gh pr merge 1", "gh pr create --fill", "git -c a.b=c push",
+                    "git --git-dir .git push", "GIT_TRACE=1 git push", "/usr/bin/git push",
+                    "true && git push", "(git push)", "git status\ngit push",
+                    "bash -c 'git push'", "echo $(git push)", "git branch --delete x"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(guard.violation(cmd, wt))
 
     def test_hook_exit_codes(self):
         script = str(ROOT / "scripts" / "guard.py")

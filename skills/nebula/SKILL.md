@@ -46,6 +46,8 @@ read it before writing anything.
    where things live, conventions, how to build and test, what's fragile. Find
    the real commands for `checks:` (tests, linters, type checks) and make sure
    they pass on the base branch now, so a failing check always means the phase.
+   Checks run in a clean checkout, so add `setup:` commands for anything git
+   doesn't track, such as installed dependencies, and test them in one.
    Work out how each phase's result can be shown running: that becomes its proof.
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
 4. **Write `nebula.md`**, then the phase files in `phases/`.
@@ -76,7 +78,10 @@ the nebula, so rebuild your memory from the files first:
    mistake. Never weaken a criterion just to let the work pass; fix it to say
    what is actually needed.
 3. Append a Decisions entry: what was wrong, what changed, why.
-4. Run `quasar validate <name>`, then `quasar set <name> <phase> pending`.
+4. Run `quasar validate <name>`, then `quasar set <name> <phase> pending`. If you
+   changed anything in `nebula.md` besides Decisions, every other running phase
+   must accept it too: run `quasar start <name> <phase>` for each, then tell its
+   coder to re-read `nebula.md`, run check again and report.
 5. Have one `quasar:spec-reviewer` agent review the changed phase before it runs again.
 
 ## Adding fix-up phases

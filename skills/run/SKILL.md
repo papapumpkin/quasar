@@ -58,13 +58,18 @@ captured the phase's proof.
 2. Verdict `FAIL`: resume the same coder with SendMessage (its agent ID) and
    send the reviewer's blocking findings verbatim. It will fix them and report
    again. That is one turn of the loop.
-3. Verdict `PASS`: run `quasar approve <name> <phase> <sha>`, then
+3. Verdict `PASS`: run `quasar approve <name> <phase> <sha>` with the sha that was
+   reviewed (its checks must have passed), then
    `quasar merge <name> <phase> --note "<the coder's Handoff text>"`.
    - Exit 0: the phase passed. Go back to step 2, since new phases may be ready.
    - Exit 3 (`behind`): another phase merged first. Resume the coder: "Rebase
      onto `<nebula_branch>`, re-run check, report READY." If its next report says
      it resolved real conflicts, review again with a new reviewer; if the rebase
      was clean, approve and merge the new sha directly.
+   - `not the approved commit`: the coder committed after the review. Have it run
+     check and report READY again, then use a new reviewer. Never approve a commit
+     just to get past this error.
+   - `proof ... was edited`: resume the coder to run check again, then review again.
    - Any other error: read it, fix the cause (usually checks not run on the
      current commit) by resuming the coder, and try again.
 
@@ -104,6 +109,10 @@ instead.
 Run `quasar stack <name>`. It prints JSON with `mode`, `base` and `entries`: the
 phases in the order they landed, each with its `branch`, the `base` its PR
 targets, and its `title`.
+
+Before pushing anything, write every PR body with the `quasar summary` commands
+below and read the proof in each one. If a command fails, or the proof shows
+secrets or personal data, stop and tell the user.
 
 **Stacked (the default):** one PR per phase, each built on the one before.
 1. Push every phase branch in one command:

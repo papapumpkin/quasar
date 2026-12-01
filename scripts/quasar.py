@@ -12,10 +12,14 @@ Only the Python standard library is used. Run `quasar.py --help` for commands.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
+import functools
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -178,6 +182,7 @@ class Nebula:
         self.worktrees_dir = self.dir / "worktrees"
         self.state_path = self.dir / "state.json"
         self.proofs_dir = self.dir / "proofs"
+        self.checkouts_dir = self.dir / "checkouts"
         self.branch = f"quasar/{name}"
 
     # -- spec ---------------------------------------------------------------
@@ -247,7 +252,26 @@ class Nebula:
             errors.append("dependency cycle: " + " -> ".join(cycle))
         return meta, phases, errors, warnings
 
+    def nebula_hash(self) -> str:
+        """Hash of everything in nebula.md that is fixed while a phase runs. The
+        Decisions log is left out because the planner appends to it mid-run."""
+        meta, body = parse_frontmatter((self.dir / "nebula.md").read_text())
+        fixed = {k: v for k, v in sections(body).items() if k != "decisions"}
+        return hashlib.sha256(json.dumps([meta, fixed], sort_keys=True).encode()).hexdigest()
+
     # -- state --------------------------------------------------------------
+    @contextlib.contextmanager
+    def lock(self):
+        """Hold while loading, changing and saving state, so parallel commands can't
+        overwrite each other. Never hold it while running checks or proof. It is not
+        reentrant."""
+        if not self.dir.exists():   # nothing to protect; don't create a mistyped nebula
+            yield
+            return
+        with open(self.dir / ".lock", "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
     def load_state(self) -> dict:
         if self.state_path.exists():
             return json.loads(self.state_path.read_text())
@@ -319,6 +343,15 @@ def ready_phases(phases: dict[str, dict], state: dict) -> list[str]:
 # Commands
 # --------------------------------------------------------------------------
 
+def locked(func):
+    """Run a whole command while holding the nebula's state lock."""
+    @functools.wraps(func)
+    def wrapper(args) -> int:
+        with Nebula(args.nebula).lock():
+            return func(args)
+    return wrapper
+
+
 def cmd_dir(args) -> int:
     neb = Nebula(args.nebula)
     neb.phases_dir.mkdir(parents=True, exist_ok=True)
@@ -340,6 +373,7 @@ def cmd_list(args) -> int:
     return 0
 
 
+@locked
 def cmd_validate(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, errors, warnings = neb.load_spec()
@@ -354,6 +388,7 @@ def cmd_validate(args) -> int:
     return 0
 
 
+@locked
 def cmd_ready(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, state = neb.require_valid()
@@ -400,6 +435,7 @@ def _ensure_nebula_branch(neb: Nebula, meta: dict, state: dict, base_override: s
     state["base_sha"] = base_sha
 
 
+@locked
 def cmd_start(args) -> int:
     neb = Nebula(args.nebula)
     meta, phases, state = neb.require_valid()
@@ -421,8 +457,12 @@ def cmd_start(args) -> int:
             git("worktree", "add", str(worktree), branch, cwd=neb.repo)
         else:
             git("worktree", "add", "-b", branch, str(worktree), neb.branch, cwd=neb.repo)
-    ph.update({"status": "running", "branch": branch, "worktree": str(worktree),
-               "spec_hash": phases[pid]["hash"]})
+    hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
+    if any(ph.get(k) != v for k, v in hashes.items()):
+        # Results for the old spec say nothing about the new one.
+        for key in ("checked_sha", "proof_hash", "approved_sha"):
+            ph.pop(key, None)
+    ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     neb.save_state(state)
     print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
@@ -443,55 +483,90 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
         raise QuasarError(
             f"phase file {phases[pid]['file']} changed after the phase started. Quasars may not "
             "edit their spec. If this was a deliberate spec fix, run `start` again to accept it.")
+    if ph.get("nebula_hash") != neb.nebula_hash():
+        raise QuasarError(
+            "nebula.md changed after the phase started (only Decisions may). If this was a "
+            "deliberate spec fix, run `start` again to accept it.")
     return meta, phases, state, ph
+
+
+@contextlib.contextmanager
+def clean_checkout(neb: Nebula, pid: str, sha: str):
+    """A temporary worktree holding exactly `sha`: no untracked or ignored files."""
+    neb.checkouts_dir.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(dir=neb.checkouts_dir, prefix=f"{pid}-"))
+    try:
+        git("worktree", "add", "--detach", str(path), sha, cwd=neb.repo)
+        yield path
+    finally:
+        git("worktree", "remove", "--force", str(path), cwd=neb.repo, check=False)
+        if path.exists():
+            shutil.rmtree(path, ignore_errors=True)
+            git("worktree", "prune", cwd=neb.repo, check=False)
+
+
+def run_command(scope: str, command: str, cwd: Path, tail: int) -> bool:
+    proc = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True)
+    if proc.returncode == 0:
+        print(f"pass [{scope}] {command}")
+        return True
+    print(f"FAIL [{scope}] {command} (exit {proc.returncode})")
+    for line in (proc.stdout + proc.stderr).strip().splitlines()[-tail:]:
+        print(f"    {line}")
+    return False
 
 
 def cmd_check(args) -> int:
     neb = Nebula(args.nebula)
-    meta, phases, state, ph = _running_phase(neb, args.phase)
-    wt = Path(ph["worktree"])
+    with neb.lock():
+        meta, phases, _, started = _running_phase(neb, args.phase)
+    phase, wt = phases[args.phase], Path(started["worktree"])
     dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
     if dirty:
         print("fail: worktree has uncommitted changes to tracked files; commit before checking")
         print(dirty)
         return EXIT_FAIL
     head = git("rev-parse", "HEAD", cwd=wt)
-    commands = [("nebula", c) for c in as_list(meta.get("checks"))] + \
-               [("phase", c) for c in phases[args.phase]["checks"]]
-    failed = False
-    for scope, command in commands:
-        proc = subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
-        if proc.returncode == 0:
-            print(f"pass [{scope}] {command}")
-        else:
-            failed = True
-            output = (proc.stdout + proc.stderr).strip().splitlines()
-            print(f"FAIL [{scope}] {command} (exit {proc.returncode})")
-            for line in output[-args.tail:]:
-                print(f"    {line}")
-    if not commands:
-        print("no command checks defined")
-    if not failed:
-        failed = not run_proof(neb, phases[args.phase], wt, head, args.tail)
-    if failed:
-        ph.pop("checked_sha", None)
+    checks = [("nebula", c) for c in as_list(meta.get("checks"))] + \
+             [("phase", c) for c in phase["checks"]]
+    proof = None
+    # The lock is not held here: commands can be slow, and other phases keep moving.
+    with clean_checkout(neb, args.phase, head) as checkout:
+        ok = all(run_command("setup", c, checkout, args.tail) for c in as_list(meta.get("setup")))
+        if ok:
+            # Run every check, even after a failure, so the coder sees them all.
+            ok = all([run_command(scope, c, checkout, args.tail) for scope, c in checks])
+            if not checks:
+                print("no command checks defined")
+        if ok:
+            proof = run_proof(phase, checkout, head, args.tail)
+    with neb.lock():
+        # Reload: other phases, or this one, may have changed in the meantime.
+        _, _, state, ph = _running_phase(neb, args.phase)
+        if any(ph.get(k) != started.get(k) for k in ("spec_hash", "nebula_hash")):
+            raise QuasarError("the spec changed while checks were running; run `check` again")
+        if proof is None:
+            ph.pop("checked_sha", None)
+            ph.pop("proof_hash", None)
+            neb.save_state(state)
+            return EXIT_FAIL
+        neb.proofs_dir.mkdir(parents=True, exist_ok=True)
+        (neb.proofs_dir / f"{args.phase}.md").write_bytes(proof.encode())
+        ph["checked_sha"] = head
+        ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
         neb.save_state(state)
-        return EXIT_FAIL
-    ph["checked_sha"] = head
-    neb.save_state(state)
     print(f"ok: all checks pass and proof captured at {head[:10]}")
     print(f"proof: {neb.proofs_dir / (args.phase + '.md')}")
     return 0
 
 
-def run_proof(neb: Nebula, phase: dict, wt: Path, head: str, tail: int) -> bool:
-    """Run the phase's proof commands and record their output as evidence.
-    The file is written by this script, never by an agent, so it is exactly what
-    the commands printed at `head`."""
+def run_proof(phase: dict, checkout: Path, head: str, tail: int) -> str | None:
+    """Run the phase's proof commands in a checkout of `head`. Returns the proof
+    document, or None if a command failed or changed the checked-out code."""
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
     ok = True
     for command in phase["proof"]:
-        proc = subprocess.run(["bash", "-c", command], cwd=wt, stdout=subprocess.PIPE,
+        proc = subprocess.run(["bash", "-c", command], cwd=checkout, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True)
         lines = ANSI_RE.sub("", proc.stdout).rstrip().splitlines()
         kept = lines[:PROOF_KEEP_LINES]
@@ -505,24 +580,36 @@ def run_proof(neb: Nebula, phase: dict, wt: Path, head: str, tail: int) -> bool:
             print(f"FAIL [proof] {command} (exit {proc.returncode})")
             for line in lines[-tail:]:
                 print(f"    {line}")
-    changed = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
+    changed = git("status", "--porcelain", "--untracked-files=no", cwd=checkout)
     if changed:
         ok = False
-        print("FAIL [proof] proof commands changed tracked files; they must only demonstrate:")
+        print("FAIL [proof] setup, check or proof commands changed tracked files; "
+              "they must leave the code as committed:")
         print(changed)
-    if ok:
-        neb.proofs_dir.mkdir(parents=True, exist_ok=True)
-        (neb.proofs_dir / f"{phase['id']}.md").write_text("\n".join(parts))
-    return ok
+    if git("rev-parse", "HEAD", cwd=checkout) != head:
+        ok = False
+        print("FAIL [proof] setup, check or proof commands moved the checkout to another commit")
+    return "\n".join(parts) if ok else None
 
 
-def proof_for_pr(neb: Nebula, pid: str) -> str | None:
-    """The recorded proof, trimmed for a pull request body."""
+def verified_proof(neb: Nebula, pid: str, ph: dict, sha: str) -> str:
+    """The proof `check` captured at `sha`. Raises if it is missing or was edited."""
     path = neb.proofs_dir / f"{pid}.md"
-    if not path.exists():
+    data = path.read_bytes() if path.exists() else None
+    if (data is None or ph.get("checked_sha") != sha
+            or ph.get("proof_hash") != hashlib.sha256(data).hexdigest()):
+        raise QuasarError(f"proof for {pid} is missing, was edited, or is for another commit. "
+                          "If the phase is still running, run `check` again.")
+    return data.decode()
+
+
+def proof_for_pr(neb: Nebula, pid: str, ph: dict) -> str | None:
+    """A passed phase's verified proof, trimmed for a pull request body."""
+    if ph.get("status") != "passed":
         return None
+    text = verified_proof(neb, pid, ph, ph["commit"])
     out, inside, shown = [], False, 0
-    for line in path.read_text().splitlines()[2:]:   # drop the '# Proof' title
+    for line in text.splitlines()[2:]:   # drop the '# Proof' title
         if line.startswith("````"):
             if inside and shown > PROOF_PR_LINES:
                 out.append(f"... (trimmed; full output in the nebula's proofs/{pid}.md)")
@@ -537,18 +624,23 @@ def proof_for_pr(neb: Nebula, pid: str) -> str | None:
     return "\n".join(out).strip()
 
 
+@locked
 def cmd_approve(args) -> int:
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = git("rev-parse", "--verify", f"{args.sha}^{{commit}}", cwd=neb.repo)
     if not is_ancestor(neb.repo, sha, ph["branch"]):
         raise QuasarError(f"{args.sha} is not on {ph['branch']}")
+    if ph.get("checked_sha") != sha:
+        raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
+    verified_proof(neb, args.phase, ph, sha)
     ph["approved_sha"] = sha
     neb.save_state(state)
     print(f"ok: {args.phase} approved at {sha[:10]}")
     return 0
 
 
+@locked
 def cmd_merge(args) -> int:
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
@@ -561,6 +653,10 @@ def cmd_merge(args) -> int:
         return EXIT_BEHIND
     if ph.get("checked_sha") != head:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")
+    if ph["approved_sha"] != head:
+        raise QuasarError(f"{head[:10]} is not the approved commit "
+                          f"({ph['approved_sha'][:10]}); approve it before merging")
+    verified_proof(neb, args.phase, ph, head)
     # Fast-forward the nebula branch by moving the ref directly. That is only safe
     # while no working tree has the branch checked out.
     checked_out = [l.split(" ", 1)[1] for l in
@@ -583,6 +679,7 @@ def cmd_merge(args) -> int:
     return 0
 
 
+@locked
 def cmd_set(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, errors, _ = neb.load_spec()
@@ -641,6 +738,7 @@ def _phase_pr_body(neb: Nebula, meta: dict, phases: dict[str, dict], state: dict
     me = next((e for e in entries if e["phase"] == pid), None)
     if me is None:
         raise QuasarError(f"phase {pid} has not passed")
+    proof = proof_for_pr(neb, pid, state["phases"][pid])   # verify before printing anything
     secs = sections(parse_frontmatter(Path(phases[pid]["path"]).read_text())[1])
     title = meta.get("title", neb.name)
     print(f"Part {me['index']} of {len(entries)} of **{title}**, a stacked series. "
@@ -648,7 +746,6 @@ def _phase_pr_body(neb: Nebula, meta: dict, phases: dict[str, dict], state: dict
     for heading in ("goal", "done when", "contracts"):
         if secs.get(heading):
             print(f"### {heading.capitalize()}\n\n{secs[heading]}\n")
-    proof = proof_for_pr(neb, pid)
     print(f"### Proof\n\n{proof}\n" if proof else "### Proof\n\n(none recorded)\n")
     if me.get("note"):
         print(f"### Handoff\n\n{me['note']}\n")
@@ -668,6 +765,8 @@ def cmd_summary(args) -> int:
             raise QuasarError("nebula is invalid; run `validate`")
         _phase_pr_body(neb, meta, phases, state, args.phase)
         return 0
+    # Verify every proof before printing anything.
+    proofs = {pid: proof_for_pr(neb, pid, state["phases"].get(pid, {})) for pid in phases}
     body = sections(parse_frontmatter((neb.dir / "nebula.md").read_text())[1]) \
         if (neb.dir / "nebula.md").exists() else {}
     print(f"## {meta.get('title', neb.name)}\n")
@@ -681,7 +780,7 @@ def cmd_summary(args) -> int:
         if ph.get("note"):
             line += f": {ph['note']}"
         print(line)
-        proof = proof_for_pr(neb, pid)
+        proof = proofs[pid]
         if proof:
             print(f"\n  <details><summary>Proof</summary>\n\n{proof}\n\n  </details>\n")
     if state.get("base_sha"):
@@ -689,6 +788,7 @@ def cmd_summary(args) -> int:
     return 0
 
 
+@locked
 def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
     state = neb.load_state()
@@ -698,6 +798,7 @@ def cmd_clean(args) -> int:
         branch = ph.get("branch")
         if branch and branch_exists(neb.repo, branch) and (args.all or ph["status"] != "running"):
             git("branch", "-D", branch, cwd=neb.repo, check=False)
+    shutil.rmtree(neb.checkouts_dir, ignore_errors=True)   # left by interrupted checks
     git("worktree", "prune", cwd=neb.repo, check=False)
     print("ok: worktrees removed")
     return 0
@@ -726,7 +827,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp = add("start", cmd_start, "create (or reuse) the phase's worktree and mark it running", phase=True)
     sp.add_argument("--base", help="base branch for the nebula branch (first start only)")
-    sp = add("check", cmd_check, "run nebula-wide and phase checks in the phase worktree", phase=True)
+    sp = add("check", cmd_check, "run checks and capture proof in a clean checkout of the phase's commit", phase=True)
     sp.add_argument("--tail", type=int, default=60, help="lines of output to show per failing check")
     sp = add("approve", cmd_approve, "record the reviewer's approval of a commit", phase=True)
     sp.add_argument("sha")

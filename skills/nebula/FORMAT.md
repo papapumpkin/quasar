@@ -13,6 +13,7 @@ A nebula is a folder outside the repository, at
   state.json         written by quasar.py only; never edit it by hand
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
   worktrees/         one git worktree per running phase, managed by quasar.py
+  checkouts/         temporary clean checkouts used by quasar.py check
 ```
 
 Frontmatter is a small YAML subset: `key: value`, `key: [a, b]`, and `key:`
@@ -26,7 +27,9 @@ with a quote.
 title: Make the loop testable
 base: main                # optional; defaults to the branch checked out when the run starts
 pr: stacked               # optional; stacked (one PR per phase, the default) or single
-checks:                   # optional; run after every phase, from the worktree root
+setup:                    # optional; prepares each clean checkout, e.g. installs dependencies
+  - go mod download
+checks:                   # optional; run after every phase, from the checkout root
   - go vet ./...
   - go test ./...
 ---
@@ -49,9 +52,18 @@ Append-only log. Each entry: the decision, why, and what was ruled out.
   calls five printer methods. Ruled out: a global logger.
 ```
 
-Only `## Goal` is required. The checks must exit 0 on success. They run on
-committed code with no tracked changes, so they may build and test but should not
-need network access or interactive input.
+Only `## Goal` is required. `quasar.py check` makes a temporary checkout of the
+phase's exact commit, then runs `setup:`, the checks and the proof there.
+Untracked and ignored files from the phase worktree (`node_modules`, `.venv`,
+`.env`, build output) are not in it, so `setup:` must create whatever the commands
+need. Submodules need a setup command too. Every command must exit 0, leave
+tracked files unchanged and need no interactive input. Only `setup:` should use
+the network.
+
+Once a phase starts, everything in `nebula.md` except `## Decisions` is fixed for
+it, just like its phase file. After a deliberate fix, the planner runs
+`quasar.py start` again for each running phase. That clears the phase's earlier
+check and approval.
 
 ## Phase file
 
@@ -100,9 +112,12 @@ Optional. Ideas the coder may use or ignore.
 Checks answer "did anything break?". Proof answers "does this phase actually do
 what it says?", for the reviewer and for whoever reads the pull request.
 
-- Each `proof:` command runs in the phase worktree after the checks pass, on the
-  exact commit being reviewed. `quasar.py` captures the output itself into
-  `proofs/<id>.md`, so it can't be edited or invented, and it goes into the PR.
+- Each `proof:` command runs after the checks pass, in the same clean checkout of
+  the commit being reviewed. `quasar.py` captures the output into
+  `proofs/<id>.md` and records its hash. Approving, merging and writing the PR
+  body all fail if that file is later edited.
+- Proof goes into the pull request, which may be public. Never print secrets or
+  personal data.
 - A proof must exit 0 and must not change tracked files.
 - Good proof exercises the new behaviour and prints evidence a person can read:
   run the new command or endpoint against sample input, run the new tests

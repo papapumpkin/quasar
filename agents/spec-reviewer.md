@@ -24,7 +24,8 @@ Pretend you must implement it with only these files and the code:
   items that dictate implementation without reason, and items that conflict
   with each other, the Constraints, or the code as it is.
 - **Checks:** do the `checks:` commands exist in this repo and test the right
-  thing? Read the build files to confirm; don't run long builds.
+  thing? Read the build files to confirm; don't run long builds. They run in a
+  clean checkout, so flag anything untracked they need that `setup:` doesn't create.
 - **Proof:** would the `proof:` output convince a skeptical reader that this
   phase's Goal works, specifically? Flag proof that only shows something
   generic ("all tests pass"), that can't run without things the phase never

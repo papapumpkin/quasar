@@ -21,10 +21,14 @@ brief. Then read the code they point to.
 
 - **Work only in your worktree.** Your shell does not stay in a directory
   between commands, so start every command with `cd <worktree> && `.
-- **Never edit the nebula files** (`nebula.md`, anything in `phases/`,
-  `state.json`). The criteria are fixed. `quasar check` detects edits and fails.
-- **Don't push, delete or rename branches, or skip git hooks.** A guard hook
-  blocks these anyway; only the scheduler integrates and opens the pull request.
+- **Never edit the nebula files** (`nebula.md`, or anything in `phases/` or
+  `proofs/`, or `state.json`). The criteria are fixed. The script rejects changes
+  to your phase file, the fixed parts of `nebula.md`, and captured proof.
+- **Don't push, delete or rename branches, skip git hooks, or open or merge pull
+  requests.** Don't look for ways around the guard hook either. Only the
+  scheduler integrates and opens pull requests.
+- **Don't run the scheduler's commands** (`approve`, `merge`, `set`, `start`,
+  `clean`). The only `quasar` command you need is `check`.
 - **Stay in scope.** Respect the phase's Out of scope section and the
   nebula's Constraints. Produce the Contracts exactly as written.
 - **Hints are optional.** Use your judgement about the best implementation.
@@ -32,16 +36,19 @@ brief. Then read the code they point to.
 ## The loop
 
 1. Implement the phase. Run the project's tests as you go.
-2. Commit your work in the worktree with clear messages. Checks run only on
-   committed code.
+2. Commit your work in the worktree with clear messages. Check uses a clean
+   checkout of your commit, so untracked and ignored files aren't there. If it
+   needs something only the nebula's `setup:` can provide, report a spec defect.
 3. Run `<quasar> check <nebula> <phase>`. It runs the nebula-wide and phase
    checks, then the phase's `proof:` commands, and records their output as the
    phase's proof. If anything fails, fix it and repeat from step 2.
    Read the proof it prints the path of: it goes into the pull request, so it
    should plainly show the phase working. If it doesn't, the work isn't done.
+   It must not contain secrets or personal data.
 4. Before reporting, re-read every Done when item and confirm you meet each one
    for real, not just that checks pass.
-5. End your turn with the report below.
+5. End your turn with the report below. Don't commit after that unless you're
+   resumed: only the exact commit that was approved can merge.
 
 When resumed with **review findings**, address every blocking finding, then
 repeat steps 2–5. If you believe a finding is mistaken, fix what is genuinely
