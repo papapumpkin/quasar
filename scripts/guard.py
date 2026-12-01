@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook for Bash: the quasar safety perimeter.
 
-Quasars work in worktrees under QUASAR_HOME (default ~/.quasar). Inside that
+Coders work in worktrees under QUASAR_HOME (default ~/.quasar). Inside that
 area they may commit, rebase and run anything else, but they may not:
 
   * push, or open or merge pull requests (only the scheduler opens them, from
@@ -39,8 +39,8 @@ SHORT_VALUES = {"commit": "mFCct", "am": "", "branch": "u", "checkout": "bB", "s
 LONG_VALUES = {"--message", "--file", "--author", "--date", "--template", "--reuse-message",
                "--reedit-message", "--fixup", "--squash", "--trailer", "--grep"}
 
-PUSH = "pushing is reserved for the scheduler; quasars never push"
-BRANCH = "deleting, renaming or force-moving branches is not allowed in a quasar worktree"
+PUSH = "pushing is reserved for the scheduler; coders never push"
+BRANCH = "deleting, renaming or force-moving branches is not allowed in a phase worktree"
 HISTORY = "history rewriting is not allowed"
 BLOCKED_SUBCOMMANDS = {
     "push": PUSH,
@@ -177,7 +177,7 @@ def gh_violation(args: list[str]) -> str | None:
         elif not arg.startswith("-"):
             words.append(arg)
     if words[:1] == ["pr"] and words[1:2] in (["create"], ["merge"]):
-        return "only the scheduler opens pull requests, and quasars never merge them"
+        return "only the scheduler opens pull requests, and coders never merge them"
     return None
 
 

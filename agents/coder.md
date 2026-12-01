@@ -12,7 +12,7 @@ send you review findings, rebase requests and spec updates by resuming you.
 
 The scheduler gives you the nebula name, the phase id, the worktree path, your
 branch, the nebula branch, the paths to `nebula.md` and your phase file, the
-`quasar` command, and handoff notes from the phases you depend on.
+path to `quasar.py`, and handoff notes from the phases you depend on.
 
 Start by reading `nebula.md` and your phase file in full. They are your whole
 brief. Then read the code they point to.
@@ -29,6 +29,11 @@ brief. Then read the code they point to.
   scheduler integrates and opens pull requests.
 - **Don't run the scheduler's commands** (`approve`, `merge`, `set`, `start`,
   `clean`). The only `quasar` command you need is `check`.
+- **Never run a command that can wait forever.** No editors, pagers, prompts or
+  watch modes. Add `< /dev/null` to anything that might read input (never a bare
+  `cat`), and use your shell tool's time limit. macOS has no `timeout` command. Your
+  shell may be zsh with the user's aliases, so don't keep a multi-word command in a
+  variable or give a shell function a short name like `g`.
 - **Stay in scope.** Respect the phase's Out of scope section and the
   nebula's Constraints. Produce the Contracts exactly as written.
 - **Hints are optional.** Use your judgement about the best implementation.
@@ -39,7 +44,9 @@ brief. Then read the code they point to.
 2. Commit your work in the worktree with clear messages. Check uses a clean
    checkout of your commit, so untracked and ignored files aren't there. If it
    needs something only the nebula's `setup:` can provide, report a spec defect.
-3. Run `<quasar> check <nebula> <phase>`. It runs the nebula-wide and phase
+3. Run `"<path to quasar.py>" check <nebula> <phase>`. Each command in it can take
+   up to the nebula's `timeout` (600 seconds by default), so give it enough time or
+   run it in the background and wait for it to finish. It runs the nebula-wide and phase
    checks, then the phase's `proof:` commands, and records their output as the
    phase's proof. If anything fails, fix it and repeat from step 2.
    Read the proof it prints the path of: it goes into the pull request, so it

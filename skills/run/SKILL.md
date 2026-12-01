@@ -12,8 +12,12 @@ in their own worktrees and keep their context for the whole phase. Reviewers
 only against the written criteria. When a spec needs fixing you briefly become
 the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 
-`quasar` below means `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`, run from
-inside the repository. Run commands exactly; never edit `state.json` by hand.
+`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
+directly from inside the repository, as one quoted path:
+`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
+variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
+variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
+it could be an older program. Run commands exactly; never edit `state.json` by hand.
 
 No human approval is needed at any step. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
@@ -38,7 +42,7 @@ Run `quasar ready <name>`. For each phase listed:
    `nebula_branch`, `spec`, `nebula_md` and `proof` (where the phase's proof
    will be recorded).
 2. Spawn a `quasar:coder` agent in the background. Give it: the nebula name,
-   the phase id, the JSON above, the full `quasar` command path, and the handoff
+   the phase id, the JSON above, the full path to `quasar.py`, and the handoff
    notes of the phases it depends on (from `quasar status <name> --json`, field
    `note`). Nothing else from this conversation.
 3. Remember which agent ID belongs to which phase.
@@ -64,8 +68,11 @@ captured the phase's proof.
    - Exit 0: the phase passed. Go back to step 2, since new phases may be ready.
    - Exit 3 (`behind`): another phase merged first. Resume the coder: "Rebase
      onto `<nebula_branch>`, re-run check, report READY." If its next report says
-     it resolved real conflicts, review again with a new reviewer; if the rebase
-     was clean, approve and merge the new sha directly.
+     it resolved real conflicts, review again with a new reviewer. Otherwise run
+     `quasar approve <name> <phase> <new sha> --rebased`, then merge. `--rebased`
+     carries the approval over only if the phase's changes are identical. If it
+     says the phase needs a new review, use a new reviewer. Never approve a new
+     commit without either `--rebased` or a review that passed it.
    - `not the approved commit`: the coder committed after the review. Have it run
      check and report READY again, then use a new reviewer. Never approve a commit
      just to get past this error.
@@ -94,7 +101,7 @@ phases that are already running, resume their coders with the same message.
 When `quasar status <name>` shows every phase `passed`:
 
 1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
-   path, the `phases/` folder, the repository path, the base sha and the nebula
+   path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
    branch (both from `quasar status <name> --json`).
 2. `PASS`: go to step 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
@@ -102,9 +109,10 @@ When `quasar status <name>` shows every phase `passed`:
 
 ## 6. Pull requests and cleanup
 
-Run every command here from the repository, not a worktree. If `gh` isn't
-available, push the branches and give the user the branch names and PR bodies
-instead.
+Run every command here from the repository, not a worktree, and run each one
+separately, so that if one is denied the others still run. If `gh` isn't available
+or can't open PRs for this remote, push the branches and give the user the branch
+names and PR bodies instead.
 
 Run `quasar stack <name>`. It prints JSON with `mode`, `base` and `entries`: the
 phases in the order they landed, each with its `branch`, the `base` its PR
@@ -127,7 +135,9 @@ secrets or personal data, stop and tell the user.
 2. `quasar summary <name> > /tmp/quasar-<name>-pr.md`, then
    `gh pr create --base <base> --head quasar/<name> --title "<nebula title>" --body-file /tmp/quasar-<name>-pr.md`.
 
-Then `quasar clean <name>`, and tell the user the PR links in stack order, the
+Then run `quasar clean <name>`. It removes worktrees but keeps the phase branches.
+Don't use `--all` unless the user asks: it also deletes every local phase branch,
+including unfinished work. Finally, tell the user the PR links in stack order, the
 phases, and any spec fixes made along the way. For a stack, add that the PRs
 merge from the bottom up; when a merged PR's branch is deleted, GitHub moves the
 next PR onto the base branch. Merge commits or rebase-merging keep the stack

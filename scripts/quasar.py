@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,7 @@ PR_MODES = ("stacked", "single")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 EXIT_FAIL = 1      # checks failed / validation failed / generic error
 EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
+DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # output lines kept per proof command
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -201,6 +203,9 @@ class Nebula:
                     errors.append("nebula.md: missing '## Goal' section")
                 if meta.get("pr", "stacked") not in PR_MODES:
                     errors.append(f"nebula.md: 'pr' must be one of {', '.join(PR_MODES)}")
+                if not re.fullmatch(r"[1-9][0-9]{0,5}", str(meta.get("timeout", DEFAULT_TIMEOUT))):
+                    errors.append("nebula.md: 'timeout' must be a whole number of seconds "
+                                  "from 1 to 999999")
             except QuasarError as e:
                 errors.append(f"nebula.md: {e}")
         phases: dict[str, dict] = {}
@@ -481,7 +486,7 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
         raise QuasarError(f"phase {pid} is {ph['status']}, not running")
     if ph.get("spec_hash") != phases[pid]["hash"]:
         raise QuasarError(
-            f"phase file {phases[pid]['file']} changed after the phase started. Quasars may not "
+            f"phase file {phases[pid]['file']} changed after the phase started. Coders may not "
             "edit their spec. If this was a deliberate spec fix, run `start` again to accept it.")
     if ph.get("nebula_hash") != neb.nebula_hash():
         raise QuasarError(
@@ -505,14 +510,50 @@ def clean_checkout(neb: Nebula, pid: str, sha: str):
             git("worktree", "prune", cwd=neb.repo, check=False)
 
 
-def run_command(scope: str, command: str, cwd: Path, tail: int) -> bool:
-    proc = subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True)
-    if proc.returncode == 0:
+def command_env() -> dict[str, str]:
+    """The environment for commands, with color off so it can't break checks."""
+    env = {k: v for k, v in os.environ.items() if k not in ("FORCE_COLOR", "CLICOLOR_FORCE")}
+    return {**env, "NO_COLOR": "1", "CLICOLOR": "0", "PYTHON_COLORS": "0", "PY_COLORS": "0",
+            "CARGO_TERM_COLOR": "never"}
+
+
+def run_shell(command: str, cwd: Path, timeout: int) -> tuple[int | None, str]:
+    """Run a command with no input. Returns (exit code, output); the code is None if
+    it timed out. Anything it left running in its process group is killed."""
+    # Output goes to a file, not a pipe: a leftover process holding a pipe open
+    # would keep us waiting after the command itself had ended.
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, env=command_env(),
+                                stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+        finally:
+            # macOS can raise PermissionError when the group is already gone.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.kill()
+            proc.wait()
+        out.seek(0)
+        return code, out.read().decode(errors="replace")
+
+
+def print_failure(scope: str, command: str, code: int | None, lines: list[str],
+                  timeout: int, tail: int) -> None:
+    reason = f"timed out after {timeout}s" if code is None else f"exit {code}"
+    print(f"FAIL [{scope}] {command} ({reason})")
+    for line in lines[-tail:]:
+        print(f"    {line}")
+
+
+def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int) -> bool:
+    code, output = run_shell(command, cwd, timeout)
+    if code == 0:
         print(f"pass [{scope}] {command}")
         return True
-    print(f"FAIL [{scope}] {command} (exit {proc.returncode})")
-    for line in (proc.stdout + proc.stderr).strip().splitlines()[-tail:]:
-        print(f"    {line}")
+    print_failure(scope, command, code, output.strip().splitlines(), timeout, tail)
     return False
 
 
@@ -529,17 +570,19 @@ def cmd_check(args) -> int:
     head = git("rev-parse", "HEAD", cwd=wt)
     checks = [("nebula", c) for c in as_list(meta.get("checks"))] + \
              [("phase", c) for c in phase["checks"]]
+    timeout = int(meta.get("timeout", DEFAULT_TIMEOUT))
     proof = None
     # The lock is not held here: commands can be slow, and other phases keep moving.
     with clean_checkout(neb, args.phase, head) as checkout:
-        ok = all(run_command("setup", c, checkout, args.tail) for c in as_list(meta.get("setup")))
+        ok = all(run_command("setup", c, checkout, timeout, args.tail)
+                 for c in as_list(meta.get("setup")))
         if ok:
             # Run every check, even after a failure, so the coder sees them all.
-            ok = all([run_command(scope, c, checkout, args.tail) for scope, c in checks])
+            ok = all([run_command(scope, c, checkout, timeout, args.tail) for scope, c in checks])
             if not checks:
                 print("no command checks defined")
         if ok:
-            proof = run_proof(phase, checkout, head, args.tail)
+            proof = run_proof(phase, checkout, head, timeout, args.tail)
     with neb.lock():
         # Reload: other phases, or this one, may have changed in the meantime.
         _, _, state, ph = _running_phase(neb, args.phase)
@@ -560,26 +603,23 @@ def cmd_check(args) -> int:
     return 0
 
 
-def run_proof(phase: dict, checkout: Path, head: str, tail: int) -> str | None:
+def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int) -> str | None:
     """Run the phase's proof commands in a checkout of `head`. Returns the proof
     document, or None if a command failed or changed the checked-out code."""
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
     ok = True
     for command in phase["proof"]:
-        proc = subprocess.run(["bash", "-c", command], cwd=checkout, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True)
-        lines = ANSI_RE.sub("", proc.stdout).rstrip().splitlines()
+        code, output = run_shell(command, checkout, timeout)
+        lines = ANSI_RE.sub("", output).rstrip().splitlines()
         kept = lines[:PROOF_KEEP_LINES]
         if len(lines) > len(kept):
             kept.append(f"... ({len(lines) - len(kept)} more lines)")
-        parts += [f"## `{command}`", "", f"exit {proc.returncode}", "", "````text", *kept, "````", ""]
-        if proc.returncode == 0:
-            print(f"proof [{proc.returncode}] {command}")
+        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *kept, "````", ""]
+        if code == 0:
+            print(f"proof [0] {command}")
         else:
             ok = False
-            print(f"FAIL [proof] {command} (exit {proc.returncode})")
-            for line in lines[-tail:]:
-                print(f"    {line}")
+            print_failure("proof", command, code, lines, timeout, tail)
     changed = git("status", "--porcelain", "--untracked-files=no", cwd=checkout)
     if changed:
         ok = False
@@ -624,6 +664,32 @@ def proof_for_pr(neb: Nebula, pid: str, ph: dict) -> str | None:
     return "\n".join(out).strip()
 
 
+def phase_changes(neb: Nebula, sha: str) -> bytes:
+    """The phase's whole diff, without what a clean rebase alters (blob ids and line
+    numbers). `git patch-id` isn't used because by default it ignores whitespace,
+    which can change what code does."""
+    base = git("merge-base", neb.branch, sha, cwd=neb.repo)
+    proc = subprocess.run(
+        ["git", "diff", "--binary", "--full-index", "--no-renames", "--no-color",
+         "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
+         "--diff-algorithm=myers", "--unified=3", "--inter-hunk-context=0",
+         "--src-prefix=a/", "--dst-prefix=b/", base, sha],
+        cwd=neb.repo, capture_output=True)
+    if proc.returncode != 0:
+        raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
+    # Lines of file content start with ' ', '+' or '-', so these match only headers.
+    return re.sub(rb"(?m)^@@ .*$", b"@@", re.sub(rb"(?m)^index .*\n", b"", proc.stdout))
+
+
+def require_unchanged_rebase(neb: Nebula, pid: str, ph: dict, sha: str) -> None:
+    old = ph.get("approved_sha")
+    if not old:
+        raise QuasarError(f"{pid} has no earlier approval to carry over; it needs a new review")
+    if phase_changes(neb, old) != phase_changes(neb, sha):
+        raise QuasarError(f"the changes at {sha[:10]} differ from those approved at "
+                          f"{old[:10]}, so {pid} needs a new review")
+
+
 @locked
 def cmd_approve(args) -> int:
     neb = Nebula(args.nebula)
@@ -634,6 +700,8 @@ def cmd_approve(args) -> int:
     if ph.get("checked_sha") != sha:
         raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
     verified_proof(neb, args.phase, ph, sha)
+    if args.rebased:
+        require_unchanged_rebase(neb, args.phase, ph, sha)
     ph["approved_sha"] = sha
     neb.save_state(state)
     print(f"ok: {args.phase} approved at {sha[:10]}")
@@ -707,9 +775,9 @@ def stack_entries(neb: Nebula, phases: dict[str, dict], state: dict) -> list[dic
     for i, pid in enumerate(passed, 1):
         ph = state["phases"][pid]
         branch = ph.get("branch") or neb.phase_branch(pid)
-        if not branch_exists(neb.repo, branch):
-            raise QuasarError(f"branch {branch} for passed phase {pid} no longer exists")
-        tip = git("rev-parse", branch, cwd=neb.repo)
+        # `clean --all` deletes phase branches, but their commits stay on the nebula branch.
+        ref = branch if branch_exists(neb.repo, branch) else ph["commit"]
+        tip = git("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=neb.repo)
         if tip != ph.get("commit"):
             raise QuasarError(f"{branch} moved after {pid} passed ({tip[:10]} != "
                               f"{str(ph.get('commit'))[:10]})")
@@ -796,11 +864,12 @@ def cmd_clean(args) -> int:
         if ph.get("worktree") and Path(ph["worktree"]).exists():
             git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         branch = ph.get("branch")
-        if branch and branch_exists(neb.repo, branch) and (args.all or ph["status"] != "running"):
+        if args.all and branch and branch_exists(neb.repo, branch):
             git("branch", "-D", branch, cwd=neb.repo, check=False)
     shutil.rmtree(neb.checkouts_dir, ignore_errors=True)   # left by interrupted checks
     git("worktree", "prune", cwd=neb.repo, check=False)
-    print("ok: worktrees removed")
+    print("ok: worktrees and phase branches removed" if args.all else
+          "ok: worktrees removed; phase branches kept")
     return 0
 
 
@@ -831,6 +900,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--tail", type=int, default=60, help="lines of output to show per failing check")
     sp = add("approve", cmd_approve, "record the reviewer's approval of a commit", phase=True)
     sp.add_argument("sha")
+    sp.add_argument("--rebased", action="store_true",
+                    help="carry the earlier approval over to a rebased commit, but only if "
+                         "its changes are identical")
     sp = add("merge", cmd_merge, "fast-forward the nebula branch to a checked, approved phase", phase=True)
     sp.add_argument("--note", help="handoff note for dependent phases")
     sp = add("set", cmd_set, "set a phase's status (pending, running, spec-defect)", phase=True)
@@ -839,8 +911,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("summary", cmd_summary, "print a markdown pull request body for the nebula, or one phase")
     sp.add_argument("--phase", help="body for this phase's PR in a stack")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
-    sp = add("clean", cmd_clean, "remove the nebula's worktrees and finished phase branches")
-    sp.add_argument("--all", action="store_true", help="also delete branches of running phases")
+    sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
+    sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")
     return p
 
 
@@ -853,5 +925,15 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_FAIL
 
 
+def stop(signum: int, _frame) -> None:
+    """Exit through the normal cleanup: stop running commands, remove the checkout."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)   # don't interrupt the cleanup
+    sys.exit(128 + signum)
+
+
 if __name__ == "__main__":
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) != signal.SIG_IGN:   # respect nohup
+            signal.signal(sig, stop)
     sys.exit(main())

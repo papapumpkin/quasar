@@ -91,7 +91,8 @@ an interrupted nebula.
    - a failing review goes back to the same coder, which keeps its context;
    - once a review passes, the approved commit fast-forwards onto
      `quasar/<nebula>`. Any other commit is refused. If another phase got there
-     first, the coder rebases and checks again, and the new commit needs approval.
+     first, the coder rebases and checks again. The approval carries over only if the
+     phase's changes are identical; otherwise, a new reviewer checks them.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -130,6 +131,10 @@ change git in your other sessions.
 
 The script records a hash of each phase's proof and refuses to approve it, merge
 it or put it in a pull request if the file was edited.
+
+Setup, check and proof commands get no input and have a time limit: 600 seconds
+each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
+gave an approval; the scheduler's instructions cover that.
 
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
 permissions. Scripts and git aliases can get around the hook, and an agent that

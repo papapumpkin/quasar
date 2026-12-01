@@ -11,9 +11,20 @@ that start with no memory of this conversation and see only the nebula files and
 the code. Anything you know but do not write down is lost to them. Your job is to
 turn what you know into a spec they can execute without you.
 
-`quasar` below means `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`, run from
-inside the repository. The file format is in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/FORMAT.md`;
-read it before writing anything.
+`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
+directly from inside the repository, as one quoted path:
+`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
+variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
+variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
+it could be an older program. The file format is in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/FORMAT.md`;
+read it before writing anything. It covers everything you need, so don't read
+`quasar.py`.
+
+- **Never run a command that can wait forever.** No editors, pagers, prompts or
+  watch modes. Add `< /dev/null` to anything that might read input (never a bare
+  `cat`), and use your shell tool's time limit. macOS has no `timeout` command. Your
+  shell may be zsh with the user's aliases, so don't keep a multi-word command in a
+  variable or give a shell function a short name like `g`.
 
 ## Principles
 
@@ -22,8 +33,8 @@ read it before writing anything.
   like, not the steps to get there.
 - **The cold-read test.** For every phase ask: could a capable engineer who missed
   this conversation do it with only `nebula.md`, this phase file and the code?
-- **Criteria decide everything.** A quasar loops until its criteria pass and can
-  never edit them. Each criterion must be checkable: a command in `checks:`, or a
+- **Criteria decide everything.** A quasar loops until its criteria pass, and
+  its coder can never edit them. Each criterion must be checkable: a command in `checks:`, or a
   statement a reviewer can judge true or false from the code. Vague criteria
   ("clean", "well tested") make the loop arbitrary; over-specific ones ("exactly
   five helpers") force bad code.
@@ -49,6 +60,7 @@ read it before writing anything.
    Checks run in a clean checkout, so add `setup:` commands for anything git
    doesn't track, such as installed dependencies, and test them in one.
    Work out how each phase's result can be shown running: that becomes its proof.
+   Don't prototype the phases or rehearse their merges: that's the coders' job.
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
 4. **Write `nebula.md`**, then the phase files in `phases/`.
 5. **Validate:** `quasar validate <name>`. Fix every error.
@@ -67,7 +79,7 @@ read it before writing anything.
 
 ## Fixing a spec defect
 
-A quasar reports a spec defect when a criterion is contradictory, impossible or
+A coder reports a spec defect when a criterion is contradictory, impossible or
 wrong for the code as it really is. You are probably not the session that wrote
 the nebula, so rebuild your memory from the files first:
 

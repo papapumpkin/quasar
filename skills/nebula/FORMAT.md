@@ -16,9 +16,49 @@ A nebula is a folder outside the repository, at
   checkouts/         temporary clean checkouts used by quasar.py check
 ```
 
+This guide is complete: you don't need to read `quasar.py` to write a nebula.
+
+## Frontmatter
+
 Frontmatter is a small YAML subset: `key: value`, `key: [a, b]`, and `key:`
-followed by `  - item` lines. Quote any list item containing `#` or starting
-with a quote.
+followed by `  - item` lines. Every value fits on one line.
+
+- **Commands:** write each one unquoted on its own `- ` line. Everything after
+  `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.
+- **The one exception:** if an item starts and ends with the same kind of quote,
+  that outer pair is removed. So `"my tool" --name "x"` would break. Wrap the whole
+  item in single quotes, and double any single quotes inside it:
+  `- '"my tool" --name "x"'`. Inside an outer pair of double quotes, only `\"` is
+  an escape.
+- **Comments:** a line starting with `#` is a comment. After an unquoted
+  `key: value`, ` #` starts one too, but not after a `- ` item.
+- **Inline lists** (`[a, b]`) are for simple values such as phase ids. Use `- `
+  lines for commands.
+
+## How commands run
+
+- Each command runs separately with `bash -c`, from the top of the checkout, so
+  `cd` and variables don't carry over to the next one. Files do.
+- Output and errors are recorded together. There is no input: anything that
+  reads it gets end-of-file. Color is turned off.
+- Each command may take up to `timeout` seconds (600 by default). After that, it
+  fails and everything in its process group is killed. Background processes are
+  also killed when their command ends, so start and use a server in one command.
+- A command passes only if it exits 0. To check for an expected failure, test its
+  status: `tool bad-input; test $? -eq 2`. Also check its output, because other
+  mistakes can give the same status (`python3 missing.py` also exits 2). In proof,
+  print the status: `tool bad-input; echo "exit status $?"`.
+- A pipeline's status is its last command's, unless you add `set -o pipefail;`.
+
+## How phases merge
+
+Phases merge one at a time, by fast-forward. If another phase merged first, the
+coder rebases and fixes any conflicts, then runs the checks again. If the phase's
+changes are identical to the approved ones, the approval carries over. Otherwise
+it needs a new review. Parallel phases may edit the same file, so you don't need to
+rehearse merges. If they'd edit the same lines, give each its own area or add a
+`depends_on`. Word criteria about what changed in terms of "this phase's diff",
+because after a rebase the file also contains other phases' work.
 
 ## nebula.md
 
@@ -29,6 +69,7 @@ base: main                # optional; defaults to the branch checked out when th
 pr: stacked               # optional; stacked (one PR per phase, the default) or single
 setup:                    # optional; prepares each clean checkout, e.g. installs dependencies
   - go mod download
+timeout: 600              # optional; seconds allowed for each command
 checks:                   # optional; run after every phase, from the checkout root
   - go vet ./...
   - go test ./...
@@ -132,9 +173,9 @@ what it says?", for the reviewer and for whoever reads the pull request.
 ## Sizing and dependencies
 
 - A phase is one coherent, reviewable change: roughly one pull request's worth.
-  Splitting finer makes each quasar re-learn the codebase; coarser makes review
+  Splitting finer makes each coder re-learn the codebase; coarser makes review
   unreliable.
 - Add a `depends_on` edge only when a phase consumes something another produces,
   or would conflict heavily with it. Independent phases run in parallel.
-- A quasar never edits its phase file. If the spec is wrong, it reports a
+- A coder never edits its phase file. If the spec is wrong, the coder reports a
   spec defect and the planner fixes the spec.

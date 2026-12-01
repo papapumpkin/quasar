@@ -5,11 +5,15 @@ import io
 import json
 import os
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -565,6 +569,191 @@ class FlowTests(Fixture):
                 self.assertEqual(code, 1, out)
                 self.assertIn("proof for a", out)
                 self.assertNotIn("invented", out)
+
+    # -- regressions found in the first live run
+
+    def out(self, *args, cwd=None):
+        return subprocess.run(args, cwd=cwd or self.repo, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def set_nebula(self, d, line):
+        (d / "nebula.md").write_text(NEBULA_MD.replace("checks:\n", line + "\nchecks:\n", 1))
+
+    def test_clean_keeps_what_pr_bodies_need(self):
+        self.write_nebula([phase("a")])
+        sha = self.pass_phase("a", "a.txt")
+        self.assertEqual(self.run_cli("clean", "demo")[0], 0)
+        self.assertEqual(self.out("git", "rev-parse", "quasar/demo--a"), sha)
+        code, out = self.run_cli("summary", "demo", "--phase", "a")
+        self.assertEqual(code, 0, out)
+
+    def test_clean_keeps_unfinished_work(self):
+        self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.run_cli("set", "demo", "a", "spec-defect")
+        self.assertEqual(self.run_cli("clean", "demo")[0], 0)
+        self.assertEqual(self.out("git", "rev-parse", "quasar/demo--a"), sha)
+
+    def test_pr_bodies_work_after_phase_branches_are_deleted(self):
+        self.write_nebula([phase("a"), phase("b", ["a"])])
+        self.pass_phase("a", "a.txt")
+        sha = self.pass_phase("b", "b.txt")
+        self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+        self.assertEqual(self.out("git", "branch", "--list", "quasar/demo--*"), "")
+        code, out = self.run_cli("stack", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["entries"][1]["commit"], sha)
+        code, out = self.run_cli("summary", "demo", "--phase", "b")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Base: `quasar/demo--a`", out)
+
+    def rebased_phase(self, content="x = 1\n"):
+        """Approve b, let a merge first, then rebase b. Returns b's worktree."""
+        self.write_nebula([phase("a"), phase("b")])
+        self.start("a")
+        wt = self.start("b")["worktree"]
+        sha = self.commit_in(wt, "b.py", content)
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("approve", "demo", "b", sha)[0], 0)
+        self.pass_phase("a", "a.txt")
+        self.assertEqual(self.run_cli("merge", "demo", "b")[0], quasar.EXIT_BEHIND)
+        sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
+        return wt
+
+    def approve_rebased(self, wt):
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        return self.run_cli("approve", "demo", "b", self.out("git", "rev-parse", "HEAD", cwd=wt),
+                            "--rebased")
+
+    def test_unchanged_rebase_keeps_its_approval(self):
+        code, out = self.approve_rebased(self.rebased_phase())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.run_cli("merge", "demo", "b")[0], 0)
+
+    def test_rebase_with_other_changes_needs_a_review(self):
+        changes = {
+            "new file": ("c.py", "y = 1\n"),
+            "whitespace only": ("b.py", "if x:\n    y = 1\nz = 2\n"),
+            "binary file": ("b.bin", "a\0b"),
+        }
+        for name, (filename, content) in changes.items():
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                wt = self.rebased_phase("if x:\n    y = 1\n    z = 2\n")
+                self.commit_in(wt, filename, content)
+                code, out = self.approve_rebased(wt)
+                self.assertEqual(code, 1, out)
+                self.assertIn("needs a new review", out)
+                self.assertIn("not the approved commit", self.run_cli("merge", "demo", "b")[1])
+
+    def test_rebase_that_changes_binary_content_needs_a_review(self):
+        wt = self.rebased_phase("a\0b")
+        self.commit_in(wt, "b.py", "a\0c")
+        code, out = self.approve_rebased(wt)
+        self.assertEqual(code, 1, out)
+        self.assertIn("needs a new review", out)
+
+    def test_rebased_approval_needs_an_earlier_approval(self):
+        self.write_nebula([phase("b")])
+        wt = self.start("b")["worktree"]
+        self.commit_in(wt, "b.py")
+        code, out = self.approve_rebased(wt)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no earlier approval", out)
+
+    def test_slow_commands_time_out(self):
+        slow = "echo started; sleep 30 & wait"
+        cases = {"check": dict(checks=[slow]), "proof": dict(proof=[slow])}
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                d = self.write_nebula([phase("a", **kwargs)])
+                self.set_nebula(d, "timeout: 1")
+                self.start("a")
+                began = time.monotonic()
+                code, out = self.run_cli("check", "demo", "a")
+                self.assertLess(time.monotonic() - began, 15)
+                self.assertEqual(code, 1, out)
+                self.assertIn("timed out after 1s", out)
+                self.assertIn("    started", out)
+
+    def test_timeout_kills_everything_the_command_started(self):
+        marker = Path(self.tmp.name).resolve() / "survived"
+        d = self.write_nebula([phase("a", checks=[f"(sleep 4; touch '{marker}') & wait"])])
+        self.set_nebula(d, "timeout: 1")
+        self.start("a")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
+        time.sleep(4)
+        self.assertFalse(marker.exists())
+
+    def test_timeout_is_validated(self):
+        d = self.write_nebula([phase("a")])
+        for value in ("0", "-5", "soon", "[1, 2]"):
+            with self.subTest(value):
+                self.set_nebula(d, f"timeout: {value}")
+                code, out = self.run_cli("validate", "demo")
+                self.assertEqual(code, 1, out)
+                self.assertIn("'timeout' must be", out)
+
+    def test_commands_get_no_input(self):
+        self.write_nebula([phase("a", checks=["cat > /dev/null"], proof=["cat"])])
+        self.start("a")
+        proc = subprocess.Popen(shlex.split(self.cli_command("check", "demo", "a")),
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                start_new_session=True)
+        try:
+            self.assertEqual(proc.wait(timeout=15), 0)
+        except subprocess.TimeoutExpired:
+            self.fail("a command waited for input")
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.stdin.close()
+            proc.wait()
+
+    def test_commands_run_without_color(self):
+        no_color = 'test -z "${FORCE_COLOR+x}${CLICOLOR_FORCE+x}" && test "$NO_COLOR" = 1 ' \
+                   '&& test "$PYTHON_COLORS" = 0'
+        d = self.write_nebula([phase("a", proof=["true"])])
+        spec = d / "phases" / "01-a.md"
+        spec.write_text(spec.read_text().replace('  - "true"', f"  - {no_color}")
+                        .replace("checks:", f"checks:\n  - {no_color}", 1))
+        self.start("a")
+        with unittest.mock.patch.dict(os.environ, {"FORCE_COLOR": "1", "CLICOLOR_FORCE": "1",
+                                                   "PYTHON_COLORS": "1"}):
+            code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+
+    def test_output_that_is_not_utf8_is_kept(self):
+        self.write_nebula([phase("a", proof=["printf 'ok \\377\\n'"])])
+        self.start("a")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+
+    def test_stopping_check_stops_its_commands_and_cleans_up(self):
+        base = Path(self.tmp.name).resolve()
+        started, survived = base / "started", base / "survived"
+        d = self.write_nebula([phase("a", checks=[
+            f"touch '{started}'; sleep 4; touch '{survived}'"])])
+        self.start("a")
+        proc = subprocess.Popen(shlex.split(self.cli_command("check", "demo", "a")),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 15
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists())
+        proc.terminate()
+        self.assertNotEqual(proc.wait(timeout=15), 0)
+        self.assertEqual(list((d / "checkouts").iterdir()), [])
+        time.sleep(4)
+        self.assertFalse(survived.exists())
+
+    def test_script_runs_directly_from_a_path_with_spaces(self):
+        # Agents run the script as one quoted path, which works the same in bash and zsh.
+        copy = Path(self.tmp.name) / "my plugin" / "quasar.py"
+        copy.parent.mkdir()
+        shutil.copy(ROOT / "scripts" / "quasar.py", copy)
+        self.assertIn("usage:", self.out("bash", "-c", f'Q="{copy}"; "$Q" --help'))
 
 
 class GuardTests(unittest.TestCase):
