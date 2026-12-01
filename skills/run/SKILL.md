@@ -66,6 +66,9 @@ captured the phase's proof.
    reviewed (its checks must have passed), then
    `quasar merge <name> <phase> --note "<the coder's Handoff text>"`.
    - Exit 0: the phase passed. Go back to step 2, since new phases may be ready.
+     For a phase with `lands: false` the same command records the pass without
+     moving the nebula branch. Its work stays on its local branch, and it never
+     reports `behind`.
    - Exit 3 (`behind`): another phase merged first. Resume the coder: "Rebase
      onto `<nebula_branch>`, re-run check, report READY." If its next report says
      it resolved real conflicts, review again with a new reviewer. Otherwise run
@@ -116,7 +119,10 @@ names and PR bodies instead.
 
 Run `quasar stack <name>`. It prints JSON with `mode`, `base` and `entries`: the
 phases in the order they landed, each with its `branch`, the `base` its PR
-targets, and its `title`.
+targets, and its `title`. Phases in `not_landed` passed with `lands: false`.
+They have no entry and no pull request, and their branches are never pushed;
+`quasar summary` puts their proof in the right PR body. If `entries` is empty,
+nothing landed: open no pull request, and report each phase's proof to the user.
 
 Before pushing anything, write every PR body with the `quasar summary` commands
 below and read the proof in each one. If a command fails, or the proof shows
@@ -138,7 +144,8 @@ secrets or personal data, stop and tell the user.
 Then run `quasar clean <name>`. It removes worktrees but keeps the phase branches.
 Don't use `--all` unless the user asks: it also deletes every local phase branch,
 including unfinished work. Finally, tell the user the PR links in stack order, the
-phases, and any spec fixes made along the way. For a stack, add that the PRs
+phases, and any spec fixes made along the way. Name any phases that didn't land
+and the local branch each one's work is on (`quasar/<name>--<phase>`). For a stack, add that the PRs
 merge from the bottom up; when a merged PR's branch is deleted, GitHub moves the
 next PR onto the base branch. Merge commits or rebase-merging keep the stack
 intact; squash-merging means each next PR needs a rebase.

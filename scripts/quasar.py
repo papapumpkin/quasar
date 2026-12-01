@@ -24,6 +24,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 STATUSES = ("pending", "running", "spec-defect", "passed")
@@ -233,6 +234,9 @@ class Nebula:
             if not as_list(fm.get("proof")):
                 errors.append(f"{rel}: 'proof' needs at least one command whose output shows "
                               "the phase working")
+            lands = str(fm.get("lands", "true")).lower()
+            if lands not in ("true", "false"):
+                errors.append(f"{rel}: 'lands' must be true or false")
             for recommended in ("context", "contracts", "out of scope"):
                 if recommended not in secs:
                     warnings.append(f"{rel}: no '## {recommended.capitalize()}' section")
@@ -244,6 +248,7 @@ class Nebula:
                 "depends_on": as_list(fm.get("depends_on")),
                 "checks": as_list(fm.get("checks")),
                 "proof": as_list(fm.get("proof")),
+                "lands": lands != "false",
                 "hash": hashlib.sha256(path.read_bytes()).hexdigest(),
             }
         for p in phases.values():
@@ -417,6 +422,8 @@ def cmd_status(args) -> int:
         status = ph["status"] + (" (ready)" if pid in ready else "")
         deps = ", ".join(phases.get(pid, {}).get("depends_on", [])) or "-"
         line = f"  {pid:<32} {status:<18} deps: {deps}"
+        if not phases.get(pid, {}).get("lands", True):
+            line += "  does not land"
         if ph.get("commit"):
             line += f"  commit {ph['commit'][:10]}"
         print(line)
@@ -472,7 +479,7 @@ def cmd_start(args) -> int:
     neb.save_state(state)
     print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
                       "nebula_branch": neb.branch, "spec": phases[pid]["path"],
-                      "nebula_md": str(neb.dir / "nebula.md"),
+                      "nebula_md": str(neb.dir / "nebula.md"), "lands": phases[pid]["lands"],
                       "proof": str(neb.proofs_dir / f"{pid}.md")}, indent=2))
     return 0
 
@@ -711,11 +718,12 @@ def cmd_approve(args) -> int:
 @locked
 def cmd_merge(args) -> int:
     neb = Nebula(args.nebula)
-    _, _, state, ph = _running_phase(neb, args.phase)
+    _, phases, state, ph = _running_phase(neb, args.phase)
+    lands = phases[args.phase]["lands"]
     head = git("rev-parse", ph["branch"], cwd=neb.repo)
     if not ph.get("approved_sha"):
         raise QuasarError(f"phase {args.phase} has no reviewer approval")
-    if not is_ancestor(neb.repo, neb.branch, head):
+    if lands and not is_ancestor(neb.repo, neb.branch, head):
         print(f"behind: {ph['branch']} does not contain the latest {neb.branch}. "
               f"Rebase it onto {neb.branch}, run `check` again, then merge.")
         return EXIT_BEHIND
@@ -725,6 +733,17 @@ def cmd_merge(args) -> int:
         raise QuasarError(f"{head[:10]} is not the approved commit "
                           f"({ph['approved_sha'][:10]}); approve it before merging")
     verified_proof(neb, args.phase, ph, head)
+    if not lands:
+        # Throwaway work: the phase passes on its proof, and its commits stay on
+        # its own local branch, off the nebula branch and out of every pull request.
+        ph.update({"status": "passed", "commit": head, "landed": False})
+        if args.note:
+            ph["note"] = args.note
+        neb.save_state(state)
+        git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
+        print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
+              f"{neb.branch} is unchanged")
+        return 0
     # Fast-forward the nebula branch by moving the ref directly. That is only safe
     # while no working tree has the branch checked out.
     checked_out = [l.split(" ", 1)[1] for l in
@@ -767,9 +786,10 @@ def cmd_set(args) -> int:
 
 def stack_entries(neb: Nebula, phases: dict[str, dict], state: dict) -> list[dict]:
     """Passed phases in the order they landed on the nebula branch, each based on
-    the one before. Raises if the branches no longer line up."""
+    the one before. Phases that passed without landing are left out. Raises if
+    the branches no longer line up."""
     passed = sorted((pid for pid, ph in state["phases"].items()
-                     if ph.get("status") == "passed" and pid in phases),
+                     if ph.get("status") == "passed" and pid in phases and ph.get("landed", True)),
                     key=lambda pid: state["phases"][pid].get("merge_index", 0))
     entries, base, prev_commit = [], state.get("base"), state.get("base_sha")
     for i, pid in enumerate(passed, 1):
@@ -789,13 +809,31 @@ def stack_entries(neb: Nebula, phases: dict[str, dict], state: dict) -> list[dic
     return entries
 
 
+def unlanded_phases(phases: dict[str, dict], state: dict, entries: list[dict]) -> dict[str, list[str]]:
+    """Phases that passed without landing, grouped by the stack entry whose pull
+    request shows their proof: the last-landed phase they depend on, or else the
+    top of the stack."""
+    index = {e["phase"]: e["index"] for e in entries}
+    hosts: dict[str, list[str]] = {}
+    for pid in sorted(phases, key=lambda p: phases[p]["file"]):
+        ph = state["phases"].get(pid, {})
+        if ph.get("status") == "passed" and not ph.get("landed", True) and entries:
+            deps = [d for d in phases[pid]["depends_on"] if d in index]
+            host = max(deps, key=index.get) if deps else entries[-1]["phase"]
+            hosts.setdefault(host, []).append(pid)
+    return hosts
+
+
 def cmd_stack(args) -> int:
     neb = Nebula(args.nebula)
     meta, phases, state = neb.require_valid()
     entries = stack_entries(neb, phases, state)
     unfinished = [pid for pid, ph in state["phases"].items() if ph["status"] != "passed"]
+    not_landed = [pid for pid, ph in state["phases"].items()
+                  if ph["status"] == "passed" and not ph.get("landed", True)]
     print(json.dumps({"mode": meta.get("pr", "stacked"), "base": state.get("base"),
                       "nebula_branch": neb.branch, "unfinished": unfinished,
+                      "not_landed": not_landed,
                       "entries": entries}, indent=2))
     return 0
 
@@ -804,9 +842,14 @@ def _phase_pr_body(neb: Nebula, meta: dict, phases: dict[str, dict], state: dict
                    pid: str) -> None:
     entries = stack_entries(neb, phases, state)
     me = next((e for e in entries if e["phase"] == pid), None)
+    if me is None and state["phases"].get(pid, {}).get("status") == "passed":
+        raise QuasarError(f"phase {pid} passed without landing, so it has no pull request")
     if me is None:
         raise QuasarError(f"phase {pid} has not passed")
-    proof = proof_for_pr(neb, pid, state["phases"][pid])   # verify before printing anything
+    # Verify every proof before printing anything.
+    proof = proof_for_pr(neb, pid, state["phases"][pid])
+    also = [(other, proof_for_pr(neb, other, state["phases"][other]))
+            for other in unlanded_phases(phases, state, entries).get(pid, [])]
     secs = sections(parse_frontmatter(Path(phases[pid]["path"]).read_text())[1])
     title = meta.get("title", neb.name)
     print(f"Part {me['index']} of {len(entries)} of **{title}**, a stacked series. "
@@ -817,6 +860,12 @@ def _phase_pr_body(neb: Nebula, meta: dict, phases: dict[str, dict], state: dict
     print(f"### Proof\n\n{proof}\n" if proof else "### Proof\n\n(none recorded)\n")
     if me.get("note"):
         print(f"### Handoff\n\n{me['note']}\n")
+    if also:
+        print("### Also run, not merged\n\nThese phases passed review on their proof. "
+              "Their code was throwaway and is in no pull request.\n")
+        for other, other_proof in also:
+            print(f"<details><summary>{phases[other]['title']} (<code>{other}</code>)</summary>\n\n"
+                  f"{other_proof}\n\n</details>\n")
     print("### Stack\n")
     for e in entries:
         label = f"`{e['branch']}`: {e['title']}"
@@ -845,6 +894,8 @@ def cmd_summary(args) -> int:
         ph = state["phases"].get(pid, {})
         mark = "x" if ph.get("status") == "passed" else " "
         line = f"- [{mark}] **{phases[pid]['title']}** (`{pid}`)"
+        if not phases[pid]["lands"]:
+            line += " (run for its proof; its code is not in this pull request)"
         if ph.get("note"):
             line += f": {ph['note']}"
         print(line)
@@ -853,6 +904,210 @@ def cmd_summary(args) -> int:
             print(f"\n  <details><summary>Proof</summary>\n\n{proof}\n\n  </details>\n")
     if state.get("base_sha"):
         print(f"\nBase: `{state['base']}` at `{state['base_sha'][:10]}`")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Review document
+# --------------------------------------------------------------------------
+
+STATUS_LABELS = {"pending": "Pending", "running": "Running", "spec-defect": "Spec defect",
+                 "passed": "Passed"}
+
+
+def _demote_headings(body: str) -> str:
+    """Push every heading one level down, leaving fenced code alone."""
+    out, fence = [], None
+    for line in body.splitlines():
+        m = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if m and fence is None:
+            fence = m.group(1)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+            fence = None
+        elif fence is None and re.match(r"^#{1,5}\s", line):
+            line = "#" + line
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def _command_block(label: str, commands: list[str]) -> str:
+    if not commands:
+        return ""
+    fence = "```"
+    while any(fence in c for c in commands):
+        fence += "`"
+    return f"**{label}**\n\n{fence}bash\n" + "\n".join(commands) + f"\n{fence}\n"
+
+
+def _cell(text: str) -> str:
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict | None]:
+    """The whole nebula as one markdown document for a person to read and review.
+    Returns (title, markdown, dependency graph or None). With `mermaid` the graph
+    is also drawn in the markdown."""
+    nebula_md = neb.dir / "nebula.md"
+    if not nebula_md.exists():
+        raise QuasarError(f"missing {nebula_md}")
+    meta, phases, errors, warnings = neb.load_spec()
+    state = neb.synced_state(phases)
+    try:
+        body = parse_frontmatter(nebula_md.read_text())[1]
+    except QuasarError:
+        body = nebula_md.read_text()
+    order = sorted(phases, key=lambda p: phases[p]["file"])
+    status = {pid: state["phases"].get(pid, {}).get("status", "pending") for pid in order}
+    counts = [f"{sum(1 for s in status.values() if s == key)} {STATUS_LABELS[key].lower()}"
+              for key in STATUSES if key in status.values()]
+    facts = [f"`{neb.name}`", f"{len(order)} phase{'' if len(order) == 1 else 's'}"
+             + (f" ({', '.join(counts)})" if counts else "")]
+    base = state.get("base") or meta.get("base")
+    if base:
+        facts.append(f"base `{base}`")
+    facts.append(f"pull requests: {meta.get('pr', 'stacked')}")
+
+    title = meta.get("title", neb.name)
+    graph = None
+    out = [f"# {title}", "", " · ".join(facts), ""]
+    if errors or warnings:
+        out += ["> **The spec has errors.** Run `validate` after fixing them." if errors else
+                "> **`validate` has warnings.**", ">"]
+        out += [f"> - {'error' if m in errors else 'warning'}: {m}" for m in errors + warnings]
+        out.append("")
+
+    if order:
+        out += ["## Phases", "", "| # | Phase | Depends on | Status |", "| --- | --- | --- | --- |"]
+        for i, pid in enumerate(order, 1):
+            deps = ", ".join(f"`{d}`" for d in phases[pid]["depends_on"]) or "none"
+            label = STATUS_LABELS[status[pid]] + ("" if phases[pid]["lands"] else ", does not land")
+            out.append(f"| {i} | {_cell(phases[pid]['title'])} (`{pid}`) | {deps} | {label} |")
+        out.append("")
+        if not errors and any(phases[pid]["depends_on"] for pid in order):
+            graph = {"order": order, "status": status,
+                     "deps": {pid: phases[pid]["depends_on"] for pid in order}}
+        if graph and mermaid:
+            node = {pid: f"p{i}" for i, pid in enumerate(order, 1)}
+            out += ["```mermaid", "graph LR"]
+            for pid in order:
+                mark = " ✓" if status[pid] == "passed" else ""
+                out.append(f'  {node[pid]}["{pid}{mark}"]')
+            for pid in order:
+                out += [f"  {node[dep]} --> {node[pid]}"
+                        for dep in phases[pid]["depends_on"] if dep in node]
+            out += ["```", ""]
+
+    out += [body.strip(), ""]
+    run = "".join(block + "\n" for block in (
+        _command_block("Setup, run in each clean checkout", as_list(meta.get("setup"))),
+        _command_block("Checks, run after every phase", as_list(meta.get("checks")))) if block)
+    if run:
+        out += ["## Commands", "", run.strip(), ""]
+    if meta.get("timeout"):
+        out += [f"Each command may take up to {meta['timeout']} seconds.", ""]
+
+    for i, pid in enumerate(order, 1):
+        ph, st = phases[pid], state["phases"].get(pid, {})
+        deps = ", ".join(f"`{d}`" for d in ph["depends_on"]) or "none"
+        line = f"`{pid}` · {STATUS_LABELS[status[pid]]} · depends on {deps}"
+        if not ph["lands"]:
+            line += " · does not land (throwaway work, kept out of the pull requests)"
+        if st.get("commit"):
+            line += f" · commit `{st['commit'][:10]}`"
+        out += ["---", "", f"## Phase {i}: {ph['title']}", "", line, ""]
+        try:
+            phase_body = parse_frontmatter(Path(ph["path"]).read_text())[1]
+        except QuasarError:
+            phase_body = ""
+        out += [_demote_headings(phase_body), ""]
+        for block in (_command_block("Checks", ph["checks"]), _command_block("Proof", ph["proof"])):
+            if block:
+                out += [block]
+        if st.get("note"):
+            out += [f"**{'Handoff' if status[pid] == 'passed' else 'Note'}:** {st['note']}", ""]
+    return title, "\n".join(out).rstrip() + "\n", graph
+
+
+def cmd_render(args) -> int:
+    text = nebula_document(Nebula(args.nebula))[1]
+    if args.out:
+        out = Path(args.out).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text)
+        print(out.resolve())
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+DETACH = ("import subprocess, sys; subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL, "
+          "stdout=open(sys.argv[1], 'w'), stderr=subprocess.STDOUT, start_new_session=True)")
+
+
+def _viewer(neb: Nebula):
+    """The view module, after making sure the nebula exists."""
+    if not (neb.dir / "nebula.md").exists():
+        raise QuasarError(f"missing {neb.dir / 'nebula.md'}")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import view
+    return view
+
+
+def cmd_view(args) -> int:
+    neb = Nebula(args.nebula)
+    view = _viewer(neb)
+    live = view.running(neb)
+    if args.stop:
+        if live:
+            os.kill(live["pid"], signal.SIGTERM)
+        print("ok: viewer stopped" if live else "ok: viewer was not running")
+        return 0
+    if args.foreground:
+        view.serve(neb, lambda: nebula_document(neb, mermaid=False), port=args.port)
+        return 0
+    if not live:
+        # A short-lived helper starts the server, so it outlives this command
+        # without being its child.
+        log = neb.dir / "view.log"
+        subprocess.run(
+            [sys.executable, "-W", "ignore", "-c", DETACH, str(log), sys.executable,
+             str(Path(__file__).resolve()), "view", neb.name, "--foreground", "--port", str(args.port)],
+            cwd=neb.repo, stdin=subprocess.DEVNULL, check=True)
+        for _ in range(100):
+            live = view.running(neb)
+            if live:
+                break
+            time.sleep(0.1)
+        if not live:
+            raise QuasarError("the viewer did not start:\n" + log.read_text().strip())
+    print(live["url"])
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(live["url"])
+    return 0
+
+
+def cmd_comments(args) -> int:
+    neb = Nebula(args.nebula)
+    view = _viewer(neb)
+    try:
+        if args.add:
+            print(view.add_comment(neb, args.add, author="agent")["id"])
+        if args.reply:
+            view.add_reply(neb, args.reply[0], args.reply[1], author="agent")
+        if args.resolve:
+            view.set_resolved(neb, args.resolve, True)
+        if args.add or args.reply or args.resolve:
+            return 0
+        comments = [c for c in view.load_comments(neb) if args.all or not c["resolved"]]
+    except view.ViewError as e:
+        raise QuasarError(str(e))
+    if args.json:
+        print(json.dumps(comments, indent=2))
+    elif comments:
+        print(view.format_comments(comments).rstrip())
+    else:
+        print("no comments" if args.all else "no open comments")
     return 0
 
 
@@ -910,6 +1165,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--note")
     sp = add("summary", cmd_summary, "print a markdown pull request body for the nebula, or one phase")
     sp.add_argument("--phase", help="body for this phase's PR in a stack")
+    sp = add("render", cmd_render, "print the whole nebula as one markdown document for review")
+    sp.add_argument("--out", help="write the document to this file and print its path")
+    sp = add("view", cmd_view, "open the nebula in the browser as a page you can comment on")
+    sp.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
+    sp.add_argument("--stop", action="store_true", help="stop the viewer")
+    sp.add_argument("--foreground", action="store_true", help="serve from this process until stopped")
+    sp.add_argument("--port", type=int, default=0, help="port to serve on (default: any free port)")
+    sp = add("comments", cmd_comments, "print the open review comments, or answer them")
+    sp.add_argument("--all", action="store_true", help="include resolved comments")
+    sp.add_argument("--json", action="store_true")
+    sp.add_argument("--reply", nargs=2, metavar=("ID", "TEXT"), help="add a reply to a comment")
+    sp.add_argument("--resolve", metavar="ID", help="mark a comment resolved")
+    sp.add_argument("--add", metavar="TEXT", help="add a comment on the whole nebula")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")

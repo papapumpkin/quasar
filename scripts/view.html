@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{name}}</title>
+<style>
+/* Layout: the document in a reading column, comments in a rail beside it. */
+:root {
+  --bg: #fbfbfd; --surface: #ffffff; --fg: #1d1c26; --muted: #686679; --line: #e2e1ea;
+  --accent: #4b3fb5; --accent-fg: #ffffff; --code-bg: #f2f1f7;
+  --mark: #ffe9a8; --mark-active: #ffc94d; --ok: #1f7a4d; --warn: #a15c00;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15141c; --surface: #1e1d28; --fg: #e9e8f1; --muted: #9d9bb0; --line: #32303f;
+    --accent: #a99cff; --accent-fg: #15141c; --code-bg: #25243a;
+    --mark: #5c4a0c; --mark-active: #8a6d0a; --ok: #6fd3a0; --warn: #f0b860;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
+.page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; gap: 2.5rem;
+        justify-content: center; padding: 2.5rem 1.25rem 6rem; }
+
+/* Document */
+#doc { min-width: 0; overflow-wrap: break-word; }
+#doc h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .6rem; text-wrap: balance; letter-spacing: -.01em; }
+#doc h1 + p { color: var(--muted); font-size: .9rem; margin-top: 0; }
+#doc h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.2rem 0 .6rem; text-wrap: balance; }
+#doc h3 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
+          margin: 1.8rem 0 .4rem; }
+#doc h4, #doc h5, #doc h6 { font-size: 1rem; margin: 1.4rem 0 .3rem; }
+#doc p, #doc ul, #doc ol, #doc pre, #doc blockquote, #doc .table, #doc .graph { margin: .7rem 0; }
+#doc ul, #doc ol { padding-left: 1.4rem; }
+#doc li { margin: .25rem 0; }
+#doc li > ul, #doc li > ol { margin: .25rem 0; }
+#doc hr { border: 0; border-top: 1px solid var(--line); margin: 2.6rem 0 0; }
+#doc a { color: var(--accent); }
+#doc code { font: .86em var(--mono); background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+#doc pre { background: var(--code-bg); padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; line-height: 1.5; }
+#doc pre code { background: none; padding: 0; font-size: .84rem; }
+#doc blockquote { border-left: 3px solid var(--line); margin-left: 0; padding: .1rem 0 .1rem 1rem; color: var(--muted); }
+#doc .table, #doc .graph { overflow-x: auto; }
+#doc table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+#doc th { text-align: left; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#doc th, #doc td { padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+#doc input[type=checkbox] { margin-right: .3rem; }
+.graph svg { display: block; max-width: none; }
+.graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+.graph marker path { fill: var(--muted); }
+.graph rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.graph text { font: 12px var(--mono); fill: var(--fg); }
+.graph .passed rect { stroke: var(--ok); }
+.graph .running rect { stroke: var(--accent); }
+.graph .spec-defect rect { stroke: var(--warn); }
+mark { background: var(--mark); color: inherit; border-radius: 2px; cursor: pointer; }
+mark.active { background: var(--mark-active); }
+
+/* Comments */
+aside { min-width: 0; font-size: .9rem; }
+.rail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding-bottom: 1rem; }
+.rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
+.rail-head h2 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0; }
+#cards { display: flex; flex-direction: column; gap: .7rem; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .75rem .85rem;
+        display: flex; flex-direction: column; gap: .5rem; }
+.card.active { border-color: var(--accent); }
+.card.resolved { opacity: .65; }
+.where { font-size: .75rem; color: var(--muted); }
+.quote { border-left: 3px solid var(--mark-active); padding-left: .6rem; color: var(--muted); font-size: .85rem;
+         display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+         cursor: pointer; white-space: pre-wrap; }
+.lost { font-size: .75rem; color: var(--warn); }
+.entry-head { font-size: .75rem; color: var(--muted); }
+.entry-head b { color: var(--fg); font-weight: 600; }
+.entry-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea { width: 100%; min-height: 2.4rem; resize: vertical; font: inherit; color: inherit; background: var(--bg);
+           border: 1px solid var(--line); border-radius: 6px; padding: .4rem .5rem; }
+textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+button { font: inherit; font-size: .82rem; color: var(--fg); background: transparent; border: 1px solid var(--line);
+         border-radius: 6px; padding: .25rem .6rem; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+button.quiet { border-color: transparent; color: var(--muted); padding-inline: .3rem; }
+.empty { color: var(--muted); }
+#add { position: absolute; z-index: 5; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
+#offline { position: fixed; inset: auto 1rem 1rem; max-width: 30rem; margin-inline: auto; background: var(--surface);
+           border: 1px solid var(--warn); border-radius: 8px; padding: .6rem .9rem; font-size: .9rem; }
+#offline code { font: .86em var(--mono); }
+@media (max-width: 62rem) {
+  .page { grid-template-columns: minmax(0, 46rem); gap: 1.5rem; }
+  .rail { position: static; max-height: none; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <main id="doc"></main>
+  <aside>
+    <div class="rail">
+      <div class="rail-head">
+        <h2 id="count">Comments</h2>
+        <span class="actions">
+          <button id="toggle" class="quiet" hidden></button>
+          <button id="general">Add comment</button>
+        </span>
+      </div>
+      <div id="cards"></div>
+    </div>
+  </aside>
+</div>
+<button id="add" class="primary" hidden>Comment</button>
+<div id="offline" hidden>The viewer has stopped. Start it again with <code>quasar.py view {{name}}</code>, then reload.</div>
+<script>
+"use strict";
+const $ = (sel, root = document) => root.querySelector(sel);
+const doc = $("#doc"), cards = $("#cards"), addButton = $("#add");
+let docHtml = "", docHash = "", comments = [], commentsKey = "";
+let showResolved = false, pending = null, active = null, selected = null;
+const drafts = {};
+
+async function api(path, body) {
+  const options = body === undefined ? {} :
+    {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  for (const child of children) if (child != null) node.append(child);
+  return node;
+}
+
+const squash = text => text.replace(/\s+/g, " ").trim();
+
+// The document's text with whitespace collapsed, and where each character lives.
+function textMap() {
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  const map = [];
+  let text = "", space = true, node;
+  while ((node = walker.nextNode())) {
+    const value = node.nodeValue;
+    for (let i = 0; i < value.length; i++) {
+      if (/\s/.test(value[i])) {
+        if (!space) { text += " "; map.push([node, i]); space = true; }
+      } else { text += value[i]; map.push([node, i]); space = false; }
+    }
+  }
+  return {text, map};
+}
+
+// "Phase 2: Title › Done when" for the block that holds this node.
+function sectionOf(node) {
+  let block = node.nodeType === 1 ? node : node.parentElement;
+  while (block && block.parentElement !== doc) block = block.parentElement;
+  const path = [];
+  let limit = 7;
+  for (; block && limit > 2; block = block.previousElementSibling) {
+    const m = /^H([2-6])$/.exec(block.tagName);
+    if (m && +m[1] < limit) { path.unshift(squash(block.textContent)); limit = +m[1]; }
+  }
+  return path.join(" › ");
+}
+
+function findQuote(comment) {
+  const {text, map} = textMap();
+  const firstLine = comment.quote.split("\n").map(squash).find(Boolean) || "";
+  for (const needle of [squash(comment.quote), firstLine]) {
+    if (!needle) continue;
+    let fallback = -1;
+    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+      if (sectionOf(map[at][0]) === comment.section) return {map, start: at, end: at + needle.length};
+      if (fallback === -1) fallback = at;
+    }
+    if (fallback !== -1) return {map, start: fallback, end: fallback + needle.length};
+  }
+  return null;
+}
+
+function highlight(comment) {
+  const hit = findQuote(comment);
+  if (!hit) return null;
+  const [first, firstOffset] = hit.map[hit.start], [last, lastOffset] = hit.map[hit.end - 1];
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  walker.currentNode = first;
+  const nodes = [];
+  for (let node = first; node; node = walker.nextNode()) { nodes.push(node); if (node === last) break; }
+  for (const node of nodes) {
+    const from = node === first ? firstOffset : 0;
+    const to = node === last ? lastOffset + 1 : node.nodeValue.length;
+    if (!node.nodeValue.slice(from, to).trim()) continue;
+    let piece = node;
+    if (from) piece = piece.splitText(from);
+    if (to - from < piece.nodeValue.length) piece.splitText(to - from);
+    const mark = el("mark");
+    mark.dataset.c = comment.id;
+    piece.parentNode.insertBefore(mark, piece);
+    mark.append(piece);
+  }
+  return hit.start;
+}
+
+function when(iso) {
+  const date = new Date(iso);
+  return isNaN(date) ? iso :
+    date.toLocaleString(undefined, {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+}
+
+function draftBox(key, placeholder, submit) {
+  const box = el("textarea", {placeholder, value: drafts[key] || "", rows: 1});
+  box.dataset.key = key;
+  box.addEventListener("input", () => { drafts[key] = box.value; });
+  box.addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
+  });
+  return box;
+}
+
+async function act(work) {
+  try { await work(); await refresh(true); }
+  catch (error) { window.alert(error.message); }
+}
+
+function composer() {
+  const save = () => {
+    const body = (drafts.new || "").trim();
+    if (!body) return;
+    const draft = pending;
+    act(async () => {
+      await api("/api/comments", {body, quote: draft.quote, section: draft.section});
+      pending = null; delete drafts.new;
+    });
+  };
+  return el("div", {className: "card active"},
+    pending.section ? el("div", {className: "where", textContent: pending.section}) : null,
+    pending.quote ? el("div", {className: "quote", textContent: pending.quote}) : null,
+    draftBox("new", pending.quote ? "Comment on this text" : "Comment on the whole nebula", save),
+    el("div", {className: "actions"},
+      el("button", {className: "primary", textContent: "Comment", onclick: save}),
+      el("button", {textContent: "Cancel", onclick: () => { pending = null; delete drafts.new; drawCards(); }})));
+}
+
+function card(comment, position) {
+  const reply = () => {
+    const body = (drafts[comment.id] || "").trim();
+    if (!body) return;
+    act(async () => { await api(`/api/comments/${comment.id}/reply`, {body}); delete drafts[comment.id]; });
+  };
+  const node = el("div", {className: "card" + (comment.resolved ? " resolved" : "") +
+                                     (comment.id === active ? " active" : "")});
+  node.dataset.c = comment.id;
+  node.append(el("div", {className: "where",
+    textContent: (comment.section || "Whole nebula") + (comment.resolved ? " · resolved" : "")}));
+  if (comment.quote) {
+    node.append(el("div", {className: "quote", textContent: comment.quote, title: "Show in the document",
+      onclick: () => activate(comment.id, true)}));
+    if (position == null && !comment.resolved)
+      node.append(el("div", {className: "lost", textContent: "This text is no longer in the document."}));
+  }
+  for (const entry of comment.thread) {
+    node.append(el("div", null,
+      el("div", {className: "entry-head"},
+        el("b", {textContent: entry.author === "you" ? "You" : entry.author === "agent" ? "Agent" : entry.author}),
+        " · " + when(entry.at)),
+      el("div", {className: "entry-body", textContent: entry.body})));
+  }
+  node.append(draftBox(comment.id, "Reply", reply));
+  node.append(el("div", {className: "actions"},
+    el("button", {textContent: "Reply", onclick: reply}),
+    el("button", {textContent: comment.resolved ? "Reopen" : "Resolve", onclick: () => act(() =>
+      api(`/api/comments/${comment.id}/resolve`, {resolved: !comment.resolved}))}),
+    el("button", {className: "quiet", textContent: "Delete", onclick: () => {
+      if (window.confirm("Delete this comment and its replies?"))
+        act(() => api(`/api/comments/${comment.id}/delete`, {}));
+    }})));
+  return node;
+}
+
+let positions = {};
+
+function drawCards() {
+  const focused = document.activeElement && document.activeElement.dataset
+    ? document.activeElement.dataset.key : null;
+  const open = comments.filter(c => !c.resolved), resolved = comments.length - open.length;
+  $("#count").textContent = open.length ? `Comments (${open.length})` : "Comments";
+  const toggle = $("#toggle");
+  toggle.hidden = !resolved;
+  toggle.textContent = showResolved ? "Hide resolved" : `Show resolved (${resolved})`;
+  const order = c => !c.quote ? -1 : positions[c.id] == null ? Infinity : positions[c.id];
+  const shown = comments.filter(c => showResolved || !c.resolved).sort((a, b) => order(a) - order(b));
+  cards.textContent = "";
+  if (pending) cards.append(composer());
+  for (const comment of shown) cards.append(card(comment, positions[comment.id]));
+  if (!pending && !shown.length)
+    cards.append(el("p", {className: "empty", textContent:
+      "Select text in the document to comment on it. Comments are saved in the nebula's folder, " +
+      "where your agent reads them."}));
+  if (focused) {
+    const box = [...cards.querySelectorAll("textarea")].find(t => t.dataset.key === focused);
+    if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+  }
+}
+
+function draw() {
+  const y = window.scrollY;
+  doc.innerHTML = docHtml;
+  positions = {};
+  for (const comment of comments)
+    if (comment.quote && (showResolved || !comment.resolved)) positions[comment.id] = highlight(comment);
+  drawCards();
+  markActive();
+  window.scrollTo(0, y);
+}
+
+function markActive() {
+  for (const node of document.querySelectorAll("mark[data-c], .card[data-c]"))
+    node.classList.toggle("active", node.dataset.c === active);
+}
+
+function activate(id, toDocument) {
+  active = id;
+  markActive();
+  const target = toDocument ? $(`mark[data-c="${id}"]`) : $(`.card[data-c="${id}"]`);
+  if (target) target.scrollIntoView({block: "center", behavior: "smooth"});
+}
+
+async function refresh(force) {
+  let state;
+  try { state = await api("/api/state"); }
+  catch (error) { $("#offline").hidden = false; return; }
+  $("#offline").hidden = true;
+  let changed = force === true;
+  if (state.hash !== docHash) {
+    const fresh = await api("/api/doc");
+    docHtml = fresh.html; docHash = fresh.hash; document.title = fresh.title; changed = true;
+  }
+  const key = JSON.stringify(state.comments);
+  if (key !== commentsKey) { comments = state.comments; commentsKey = key; changed = true; }
+  // Redrawing replaces the document, which would drop a selection in progress.
+  if (changed && (force === true || window.getSelection().isCollapsed)) draw();
+  else if (changed) { docHash = ""; commentsKey = ""; }
+}
+
+function onSelection() {
+  const selection = window.getSelection();
+  const text = selection.rangeCount && !selection.isCollapsed ? selection.toString().trim() : "";
+  const range = text ? selection.getRangeAt(0) : null;
+  if (!range || !doc.contains(range.commonAncestorContainer)) { addButton.hidden = true; selected = null; return; }
+  const rects = range.getClientRects(), last = rects[rects.length - 1] || range.getBoundingClientRect();
+  selected = {quote: text.slice(0, 4000), section: sectionOf(range.startContainer)};
+  addButton.hidden = false;
+  addButton.style.top = `${last.bottom + window.scrollY + 6}px`;
+  addButton.style.left = `${Math.max(8, Math.min(last.right + window.scrollX - 40, window.innerWidth - 110))}px`;
+}
+
+document.addEventListener("mouseup", () => setTimeout(onSelection, 0));
+document.addEventListener("keyup", event => { if (event.shiftKey || event.key === "Shift") onSelection(); });
+addButton.addEventListener("mousedown", event => event.preventDefault());
+addButton.addEventListener("click", () => {
+  if (!selected) return;
+  pending = selected;
+  window.getSelection().removeAllRanges();
+  addButton.hidden = true;
+  drawCards();
+  const box = $("textarea", cards);
+  if (box) box.focus();
+});
+$("#general").addEventListener("click", () => {
+  pending = {quote: "", section: ""};
+  drawCards();
+  $("textarea", cards).focus();
+});
+$("#toggle").addEventListener("click", () => { showResolved = !showResolved; draw(); });
+doc.addEventListener("click", event => {
+  const mark = event.target.closest("mark[data-c]");
+  if (mark && window.getSelection().isCollapsed) activate(mark.dataset.c, false);
+});
+
+refresh(true);
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>

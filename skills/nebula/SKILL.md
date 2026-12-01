@@ -43,6 +43,13 @@ read it before writing anything. It covers everything you need, so don't read
   tests run verbosely, before/after output. The script captures that output on
   the reviewed commit and puts it in the phase's pull request. "Tests pass" is a
   check, not proof. See the Proof section of FORMAT.md.
+- **Only permanent code lands.** A pull request should hold what the codebase
+  keeps: the feature, its tests, its docs. Decide for each piece of work whether
+  it is permanent or throwaway. Put throwaway work whose result matters (a one-off
+  migration script, a smoke test against a live system, a dry run) in its own
+  phase with `lands: false`: it gets the same loop and its proof reaches the pull
+  request, but its code stays on a local branch. Use your judgement; see "What
+  lands" in FORMAT.md.
 - **Contracts are where precision belongs.** If one phase builds what another
   uses, write the interface identically in both files and add the `depends_on`
   edge.
