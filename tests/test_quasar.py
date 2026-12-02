@@ -1873,8 +1873,124 @@ class BrowserTests(ServerFixture):
         self.assertEqual(marked, ["phase-c-done-when"])
         self.assertEqual(dom.count('class="changed-mark"'), 1)
         self.assertIn('class="changed-mark"', self.section(dom, "phase-c-done-when"))
-        self.assertIn("1 section changed since you last looked. Mark all seen", text)
+        self.assertIn("1 section changed since you last looked. Hide edits Mark all seen", text)
         self.assertIn("it is measured twice", text)
+
+    def test_edits_are_shown_in_place_and_one_bar_per_card(self):
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            self.load(base, profile)
+            path = self.d / "phases" / "03-c.md"
+            path.write_text(path.read_text().replace("it is tried", "it is shipped").replace(
+                "Do c.", "Do c carefully."))
+            dom, _ = self.load(base, profile)
+        dom = self.body(dom)
+        self.assertIn('<del class="removed" title="Removed since you last looked">tried</del>', dom)
+        self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bhas-changes\b', dom), ["phase-c"])
+        self.assertEqual(sorted(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)),
+                         ["phase-c-done-when", "phase-c-goal"])
+
+    def test_a_running_nebula_does_not_look_edited(self):
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            self.load(base, profile)
+            self.assertEqual(self.run_cli("set", "demo", "b", "running")[0], 0)
+            state = self.neb.load_state()
+            state["phases"]["a"]["counts"]["checks"] = 9
+            self.neb.save_state(state)
+            dom, text = self.load(base, profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertIn("So far: 9 checks", text)
+
+    def test_tabs_graph_and_comment_states(self):
+        view.add_comment(self.neb, "Gone?", "words that are not there", "Phase 3: Phase c › Goal",
+                         section_id="phase-c-goal")
+        view.add_reply(self.neb, "c2", "Rewrote it.", author="agent")
+        view.add_comment(self.neb, "Fixed already", "Demonstrate", "Goal")
+        view.add_reply(self.neb, "c3", "Done.", author="agent")
+        view.set_resolved(self.neb, "c3", True)
+        dom, text = self.load()
+        body = self.body(dom)
+        tabs = re.findall(r'<button role="tab"[^>]*>(.*?)</button>', body)
+        self.assertEqual([re.sub(r"<[^>]+>", "", t) for t in tabs],
+                         ["Overview", "1 · Phase a1", "2 · Phase b", "3 · Phase c1", "All"])
+        # the overview tab is shown; phase cards are in the page but hidden
+        self.assertRegex(body, r'<section id="phase-a" class="human card" data-path="[^"]+" data-tab="phase-a" hidden')
+        self.assertNotRegex(body, r'<section id="overview"[^>]* hidden')
+        # the graph: a node per phase, an edge per dependency
+        self.assertEqual(len(re.findall(r'<g class="node', body)), 3)
+        self.assertEqual(len(re.findall(r'<path class="edge"', body)), 3)
+        self.assertIn('<g class="node nolands" data-status="pending"', body)
+        # comment states, the rewritten text falls back to its section, resolved kept
+        self.assertIn("No agent listening", text)
+        self.assertIn("Send 1 comment to agent", text)
+        self.assertIn("Not sent", text)
+        self.assertIn("Agent replied", text)
+        self.assertIn("This text has changed since you commented", text)
+        self.assertIn("Resolved (1)", text)
+        self.assertIn("Fixed already", text)
+
+
+class AgentEventTests(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.write_nebula([phase("a"), phase("b", deps=("a",))])
+        self.neb = quasar.Nebula("demo")
+
+    def test_send_hands_unsent_comments_to_the_agent_once(self):
+        base = self.serve()
+        self.assertEqual(self.call(base + "/api/send", {})[0], 400)    # nothing to send
+        view.add_comment(self.neb, "Why?", "Show", "Goal")
+        view.add_comment(self.neb, "And this?", "b", "Goal")
+        view.add_reply(self.neb, "c2", "Because.", author="agent")    # the agent spoke last
+        code, body = self.call(base + "/api/send", {})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(json.loads(body)["ids"], ["c1"])
+        self.assertEqual(self.call(base + "/api/send", {})[0], 400)    # already sent
+        state = json.loads(self.call(base + "/api/state")[1])
+        self.assertFalse(state["listening"])
+        self.assertEqual([(e["kind"], e["delivered"]) for e in state["events"]], [("comments", None)])
+        events = view.take_events(self.neb)
+        self.assertEqual([e["ids"] for e in events], [["c1"]])
+        self.assertEqual(view.take_events(self.neb), [])               # delivered once
+        out = view.format_events(self.neb, events)
+        self.assertIn("the user sent 1 comment", out)
+        self.assertIn("you (", out)
+        self.assertIn("Why?", out)
+        # a reply after sending makes the comment unsent again
+        view.add_reply(self.neb, "c1", "Also this.")
+        self.assertEqual(json.loads(self.call(base + "/api/send", {})[1])["ids"], ["c1"])
+
+    def test_approval_is_an_event(self):
+        base = self.serve()
+        self.assertEqual(self.call(base + "/api/approve", {})[0], 200)
+        events = view.take_events(self.neb)
+        self.assertEqual([e["kind"] for e in events], ["approved"])
+        self.assertIn("Start /quasar:run demo now.", view.format_events(self.neb, events))
+
+    def test_wait_prints_the_next_event_and_shows_as_listening(self):
+        code, out = self.run_cli("view", "demo", "--wait")
+        self.assertEqual(code, 1)
+        self.assertIn("isn't open", out)
+        code, url = self.run_cli("view", "demo", "--no-open")
+        self.addCleanup(lambda: self.run_cli("view", "demo", "--stop"))
+        url = url.strip()
+        waiter = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "quasar.py"), "view", "demo", "--wait"], cwd=self.repo,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: waiter.poll() is None and waiter.kill())
+        for _ in range(50):
+            if json.loads(self.call(url + "api/state")[1])["listening"]:
+                break
+            time.sleep(0.1)
+        self.assertTrue(json.loads(self.call(url + "api/state")[1])["listening"])
+        view.add_comment(self.neb, "Tighten this.", "Show", "Goal")
+        self.assertEqual(self.call(url + "api/send", {})[0], 200)
+        out, _ = waiter.communicate(timeout=20)
+        self.assertEqual(waiter.returncode, 0)
+        self.assertIn("the user sent 1 comment", out)
+        self.assertIn("Tighten this.", out)
+        self.assertFalse(json.loads(self.call(url + "api/state")[1])["listening"])
+        self.assertTrue(json.loads(self.call(url + "api/state")[1])["events"][-1]["delivered"])
 
 
 class GuardTests(unittest.TestCase):

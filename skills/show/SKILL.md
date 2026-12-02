@@ -10,8 +10,10 @@ A nebula lives in a folder outside the repository, which is awkward to read.
 `quasar view` serves the whole thing from this machine as one page, written for a
 person first:
 
-- **Overview:** the title, a status chip for each phase with its dependencies,
-  and an **Approve nebula** button.
+- **Tabs:** an Overview tab, one tab per phase and an All tab with everything on
+  one page. Each tab shows its status, its open comments and whether it changed.
+- **Overview:** the title, a graph of the phases and their dependencies, a status
+  chip for each phase, and an **Approve nebula** button.
 - **Needs you:** only what needs the user: approving the nebula (or approving it
   again after the spec changed), `validate` errors, open comments and phases
   marked spec defect. Otherwise it says nothing needs them.
@@ -24,12 +26,16 @@ person first:
   collapsed under "Agent details".
 
 The user selects text on the page to comment on it, the way they would in a
-shared document. The comments are saved in the nebula's folder, and you read and
-answer them with `quasar comments`, then fix the spec as the planner.
+shared document, then presses **Send to agent**. The comments are saved in the
+nebula's folder. Your session listens for the page (section 2), so sent comments
+reach you without the user coming back to chat. You answer them with
+`quasar comments`, then fix the spec as the planner. Resolved comments stay on
+the page, with their threads, under "Resolved".
 
 Approval is the user's alone: they approve the whole nebula with the button on
 the page, and the page says when the spec changed after they approved it. You
-never approve a nebula, and no command does. `/quasar:run` doesn't wait for
+never approve a nebula, and no command does. Approving is also the user's go:
+when you hear it, start `/quasar:run`. `/quasar:run` itself doesn't wait for
 approval or ask about it.
 
 `quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
@@ -43,19 +49,40 @@ approval or ask about it.
    opens the page in the user's browser, prints the address and returns at once.
    Run it again any time: it reuses the running server. Never pass
    `--foreground`, which doesn't return.
-3. Tell the user the address in a line or two, and how review works: select text
-   to comment on it, then come back here and ask you to address the comments.
-   When they are happy with the spec, they approve it with the Approve nebula
-   button.
+3. Start listening (section 2).
+4. Tell the user the address in a line or two, and how review works: select text
+   to comment on it and press Send to agent, and you pick the comments up. When
+   they are happy with the spec, Approve nebula starts the run.
 
 The page reloads by itself when the nebula files or the comments change. It
 follows the system's dark mode, clicking highlighted text jumps to its comment
 (and a comment's quote back to the text), and sections changed since the user
-last looked are badged "changed" until they press Mark all seen. The
-server stops after 30 minutes with the page closed; `quasar view <name> --stop`
-stops it sooner. The page is only reachable from this machine.
+last looked are badged "changed", with added words marked and removed ones struck
+through, until they press Mark all seen. Sending comments marks the page seen, so
+your edits show up as changes. Status and counts that change as a nebula runs
+don't count as changes. The server stops after 30 minutes with the page closed;
+`quasar view <name> --stop` stops it sooner. The page is only reachable from this
+machine.
 
-## 2. Address the comments
+## 2. Listen for the page
+
+Run `quasar view <name> --wait` as a **background** command (your shell tool's
+background option, never in the foreground): it is the one command allowed to
+wait, because it ends by itself. While it runs, the page shows "Your agent is
+listening". It ends when the user sends comments or approves, and prints what
+they sent; you are told when it ends. Then:
+
+- **Comments sent:** address them (section 3), then start `--wait` again.
+- **Approved:** start the run with the `quasar:run` skill. Don't listen again;
+  the run doesn't need the page.
+- **The page closed:** stop listening. Say so in one line only if the user is
+  still in the conversation.
+- **Nothing sent in 2 hours:** start `--wait` again, without telling the user.
+
+If the user asks you in chat to address comments, do it the same way; any sent
+comments you have already handled are no longer waiting.
+
+## 3. Address the comments
 
 1. Run `quasar comments <name>`. It prints each open comment with its id, the
    section it is on, the text the user selected and the thread so far.
@@ -87,4 +114,6 @@ stops it sooner. The page is only reachable from this machine.
    Leave out `--resolve` when you asked a question. Never edit `comments.json`
    by hand.
 8. Tell the user what changed in the spec, in a few lines, and which comments
-   are still open. The page already shows the new spec and your replies.
+   are still open. The page already shows the new spec, with your edits marked,
+   and your replies.
+9. Start listening again (section 2).

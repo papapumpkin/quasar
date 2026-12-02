@@ -1461,14 +1461,15 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         needs.append("- **`validate` found errors** to fix before it can run:\n"
                      + "\n".join(f"  - {e}" for e in nb["errors"]))
     if open_comments:
-        needs.append(f"- **{_plural(open_comments, 'open comment')}.** Ask your agent to "
-                     "address them.")
+        needs.append(f"- **{_plural(open_comments, 'open comment')}.** Send them to your agent "
+                     "with the button beside them, or ask it to address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
             needs.append(f"- **{names[pid]} is a spec defect.** "
                          + (phases[pid]["run"].get("note") or "No note was left."))
     add("needs-you", "human", "Needs you",
         ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
+    out[-1]["live"] = True
 
     for heading, text in sorted((s for s in nebula_secs if s[0]),
                                 key=lambda s: s[0].lower() not in HUMAN_NEBULA):
@@ -1496,12 +1497,12 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             facts.append(f"commit `{run['commit'][:10]}`")
         counts = run.get("counts") or {}
         kind = {"passed": "Handoff", "spec-defect": "Spec defect"}.get(ph["status"], "Note")
-        note = run.get("note") and f"**{kind}:** {run['note']}"
+        note = run.get("note") and {"live": f"**{kind}:** {run['note']}"}
         add(card, "human", names[pid], [
             f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
             next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
-            any(counts.values()) and "So far: " + ", ".join(
-                _plural(counts.get(k, 0), k.replace("_", " ").rstrip("s")) for k in COUNTS)])
+            any(counts.values()) and {"live": "So far: " + ", ".join(
+                _plural(counts.get(k, 0), k.replace("_", " ").rstrip("s")) for k in COUNTS)}])
         humans = [s for s in secs if s[0].lower() in HUMAN_PHASE]
         for heading, text in humans:
             add(f"{card}-{slug(heading)}", "human", f"{names[pid]} › {heading}",
@@ -1523,7 +1524,11 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             if ph[key]:
                 add(f"{card}-{slug(title)}", "agent", f"{names[pid]} › {title}",
                     [f"### {title}", _fenced(ph[key], "bash")], card, _plural(len(ph[key]), word))
-    return {"name": neb.name, "title": nb["title"], "approval": approval, "sections": out}
+    graph = [{"id": pid, "n": i, "title": phases[pid]["title"], "status": phases[pid]["status"],
+              "label": STATUS_LABELS[phases[pid]["status"]], "deps": phases[pid]["depends_on"],
+              "lands": phases[pid]["lands"]} for i, pid in enumerate(order, 1)]
+    return {"name": neb.name, "title": nb["title"], "approval": approval, "phases": graph,
+            "sections": out}
 
 
 def cmd_render(args) -> int:
@@ -1574,6 +1579,12 @@ def cmd_view(args) -> int:
     neb = Nebula(args.nebula)
     view = _viewer(neb)
     live = view.running(neb)
+    if args.wait:
+        if not live:
+            raise QuasarError(f"the review page isn't open; run `quasar view {neb.name}` first")
+        events = view.wait_for_events(neb, alive=lambda: view.running(neb) is not None)
+        sys.stdout.write(view.format_events(neb, events))
+        return 0
     if args.stop:
         if live:
             os.kill(live["pid"], signal.SIGTERM)
@@ -1907,6 +1918,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("view", cmd_view, "open the nebula in the browser as a page you can comment on")
     sp.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     sp.add_argument("--stop", action="store_true", help="stop the viewer")
+    sp.add_argument("--wait", action="store_true",
+                    help="wait until the page sends the agent comments or an approval, print them and exit")
     sp.add_argument("--foreground", action="store_true", help="serve from this process until stopped")
     sp.add_argument("--port", type=int, default=0, help="port to serve on (default: any free port)")
     sp = add("comments", cmd_comments, "print the open review comments, or answer them")

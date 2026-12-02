@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 IDLE_SECONDS = 30 * 60     # the server stops this long after the last request
+WAIT_SECONDS = 2 * 60 * 60  # `view --wait` gives up after this long with nothing sent
 MAX_BODY = 10_000          # characters in one comment or reply
 MAX_QUOTE = 4_000
 PAGE = Path(__file__).with_name("view.html")
@@ -199,10 +200,19 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def _live(part) -> bool:
+    """Parts that change while a nebula runs (status chips, counts) rather than when
+    someone edits the spec. They don't count as a change to the section."""
+    return isinstance(part, dict) and ("chips" in part or "live" in part)
+
+
 def _part(part, key: str) -> str:
-    """HTML for one part of a section: markdown, a collapsed {summary, body} or chips."""
+    """HTML for one part of a section: markdown, a collapsed {summary, body}, chips,
+    or {"live": markdown}."""
     if isinstance(part, str):
         return md_to_html(part)
+    if "live" in part:
+        return f'<div class="live">\n{md_to_html(part["live"])}\n</div>'
     if "chips" in part:
         return '<ul class="chips">\n' + "\n".join(
             f'<li><span class="chip" data-status="{html.escape(c["status"])}">'
@@ -213,15 +223,19 @@ def _part(part, key: str) -> str:
 
 def build_doc(page, comments: list[dict]) -> dict:
     """The page as JSON. `page(open_comments)` returns {name, title, approval,
-    sections}; each section's parts become `html`, with a `hash` of its own."""
+    phases, sections}; each section's parts become `html`, with a `hash` of its
+    own that leaves out live parts and sections, so a running nebula doesn't look
+    edited."""
     data = page(sum(1 for c in comments if not c["resolved"]))
     sections = []
     for s in data["sections"]:
-        body = "\n".join(_part(p, f"{s['id']}-{i}") for i, p in enumerate(s["parts"]))
+        parts = [(_part(p, f"{s['id']}-{i}"), _live(p)) for i, p in enumerate(s["parts"])]
+        body = "\n".join(h for h, _ in parts)
+        fixed = "" if s.get("live") else "\n".join(h for h, live in parts if not live)
         sections.append({**{k: s[k] for k in ("id", "kind", "parent", "path", "label")},
-                         "html": body, "hash": _digest(body)})
+                         "html": body, "hash": _digest(fixed)})
     doc = {"name": data["name"], "title": data["title"], "approval": data["approval"],
-           "sections": sections}
+           "phases": data.get("phases", []), "sections": sections}
     return {**doc, "hash": _digest(json.dumps(doc, sort_keys=True))}
 
 
@@ -279,9 +293,11 @@ def load_comments(neb) -> list[dict]:
         return _read(neb)["comments"]
 
 
-def add_comment(neb, body, quote="", section="", author="you") -> dict:
+def add_comment(neb, body, quote="", section="", author="you", section_id="") -> dict:
     comment = {"id": "", "quote": _text(quote, MAX_QUOTE, "the quoted text", required=False),
-               "section": _text(section, 500, "the section", required=False), "resolved": False,
+               "section": _text(section, 500, "the section", required=False),
+               "section_id": _text(section_id, 200, "the section id", required=False),
+               "resolved": False,
                "thread": [{"author": author, "at": _now(), "body": _text(body, MAX_BODY, "a comment")}]}
     with neb.lock():
         data = _read(neb)
@@ -299,6 +315,155 @@ def add_reply(neb, cid: str, body, author="you") -> dict:
 
 def set_resolved(neb, cid: str, resolved: bool) -> dict:
     return _update(neb, cid, lambda comment: comment.update(resolved=bool(resolved)))
+
+
+def awaiting_agent(comment: dict) -> bool:
+    """Open, and the person spoke last: the agent owes it an answer."""
+    return not comment["resolved"] and comment["thread"][-1]["author"] != "agent"
+
+
+def unsent(comment: dict) -> bool:
+    """Awaiting the agent, with words the person hasn't sent it yet."""
+    return awaiting_agent(comment) and comment.get("sent", 0) < len(comment["thread"])
+
+
+# --------------------------------------------------------------------------
+# Events: what the page asks of the agent (events.json in the nebula folder).
+# The page appends them; `quasar view --wait` hands the undelivered ones to the
+# agent's session and marks them delivered.
+# --------------------------------------------------------------------------
+
+def _read_events(neb) -> dict:
+    path = neb.dir / "events.json"
+    try:
+        data = json.loads(path.read_text())
+        if isinstance(data.get("events"), list):
+            return data
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"next": 1, "events": []}
+
+
+def _write_events(neb, data: dict) -> None:
+    fd, tmp = tempfile.mkstemp(dir=neb.dir, prefix=".events-", suffix=".json")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, neb.dir / "events.json")
+
+
+def _append_event(neb, event: dict) -> dict:
+    """Call with the nebula's lock held."""
+    data = _read_events(neb)
+    event = {"n": data.get("next", 1), "at": _now(), "delivered": None, **event}
+    data["next"] = event["n"] + 1
+    data["events"] = data["events"][-49:] + [event]
+    _write_events(neb, data)
+    return event
+
+
+def load_events(neb) -> list[dict]:
+    with neb.lock():
+        return _read_events(neb)["events"]
+
+
+def send_comments(neb) -> dict:
+    """Hand every comment with unsent words to the agent, as one event."""
+    with neb.lock():
+        data = _read(neb)
+        ids = []
+        for comment in data["comments"]:
+            if unsent(comment):
+                comment["sent"] = len(comment["thread"])
+                ids.append(comment["id"])
+        if not ids:
+            raise ViewError("no comment is waiting to be sent")
+        _write(neb, data)
+        return _append_event(neb, {"kind": "comments", "ids": ids})
+
+
+def record_approval(neb) -> dict:
+    with neb.lock():
+        return _append_event(neb, {"kind": "approved"})
+
+
+def take_events(neb) -> list[dict]:
+    """The undelivered events, now marked delivered."""
+    with neb.lock():
+        data = _read_events(neb)
+        fresh = [e for e in data["events"] if not e.get("delivered")]
+        if fresh:
+            for e in fresh:
+                e["delivered"] = _now()
+            _write_events(neb, data)
+        return fresh
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def listening(neb) -> bool:
+    """True while a `quasar view --wait` is waiting for this nebula's events."""
+    try:
+        return _alive(json.loads((neb.dir / "listener.json").read_text())["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def wait_for_events(neb, poll: float = 1.0, alive=None, limit: float = WAIT_SECONDS):
+    """Block until the page has events for the agent and return them. Returns []
+    once `alive()` says the page's server has stopped, or None after `limit`
+    seconds with nothing sent."""
+    record = neb.dir / "listener.json"
+    record.write_text(json.dumps({"pid": os.getpid(), "since": _now()}) + "\n")
+    start = last_check = time.monotonic()
+    try:
+        while True:
+            events = take_events(neb)
+            if events:
+                return events
+            if alive and time.monotonic() - last_check > 10:
+                last_check = time.monotonic()
+                if not alive():
+                    return []
+            if time.monotonic() - start > limit:
+                return None
+            time.sleep(poll)
+    finally:
+        try:
+            if json.loads(record.read_text()).get("pid") == os.getpid():
+                record.unlink()
+        except (OSError, ValueError):
+            pass
+
+
+def format_events(neb, events: list[dict]) -> str:
+    """What `quasar view --wait` prints for the agent."""
+    if events is None:
+        return (f"Nothing was sent from the review page in {WAIT_SECONDS // 3600} hours, and it is "
+                f"still open. Run `quasar view {neb.name} --wait` in the background again to keep "
+                "listening.\n")
+    if not events:
+        return ("The review page closed, so nothing is listening any more. Run "
+                f"`quasar view {neb.name} --wait` again after reopening it.")
+    out = []
+    comments = {c["id"]: c for c in load_comments(neb)}
+    for e in events:
+        if e["kind"] == "approved":
+            out.append(f"event {e['n']}: the user approved the nebula at {e['at']}. Start "
+                       f"/quasar:run {neb.name} now.")
+        elif e["kind"] == "comments":
+            shown = [comments[i] for i in e["ids"] if i in comments]
+            out.append(f"event {e['n']}: the user sent {len(shown)} comment"
+                       f"{'' if len(shown) == 1 else 's'} at {e['at']}. Address them "
+                       "(show skill, section 3), then listen again.")
+            out.append(format_comments(shown).rstrip())
+    return "\n".join(out) + "\n"
 
 
 def format_comments(comments: list[dict]) -> str:
@@ -375,7 +540,8 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
                 self.send(200, build_doc(page, load_comments(neb)))
             elif path == "/api/state":
                 comments = load_comments(neb)
-                self.send(200, {"hash": build_doc(page, comments)["hash"], "comments": comments})
+                self.send(200, {"hash": build_doc(page, comments)["hash"], "comments": comments,
+                                "listening": listening(neb), "events": load_events(neb)[-20:]})
             else:
                 self.send(404, {"error": "not found"})
 
@@ -393,10 +559,14 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
                 raise ViewError("send a JSON object")
             parts = self.path.strip("/").split("/")
             if parts == ["api", "approve"]:
-                self.send(200, approve())
+                approval = approve()
+                record_approval(neb)
+                self.send(200, approval)
+            elif parts == ["api", "send"]:
+                self.send(200, send_comments(neb))
             elif parts == ["api", "comments"]:
                 self.send(200, add_comment(neb, data.get("body"), data.get("quote", ""),
-                                           data.get("section", "")))
+                                           data.get("section", ""), section_id=data.get("section_id", "")))
             elif len(parts) == 4 and parts[:2] == ["api", "comments"] and parts[3] == "reply":
                 self.send(200, add_reply(neb, parts[2], data.get("body")))
             elif len(parts) == 4 and parts[:2] == ["api", "comments"] and parts[3] == "resolve":
