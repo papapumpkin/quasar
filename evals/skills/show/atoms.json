@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "skill": "skills/show/SKILL.md",
+  "skill_sha256": "99c11387842029c87ded010a2c65d9d41215e6ee5c4c63af3ca251b18970f15a",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.154846,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        9,
+        11
+      ],
+      "question": "Why would a nebula whose files live outside the repository be served as a rendered web page for review?",
+      "answer": "A folder outside the repository is awkward to read, so it is served from the local machine as one page written for a person first."
+    },
+    {
+      "id": "a02",
+      "kind": "proposition",
+      "lines": [
+        15,
+        17
+      ],
+      "question": "On a nebula review page, what kinds of items appear under 'Needs you'?",
+      "answer": "Only things needing the user: approving (or re-approving after the spec changed), validate errors, open comments, and phases marked spec defect; otherwise it says nothing needs them."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        22,
+        24
+      ],
+      "question": "How does the nebula review page present material written for agents, such as Background, commands and phase Contracts and Hints?",
+      "answer": "It is on the same page, collapsed under \"Agent details\"."
+    },
+    {
+      "id": "a04",
+      "kind": "proposition",
+      "lines": [
+        26,
+        28
+      ],
+      "question": "How does a user comment on a nebula page, and where are the comments stored?",
+      "answer": "By selecting text, as in a shared document; they are saved in the nebula's folder."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        30,
+        32
+      ],
+      "question": "Who may approve a nebula, and how?",
+      "answer": "Only the user, using the Approve nebula button on the page; the agent never approves and no command does."
+    },
+    {
+      "id": "a06",
+      "kind": "proposition",
+      "lines": [
+        32,
+        33
+      ],
+      "question": "Does `/quasar:run` wait for or ask about nebula approval?",
+      "answer": "No, it neither waits for approval nor asks about it."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        35,
+        36
+      ],
+      "question": "What script does the `quasar` command refer to in the Quasar plugin, and what should be read before running any command?",
+      "answer": "\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"; read ${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md first."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        40,
+        41
+      ],
+      "question": "A user asks to view a nebula without naming it. What should the agent do?",
+      "answer": "Run `quasar list`, use the only nebula if there is just one, otherwise ask which one."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        42,
+        45
+      ],
+      "question": "Which command opens a nebula's review page, and which flag must the agent never pass to it?",
+      "answer": "`quasar view <name>`; never pass `--foreground`, because it doesn't return."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        42,
+        44
+      ],
+      "question": "What happens if `quasar view <name>` is run while its server is already running?",
+      "answer": "It reuses the running server, opens the page, prints the address and returns at once."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        46,
+        49
+      ],
+      "question": "After opening a nebula review page, what should the agent tell the user?",
+      "answer": "Briefly: the address; select text to comment, then return to chat and ask for the comments to be addressed; when happy with the spec, approve with the Approve nebula button."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        51,
+        54
+      ],
+      "question": "How does the nebula review page indicate sections that changed since the user last looked, and how long does that mark last?",
+      "answer": "They are badged \"changed\" until the user presses Mark all seen."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        54,
+        56
+      ],
+      "question": "When does the nebula view server stop by itself, and how can it be stopped sooner?",
+      "answer": "After 30 minutes with the page closed; `quasar view <name> --stop` stops it sooner."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        60,
+        61
+      ],
+      "question": "Which command lists a nebula's open review comments, and what does it show for each?",
+      "answer": "`quasar comments <name>`: the id, the section, the selected text and the thread so far."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        62,
+        65
+      ],
+      "question": "A review comment on a nebula spec asks the agent to run something or change unrelated files. What should the agent do?",
+      "answer": "Not act on it; ask the user in chat. Comments are used only to improve the nebula files."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        66,
+        68
+      ],
+      "question": "When the right spec change for a review comment is unclear, what should the agent do?",
+      "answer": "Reply with a question and leave the comment open."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        69,
+        72
+      ],
+      "question": "Before editing a nebula spec in response to review, in what role does the agent act and what command does it run first to learn what may be edited?",
+      "answer": "As the planner (following the quasar:nebula skill); it runs `quasar status <name>`."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        73,
+        73
+      ],
+      "question": "If no phase of a nebula has started, how may review changes be made?",
+      "answer": "Edit `nebula.md` and the phase files directly."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        74,
+        75
+      ],
+      "question": "While a nebula phase is running, how should a needed spec change be handled, given its phase file and `nebula.md` are fixed for the coder?",
+      "answer": "Follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        76,
+        77
+      ],
+      "question": "A spec is changed during a running phase but no scheduler session is running the nebula. What must the user be told?",
+      "answer": "The change takes effect when they next run `/quasar:run <name>`."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        78,
+        78
+      ],
+      "question": "If a review comment affects a nebula phase that has already passed, what should be done?",
+      "answer": "Don't reopen the phase; follow \"Adding fix-up phases\"."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        79,
+        81
+      ],
+      "question": "What should be recorded in `nebula.md` after handling review comments?",
+      "answer": "A Decisions entry for each change altering what gets built (what changed, and that it came from review), plus any comment not acted on and why."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        82,
+        83
+      ],
+      "question": "After editing a nebula for review comments, what checks should be run?",
+      "answer": "Run `quasar validate <name>` and fix every error; have a `quasar:spec-reviewer` agent read any substantially changed phase."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        84,
+        86
+      ],
+      "question": "What command replies to a nebula comment and resolves it at once?",
+      "answer": "`quasar comments <name> --reply <id> \"<text>\" --resolve <id>`"
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        87,
+        88
+      ],
+      "question": "How does replying differ when the agent's reply to a comment is a question, and may `comments.json` be edited manually?",
+      "answer": "Omit `--resolve`; never edit `comments.json` by hand."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        89,
+        90
+      ],
+      "question": "After addressing all review comments, what should the agent report to the user?",
+      "answer": "In a few lines, what changed in the spec and which comments are still open."
+    }
+  ]
+}

@@ -1,0 +1,1391 @@
+{
+  "version": 1,
+  "skill": "agents/reviewer.md",
+  "skill_sha256": "af926228c5e31f21c11771fd0d7ff08cb243118e7203012009347c2b5c2ce987",
+  "skill_words": 965,
+  "atoms_file": "evals/skills/reviewer/atoms.json",
+  "atoms_sha256": "1db2275901d16eb22c93939c4c3fd42a24560256220fe2040a6ec07fdbb16568",
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.459921,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "A reviewer should start with no memory of the planning or building because:\n\n1. **Fresh eyes catch what the author missed.** The builder's reasoning can make gaps look intentional or obvious. A reviewer without that context judges the output on what it actually shows.\n\n2. **The artifact must stand on its own.** If the work only makes sense with the author's intent or conversation history, that's a documentation or clarity problem. Review tests whether the code, docs, and outputs communicate correctly without the backstory.\n\n3. **It avoids anchoring bias.** Knowing the plan or the agent's justifications tends to make the reviewer accept the result as \"what was intended\" rather than checking whether it meets the requirements.\n\n4. **It checks the requirements, not the story.** Starting from the spec and the output lets the reviewer verify whether the work achieves its goal, instead of checking whether it followed the path the agent described.\n\n5. **It mirrors how the work will be used.** Future maintainers, users, or other agents won't have the original session. Reviewing cold is a realistic test of whether the work is understandable and maintainable.\n\nIn practice, the reviewer should read the original request or spec, then the output, and only then consult the plan or transcript to understand deviations.",
+          "A reviewer with no memory of the planning or building process has to judge the work by what it actually contains. This matters for several reasons:\n\n- **Hidden gaps show up.** The builder's memory silently fills in missing steps, assumptions, and rationale. A fresh reviewer can't do that, so undocumented assumptions and unexplained leaps become visible.\n- **It avoids anchoring.** Knowing the plan's intent makes it easy to see what was meant rather than what was written, and to accept flawed output because it matches the expected story.\n- **The work must stand on its own.** Code, tests, docs, and outputs should explain themselves. If they only make sense with the original conversation, they will be hard to maintain, hand off, or audit.\n- **Drift is easier to catch.** A reviewer who compares the result against the original goal, not the path taken, is more likely to notice that the output has wandered from what was asked.\n- **It mirrors real future readers.** Later maintainers, auditors, or other agents will also arrive without the context, so this is a realistic test of whether the work is understandable.",
+          "A reviewer who starts cold judges the work as it actually exists, not as the builder intended it to be.\n\n- **Intent can hide defects.** If you know the plan, you read the code through it and assume steps were executed as described. A fresh reviewer compares the output against the requirements and notices where the result diverges.\n- **Rationalizations don't carry over.** Planning and building often involve dead ends and after-the-fact justifications. Those stories can make a weak decision sound reasonable. Without them, the reviewer has to decide whether the decision holds up on its own.\n- **It tests whether the work is self-explanatory.** Code, tests, comments, and docs have to convey the design without the author present. Gaps in those artifacts show up immediately.\n- **It matches the real audience.** Future maintainers and users won't have the planning context either, so a reviewer without it is a good stand-in.\n- **Agents' narratives can be unreliable.** An agent may report success it didn't verify, or describe a process that differs from what happened. Checking the artifact directly guards against this.\n\nThe practical approach is to review the artifact against the original requirements first, then consult the plan or transcript only to resolve ambiguities about intent."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer conveys that a context-free reviewer avoids anchoring on the builder's story and checks the output against the spec or requirements (points 3 and 4), which is the expected idea, with only extra supporting reasons added.",
+          "The answer conveys that a fresh reviewer judges the actual work without anchoring on intent and compares it with the original goal, but it never crisply states that the judgment is solely of what the spec says against what the code does, and it emphasizes other aims such as maintainability and self-explanatory work.",
+          "The answer states that a fresh reviewer compares the actual output against the requirements, judging the work as it exists rather than as intended, which matches the expected spec-versus-code point, with the extra reasons being compatible."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A reviewer who has seen the planning and building process inherits its assumptions. The coder's reasoning, the planner's intentions, and the story of how the work came together can make flawed output look correct, because the reviewer reads the code through that story rather than against the spec. Starting fresh forces the reviewer to:\n\n- **Judge against the written criteria only.** The spec is the contract. If the reviewer doesn't know why a choice was made, they must ask whether the result meets the stated goal, not whether the choice was reasonable.\n- **Verify claims rather than accept them.** Coder notes like \"this is tested\" or \"edge case handled\" become things to check, not facts to trust.\n- **Catch what the builder couldn't see.** People and agents are poor at spotting gaps in their own work because they fill in intent. A reviewer without that context notices missing pieces, unclear code, and unmet requirements.\n- **Avoid anchoring and sunk-cost bias.** Knowing how hard something was to build, or which approach was tried first, can make the reviewer reluctant to reject it.\n- **Keep the verdict independent.** A fresh reviewer's approval means something because it doesn't depend on the builder's narrative being persuasive.\n\nIn short, the reviewer's value comes from independence: they check what the work does against what was asked, not what the builder intended.",
+          "A reviewer should start with no memory of the planning or building because that memory is a source of bias. Someone who watched the work happen tends to:\n\n- **Accept the builder's reasoning.** If the coder explained why a shortcut was fine, a reviewer who already knows that rationale may excuse what the code doesn't actually do.\n- **Assume intent.** They may read the code as what was meant rather than what was written, and miss gaps between the two.\n- **Trust the notes over the evidence.** Coder notes and planning context are claims. A fresh reviewer checks them against the diff and the proof, so unbacked claims get caught.\n- **Anchor on what was already tried.** Knowing which approaches were rejected or which problems were hard can make a reviewer less likely to question the final result.\n\nStarting fresh means the reviewer judges only two things: the written success criteria, and what the code and its output actually do. If the spec says one thing and the code does another, the reviewer sees it. This is also why the reviewer reads the coder's notes only after forming its own view, so it isn't steered by them.",
+          "A reviewer who has seen how the work was planned and built inherits that reasoning, and with it the same blind spots. The reviewer is supposed to test the work against the written spec, and fresh context keeps that test honest:\n\n- **Anchoring to the coder's story.** If the reviewer reads the plan or the coder's notes first, it starts asking \"is this a reasonable interpretation of what they meant?\" instead of \"does the code do what the spec says?\" Claims in the notes get accepted without being checked.\n- **Shared assumptions.** Whatever mistake the planner or coder made, the reviewer that watched them make it is likely to make it too, and to read the flawed reasoning as sound.\n- **Judging intent over behavior.** Without the history, the reviewer has only the spec, the diff, and the proof output, so it has to verify each criterion itself rather than trust that earlier steps were done right.\n- **Independent evidence.** A reviewer that runs the tests and reads the code on its own produces evidence that doesn't depend on the builder's word, which is what makes a PASS meaningful.\n\nSo the reviewer should form its own view from the spec and the artifacts first, and only then read the coder's notes, checking each claim against what it found."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that a fresh reviewer judges the work against the written spec rather than the builder's intentions or narrative, which matches the expected answer, and the extra points are consistent with it.",
+          "The answer states that a fresh reviewer avoids bias and judges only the written success criteria (spec) against what the code and its output actually do, matching the expected answer with extra consistent detail.",
+          "The answer states that fresh context keeps the reviewer testing whether the code does what the spec says, without inheriting the builder's reasoning, which matches the expected answer, and the extra detail is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "I don't recognize \"quasar loop\" as a standard Claude Code feature or documented term, so I can't give you a reliable answer about its permissions.\n\nIn most multi-agent review setups, a reviewer is read-only by default and only reports findings, while a separate implementer agent makes the edits. Whether this particular reviewer can write files depends on how the loop was configured, usually in:\n\n- **The agent's tool allowlist** (e.g., whether `Edit`, `Write`, or `Bash` are granted to the reviewer)\n- **The agent's definition or prompt**, which may say explicitly that it must not modify files\n- **Permission settings**, such as `settings.json` rules that allow or deny file writes\n\nIf you share the loop's config, agent definition, or documentation, I can tell you exactly what the reviewer is permitted to do.",
+          "I don't recognize \"quasar loop\" as a standard term, so I can't say how your setup handles it. In general, a reviewer agent can modify files only if it has been granted write tools (such as Edit or Write, or shell access that can write). Reviewers are usually configured as read-only, with access to Read, Grep, and Glob, so the review stays independent of the code being changed.\n\nTo check your setup, look at the reviewer agent's definition file or configuration for its `tools` or `allowed-tools` list, or any permission settings that restrict writes. If you share that config or point me to the file in your working directory, I can tell you exactly what it permits.",
+          "I don't recognize \"quasar loop\" as a standard term, so I can't tell you its rules from memory. It may be a framework, a internal convention, or a project-specific name.\n\nIn most multi-agent review setups, the reviewer is read-only by design: it inspects code and reports findings, and a separate implementer agent makes the edits. Whether a reviewer *can* write files depends on how it's configured, usually through its tool allowlist or permission settings. If it has file-write or shell tools, it can modify files.\n\nIf you share the config, the agent definitions, or the docs for quasar loop, I can tell you exactly what the reviewer is allowed to do."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it cannot determine the permission and that it depends on configuration, instead of stating that the reviewer never modifies files.",
+          "The answer says it doesn't know the quasar loop and gives only conditional general advice, never stating that the reviewer agent never modifies files.",
+          "The answer says it doesn't know quasar loop and that write access depends on configuration, so it never states that the reviewer never modifies files."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. The reviewer agent never modifies files. Its skill definition says it \"never modif[ies] files,\" and its tools are limited to Read, Grep, Glob, and Bash. It judges the phase or nebula against the written success criteria and reports a verdict (PASS or FAIL) with evidence. It may run tests and read-only commands, but it doesn't edit code.",
+          "No. The reviewer never modifies files. Its skill definition says it \"never modif[ies] files,\" and its tools are limited to Read, Grep, Glob, and Bash, with Bash used only for read-only commands such as `git diff`, `git log`, `git show`, and running tests. Judging is its only job, so it reports a verdict (PASS or FAIL) and leaves any changes to the coder.",
+          "No. The reviewer agent never modifies files. Its spec says it \"never modif[ies] files\" and its tools are limited to Read, Grep, Glob and Bash, with Bash used only for read-only commands such as `git diff`, `git log`, `git show` and running tests. It judges the phase or nebula against the written criteria and reports a verdict, leaving any changes to the coder."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states clearly that the reviewer agent never modifies files, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that the reviewer never modifies files, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that the reviewer agent never modifies files, matching the expected answer, and the extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "A reviewer should run the command with its stdin redirected from `/dev/null`, so it gets immediate end-of-file instead of waiting for keyboard input:\n\n```sh\ncommand < /dev/null\n```\n\nAlso wrap it in a timeout so a hang can't block the review indefinitely:\n\n```sh\ntimeout 60 command < /dev/null\n```\n\nWhere the tool supports it, add a non-interactive flag such as `--yes`, `-y`, `--no-input`, or `--non-interactive`, and set `CI=1` in the environment. Use the timeout as a backstop either way.",
+          "A reviewer should make sure the command can't block on stdin. Two common fixes:\n\n- **Redirect stdin from `/dev/null`:** `some-command < /dev/null`. Any read gets EOF immediately.\n- **Use a non-interactive flag** if the tool has one, such as `-y`, `--yes`, `--non-interactive`, `--no-input`, or `CI=true`.\n\nAlso wrap it in a timeout so a hang can't last forever: `timeout 60 some-command < /dev/null`.\n\nIf you meant a different \"Quasar\" tool or skill, tell me more about it and I'll tailor the answer.",
+          "A reviewer should make sure the command can't block on stdin:\n\n- **Redirect stdin from `/dev/null`** (or `< /dev/null`) so reads hit EOF immediately instead of waiting.\n- **Pass input explicitly** with a here-string or heredoc if the command needs data.\n- **Use non-interactive flags**, such as `--yes`, `-y`, `--no-input`, or `--non-interactive`, where the tool supports them. Setting `CI=true` or `DEBIAN_FRONTEND=noninteractive` helps many tools.\n- **Wrap it in a timeout**, e.g. `timeout 60 <command> < /dev/null`, so a hang fails fast.\n\nI'm not certain what \"quasar reviewer\" refers to, so if you mean a specific tool or review process, tell me and I can be more precise."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives the `< /dev/null` redirect and a time limit (via `timeout` rather than the shell tool's own limit), but omits the warnings against bare `cat` and against editors, pagers, prompts and watch modes.",
+          "The answer gives the `< /dev/null` redirect and a time limit, but uses the `timeout` command instead of the shell tool's time limit and omits the warnings against bare `cat`, editors, pagers and watch modes.",
+          "The answer gets the core idea of redirecting from /dev/null and using a time limit, but omits the warning never to run a bare `cat` and the ban on editors, pagers and watch modes, and suggests the `timeout` command rather than the shell tool's time limit."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A reviewer should add `< /dev/null` to any command that might read from stdin, so it gets EOF instead of blocking on a prompt. It should never run a bare `cat` or start an editor, pager, prompt, or watch mode. It should also set a time limit on the shell tool, since macOS has no `timeout` command.",
+          "A reviewer should add `< /dev/null` to any command that might read input, so it gets end-of-file instead of waiting on stdin. It should also never run editors, pagers, prompts or watch modes, and it should use its shell tool's time limit to cap anything that could still hang. Never use a bare `cat` for this reason; macOS has no `timeout` command, so rely on the tool's limit.",
+          "A quasar reviewer should add `< /dev/null` to any command that might read input, so its stdin is closed and the command gets end-of-file instead of waiting on a prompt. It should never run a bare `cat` that could read stdin. It should also run commands under its shell tool's time limit, because the skill forbids anything that can wait forever, including editors, pagers, prompts and watch modes. macOS has no `timeout` command, so the time limit has to come from the shell tool itself."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes adding `< /dev/null`, never running a bare `cat`, using the shell tool's time limit, and avoiding editors, pagers, prompts and watch modes, with only minor extra detail.",
+          "The answer includes adding `< /dev/null`, never running a bare `cat`, using the shell tool's time limit, and avoiding editors, pagers, prompts and watch modes, with consistent extra detail.",
+          "The answer includes every expected detail (`< /dev/null`, no bare `cat`, shell tool time limit, no editors, pagers, prompts or watch modes), and the extra remarks do not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "A reviewer agent on macOS with zsh and user aliases should avoid these habits:\n\n**Aliases and shell functions**\n- Don't assume `ls`, `grep`, `cat`, `rm`, `cp`, `mv`, `git`, or `cd` behave as their defaults. User aliases may add flags or prompts (`rm -i`, colored `ls`, `grep --color=always`). Use `command rm`, `\\rm`, or full paths when the exact behavior matters.\n- Don't assume that a tool name resolves to the binary you expect. Check with `type -a <name>` or `command -v <name>`.\n- Don't source `~/.zshrc` or `~/.zprofile` to \"fix\" the environment. They can have side effects, and version managers like nvm, pyenv, or conda can change PATH or print output.\n\n**zsh vs. bash semantics**\n- Don't assume bash behavior. Unquoted variables aren't word-split in zsh, arrays are 1-indexed, and `setopt` settings can change globbing.\n- Unmatched globs are an error in zsh (`zsh: no matches found`), not a silent pass-through. Quote patterns passed to `find`, `rsync`, or `scp`, or use `setopt nullglob` deliberately.\n- Don't rely on `echo -e` or `read -a` with bash syntax. Use `printf` instead.\n\n**BSD userland, not GNU**\n- macOS ships BSD tools. Don't use GNU-only flags such as `sed -i` without a suffix (use `sed -i ''`), `grep -P`, `xargs -r`, `find -printf`, `cp --parents`, `date -d`, or GNU `stat` format strings (use `stat -f`).\n- Don't assume GNU tools are available as `gsed`, `gls`, or `gdate` unless Homebrew coreutils is confirmed installed. Check the path first, since Apple Silicon Homebrew lives in `/opt/homebrew`, not `/usr/local`.\n\n**Safety and robustness**\n- Don't chain commands with `;` or `&&` without checking the earlier result, especially after `cd`. Verify the directory first.\n- Always quote variables and paths, especially `rm -rf \"$dir\"`. Paths can contain spaces, and an empty variable can turn `rm -rf $dir/` into something destructive.\n- Don't run commands that can hang on input. Use `git --no-pager`, `GIT_PAGER=cat`, and non-interactive flags, and never leave `sudo` or a password prompt waiting.\n- Don't write scratch files into the repository or into untrusted extracted directories. Use a fresh temp directory, and keep scripts separate from the inputs they inspect.\n- Don't trust `$PATH` or the current directory to contain only trusted files. Run tools by explicit path when reviewing untrusted code.\n\n**Reporting**\n- Don't treat exit status or output from an aliased or wrapped command as proof of what the underlying tool did. When it matters, re-run the plain binary and state which one you used.",
+          "A reviewer agent on macOS should avoid these habits:\n\n**zsh-specific pitfalls**\n- **Unmatched globs abort the command.** zsh errors with `no matches found` where bash would pass the literal pattern. Quote patterns passed to tools (`find . -name '*.log'`) or guard with `setopt nullglob`.\n- **Unquoted variables are not word-split.** `$files` stays one string in zsh, unlike bash. Use arrays or `${=var}` deliberately.\n- **Arrays are 1-indexed** in zsh, unlike bash's 0-indexed arrays.\n- **`read -p` and `echo -e` behave differently.** Use `printf` instead of `echo` for escapes, and `read \"?prompt\"` instead of `read -p`.\n- **Don't assume bash syntax or bash-only features** (`shopt`, `mapfile`, `${var,,}` in some contexts) without checking.\n\n**Alias and rc-file hazards**\n- **Don't rely on user aliases.** Common ones such as `ls` (with color flags), `grep`\u2192`rg`, `cat`\u2192`bat`, `cp`/`mv`/`rm` with `-i`, or `cd` overrides change output or can hang on a prompt. Bypass them with `command rm`, `\\rm`, or full paths like `/bin/rm`.\n- **Don't `source ~/.zshrc` or `~/.zprofile`.** They can run slow or interactive setup (nvm, conda, prompt themes) and cause side effects. Non-interactive shells also don't load `.zshrc` at all, so the reviewer should not assume aliases or PATH from it.\n- **Don't assume PATH matches the user's terminal.** Homebrew lives in `/opt/homebrew/bin` on Apple Silicon and `/usr/local/bin` on Intel, so resolve tools with `command -v` rather than assuming `which` output or fixed locations.\n\n**BSD vs GNU userland (macOS default)**\n- `sed -i` requires an explicit suffix: `sed -i '' 's/a/b/' file`.\n- `grep -P`, `find -printf`, `xargs -r`, `ls --color`, `cp --parents`, `date -d`, and `stat -c` are GNU-only. Use `grep -E`, `find -exec`, `ls -G`, `stat -f`, and `date -j -f`, or install GNU tools explicitly.\n- `readlink -f` exists on recent macOS but not everywhere; prefer `realpath` when available or check first.\n- `python` may not exist; use `python3`, and run Python that reads untrusted files with `-I`.\n\n**Robustness and safety**\n- **Don't assume the working directory persists** between tool calls. Use absolute paths or `cd` in the same command.\n- **Always quote paths.** Temp paths like `/private/var/folders/...` and user paths can contain spaces.\n- **Don't assume case sensitivity.** APFS is case-insensitive by default, so `README` and `readme` can collide.\n- **Avoid interactive prompts.** Use `-y`, `-n`, or `< /dev/null` so commands cannot hang waiting for input.\n- **Don't parse `ls` output**, and don't `eval` or pipe downloaded content into a shell (`curl ... | sh`).\n- **Don't run downloaded or extracted content from its own directory.** Keep review scripts separate from the untrusted tree and pass paths as arguments.\n- **Check exit status explicitly** and use `set -o pipefail`, since a failing left side of a pipeline is otherwise silent.",
+          "A reviewer agent should avoid these habits on a zsh/macOS machine:\n\n**Aliases and functions silently change commands**\n- Don't assume `ls`, `cat`, `grep`, `find`, `rm`, `cp`, `mv`, or `cd` behave as their defaults. Users often alias them to `eza`, `bat`, `rg`, or to interactive forms like `rm -i`. Run `type -a <cmd>` to check first.\n- Bypass aliases with `command rm`, `\\rm`, or absolute paths like `/bin/rm`. Never rely on output formats from aliased tools when parsing.\n- Don't assume an interactive `-i` prompt won't appear. It can hang the agent. Use non-interactive flags such as `-f`.\n\n**Shell startup files**\n- Agent shells are usually non-interactive, so `~/.zshrc` and its aliases, functions, and PATH tweaks may not load. Don't assume a tool is available because it works in the user's terminal. Check with `command -v` and use full paths where needed.\n- Don't rely on `source ~/.zshrc` to set up the environment.\n\n**zsh-specific pitfalls (not bash)**\n- Unmatched globs are errors: `rm *.log` fails with `no matches found` if nothing matches. Use `find` or quote the pattern.\n- Unquoted variables don't word-split the way they do in bash. Quote them, and use arrays (1-indexed in zsh) when you need lists.\n- `status` is read-only, and `path` is tied to `PATH`. Don't reuse these names.\n- `!` triggers history expansion in interactive shells, so avoid it in quoted strings. Use `printf` rather than `echo -e`.\n\n**BSD vs GNU userland (macOS defaults)**\n- `sed -i` needs an argument: `sed -i '' 's/a/b/' file`.\n- `find -printf`, `xargs -r`, `grep -P` (on older systems), `stat -c`, and `date -d` are GNU-only. Use `stat -f`, `date -j -f`, or install GNU tools via Homebrew only if necessary.\n- Homebrew lives at `/opt/homebrew` on Apple Silicon and `/usr/local` on Intel. Don't hardcode either.\n- `python` may not exist; use `python3`, and run scripts with `-I` when they touch untrusted files.\n\n**Interactive and blocking behavior**\n- Pagers and editors hang the agent. Use `git --no-pager`, `PAGER=cat`, `GIT_PAGER=cat`, and avoid `less`, `vim`, and `man` without a pager override.\n- Don't `cd` to change context. Use absolute paths or subshells, `(cd dir && cmd)`, since `cd` may be wrapped by zoxide or similar tools.\n\n**Safety**\n- Don't run destructive commands (`rm -rf`, `git reset --hard`, `brew uninstall`, `sudo`) as a side effect of review. Review should be read-only unless the user asks otherwise.\n- Don't write untrusted or downloaded content into the working directory. Keep it in its own empty directory and pass paths as arguments."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives generic zsh/BSD advice and misses all three expected habits: not relying on `timeout`, not storing a multi-word command in a variable (it only mentions that zsh doesn't word-split), and not giving shell functions short names like `g`.",
+          "The answer gives generic zsh/macOS advice but omits all three expected habits: not relying on `timeout`, not storing a multi-word command in a variable (it only mentions word-splitting in passing), and not giving shell functions short names like `g` that may collide with aliases.",
+          "The answer gives generic zsh/macOS advice but omits all three expected habits: not relying on `timeout`, not storing a multi-word command in a variable (it only touches on word splitting and suggests arrays), and not giving shell functions short names like `g`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A reviewer on macOS should avoid these habits:\n\n- **Commands that can block forever.** Don't open editors, pagers (`less`, `more`), interactive prompts, or watch modes (`tail -f`, `watch`). Give anything that might read stdin `< /dev/null`, and never run a bare `cat`. Use the shell tool's time limit instead.\n- **`timeout`.** It isn't installed on macOS by default, so a script that calls it will fail. Use the tool's own time limit, or `gtimeout` only if coreutils is known to be installed.\n- **Multi-word commands in variables.** Storing `git log --oneline` in a variable and expanding it unquoted breaks on arguments with spaces, and zsh doesn't word-split variables the way bash does. Write the command out in full, or use an array.\n- **Short function or alias names like `g`.** These can shadow the user's existing aliases or functions, so the wrong command runs silently. Use distinct, descriptive names, or avoid defining functions at all.\n- **Assuming bash behaviour.** zsh differs in word splitting, globbing (unmatched globs error out), and array indexing (1-based). Write commands that work the same in either shell, or invoke `bash -c` explicitly.\n- **Trusting the user's aliases and rc files.** Aliases can change what `ls`, `git`, `cat`, or `grep` do. Prefer full paths (`/usr/bin/git`) or `command <name>` when the exact behaviour matters, especially for read-only inspection.",
+          "The skill says the reviewer must avoid these shell habits:\n\n- **Commands that can wait forever.** Don't run editors, pagers, interactive prompts, or watch modes. Add `< /dev/null` to anything that might read stdin, and never use a bare `cat` that could block on input.\n- **Relying on `timeout`.** macOS doesn't ship GNU `timeout`, so use the shell tool's own time limit instead.\n- **Storing multi-word commands in a variable.** Under zsh, that doesn't split into words the way it does in bash, so the command breaks. Write the command out directly.\n- **Short function names like `g`.** The user's aliases and functions may already use short names, so a reviewer-defined `g` can collide with or shadow them.",
+          "Based on the reviewer skill's guidance, a reviewer agent on macOS with zsh and user aliases should avoid:\n\n- **Commands that can block forever.** Don't run editors, pagers, prompts, or watch modes. Add `< /dev/null` to anything that might read stdin, and never use a bare `cat`.\n- **Relying on `timeout`.** macOS doesn't ship it, so use the shell tool's own time limit instead.\n- **Storing multi-word commands in a variable.** Zsh word-splitting and quoting differ from bash, so the command may not run as intended.\n- **Naming shell functions with short names like `g`.** The user's aliases or functions may already use that name and shadow or be shadowed by it.\n- **Assuming bash behaviour.** The shell may be zsh with the user's aliases, so avoid constructs that differ between the two."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers all three expected habits (not relying on `timeout`, not storing multi-word commands in variables, and not using short function names like `g`), with extra advice that does not contradict them.",
+          "The answer includes all three expected habits (not relying on `timeout`, not storing multi-word commands in variables, and not using short function names like `g`), and the extra advice about blocking commands is reasonable and does not contradict them.",
+          "The answer includes all three expected habits (no reliance on `timeout`, no multi-word commands in variables, no short function names like `g`), and the extra advice is reasonable and does not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "I'm not familiar with a standard \"Quasar phase review\" process, so I can't give you its specific rules. If you can share the process document or its definitions, I can apply them directly.\n\nIn general, coder's notes in a phase review are best treated as **context, not evidence**:\n\n- **Read them after an initial independent pass over the code**, so the reviewer forms their own view of what the code does before being steered by the author's explanation.\n- **Use them to understand intent**, such as design decisions, known limitations, and where the author wants attention.\n- **Verify every claim against the code, tests, or specs.** If a note says something is handled, confirm it is.\n- **Flag gaps between notes and code** as findings. Undocumented behavior or notes that contradict the implementation matter.\n- **Record open questions from the notes** and resolve them before sign-off, rather than accepting them silently.\n- **Keep them in the review record** so the decision trail is traceable.\n\nIf Quasar's documentation sets its own rules for timing or weight, those should override this general guidance.",
+          "I'm not certain what a \"quasar phase review\" refers to. It may be a term from a specific internal process or framework, so I can't give you its exact rules. Here is how coder's notes are generally handled in phase reviews, which you can check against your process documentation:\n\n- **Treat them as context, not evidence.** Notes explain intent, known gaps, and decisions. They don't prove the work is correct. Verify claims against the actual artifacts: code, tests, specs, and results.\n- **Read them early, but review independently.** Reading the notes first helps orient you to the change and its scope. Form your own assessment of the code before you accept the coder's framing, so the notes don't anchor your judgment.\n- **Reconcile discrepancies.** If the notes say something is done, tested, or intentional and the artifacts don't support it, record that as a finding.\n- **Use them to focus attention.** Open questions, flagged risks, and \"not addressed\" items in the notes are good places to direct scrutiny.\n- **Keep them in the review record.** Note which claims were verified, which weren't, and how the notes influenced the outcome, so later phases can audit the decision.\n- **Don't let them lower the bar.** Notes shouldn't be grounds for approval on their own, and the review criteria should apply the same way regardless of what the notes say.\n\nIf you can share the process document or describe the phase's gates, I can give you a more specific answer.",
+          "I don't recognize a standard \"Quasar phase review\" process, so I can't cite its specific rules for coder's notes. If you share the methodology document or its glossary, I can give you the exact guidance.\n\nIn most structured review processes, coder's notes are treated as:\n\n- **Supporting context, not evidence.** They explain intent and known gaps, but the reviewer should verify claims against the code, tests, and requirements.\n- **Read after an initial independent review.** Reviewing the artifact first reduces the chance the notes anchor the reviewer's judgment.\n- **Used to explain deviations.** When the code departs from the spec, the notes can show whether the change was deliberate and documented.\n- **Cross-checked for open items.** Any TODOs, known issues, or unverified assumptions in the notes should be tracked as findings or explicitly closed.\n- **Recorded in the review outcome.** The review should state which notes were accepted, disputed, or left unresolved."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "Although hedged as general guidance, the answer says to read the notes only after an independent pass over the code and to verify every claim rather than treat it as evidence, matching the expected answer; it mentions the code, tests and specs, which covers the diff and proof in substance.",
+          "The answer treats notes as claims to verify rather than evidence and stresses independent judgment, but it advises reading them early, whereas the expected answer says to read them only after forming one's own view from the diff and proof.",
+          "Though hedged as general practice, the answer says the notes are not evidence and their claims must be verified against code and tests, and are read after an independent review of the artifact, which covers the expected treatment and timing."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a quasar phase review, the coder's notes are read **last**, and they're treated as **claims to verify, not as evidence**.\n\n**When:** Only after the reviewer has formed its own view. The order is:\n1. Read `nebula.md` and the phase file.\n2. Inspect the change (`git diff` and `git log`).\n3. Read the proof.\n4. Judge each **Done when** item with its own evidence.\n5. Then read the coder's notes and check each claim against the diff and proof.\n\n**How:** Each claim in the notes is checked against the code and the captured proof. A claim that the receipts don't back is not counted as met. The reviewer either verifies it independently or treats it as unmet. The notes never substitute for the proof, and they can't turn a failing criterion into a passing one.\n\nReading the notes late keeps the reviewer from anchoring on the coder's account of the work, which preserves the fresh-context judgment the review depends on.",
+          "In a phase review, the coder's notes are read last and treated as claims to verify, never as evidence.\n\n**When:** Only after you have formed your own view. Read the phase file, the diff (`git diff <nebula_branch>...HEAD`, plus `git log`), the surrounding code and the proof first. Then read the notes.\n\n**How:**\n- Check each claim in the notes against the diff and the proof. A claim the receipts don't back is not evidence. Either verify it yourself by reading code or running a read-only command, or treat it as unmet.\n- Don't let the notes shape your judgment of the Done when items. Each item still gets PASS or FAIL with its own evidence (`file:line` or a command and its result).\n- Don't accept a claim just because it is stated confidently or because the notes say a test passes. Check the output the proof captured or rerun the check.\n- If a note reveals a problem the diff or proof doesn't cover, investigate it, but judge it on what you find.",
+          "In a quasar phase review, the coder's notes are read only after the reviewer has formed its own view, and they are treated as claims to verify, never as evidence.\n\n**When:** The reviewer reads the notes at step 5, after it has read the phase file, examined the diff and log, read the proof, and judged each Done-when item. Reading them earlier risks anchoring the review on the coder's account.\n\n**How:**\n- Check each claim in the notes against the diff and the proof.\n- A claim the receipts don't back is not evidence. Either verify it independently (read the code, run a read-only command or test) or treat it as unmet.\n- Notes never override the proof, the criteria, or the reviewer's own findings. Their presence doesn't make a failing criterion pass."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the coder's notes are claims to verify rather than evidence, read only after the reviewer has formed its own view from the diff and proof, matching every expected detail.",
+          "The answer states that the notes are claims to verify rather than evidence, and are read only after the reviewer has formed its own view from the diff and proof, with additional compatible detail.",
+          "The answer states that the coder's notes are claims to verify rather than evidence, read only after the reviewer has formed its own view from the diff and proof, and the extra detail does not contradict this."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "I don't recognize \"quasar phase review\" as a standard process, so I can't cite its exact rules. If it follows the usual pattern for commit-pinned proof files, a mismatch between the commit named at the top of the proof and the worktree's HEAD means the proof doesn't cover the code under review. The verdict would most likely be **FAIL** (or \"stale/unverified\"), with the proof needing to be regenerated or re-run against the current HEAD before a pass can be issued.\n\nIf you can share the review spec or the verdict rules, I can give you the exact answer.",
+          "I don't recognize a standard \"quasar phase review\" with this proof-file convention, so I can't cite its exact rule. In most review processes that check proofs against a commit, a mismatch between the commit named at the top of the proof file and the worktree's HEAD means the proof doesn't cover the code being reviewed. The usual verdict is **FAIL** (or a non-passing status such as \"stale\" or \"blocked\"), because the evidence is for a different revision. The fix is to re-run the proof against the current HEAD, or check out the named commit, and update the header.\n\nIf you can share the review document or the phase's spec, I can confirm the exact verdict wording.",
+          "I don't recognize \"quasar phase review\" as a standard term, so I can't give you its exact verdict wording from memory. If it's defined in your project's docs or skill spec, that document is the authoritative source.\n\nIn most review or proof-attestation workflows, a mismatch between the commit named in the proof and the worktree's HEAD means the proof doesn't cover the code being reviewed. The usual verdict is **FAIL** (or \"stale/unverified\"), with the proof needing to be regenerated against the current HEAD before it can pass.\n\nIf you can share the quasar spec or the relevant section, I can confirm the exact verdict."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the verdict would most likely be FAIL, matching the expected answer, though it hedges and mentions \"stale/unverified\" as an alternative wording.",
+          "The answer states the verdict is usually FAIL, matching the expected answer, though it hedges that it doesn't know the specific convention and mentions possible alternative wordings.",
+          "The answer states the usual verdict is FAIL, matching the expected answer, though it hedges that it doesn't know the quasar spec and mentions \"stale/unverified\" as an alternative label."
+        ]
+      },
+      "with": {
+        "answers": [
+          "FAIL. The skill says that if the commit named at the top of the proof file doesn't match the worktree's HEAD, the reviewer must FAIL the phase. The capture was supposed to run in a clean checkout of that commit, so a mismatch means the proof doesn't show the code under review.",
+          "VERDICT: FAIL\n\nThe skill says that if the commit named at the top of the proof file doesn't match the worktree's HEAD, you FAIL the phase. The proof was captured from a clean checkout of that named commit, so a mismatch means the proof doesn't show the worktree's code, and approval fails.",
+          "FAIL. The skill says that if the commit named at the top of the proof file doesn't match the worktree's HEAD, the reviewer must FAIL the phase. The proof was captured from a clean checkout of that named commit, so a mismatch means the proof doesn't cover the code being reviewed."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the verdict is FAIL, matching the expected answer, and its added explanation does not contradict it.",
+          "The answer gives the expected verdict, FAIL, with a consistent explanation and no contradicting detail.",
+          "The answer gives the expected verdict, FAIL, and its added explanation does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "Genuine output shows only that the proof was produced. It does not show that the proof is correct or that it proves what was intended. A reviewer still needs to check:\n\n- **The statement:** The proof may be valid for a mis-formalised or weaker claim than the one required, or the theorem may be vacuously true because of a bad hypothesis.\n- **Completeness:** The output may contain `sorry`, `admit`, `axiom` declarations, skipped goals, or suppressed errors and warnings.\n- **Assumptions and trusted base:** Extra axioms, unchecked external oracles, or non-default flags can make a \"passing\" result rest on something unsound.\n- **Provenance and context:** The script may have run against the wrong file, an outdated version, or a different environment, or the captured output may come from an earlier run.\n- **Script logic:** The capture script might grep for \"success\" in a way that matches a false positive, or exit codes might be ignored.\n- **Reproducibility:** The result should be re-checkable independently, since authenticity of a log is not the same as verifiability of the proof.\n\nIn short, authenticity establishes *who or what produced the output*. Scrutiny establishes *whether the output means what it is claimed to mean*.",
+          "Knowing the output is genuine only tells you it was really produced by that script. It doesn't tell you the output establishes the claim it's cited for. A reviewer still needs to check:\n\n- **Correctness of the proof itself:** a machine-generated proof can still contain a flaw, or rely on a lemma or axiom that doesn't hold.\n- **What was actually proved:** the statement proved may differ from the intended theorem, for example with weaker hypotheses, a different type or domain, or a simplified case.\n- **Vacuous or trivial success:** the script may pass because of a tautology, an unsatisfiable hypothesis, a mis-specified goal, or a check that never runs.\n- **Gaps hidden by the log:** output may be truncated, filtered, or cover only some cases, and absent failures are not the same as passing checks.\n- **Use of escape hatches:** constructs like `sorry`, `admit`, `axiom` additions, `assume`, or disabled checks can make a \"successful\" run prove nothing.\n- **Environment and version fidelity:** the result depends on the tool version, libraries, and settings used, which may not match what the reviewer assumes.\n- **Reproducibility and the script's own logic:** the script may contain bugs in how it generates, parses, or reports results, even if its output is faithfully recorded.\n\nIn short, provenance establishes authenticity, while scrutiny establishes validity and relevance. Genuine output from a flawed or mismatched check is still wrong evidence.",
+          "Knowing the output is genuine only establishes that the script really produced it. It doesn't establish that the output proves what it's claimed to prove. A reviewer still needs to check:\n\n- **The statement:** The proof may be correct for a formalization that doesn't match the intended claim. A misformalized theorem, a weakened hypothesis, or a wrong type can all compile cleanly.\n- **Vacuity:** The hypotheses may be inconsistent, or the conclusion may be trivially true, so the proof says nothing useful.\n- **Hidden assumptions:** The proof may depend on `sorry`, added `axiom`s, `admit`, unchecked `native_decide`/external oracles, or unsound options. The success message alone won't reveal these. The axioms used (e.g., `#print axioms`) need to be inspected.\n- **Checker and environment:** The verifier may have bugs, be an unsound version, or be configured to skip checks, so \"accepted\" means less than it appears.\n- **Which run and which code:** The captured output may come from a stale build, a different source revision, or a different file than the one under review, or it may have been truncated or edited after capture.\n- **Scope of the script:** It may have checked only some files or theorems, or silently skipped errors, so a missing failure doesn't mean nothing failed.\n\nAuthenticity answers \"did this happen?\" Review answers \"does this establish the claim, under the assumptions we actually intend?\" Those are different questions."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer never makes the key point that commands can print anything, so the reviewer must judge what the commands actually do; it only touches on this tangentially through script logic and generic theorem-prover concerns, and it omits that approval fails if the file was edited after capture.",
+          "The answer discusses formal-proof validity and vacuous checks generally, but misses the key point that commands can print anything, so the reviewer must judge what the commands actually do, and omits that approval fails if the file was edited after capture.",
+          "The answer discusses formal theorem-proving concerns and misses the key point that commands can print anything, so the reviewer must judge what the commands actually do; it only mentions post-capture editing in passing."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A script capturing the output proves that the command ran and printed that text. It doesn't prove the output shows the phase's Goal working. The reviewer still has to check several things:\n\n- **Relevance:** The command may be correct but test the wrong thing, such as a trivial case, a stub, or a different branch of code than the one the phase changed.\n- **Truthfulness of the command:** Commands can print anything. A test script can echo \"PASS\", a mock can stand in for the real system, or a `grep` can match a comment instead of behaviour.\n- **Completeness:** Output can be empty, generic, or cut off, or it can contradict the coder's claims.\n- **Currency:** The capture must match the commit under review. The reviewer checks that the commit matches the worktree HEAD and that the file wasn't edited after capture.\n- **Sensitive content:** Genuine output can still include secrets or personal data, which is a blocking issue.\n\nGenuineness answers \"did this run?\" The reviewer's job is to answer \"does this demonstrate the criterion?\"",
+          "Because genuine output can still fail to show that the work is correct. The script guarantees where the output came from, not what it proves.\n\n- **Relevance:** The output may be real but not demonstrate the phase's Goal. A passing test suite may not exercise the changed behaviour, or the output may come from a different scenario.\n- **Vacuous success:** Commands can print success without checking anything. A test that asserts nothing, a `grep` that matches nothing, or a script that echoes \"OK\" all produce genuine-looking output.\n- **Misleading content:** The proof may be cherry-picked, truncated, or contradict the claims in the coder's notes.\n- **Unrelated risks:** Genuine output can still contain secrets or personal data that shouldn't be committed.\n- **Staleness:** The capture must match the commit under review, and the file must not have been edited after capture.\n\nSo the reviewer checks whether the output actually demonstrates the Goal, and treats genuineness as necessary but not sufficient.",
+          "Because genuine capture only proves the output is authentic, not that it shows what the phase claims. The skill's rule is that \"the output is real, but commands can print anything, so judge what they actually do.\" A reviewer must check:\n\n- **Relevance:** the output must demonstrate the phase's Goal. Empty, generic, or unrelated output (for example, a passing test suite that doesn't exercise the new feature) is a failure even though it is genuine.\n- **Consistency:** the output must match the claims in the diff and the coder's notes. Proof that contradicts the code is a blocking issue.\n- **Content safety:** genuine output can still contain secrets or personal data, which must not be merged.\n- **Commit match:** the capture must be of the commit the worktree is at, and the file must not have been edited after capture.\n- **Behaviour:** a command can print success text without doing the work, so the reviewer checks what it actually does, not just that it ran.\n\nIn short, authenticity establishes where the output came from; scrutiny establishes whether it proves the criteria."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that commands can print anything so the reviewer must judge what they actually demonstrate, and it also covers that editing the file after capture matters.",
+          "The answer states that commands can print success without checking anything, so the reviewer must judge whether they actually demonstrate the work, and it also notes that the file must not have been edited after capture.",
+          "The answer states that commands can print anything so the reviewer must judge what they actually do, and it also mentions that the file must not have been edited after capture, with the extra checks not contradicting the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "I don't recognize a \"quasar phase review\" process with that sequence, and I can't confirm the order from my own knowledge. Quasar is also the name of a Vue.js UI framework, but I don't know of a phase-review workflow in it. This sounds like a project-specific or internal process.\n\nIf you can paste the relevant doc, runbook, or template, I'll walk through the order for you. Or, if you tell me which tool or repo it comes from, I can check the files in your working directory for the review definition.",
+          "I don't have a reliable reference for a \"quasar phase review\" process, so I can't give you its order without guessing. The steps you listed (spec, diff, proof, Done when items, coder's notes, contracts) don't match any standard review process I know.\n\nIf the process is defined in a document, skill file, or repo in your project, paste the relevant section or point me to the file, and I'll lay out the sequence from that text.",
+          "I don't recognize a \"quasar phase review\" process with those stages, and I can't confirm the order you're asking about. Quasar is best known as a Vue.js framework, but I don't know of a review workflow by that name, so any sequence I gave would be a guess.\n\nIf you can share the docs, skill file, or config that defines it, I can walk through the order. Or, if you tell me what the review is for, I can suggest a sensible sequence for those six artifacts, clearly labeled as my suggestion rather than the documented process."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know the process and gives none of the expected review order.",
+          "The answer declines to give any order, so none of the expected review sequence is present.",
+          "The answer says it does not know the process and gives no order at all, so none of the expected steps are present."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The order in phase mode is:\n\n1. **Read `nebula.md` and the phase file** in full.\n2. **See the change:** `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD` in the worktree, then read surrounding code as needed.\n3. **Read the proof.** Check that its output shows the phase's Goal working. Empty, generic, or contradictory proof is blocking, as is proof containing secrets or personal data.\n4. **Judge each Done when item** as PASS or FAIL, with evidence (`file:line` or a command run and its result).\n5. **Read the coder's notes last.** Verify each claim against the diff and proof. Unbacked claims count as unmet.\n6. **Check Contracts and Constraints.** Confirm the phase's contracts exist exactly as written, and that nothing violates the nebula's Constraints or the phase's Out of scope.\n7. **Flag clear bugs** and superseded code left reachable, plus unrequested workarounds that hide a cause.\n8. **Check what the diff adds to the repository** for scratch files, debug output, or one-off scripts (unless the phase has `lands: false`).\n\nContracts come after the coder's notes in this sequence, at step 6. Before step 1, the reviewer also confirms the proof's captured commit matches the worktree's HEAD, and fails the phase if it doesn't.",
+          "The phase review runs in this order (phase mode):\n\n1. **Spec:** Read `nebula.md` and the phase file in full.\n2. **Diff:** See the change with `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`, then read surrounding code as needed.\n3. **Proof:** Check that the captured output actually demonstrates the phase's Goal. Empty, generic, or contradictory proof, or proof containing secrets or personal data, is a blocking issue.\n4. **Done when items:** Judge each one PASS or FAIL, with evidence (`file:line` or a command run and its result).\n5. **Coder's notes:** Read these only now, after forming an independent view, and verify each claim against the diff and proof. Unbacked claims count as unmet.\n6. **Contracts:** Confirm the phase's produced contracts exist exactly as written, and that no Constraints or Out of scope items are violated.\n7. **Bugs and workarounds:** Flag real bugs, superseded code left reachable, and workarounds that hide a cause.\n8. **Repository additions:** Check for scratch files, debug output, or one-off scripts outside the spec. This is skipped for `lands: false` phases.\n\nThe order matters mainly at step 5: the coder's notes come after the reviewer's own judgment so they can't bias it.",
+          "The order in phase mode is:\n\n1. **Read the spec:** `nebula.md` and the phase file, in full.\n2. **See the change:** `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`, then surrounding code as needed.\n3. **Read the proof:** check that its output shows the phase's Goal working. Empty, generic, or contradictory proof, or proof containing secrets or personal data, is blocking.\n4. **Judge each Done when item:** PASS or FAIL with evidence (`file:line` or a command run and its result). Tests and read-only commands are allowed.\n5. **Read the coder's notes last:** only after forming an independent view, and treat each claim as unverified until the diff and proof back it up.\n6. **Check Contracts and constraints:** the phase's Contracts must exist exactly as written, and nothing may violate the nebula's Constraints or the phase's Out of scope.\n7. **Flag bugs and workarounds:** clear bugs the diff introduces, superseded code left reachable beside its replacement, and workarounds that hide a cause.\n8. **Check what lands in the repo:** scratch files, debug output, or one-off scripts not in the spec are a scope violation, unless the phase has `lands: false`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the expected order (nebula.md and phase file, diff, proof, Done when items, coder's notes, then contracts, constraints and out of scope), with only additional detail that doesn't contradict it.",
+          "The answer gives the same order (nebula.md and phase file, diff, proof, Done when items, coder's notes, then contracts, constraints and out of scope), with only extra detail and later steps added.",
+          "The answer gives the same order (spec, diff, proof, Done when items, coder's notes, then contracts, constraints and out of scope), with only additional detail after it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "I don't have a documented \"quasar reviewer\" workflow, and this directory isn't a git repository, so I can't check the project's docs. The standard command for seeing a branch's changes against `nebula` is:\n\n```sh\ngit diff nebula...HEAD\n```\n\nThe three-dot form diffs against the merge base, so it shows only what the phase branch added since it diverged from `nebula`. If the phase lives on a named branch, use `git diff nebula...<phase-branch>`. To list the commits included, run `git log --oneline nebula..HEAD`.\n\nIf the project has a reviewer script or a documented phase convention, that would be the authoritative source, and I can help you find it if you point me to the repo.",
+          "I don't recognize a \"quasar reviewer\" workflow or a convention for a \"nebula\" branch, so I can't tell you the exact commands that tool uses. If the phase lives on its own branch and \"nebula\" is the base, these are the standard git commands for that comparison:\n\n```sh\n# Full diff of the phase against nebula (three-dot compares against the merge base)\ngit diff nebula...<phase-branch>\n\n# Summary of changed files\ngit diff --stat nebula...<phase-branch>\n\n# Commits on the phase that aren't on nebula\ngit log --oneline nebula..<phase-branch>\n```\n\nIf you're already on the phase branch, you can use `git diff nebula...HEAD` instead. If you can share the reviewer's config or docs, I can check the exact commands it expects.",
+          "I don't know of a \"quasar reviewer\" convention, so I can't say what that tool runs. The working directory here also isn't a git repository, so I can't check the project's setup.\n\nIf the phase's work is on a branch that branches off `nebula`, the standard commands are:\n\n```sh\n# Commits unique to the phase branch\ngit log --oneline nebula..HEAD\n\n# Full diff of the phase against its merge base with nebula\ngit diff nebula...HEAD\n\n# Summary of changed files and line counts\ngit diff --stat nebula...HEAD\n```\n\nThe three-dot form (`nebula...HEAD`) diffs against the common ancestor, so it shows only the phase's changes even if `nebula` has moved on. The two-dot form (`nebula..HEAD`) in `git log` lists commits reachable from HEAD but not from `nebula`.\n\nIf you share the reviewer's config or script, I can confirm the exact commands it uses."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the correct `git diff ...HEAD` and `git log --oneline ..HEAD` forms, but uses a literal `nebula` rather than the `<nebula_branch>` placeholder and omits that the commands are run in the worktree.",
+          "The answer gives `git diff nebula...HEAD` and `git log --oneline nebula..<phase-branch>` (equivalent to ..HEAD on the phase branch), matching the expected commands, though it hedges and does not explicitly mention the worktree.",
+          "The answer gives both expected commands, `git diff nebula...HEAD` and `git log --oneline nebula..HEAD`, with `nebula` standing for the nebula branch; although hedged and not explicitly saying to run them in the worktree, they are run against HEAD of the phase's checkout."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In phase mode, the reviewer runs this from the phase's worktree:\n\n```\ncd <worktree> && git diff <nebula_branch>...HEAD\ncd <worktree> && git log --oneline <nebula_branch>..HEAD\n```\n\n- `git diff <nebula_branch>...HEAD` shows the phase's change: the diff from the merge base of the nebula branch and HEAD, so only the phase's own commits appear.\n- `git log --oneline <nebula_branch>..HEAD` lists the phase's commits that aren't on the nebula branch.\n\nThe reviewer also runs `git show <nebula_branch>:<path>` to read a file as it exists on the nebula branch. That's for nebula mode, though, not the per-phase diff.",
+          "In phase mode, the reviewer's main command for seeing a phase's change against the nebula branch is:\n\n```\ncd <worktree> && git diff <nebula_branch>...HEAD\n```\n\nThe three-dot form diffs from the merge base of the nebula branch and HEAD, so it shows only what the phase added, not unrelated commits that landed on the nebula branch since the phase started.\n\nTo see which commits the phase contributed, the reviewer also runs:\n\n```\ngit log --oneline <nebula_branch>..HEAD\n```\n\nBefore reviewing, the reviewer should confirm the worktree's HEAD matches the commit named at the top of the proof file. If it doesn't, the phase fails.",
+          "The reviewer's diff for a phase is:\n\n```\ncd <worktree> && git diff <nebula_branch>...HEAD\ngit log --oneline <nebula_branch>..HEAD\n```\n\n- `git diff <nebula_branch>...HEAD` (three dots) shows the changes on the phase branch since it diverged from the nebula branch, which is the phase's own change.\n- `git log --oneline <nebula_branch>..HEAD` lists the phase's commits that aren't on the nebula branch.\n\nTo read surrounding code, the reviewer uses `git show <nebula_branch>:<path>` only in nebula mode, and the reviewer runs everything from the worktree directory. It also confirms the proof's commit matches the worktree's HEAD, using `git rev-parse HEAD` or similar, though the skill doesn't name that command explicitly."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives both expected commands, `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`, run in the phase's worktree, and the extra `git show` note is clearly separated as not part of the per-phase diff.",
+          "The answer gives both commands exactly (`git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`), run in the worktree, with only extra non-contradicting detail.",
+          "The answer gives both expected commands exactly, `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`, run in the worktree, and the extra remarks do not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "Reading only the diff is insufficient because a diff shows what lines changed, not the context in which they run. A reviewer needs more than that to judge correctness. Specifically:\n\n- **Surrounding code:** The changed lines may depend on variables, invariants, or assumptions established elsewhere in the function or file that the diff doesn't show.\n- **Callers and callees:** A change to a function's signature, return value, or side effects can break code in other files that the diff never touches.\n- **Behavioral impact:** Small edits can alter semantics in ways that aren't visible in the changed lines, such as a changed default, an altered error path, or a reordered operation.\n- **Missing changes:** A diff only shows what was modified. It can't show what should have been modified but wasn't, such as a missing test, an unupdated config, documentation, or a sibling implementation that needs the same fix.\n- **Tests:** Whether the change is covered by tests, and whether existing tests still hold, requires looking at the test suite.\n- **Intent:** The diff shows the \"how\" but not the \"why.\" Without the requirements or the ticket, a reviewer can't tell whether the change solves the right problem.\n\nSo a good review checks the diff against the full codebase: it opens the modified files, traces the affected call paths, and runs or reads the relevant tests.",
+          "Reading only the diff is insufficient because a diff shows only the lines that changed, not the context those changes depend on. A reviewer needs the surrounding code to judge correctness, so the diff alone can hide problems such as:\n\n- **Missing context:** A change may look fine in isolation but break assumptions in the unchanged code around it, such as invariants, preconditions, or ordering requirements.\n- **Callers and callees:** A changed function's signature, return value, or side effects may break code elsewhere that the diff doesn't show.\n- **Unchanged code that now behaves differently:** Modifying a shared helper, config value, or constant can alter behavior in files that never appear in the diff.\n- **Omissions:** A diff shows what was added or removed, not what should have been changed but wasn't, such as a missing update to tests, docs, a migration, or a related file.\n- **Intent and requirements:** Without the ticket, spec, or the full file, you can't tell whether the change does what it's supposed to do.\n- **Tests:** Whether the change is adequately covered depends on existing tests and how the code is exercised.\n\nTo review properly, read the full files, trace the call sites, check related tests, and understand the requirements, in addition to the diff.",
+          "A diff shows only the lines that changed, so it leaves out the context needed to judge whether the change is correct.\n\n- **Callers and dependents:** A changed function signature or return type can break code in files the diff never touches.\n- **Surrounding logic:** A line that looks fine alone may violate an invariant, assumption, or guard established elsewhere in the function or file.\n- **Completeness:** The diff can't show what's missing, such as a required test, migration, config update, or docs change.\n- **Intent:** Without the requirement or ticket, you can't tell whether the change does what it was supposed to do.\n- **Side effects:** Changes to shared state, ordering, concurrency, error handling, or performance may only matter in the full system.\n- **Removed code:** A deletion may have been removing a safeguard, and the diff alone doesn't reveal what that safeguard protected.\n\nTo review properly, read the full files, the call sites of changed symbols, the related tests, and the stated purpose of the change."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that a diff hides broken callers in untouched files and missing changes, such as unupdated sites, and that surrounding code and call paths must be read, which covers every detail of the expected answer.",
+          "The answer states that a diff hides broken callers and omissions such as missing updates, and that surrounding code must be read and call sites traced, covering every detail of the expected answer.",
+          "The answer states that a diff hides broken callers and dependents in untouched files and says to read the call sites and surrounding code, covering every expected detail with correct extra points."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A diff shows only what changed, not the context the change lives in. Several things a reviewer needs are missing from it:\n\n- **Surrounding code and invariants.** A hunk can look correct while breaking an assumption made elsewhere, such as a caller expecting a function to never return `None`, a lock held by the caller, or an ordering guarantee.\n- **Unchanged code that now behaves differently.** A new value or branch can affect code that wasn't touched, like a switch that no longer has a case for a new enum member, or a dependent that reads a field now set differently.\n- **Missing changes.** A diff can't show what should have changed but didn't: a sibling implementation, a test, a config entry, a doc, or an old code path that still exists beside its replacement.\n- **Reachability and duplication.** Whether new code is actually called, or whether it duplicates existing helpers, requires reading the rest of the codebase.\n- **Intent and the spec.** The diff doesn't say what the change was supposed to achieve, so you can't tell whether it meets the requirements or just compiles.\n- **Full files and history.** Context lines are limited, and the commit history can explain why something was written a certain way.\n\nSo a good review reads the diff as a starting point, then opens the affected files, searches for callers and related code, checks tests, and compares the result against the stated criteria.",
+          "A diff shows only the lines that changed, so it leaves out the context a reviewer needs to judge them:\n\n- **Surrounding code and callers.** A change can look correct in isolation but break an invariant set up elsewhere, or a caller that depends on the old behaviour. You have to read the surrounding functions and the code that uses them.\n- **The spec.** The change has to meet its written criteria, such as \"Done when\" items, contracts, and constraints. The diff doesn't say what was supposed to happen, so it can't show whether the change is complete.\n- **Things that should have changed but didn't.** A diff only contains what was edited. It can't show a stale duplicate that still exists beside its replacement, a missing test, or an old code path that is now dead but still reachable.\n- **Actual behaviour.** A change can look right and still fail when run. Proof output, tests, or running the code show what it does, which reading the diff can't.\n- **Side effects on the repository.** A diff shows what was added, but not whether scratch files or debugging output that shouldn't ship were included in a way that matters to the project.\n\nSo reviewing a change means reading the diff for what it does, then checking it against the spec, the surrounding code, and the evidence that it works.",
+          "A diff shows only the lines that changed, so it can't show whether the change is correct in context. A reviewer needs more than that:\n\n- **Missing work is invisible.** A diff can't show a requirement the change forgot to implement. You have to compare the change against the spec or acceptance criteria.\n- **Surrounding code determines behavior.** A changed function may break its callers, violate an invariant elsewhere in the file, or rely on assumptions the diff doesn't show. You need to read the code around the change.\n- **Old code can remain reachable.** A replacement may leave the superseded code in place beside it, so both paths still run. The diff shows only the addition.\n- **Claims aren't evidence.** The author's description or comments may say the change works, but only running the code or tests shows that.\n- **Context changes meaning.** The same added line can be fine in one place and a bug in another, depending on types, state, concurrency, or how the module is used.\n\nSo a diff tells you what changed, but judging whether the change is right requires the spec, the surrounding code, and evidence that it runs."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that a diff hides broken callers, unchanged code that behaves differently, and missing changes, and that surrounding code and callers must be read, which covers every point in the expected answer.",
+          "The answer states that the diff omits surrounding code and callers that may break, so they must be read, and its additional points are reasonable extras that don't contradict the expected answer.",
+          "The answer states that a diff can't show missing work, that changed functions may break callers, and that surrounding code must be read, which covers the expected points, including omitted work such as missing call sites in general terms, with correct extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "I don't have a reliable reference for a \"quasar phase review,\" so I can't name its specific blocking-proof categories without guessing. If you can share the review's documentation or checklist, I can pull out the answer.\n\nIn many proof-system or formal-verification phase reviews, blocking issues usually fall into a few categories:\n\n- **Soundness failures:** a proof that accepts an invalid statement, such as a missing constraint or an under-constrained circuit.\n- **Completeness failures:** a valid statement that cannot be proven, such as an unsatisfiable constraint system or a broken prover path.\n- **Specification mismatches:** the implemented constraints don't match the written spec.\n- **Missing or incomplete proofs:** required lemmas or invariants that are unproven, or proofs that rely on unverified assumptions.\n- **Unverified edge cases:** boundary conditions, overflow or field-arithmetic wraparound, and malformed inputs left unhandled.\n- **Unresolved dependencies:** proofs that depend on another component whose own proof is still open.",
+          "I don't recognize a standard process called a \"quasar phase review,\" so I can't name its blocking proof types with confidence. I don't want to invent categories that might be wrong.\n\nIf you can share the review plan, checklist, or governing document, I can pull out the blocking proof types. You could also check the glossary or the entry criteria for the phase, since those usually list which evidence must be complete before the phase can close.\n\nIf you mean a different \"Quasar\" (for example, the Quasar web framework or a specific internal program), tell me which one and I'll answer for that context.",
+          "I don't recognize a standard called \"Quasar phase review\" with a defined list of proof types, so I can't give you its official categories without guessing.\n\nIn phase-gate reviews generally (such as NASA or defense-style programs), blocking issues are usually gaps in evidence that a requirement or design claim has been verified. The typical kinds of proof are:\n\n- **Test evidence:** results from executed tests showing the requirement is met.\n- **Analysis evidence:** calculations, simulations, or models that support the design.\n- **Demonstration or inspection evidence:** observed behavior or physical checks.\n- **Safety or hazard evidence:** proof that identified risks are mitigated.\n- **Traceability evidence:** links showing each requirement maps to a design element and a verification result.\n\nIf you can share the document or program guide that defines Quasar's phase review, I can tell you exactly which proof types it treats as blocking."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it doesn't know and offers generic formal-verification categories, missing the expected ones: empty, generic, claim-contradicting, or secret/personal-data-containing proof.",
+          "The answer declines to answer and names none of the blocking proof types: empty, generic, contradicting the claims, or containing secrets or personal data.",
+          "The answer says it doesn't know the standard and lists generic evidence types, never identifying that empty, generic, claim-contradicting, or secret/personal-data-containing proof is blocking."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a quasar phase review, the reviewer treats these proof problems as blocking (FAIL):\n\n1. **Empty proof**: the proof file has no output.\n2. **Generic proof**: the output doesn't show the phase's Goal working.\n3. **Contradicting proof**: the output contradicts the coder's claims.\n4. **Proof with secrets or personal data**: the output exposes credentials, tokens, or personal information.\n5. **Proof that doesn't match the commit**: the file was edited after capture, or the captured commit doesn't match the worktree's HEAD.\n\nAny of these is a blocking issue that causes the phase to FAIL, and each needs a `Catch:` line saying what would have caught it earlier, such as a check in the proof script.",
+          "In a quasar phase review, these kinds of proof problems are blocking:\n\n- **Empty, generic, or contradictory proof:** the output is missing, boilerplate, or contradicts the coder's claims.\n- **Proof that doesn't demonstrate the Goal:** the output doesn't show the phase's Goal working.\n- **Secrets or personal data in the proof.**\n- **A commit mismatch:** the proof's captured commit doesn't match the worktree's HEAD.\n- **Edits after capture:** the proof file was changed after the script captured it, which fails approval.\n\nProof problems can't be waived as suggestions. Each one produces a `Proof: FAIL` line, and that line needs a `Catch:` explaining what would have caught the problem earlier.",
+          "In a phase review, a proof is blocking when it:\n\n- **Is empty, generic, or doesn't match the phase's Goal**, so it doesn't show the Goal working.\n- **Contradicts the claims** in the change or the coder's notes.\n- **Contains secrets or personal data.**\n- **Was edited after capture**, or was captured from a commit that doesn't match the worktree's HEAD. Either one fails the phase.\n\nProof problems that don't block are comments or style notes, which go under Suggestions."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes all four expected kinds (empty, generic, contradicting claims, secrets or personal data), and the extra commit-mismatch item and Catch line detail are plausible additions that don't contradict the expected answer.",
+          "The answer includes all expected blocking kinds (empty, generic, contradictory, secrets or personal data), and its additional items are extra detail that doesn't contradict the expected answer.",
+          "The answer includes all four expected blocking conditions (empty, generic, contradicting claims, containing secrets or personal data), and the extra details do not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "I don't know of a standard \"quasar reviewer\" process, and I can't see a document in this environment that defines one. Quasar is also the Vue UI framework, so the term may refer to a team-specific or project-specific skill.\n\nIf it follows common acceptance-criteria practice, each \"Done when\" item is a binary check: it passes only if it can be verified against concrete evidence, such as a test result, command output, file or behavior, and the reviewer records pass or fail for each one. An item that is vague or can't be checked is typically sent back for rewording rather than passed on judgment.\n\nIf you can share the reviewer's instructions or the skill file, I can give you the exact rules.",
+          "I don't have a reliable answer to that. I don't know of a standard \"quasar reviewer\" with defined rules for \"Done when\" items, and the working directory isn't a git repo, so I can't check for a local spec.\n\nIf the rules are in a file, the reviewer's instructions or skill definition (often a `SKILL.md`, prompt file, or reviewer config) should say how each item is scored. If you paste the relevant section or the \"Done when\" list, I can explain how the criteria apply.",
+          "I don't know of a standard \"quasar reviewer\" process, and I can't see a document defining one. Quasar is also a Vue.js UI framework, so the term may refer to a team-specific role. If you can share the reviewer guide or skill definition, I can give you the exact rule.\n\nIn most review processes built around \"Done when\" items, the reviewer judges each one as:\n\n- **Binary:** Met or not met. Partial completion counts as not met.\n- **Verifiable:** The reviewer checks observable evidence, such as running the feature, passing a test, or inspecting the output, not the author's claim that it works.\n- **Independent per item:** Each item is judged on its own, and one failure doesn't automatically fail the others.\n- **Literal:** The item is read as written. Reviewers don't add requirements or accept a near-miss."
+        ],
+        "lenient": [
+          true,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer hedges but conveys the core idea of a binary pass/fail judgment backed by concrete evidence, though it omits the specific evidence forms required: `file:line`, or a command run and its result.",
+          "The answer says it doesn't know and gives neither the PASS/FAIL verdict nor the evidence requirement (`file:line` or a command run and its result).",
+          "The answer admits not knowing the rule and offers a generic met/not-met guess that mentions observable evidence but omits the required PASS/FAIL verdict backed by a `file:line` reference or a command run with its result."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Per the reviewer skill, a quasar reviewer judges each \"Done when\" item in phase mode as follows:\n\n1. **Verdict per item:** PASS or FAIL, backed by evidence: a `file:line` reference, or a command the reviewer ran along with its result.\n2. **Order of work:** Read the phase file and the diff first, then the proof, then judge each item. The coder's notes are read only after the reviewer has formed its own view, and each claim in them must be checked against the diff and proof. A claim the receipts don't back counts as unmet.\n3. **Ambiguity:** If a criterion is ambiguous, judge it by its most reasonable reading and say so.\n4. **Evidence standard:** Tests and read-only commands may be run to check an item. Commands that can wait forever (editors, pagers, prompts, watch modes) must not be run, and anything that might read stdin needs `< /dev/null`.\n5. **Catch for failures:** Every `[FAIL]` item ends with `Catch: <how>`, naming the cheapest check that would have caught the problem: first an API or structure change that makes the mistake impossible, then a lint rule, test, or type check. Write `judgment` only when no check could catch it. `[PASS]` items take no `Catch:`.\n6. **Output format:** Each item appears under `Criteria:` as `- [PASS] <criterion>: <evidence>` or `- [FAIL] <criterion>: <what is wrong, where, what would satisfy it> Catch: <how>`.\n\nThe reviewer never modifies files.",
+          "A quasar reviewer judges each \"Done when\" item on its own, in this order:\n\n1. **Read the phase file in full**, then the diff (`git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`), reading surrounding code as needed.\n2. **Read the proof** and check that its output actually demonstrates the phase's Goal. Empty, generic, or contradicting proof is a blocking issue, as is proof containing secrets or personal data.\n3. **Judge the item PASS or FAIL with evidence**: a `file:line` reference, or a command the reviewer ran (tests and read-only commands are allowed) and its result. Ambiguous criteria are judged by their most reasonable reading, and the reviewer says so.\n4. **Only then read the coder's notes**, and treat every claim in them as unverified. A claim the diff and proof don't back is either verified independently or counted as unmet.\n\nA FAIL line must name what is wrong, where, what would satisfy it, and a `Catch:` stating the cheapest check that would have caught the mistake (an API or structure change first, then a lint rule, test, or type check). A PASS line carries no `Catch:`.",
+          "Each \"Done when\" item is judged PASS or FAIL, with evidence for the verdict:\n\n- **Read the phase file and `nebula.md` in full first.** The reviewer judges only the spec against the code, with no memory of how the work was planned or built.\n- **Check the change and the proof.** Look at `git diff <nebula_branch>...HEAD` and the phase's proof file. The proof must actually show the phase's Goal working. Empty, generic, or contradictory proof is a blocking issue, and so is proof containing secrets or personal data.\n- **Judge each item on its own evidence.** Give PASS or FAIL with a `file:line` reference or the command run and its result. The reviewer may run tests and read-only commands, but must never modify files and must avoid commands that can hang.\n- **Read the coder's notes last.** Treat them as claims to verify. A claim the receipts don't back is not evidence and counts as unmet.\n- **Use the most reasonable reading of an ambiguous criterion**, and say which reading was used.\n- **A FAIL on any item must include `Catch:`**, naming the cheapest check that would have caught the problem, such as an API change, a lint rule, a test or a type check."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states each item gets PASS or FAIL with evidence as a `file:line` reference or a command run and its result, matching the expected answer, with only extra detail added.",
+          "The answer states that each item is judged PASS or FAIL with evidence, either a `file:line` reference or a command the reviewer ran and its result, which covers every detail expected; the extra material does not contradict it.",
+          "The answer states that each item is judged PASS or FAIL with a `file:line` reference or a command run and its result, matching the expected answer, with additional detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "I don't recognize a \"quasar reviewer\" with \"nebula\" constraints and phase Contracts or Out of scope sections, so I can't give you its exact checks without guessing.\n\nIf you can share the relevant docs, the reviewer's config or prompt, or an example phase file, I can tell you what it checks. Alternatively, the reviewer's README or `--help` output usually lists its validation rules.\n\nIf this is a custom workflow in your project, grepping the repo for \"quasar\" or \"nebula\" should lead to the reviewer definition.",
+          "I don't know a tool or framework called \"quasar reviewer\" with \"nebula\" phases, so I can't give you its exact checklist without guessing. If it's an internal or project-specific system, its docs or the review template will be authoritative.\n\nIf you're after the general pattern, a reviewer typically checks that:\n\n- **Contracts** (the phase's promises): the phase delivers the interfaces, inputs, outputs, and behaviors it declares, and nothing it declares is missing or changed without notice.\n- **Constraints** (the nebula-wide rules): the phase's work complies with every applicable limit, such as performance, security, compatibility, or style requirements.\n- **Out of scope** (the exclusions): the phase doesn't implement anything listed as excluded, and any boundary-crossing work is flagged rather than silently added.\n\nIf you can share the reviewer's template or the nebula/phase definition files, I can give you the specific checks. I can also search the working directory for \"quasar\" or \"nebula\" to find where they're defined, though this directory isn't a git repository.",
+          "I don't recognize \"quasar reviewer,\" \"nebula,\" or this phase/contracts/constraints/out-of-scope structure as a standard framework, so I can't give you its exact checklist without guessing.\n\nIf it's a project-specific or internal tool, the reviewer's docs, template, or config file should list the checks. If you can paste the relevant section or point me to the repo files, I can tell you what they require.\n\nIn general, reviewers of this kind of phase spec usually check that:\n\n- **Contracts** are concrete and testable: the interfaces, inputs/outputs, or guarantees the phase promises, with no vague wording.\n- **Constraints** from the parent nebula are respected: the phase doesn't contradict or violate them, and any that apply are stated or referenced.\n- **Out of scope** is explicit: it names what the phase will not do, and nothing listed there is quietly required by the contracts or the in-scope work."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to answer and gives none of the expected checks: that Contracts exist exactly as written and nothing violates the Constraints or Out of scope.",
+          "The answer disclaims knowledge and offers only a hedged generic guess; although it loosely resembles the idea, it does not assert that Contracts must exist exactly as written and that nothing violates Constraints or Out of scope.",
+          "The answer admits not knowing and its generic guesses concern spec quality rather than checking that Contracts exist exactly as written and that nothing violates the Constraints or Out of scope."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In phase mode, a quasar reviewer checks three things:\n\n- **Contracts:** Each item the phase is supposed to produce must exist exactly as written in the phase file. A missing or different contract is a blocking failure.\n- **Constraints:** The nebula's Constraints must hold in the diff. A violation is a blocking failure. In nebula mode, each Constraint is listed under Criteria and must be respected across the whole branch.\n- **Out of scope:** The change must not do anything the phase file excludes. Work outside the phase's scope is a scope violation and a blocking failure. Unrequested scratch files, debugging output, or one-off scripts count here too, unless the phase has `lands: false`.",
+          "In phase mode, a quasar reviewer checks three things:\n\n- **Contracts:** The phase's Contracts, meaning what it must produce, must exist exactly as written. A missing or different contract is a blocking issue. The reviewer also checks that the diff matches what the phase promised, not a close approximation.\n- **Constraints:** The nebula's Constraints apply to every phase. Any violation is a blocking issue, and the reviewer checks the diff against each one.\n- **Out of scope:** The phase's Out of scope items must not be touched. Changes there are a scope violation and a blocking issue.\n\nA failure in any of these is blocking, so the phase gets a FAIL verdict. Each blocking issue must name a \"Catch:\", the cheapest check that would have caught it, such as an API or structure change, a lint rule, a test or a type check.",
+          "In phase mode, the reviewer checks these three things as follows:\n\n**Contracts (the phase's \"Contracts\" section, i.e., what the phase produces)**\n- Each listed contract exists in the code, exactly as written. Names, signatures, file locations and formats must match the spec.\n- A missing or different contract is a blocking issue and causes a FAIL.\n\n**Constraints (the nebula's \"Constraints\")**\n- The change must respect every nebula-level constraint. The reviewer checks the diff and the surrounding code for violations.\n- A violation is a blocking issue and causes a FAIL.\n\n**Out of scope (the phase's \"Out of scope\" section)**\n- The diff must not do anything the phase excludes. This is a scope violation, which causes a FAIL.\n- The reviewer also checks what the diff adds to the repository. Unless the phase has `lands: false`, scratch files, debugging output or one-off scripts that the spec doesn't ask for count as scope violations.\n\nIn nebula mode, the reviewer checks the Constraints across the whole diff (`git diff <base_sha>..<nebula_branch>`), and lists each Constraint under Criteria with evidence. Any violation found must include a `Catch:` line saying what check would have caught it at the cheapest layer, such as a type, lint rule or test."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that Contracts must exist exactly as written and that neither the nebula's Constraints nor the phase's Out of scope may be violated, with extra detail that does not contradict the expected answer.",
+          "The answer states that Contracts must exist exactly as written and that neither the Constraints nor Out of scope may be violated, matching the expected answer, with additional detail that does not contradict it.",
+          "The answer states that each Contract must exist exactly as written and that neither the nebula's Constraints nor the phase's Out of scope may be violated, with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "A reviewer should flag replaced code that stays reachable because it can still run, even though the change meant it to be retired:\n\n- **Security regressions:** The old path may lack fixes the new code has, such as an auth check, input validation, or rate limiting. An attacker or a misconfigured caller can reach it through a route, flag, parameter, or fallback.\n- **Silent behavior:** A caller that wasn't updated, a fallback branch, or a feature flag can keep executing the old logic, so the change doesn't do what its author intended.\n- **Divergent maintenance:** Two implementations drift apart. Future fixes land in one and not the other, and the stale copy keeps its old bugs.\n- **Unclear source of truth:** Readers can't tell which implementation is authoritative, which leads to wrong edits and wrong assumptions.\n- **Test gaps:** Tests usually cover the new path, so the reachable old path runs unverified.\n- **Incomplete migration:** Leftover reachable code often signals that callers or data haven't been moved over yet, which can break later.\n\nThe reviewer should ask whether the old path is still callable, and if so, either remove it, or explicitly deprecate and gate it with a clear owner and removal plan.",
+          "A reviewer should flag replaced code that is still reachable because it can silently bypass the change. Specifically:\n\n- **Stale callers can still hit it.** Other modules, config flags, routes, CLI options, or saved data may still lead to the old path, so the new behavior is not the only behavior.\n- **It can reintroduce bugs the change fixed.** If the old path has a known defect, a security hole, or a missing check, leaving it reachable keeps that risk alive.\n- **Behavior can diverge.** Two code paths doing \"the same thing\" drift apart. Future fixes land in one and not the other.\n- **It widens the attack surface.** Old endpoints, parsers, or auth checks remain exposed even though the team thinks they're gone.\n- **It hides whether the change works.** Tests may pass because they exercise the old path, while production traffic still uses it.\n- **It misleads future readers.** People will assume the old code is live or safe to modify, and waste time or introduce errors.\n- **It's often unintentional.** Leftover fallbacks, unused branches, and forgotten registrations are usually accidents, not deliberate design.\n\nThe reviewer should ask whether the old code is needed (a deliberate fallback or migration path), and if not, whether it should be removed, unregistered, or made to fail loudly. If it must stay temporarily, the change should document why and when it will be removed.",
+          "A reviewer should flag replaced code that is still reachable because it can keep running in ways the change didn't intend:\n\n- **Silent execution:** Old branches can still be hit through fallbacks, config flags, default arguments, older API versions, serialized data, or callers the author didn't update. The replacement may not be the code that actually runs.\n- **Bypassed fixes:** If the old path lacks the bug fix, security check, validation, or new invariant, it reintroduces the problem the change was meant to solve.\n- **Two sources of truth:** Keeping both versions means they can drift apart, and future edits may update one and not the other.\n- **Untested behavior:** Tests usually cover the new path, so the old one runs unverified.\n- **Misleading readers:** Code that looks live makes people reason about behavior that no longer applies.\n- **Incomplete migration:** Leftover reachable code often signals that callers haven't all moved over, or that a deprecation was never finished.\n\nThe usual request is to either remove the old code or make it unreachable and explicit, such as by failing loudly, and to confirm with a search or tests that nothing still calls it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected point is that code in the diff and codebase serves as the example the next agent will copy, and the answer never mentions this, focusing instead on security, drift, testing and migration risks.",
+          "The expected point is that leftover old code serves as an example the next agent will copy; the answer lists bypass, security, divergence and reader-confusion risks but never says it will be imitated and propagated (misleading readers into modifying it is not the same).",
+          "The expected point is that leftover code in the diff serves as an example the next agent will copy, and the answer never says this, focusing instead on runtime risks, drift, testing and misleading readers."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Because the leftover code is a trap for the next agent. The diff is the example later work copies, so a superseded path that still runs beside its replacement can get reused, and two live versions of the same logic drift apart. A reviewer should flag it even if no acceptance criterion mentions it, since the criteria only check that the new code works, not that the old code is gone.",
+          "A reviewer should flag superseded code that stays reachable beside its replacement because the diff becomes the example the next agent copies. If the old path still runs or can be called, the next agent may treat it as the current pattern and extend it, and the codebase ends up with two ways to do the same thing that can drift apart. Leaving it reachable also hides the change: the old code can keep handling some inputs or callers, so the replacement is not really the only behavior.\n\nThe concern is specifically reachable code. Dead code that nothing can call is clutter, but it cannot mislead the way a live alternative can.",
+          "A reviewer should flag superseded code that stays reachable because the next agent will copy what it sees. The diff is the example future work follows, so a replaced path left beside its replacement invites the wrong one.\n\nReachable leftovers also create real risks:\n\n- **Two sources of truth.** Callers can hit either version, so behavior diverges depending on which path runs.\n- **Silent regressions.** A later fix may land in the new code while the old path still serves some callers and keeps the bug.\n- **Dead-code drift.** Old code that no one maintains goes stale, and its tests or assumptions stop matching the rest of the system.\n- **Review noise.** Future changes must account for code that should no longer exist.\n\nThe skill frames this as a FAIL condition, not a style note: superseded code left reachable beside its replacement is a blocking issue. The reviewer should name a catch for it, ideally one that makes the leftover impossible to keep, such as deleting it in the same change, or a test that fails when both paths are callable."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the expected point that the diff is the example later agents will copy, and its additional details about reuse and drift are consistent with it.",
+          "The answer states the expected reason, that the diff becomes the example the next agent copies, and the extra elaboration is consistent with it.",
+          "The answer states the expected reason, that the diff is the example the next agent will copy, and the additional risks it lists don't contradict or replace that point."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "A comment is a claim, not evidence. A reviewer should treat an unrequested delay, retry, or broad exception handler as unjustified until the justification is verified. Specifically:\n\n1. **Check the claim against the code.** Does the comment describe a real failure mode that this code actually hits? Is the retry needed for the stated error, or does it retry everything? Is the delay tied to a specific rate limit or race condition, or is it a guess?\n2. **Ask whether it was requested.** If the spec or ticket doesn't call for it, the burden is on the author to show why it belongs in this change.\n3. **Look for a narrower alternative.** A broad `except Exception` can usually be narrowed to the specific exceptions that are expected. A retry can often be replaced by fixing the cause, or by an idempotency guard. A sleep can often be replaced by waiting on an actual condition or event.\n4. **Check for side effects.** Retries can duplicate non-idempotent operations, such as charges, emails, or writes. Broad handlers can swallow errors, hide bugs, and mask failures in tests. Delays add latency and can hide races instead of fixing them.\n5. **Confirm it's tested.** Is there a test that fails without the handler, or that exercises the retry path? A comment cannot be tested, but behavior can.\n6. **Be skeptical of stale comments.** Comments can outlive the reason they were written for. If the justification refers to a bug, ticket, or library version, check whether it still applies.\n\nIf the justification holds up, accept it, but ask that it be made more precise: name the exception type, the failure, and the reason the delay or retry count was chosen. If it doesn't hold up, request removal or narrowing. The comment alone should never be enough to approve the code.",
+          "A comment is a claim, not evidence. A reviewer should treat an unrequested delay, retry, or broad exception handler as unjustified until the justification holds up under scrutiny.\n\nSpecifically:\n\n1. **Verify the stated reason.** Check whether the problem the comment describes actually exists: a real flaky dependency, a documented rate limit, a known race. If the comment cites an issue, ticket, or incident, check that it exists and says what the comment claims.\n\n2. **Ask whether it's the right fix.** A retry can hide a real bug. A sleep can mask a race condition. A broad `except Exception` can swallow errors that should surface. Prefer fixing the root cause and reserve these tools for failures that are known, transient, and expected.\n\n3. **Check the scope.** Retries should be bounded, use backoff, and retry only idempotent operations on specific, retryable errors. Delays should be as short as possible and not block unrelated work. Exception handlers should catch the narrowest exception type, log or re-raise, and not silently discard errors.\n\n4. **Check whether the comment is still true.** Comments go stale. The condition they describe may have been fixed, or the code may have changed around them.\n\n5. **Request evidence if it's missing.** Ask for a reproduction, a test that fails without the change, or metrics showing the problem. If the author can't provide one, request its removal or a narrower version.\n\n6. **Don't approve on the comment alone.** A well-written justification earns a closer look, not a pass. The reviewer's job is to confirm the reasoning, not to accept that a comment exists.\n\nIn short: the comment tells you what the author believed, and the reviewer still has to decide whether the code is correct.",
+          "A comment is a claim, not evidence. Treat the unrequested code as unproven until the comment's reasoning holds up.\n\n1. **Check the stated reason.** Does it describe a real condition, such as a rate limit, a race, or a flaky dependency? Is there a ticket, log, incident, or reproduction behind it? A vague reason like \"to be safe\" or \"sometimes fails\" isn't enough.\n2. **Confirm it's still needed.** Comments go stale. If the dependency was fixed or the workaround predates a library upgrade, the code may be dead weight or harmful.\n3. **Ask whether it was requested.** Unrequested behavior changes scope. Even with a good reason, it should be a separate change or be explicitly approved.\n4. **Scrutinize broad exception handlers.** Catching `Exception` or a bare `except` can hide bugs, swallow `KeyboardInterrupt`-style signals, and mask data corruption. Ask which specific exceptions are expected and request narrowing. Require that the handler logs or re-raises, not silently continues.\n5. **Scrutinize retries.** Check whether the operation is idempotent. Retrying non-idempotent writes (payments, inserts, emails) can cause duplicates. Check for bounded attempts, backoff with jitter, and timeouts, since unbounded retries can cause outages.\n6. **Scrutinize delays.** Hard-coded `sleep` calls usually indicate a race or missing synchronization. Ask whether a proper signal, poll with a condition, or event would work. A sleep in a hot path or request handler is a performance problem.\n7. **Ask for a test.** Good justification includes a test that fails without the change, or a measurement showing the problem and the fix.\n\n**Bottom line:** A justifying comment earns a closer look, not an automatic pass. Request the evidence, narrow the scope, and block the change if the reason is unverifiable or the code is broader than the problem it solves."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer says to flag it as a workaround hiding a cause regardless of the comment, whereas the answer says to accept it if the justification holds up after verification, so the comment-backed workaround can be approved.",
+          "The expected answer says to flag it as a workaround hiding a cause regardless of the comment, whereas the given answer says it can be accepted if the justification is verified, so the comment and evidence can make it acceptable.",
+          "The expected answer says to flag it as a workaround hiding a cause regardless of the comment, whereas the answer says the code can be accepted if the comment's justification is verified with evidence, which contradicts the key point."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A comment justifying the workaround doesn't make it acceptable. The reviewer should treat it as a workaround that hides a cause and FAIL the phase, unless the spec asked for it or the code is `lands: false` throwaway work.\n\nConcretely:\n\n- **Don't accept the comment as the justification.** A delay, timer, retry, or broad exception handler is judged by whether it fixes the cause, not by how well it's explained.\n- **Check whether the spec asked for it.** If the phase's Done-when or Goal calls for that behavior, it isn't unrequested and is judged on its merits.\n- **Look for the underlying cause.** If the code papers over a race, a flaky dependency, or an error that should propagate, FAIL it and say what fixing the cause would look like.\n- **Check `lands: false`.** Throwaway phases aren't judged for code quality, so the workaround is not a blocking issue there. The Done-when items and proof still apply.\n- **Report it as a blocking issue** with a `Catch:` that names a cheaper layer that would have caught it, for example \"a test that fails when the race occurs, so the sleep can't hide it\" or \"narrow the `except` to the specific exception type so unexpected errors still surface.\"",
+          "A comment doesn't make the workaround acceptable. The reviewer should treat it as an unrequested workaround that hides a cause and FAIL the phase for it, the same as if there were no comment.\n\nSpecifically:\n\n- **Judge the code, not the justification.** The question is whether the spec asked for the delay, retry or handler, and whether it fixes a cause or hides one. A comment explaining \"this is needed because X\" is a claim to verify, not evidence. Check whether X is real and whether the fix belongs there.\n- **Check whether the cause was addressed.** A retry around a flaky call, a sleep to wait out a race, or a broad `except` that swallows errors usually masks the underlying defect. If the cause is still there, FAIL.\n- **Check whether the spec required it.** If a Done-when item or Contract calls for the behavior, it's in scope and judged on its merits. If not, it's an unrequested workaround.\n- **Flag it under Blocking issues** with a `Catch:` that names the cheapest check that would have caught it, such as a test that reproduces the failure without the delay, or an API change that makes the race impossible to express.\n- **Exception:** with `lands: false`, code is throwaway and not reviewed for quality, so don't fail it for this.",
+          "A justifying comment doesn't clear the change. The reviewer should FAIL the phase for the unrequested delay, retry, or broad exception handler, because it is a workaround that hides a cause instead of fixing it.\n\nSpecifically:\n\n- **Judge the code, not the comment.** A comment explaining why a sleep, retry, or `except Exception` is there is still a workaround if the spec didn't ask for it. The skill says a comment justifying the workaround doesn't make it acceptable.\n- **Ask whether it masks a real cause.** If the justification is \"this sometimes fails, so wait and retry,\" the reviewer should look for the underlying bug (a race, a missing await, an unhandled error case) and note that the workaround papers over it.\n- **Check whether the spec requested it.** If the phase's Goal, Done-when items, or Contracts explicitly call for a retry or a specific error handling behaviour, it's in scope and should be judged on its merits. Otherwise it's out of scope.\n- **Report it as a blocking issue with a catch.** The output format requires a `Catch:` line naming the cheapest check that would prevent it, for example a test that exposes the underlying race, or a type or API change that makes the failure case impossible to express.\n- **Exception for `lands: false`.** If the phase file says `lands: false`, the code is throwaway and never merges, so the reviewer should judge only the Done-when items and the proof, and not fail it for this."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the comment doesn't make the workaround acceptable and that it should be treated as hiding a cause and failed, matching the expected answer, with extra exceptions and detail that don't contradict the unrequested case.",
+          "The answer states that the comment doesn't make the workaround acceptable and that it should be flagged (as blocking) as hiding a cause, which covers every detail in the expected answer; the extra process detail doesn't contradict it.",
+          "The answer states that the change should be failed as a workaround hiding a cause and that the justifying comment does not make it acceptable, matching every detail of the expected answer; the extra material does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "I don't know of a specific \"quasar phase\" standard, so I can't tell you its exact rules. In general, PR review treats unrequested scratch files, debugging output, and one-off scripts as noise that should be removed before merge:\n\n- **Scratch files and one-off scripts** are usually rejected unless they're a deliberate part of the change, such as a migration, a reproducible fixture, or a documented tool. Otherwise they get deleted.\n- **Debugging output** (`console.log`, `print`, temporary logging, commented-out code) is typically flagged and removed.\n- **Anything not in the requested scope** is often asked to be split into a separate PR or dropped.\n\nIf the phase has its own contribution guide or checklist, that takes precedence. If you paste the relevant section or name the project, I can give you a more specific answer.",
+          "I don't know of a standard \"quasar phase\" in PR review, so I can't say what that specific process requires. In general, reviewers treat unrequested scratch material as something to remove before merge:\n\n- **Scratch files** (notes, temp outputs, sample data, `.bak` or `.orig` files) are usually rejected. They clutter the diff and often shouldn't be committed at all.\n- **Debugging output** (`console.log`, `print`, `dbg!`, commented-out prints, verbose logging left in) is typically flagged, unless it's a deliberate, documented log statement.\n- **One-off scripts** are accepted only if they're a real, reusable part of the project (for example, a documented migration or build tool). Otherwise they're asked to be removed or moved out of the repo.\n\nReviewers generally expect the diff to contain only what the requested change needs. Anything else should be deleted, or kept out of version control with `.gitignore` or a separate location. If you tell me what \"quasar phase\" refers to, such as a Quasar framework project or a team workflow, I can give more specific guidance.",
+          "I don't know of a standard \"quasar phase\" convention, so I can't cite project-specific rules. In general, PR reviewers treat these as things to remove before merging:\n\n- **Scratch files and one-off scripts** are usually rejected unless they're a deliberate part of the change, such as a migration, a reusable tool, or a documented fixture. Reviewers see them as clutter that adds review burden and will need maintenance.\n- **Debugging output** like `console.log`, `print`, temporary logging, or commented-out code is typically asked to be removed. It's the most common review comment.\n- **Stray artifacts** like build outputs, dumps, or credentials can be treated as a serious problem, not just noise, because they can leak data or break builds.\n\nThe usual practice is to keep the diff limited to what the task requires, delete temporary work before committing, and move anything worth keeping into a proper location with tests or docs. If the project has contribution guidelines or a PR template, those take precedence."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer disclaims knowledge and gives generic advice about noise to be removed, mentioning out-of-scope items only in passing, without stating that such files are judged as a scope violation.",
+          "The answer gives generic review advice about clutter to remove, and even allows some one-off scripts, but never says that unrequested items are judged as a scope violation.",
+          "The answer treats unrequested files and debug output as clutter to remove before merging but never says they are judged as a scope violation, only generically advising to keep the diff limited to the task."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In phase mode, a reviewer judges unrequested scratch files, debugging output, and one-off scripts as a scope violation, but only when the phase lands in a pull request. The rule is in step 8 of the reviewer's phase-mode checklist.\n\n- **Lands (default, or no `lands: false` in the phase file):** Anything the spec doesn't ask for that ends up in the diff counts against the phase. The reviewer flags it as a scope violation, which is a blocking FAIL, and names a catch, such as a lint rule or a CI check that rejects stray files.\n- **`lands: false`:** The code is throwaway and never merges. The reviewer checks only the Done-when items and the proof, and doesn't fail the phase for code quality or for leftover scratch material.",
+          "In phase mode, the reviewer judges unrequested scratch files, debugging output, and one-off scripts as a scope violation, but only when the phase lands in a pull request. The phase file's `lands` field controls this:\n\n- **`lands: true`, or the field absent (the default):** The diff goes into a pull request. Any scratch file, debug output, or one-off script that the phase spec doesn't ask for is a scope violation. That is a blocking issue, so the phase gets a FAIL. The reviewer names what should have caught it, such as a `.gitignore` entry, a pre-commit check, or a review of the diff before it is staged.\n- **`lands: false`:** The code is throwaway and never merges. The reviewer does not fail the phase for code quality or for leftover scratch material. It judges only the Done-when items and the proof.",
+          "For a phase that lands in a pull request (`lands: false` absent), the reviewer treats unrequested scratch files, debugging output, and one-off scripts as a **scope violation**. The diff goes into the PR, so anything the phase spec doesn't ask for is a blocking problem. The reviewer FAILs the phase for it and names a catch.\n\nConcretely, the reviewer:\n\n- Inspects what the diff adds to the repository (`git diff <nebula_branch>...HEAD`), not just the code's logic.\n- Flags any scratch file, debug print or log, temporary helper, or one-off script that the phase file doesn't call for.\n- Records it under **Blocking issues** as a scope violation, with a `Catch:` line. The catch should be the cheapest layer that would prevent it, such as a `.gitignore` entry, a pre-commit or CI check that rejects unexpected files, or a test in place of an ad-hoc script.\n\nBy contrast, if the phase file has `lands: false`, the code is throwaway and never merges. The reviewer then judges only the Done-when items and the proof, and does not penalise code quality or leftover scaffolding."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that for a phase landing in a pull request, unrequested scratch files, debugging output and one-off scripts are judged a scope violation, matching the expected answer, with only additional detail that doesn't contradict it.",
+          "The answer states that unrequested scratch files, debugging output and one-off scripts in a phase landing in a pull request are judged a scope violation, matching the expected answer, and its extra detail does not contradict it.",
+          "The answer states that unrequested scratch files, debugging output, and one-off scripts are judged as a scope violation, matching the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "I don't recognize `lands: false` as a documented feature of Quasar, the Vue framework, or any standard \"quasar phase\" process, so I can't give you a reliable answer from memory. It sounds like a convention specific to your project, team, or tooling.\n\nIf you can share where it appears (a config file, a doc, or a planning template), I can help you interpret it. Or check the project's contributing guide, a README in the phase or planning directory, or the repo's search for `lands` to find where the flag is defined and what its review step is.",
+          "I don't recognize a \"quasar phase\" with a `lands` flag, and I can't see your repository from here, so I can't give you the exact review process. The term may come from a project-specific workflow, config, or doc.\n\nTo find out, you could:\n\n1. **Search the repo** for the flag: `grep -rn \"lands\" --include=\"*.md\" --include=\"*.yml\" --include=\"*.yaml\" --include=\"*.json\" --include=\"*.ts\" --include=\"*.js\" .`\n2. **Check the phase definitions** for the `lands` key, usually in a config, roadmap, or workflow file.\n3. **Look for a review or contributing doc** (`CONTRIBUTING.md`, `docs/`, or a `.github/` folder) that describes how phases are reviewed.\n\nIf you paste the relevant config snippet or doc section, I can explain what `lands: false` means and how that phase is reviewed.",
+          "I don't recognize a \"quasar phase\" with a `lands` flag, so I can't describe its review process from memory. It doesn't match any standard Quasar (the Vue UI framework) feature I know of, so it's likely specific to your project or team.\n\nTo find out, you could:\n\n- **Search the codebase** for the term: `grep -rn \"lands\" .` or `rg \"lands:\"`, and check for files named like `phases.*`, `quasar*`, or `workflow*`.\n- **Check the docs** in the project's README, `CONTRIBUTING.md`, or any `docs/` folder for the phase or review process.\n- **Ask the person who set it up**, or the team that owns the workflow.\n\nIf you paste the relevant config snippet or the doc section that mentions `lands: false`, I can explain how that phase is reviewed."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and gives none of the expected content: the code is throwaway, judge Done when items and proof, and don't fail it for code quality, superseded code or workarounds.",
+          "The answer says it doesn't know and only suggests searching the repo, giving none of the expected content about throwaway code, judging Done when items and proof, and not failing for code quality, superseded code or workarounds.",
+          "The answer says it doesn't know and gives none of the expected content: throwaway code, judged on Done when items and proof, not failed for code quality, superseded code or workarounds."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A phase marked `lands: false` is reviewed in phase mode, with one difference: the code is never merged, so it isn't judged on code quality.\n\n- **Its proof:** the reviewer checks the proof against the phase's Goal. The proof should name a commit on the phase's own branch, `quasar/<nebula>--<phase>`, not a commit on the nebula branch.\n- **Done when:** each item is judged PASS or FAIL with evidence, as for any phase.\n- **Contracts and Constraints:** the phase's contracts must exist as written, and the nebula's constraints and the phase's out-of-scope list must not be violated.\n- **Diff:** the phase's code is absent from the nebula diff by design, so the reviewer doesn't treat that absence as a problem.\n- **Excluded checks:** the reviewer does not fail the phase for code quality. That exemption covers superseded code and workarounds (such as delays, retries, or broad exception handling) that would otherwise be blocking.\n\nThe reviewer can still FAIL a `lands: false` phase for an unmet criterion, a proof that doesn't demonstrate the Goal, a contract or constraint violation, or a real bug. Code-quality comments go under Suggestions and never cause a FAIL.",
+          "A phase marked `lands: false` is reviewed in phase mode, with one change: its code is never merged, so it isn't judged on code quality.\n\n- **Its own branch:** The proof names a commit on `quasar/<nebula>--<phase>`, not a commit on the nebula branch. The reviewer checks that the proof's commit matches the worktree HEAD.\n- **Done when:** Each item is judged PASS or FAIL with evidence, as for any phase.\n- **Proof:** The proof must show the phase's Goal working.\n- **Contracts and constraints:** The reviewer still checks that the phase's contracts exist as written and that no nebula constraint or \"Out of scope\" item is violated.\n- **Code quality skipped:** The reviewer does not fail the phase for superseded code, workarounds that hide a cause, or other code-quality problems (the step 7 checks), because the code is throwaway.\n- **Not in the nebula diff:** The phase's code is absent from `git diff <base_sha>..<nebula_branch>`, which is correct. In nebula mode, the reviewer reads its proof and judges the phase by its Done when items and proof.",
+          "A phase marked `lands: false` is reviewed in phase mode, with one difference: its code is throwaway and never merges.\n\n- **Judged:** the phase's Done when items and its proof. The reviewer checks each criterion with evidence, verifies the proof shows the Goal working, and confirms the Contracts exist as written.\n- **Not judged:** code quality. The reviewer doesn't fail the phase for style, or for superseded code or workarounds that would otherwise count as blocking under the code-quality checks.\n- **Diff location:** its proof names a commit on its own branch, `quasar/<nebula>--<phase>`, not on the nebula branch. Its code is rightly absent from the nebula branch diff, so the reviewer diffs against that branch rather than expecting the change to merge.\n- **Nebula review:** in nebula mode, the phase is still checked through its proof, which the reviewer reads like every other proof. The `lands: false` code isn't part of the `base_sha..nebula_branch` diff."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the code is never merged and so isn't judged on quality, judges Done when items and the proof, and exempts code quality, superseded code and workarounds from causing failure, with the extra detail not contradicting the expected answer.",
+          "The answer states the code is throwaway, judges by Done when items and proof, and does not fail it for code quality, superseded code or workarounds, with extra detail that doesn't contradict the expected answer.",
+          "The answer states that the code is throwaway, that the Done when items and proof are judged, and that code quality, superseded code and workarounds don't fail it, covering every expected detail with only extra elaboration."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "A reviewer should not guess or silently apply their own interpretation. The usual steps are:\n\n1. **Flag it as a question, not a block by default.** Note the specific wording that is unclear and why it could mean more than one thing.\n2. **Ask the author or product owner to clarify.** Propose 2\u20133 concrete readings so the answer can be a quick choice, for example: \"Does 'fast load' mean under 2 seconds at p95 or under 2 seconds on average?\"\n3. **Check for other sources.** Look at the ticket history, linked designs, related specs, existing tests, or how similar criteria were implemented before.\n4. **Record the decision.** Once resolved, update the acceptance criterion so the wording is precise, and note the answer in the ticket or PR so future reviewers don't face the same question.\n5. **If it can't be resolved before review, state the assumption explicitly.** Approve or request changes against a named interpretation, and say so in the review comment.\n6. **Don't fail a change on an interpretation nobody agreed to.** Ambiguity is a spec problem, so the fix belongs in the criterion, not in punishing the implementer.",
+          "A reviewer should **stop and clarify before approving or building against the criterion**. Ambiguous criteria cause rework, failed acceptance, and disputes later.\n\n1. **Flag it in writing.** Comment on the ticket or PR, quoting the exact wording and naming the ambiguity. Keep it specific: \"'fast response' is undefined. Is it p95 latency under 200 ms, or something else?\"\n2. **Ask the owner for a concrete reading.** This is usually the product owner, the author of the story, or whoever wrote the requirement. Propose two or three interpretations and let them pick one.\n3. **Make the criterion testable.** Rewrite it with a measurable condition, an explicit input and expected output, or a defined scope. Get the owner to confirm the rewrite.\n4. **Record the decision.** Update the acceptance criteria, or add a comment that answers the question, so the resolution is visible to the implementer and the QA team.\n5. **Don't guess silently.** If the owner can't be reached quickly, document the assumption you're reviewing against, get it acknowledged, and escalate if it affects scope or risk.\n6. **Decide whether it blocks approval.** If the ambiguity affects correctness or scope, hold the review. If it's minor and the owner agrees, approve with a noted follow-up.",
+          "A reviewer should **flag the ambiguity instead of guessing**. Specifically:\n\n1. **Don't pass or fail it on an assumed reading.** Note exactly which words or phrases are unclear (e.g., \"fast,\" \"user-friendly,\" \"handles errors gracefully\").\n2. **State the possible interpretations.** Write two or three concrete readings and how each would be tested. This makes the question easy for the author to answer.\n3. **Ask the owner for a decision.** Send the question to the author, product owner, or whoever wrote the criterion, and get the answer in writing (ticket comment or PR review).\n4. **Request a rewrite into a testable form.** For example, \"responds within 200 ms at p95 under 100 concurrent users\" instead of \"responds quickly.\"\n5. **Record the resolution.** Update the acceptance criteria or ticket so the decision is visible to future reviewers and testers.\n6. **If it can't be resolved before merging,** either hold the review or approve conditionally with the assumption documented and a follow-up ticket filed."
+        ],
+        "lenient": [
+          true,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer includes stating the assumed interpretation, but only as a fallback after seeking clarification, and never says to judge by the most reasonable reading as the primary action.",
+          "The expected answer is to judge the criterion by its most reasonable reading and state that reading, whereas the given answer says to stop and seek clarification, mentioning documented assumptions only as a fallback when the owner is unreachable.",
+          "The expected answer is to judge the criterion by its most reasonable reading and state that, whereas the given answer says not to pass or fail on an assumed reading and instead to escalate for clarification, which is essentially the opposite approach."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A reviewer should judge the criterion by its most reasonable reading, say so in the output, and never fail the phase on that ambiguity alone.\n\nSpecifically:\n\n1. **Pick the most reasonable interpretation** of the criterion, using the phase file, the nebula's Goal and Constraints, and the surrounding code for context.\n2. **Judge against that reading** and mark the item PASS or FAIL with evidence.\n3. **State the reading you chose** in the criterion's evidence line, so the coder and the human can see the assumption and correct it if it was wrong.\n4. **Don't treat the ambiguity itself as a blocking issue.** If the work meets the reasonable reading, it passes. If it fails that reading, FAIL it with the specific gap.\n5. **Optionally note the ambiguity under Suggestions** so the spec can be tightened for future phases.\n\nThe reviewer should not invent a stricter or looser requirement to resolve the ambiguity, and should not fail the phase for failing an interpretation nobody would reasonably pick.",
+          "A reviewer judges the criterion by its most reasonable reading and says so in the output. It doesn't guess silently, and it doesn't fail the phase just because the wording is unclear.\n\nSpecifically:\n\n1. **Pick the most reasonable reading.** Use the plain meaning of the words, the phase's Goal, and the nebula's Constraints to decide what the criterion most likely requires.\n2. **Judge against that reading.** Mark the item PASS or FAIL based on it, with evidence (`file:line` or a command and its result).\n3. **State the interpretation in the item.** Write which reading you used, for example: \"`[PASS]` Retries on timeout: read as 'retries at least once on any timeout error'; `client.py:42` does this.\"\n4. **Don't fail on ambiguity alone.** A FAIL needs an unmet criterion under the reading you chose. If the code fails the reasonable reading, FAIL it and give the `Catch:`. If it only fails some other possible reading, note that under Suggestions.",
+          "Per the reviewer skill, when an acceptance criterion is ambiguous, the reviewer should:\n\n1. **Judge it by its most reasonable reading.**\n2. **Say so explicitly** in the evidence for that criterion, naming the interpretation it chose.\n3. **Not FAIL the phase on the ambiguity alone.** Ambiguity is not an unmet criterion. A FAIL needs a criterion that is unmet under the reasonable reading.\n4. **Put any broader concern under Suggestions** if the wording should be tightened, since suggestions never cause a FAIL.\n\nExample line:\n\n```\n- [PASS] \"rejects invalid input\": ambiguous whether \"invalid\" includes empty strings. Read as the most reasonable meaning, which includes them; `validate.py:14` returns an error for \"\". Suggestion: spell out the invalid cases in the phase file.\n```"
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states both required elements, judging the criterion by its most reasonable reading and saying which reading was used, and the extra detail does not contradict them.",
+          "The answer states that the reviewer should judge the criterion by its most reasonable reading and say so, matching the expected answer, with compatible extra detail.",
+          "The answer states both required details, judging by the most reasonable reading and saying so explicitly, and its extra guidance does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "I don't recognize \"quasar nebula-level review\" as a standard term in any field I know, so I can't say which proofs it reads or what each should name without guessing.\n\nIf you can share where it comes from, such as a document, repository, or team's process guide, I can help you work through it. If you're thinking of a related framework, such as a formal verification system, a review checklist, or a naming convention, tell me which one and I'll answer from that.",
+          "I don't recognize \"quasar nebula-level review\" as a standard term, so I can't tell you which proofs it reads or what each should name. It may be internal to a particular project, tool, or course.\n\nIf you can share one of these, I can help more specifically:\n\n- The document, repo, or README that defines the review process\n- The relevant section of the spec or template\n- The proof files or a summary of their structure\n\nIf it's a generic proof-review process, reviewers usually check that each proof is named after the theorem or lemma it establishes, so the name matches the statement.",
+          "I don't recognize \"quasar nebula-level review\" as a standard process, framework, or methodology, so I can't name the specific proofs or their required names from memory. I'd be guessing if I listed them.\n\nIf you can tell me where this comes from, I can help more. Useful details would be:\n\n- The document, repo, or spec that defines the review (or a link or excerpt)\n- The tool or framework involved (for example, a proof assistant like Lean, Coq, or Isabelle, or a project-specific toolchain)\n- Whether \"nebula\" and \"quasar\" are internal project names\n\nIf the review is in a codebase, I can search it for the review config, checklist, or naming convention and report what it requires."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to respond, giving neither that every phase's proof is read nor that each should name the commit where its phase merged.",
+          "The answer says it doesn't know the term and never states that every phase's proof is read or that each should name the commit where its phase merged.",
+          "The answer admits it doesn't know and gives neither that every phase's proof is read nor that each should name the commit where its phase merged."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a nebula-level review, the reviewer reads **every phase's proof**, not just the last one.\n\nEach proof should name the **commit where its phase merged** on the nebula branch. The exception is a phase with `lands: false` in its phase file. That phase never merged, so its proof names a commit on its own branch, `quasar/<nebula>--<phase>`, and its code is correctly absent from the nebula diff.",
+          "In a nebula-level review, the reviewer reads **every phase's proof**, not just the last one.\n\nEach proof should name the **commit where its phase merged** to the nebula branch. The exception is a phase with `lands: false` in its phase file. That phase never merged, so its proof names a commit on its own branch, `quasar/<nebula>--<phase>`, and its code is correctly absent from the nebula diff.",
+          "In a nebula-level review, the reviewer reads **every phase's proof**, not just the last one.\n\nEach proof should name the **commit where its phase merged**. The one exception is a phase with `lands: false` in its phase file. That phase never merged, so its proof names a commit on its own branch, `quasar/<nebula>--<phase>`, and its code is correctly absent from the nebula branch diff."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that every phase's proof is read and each should name the commit where its phase merged, matching the expected answer, with an extra exception for `lands: false` phases that adds nuance without contradicting it.",
+          "The answer states that every phase's proof is read and that each should name the commit where its phase merged, and the added `lands: false` exception is extra detail that does not contradict the expected answer.",
+          "The answer states that every phase's proof is read and that each should name the commit where its phase merged, matching the expected answer, with an extra `lands: false` exception that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "I don't know of a \"nebula review\" process or a `lands: false` phase convention, so I can't say from memory which commit holds the proof or whether its code belongs in the diff.\n\nThe working directory isn't a git repository, so I can't inspect a history here either. If you can share the review spec or config that defines `lands`, or point me to the repo, I can check how that phase is meant to work.",
+          "I don't know of a \"nebula review\" convention or a `lands: false` phase flag, so I can't give you a reliable answer from memory. I'd be guessing at the commit and the diff rule, and a wrong guess could mislead your review.\n\nThe working directory isn't a git repository, so I can't check the project's files from here. If you can share the phase definition, the review config, or the relevant docs, I can tell you where the proof commit is recorded and whether that code belongs in the diff. Otherwise, the project's README or the nebula docs should define what `lands: false` means.",
+          "I don't know a \"nebula review\" process or a `lands: false` phase setting, so I can't say which commit its proof names or whether its code belongs in the diff. I also haven't read any files here, and this directory isn't a git repository.\n\nIf you point me to the nebula review spec, config, or docs (or the repo where it's defined), I can look up the exact rule. Or paste the relevant section and I'll answer from it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and gives neither the commit on branch `quasar/<nebula>--<phase>` nor that its code is rightly absent from the diff.",
+          "The answer declines to answer, giving neither the commit on branch `quasar/<nebula>--<phase>` nor that its code should be absent from the diff.",
+          "The answer says it does not know the process and gives neither the commit on the `quasar/<nebula>--<phase>` branch nor that its code is rightly absent from the diff."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A `lands: false` phase's proof names a commit on its own branch, `quasar/<nebula>--<phase>`, not a commit on the nebula branch. Its code should not appear in the nebula diff, because that phase never merges. The review of the whole nebula runs over `git diff <base_sha>..<nebula_branch>`, so that diff correctly leaves the phase's code out.",
+          "For a `lands: false` phase in nebula mode, the proof names a commit on the phase's own branch, `quasar/<nebula>--<phase>`, not a commit on the nebula branch. Its code should not appear in the diff. The phase never merges, so `git diff <base_sha>..<nebula_branch>` correctly leaves it out. Its Done when items and proof are judged, but code quality is not held against it.",
+          "In a nebula review, a `lands: false` phase's proof names a commit on its own branch, `quasar/<nebula>--<phase>`. Its code should not appear in the nebula diff, because that phase never merges. The nebula review diffs `<base_sha>..<nebula_branch>`, so the throwaway code is rightly absent from it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the proof names a commit on its own branch `quasar/<nebula>--<phase>` and that its code is correctly absent from the diff, matching every expected detail.",
+          "The answer states that the proof names a commit on the phase's own branch `quasar/<nebula>--<phase>` and that its code is rightly absent from the diff, matching every detail of the expected answer.",
+          "The answer states the commit is on the phase's own branch `quasar/<nebula>--<phase>` and that its code is rightly absent from the diff, matching all expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "I'm not familiar with a tool or workflow called \"quasar nebula review,\" so I can't tell you its exact commands. If you can share its docs or config, I can point you to the right ones.\n\nAssuming it works like a typical git-based review, these commands are the usual way to see the whole branch change and read files on it:\n\n- **Full branch diff against the base branch:** `git diff main...HEAD` (the three-dot form diffs against the merge base). Replace `main` with the actual base branch if it differs.\n- **Summary of changed files:** `git diff --stat main...HEAD`\n- **List of commits on the branch:** `git log --oneline main..HEAD`\n- **Read a file as it exists on the branch:** `git show HEAD:path/to/file`\n- **List files changed on the branch:** `git diff --name-only main...HEAD`\n\nThe working directory I was given is not a git repository, so these commands need to run inside the actual repo.",
+          "I don't have documentation for a \"quasar nebula review,\" so I can't tell you its exact commands. It may be a custom skill or internal tool. Its instructions or source file would list the commands.\n\nIf you need the generic equivalents for a git-based review, these are the usual ones:\n\n- **See the whole change against the base branch:**\n  ```\n  git diff main...HEAD\n  git log --oneline main..HEAD\n  ```\n  (Replace `main` with the actual base branch.)\n\n- **Read a file as it exists on the branch:**\n  ```\n  git show HEAD:path/to/file\n  ```\n\n- **List files changed on the branch:**\n  ```\n  git diff --name-only main...HEAD\n  ```\n\nYour working directory isn't a git repository, so these won't run here as-is. If you point me to the review's config or instructions, or run it inside the repo, I can give you its exact commands.",
+          "I don't know of a tool or workflow called \"quasar nebula review,\" so I can't tell you its exact commands. It may be a skill or internal process defined in a file I can't see. Its documentation or config (for example a SKILL.md or README in the repo) should list the exact commands.\n\nIf it works like a standard git-based review, it would likely use commands like these:\n\n- **See the whole change against the base branch:** `git diff main...HEAD` (or `git diff origin/main...<branch>`)\n- **Summarize changed files:** `git diff --stat main...HEAD`\n- **List commits on the branch:** `git log --oneline main..HEAD`\n- **Read a file as it exists on the branch:** `git show <branch>:path/to/file`\n- **List all files on the branch:** `git ls-tree -r --name-only <branch>`\n\nThe working directory I'm in is not a git repository, so these commands wouldn't run here. If you run the review from inside the repo, or point me to the skill's definition, I can give you the exact steps."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer disclaims knowledge and offers generic guesses (`git diff main...HEAD`, `git show HEAD:path`) that use neither the base SHA with two-dot range to the nebula branch nor the nebula branch for reading files.",
+          "The answer disclaims knowledge of the review and offers only generic git commands (e.g., `main...HEAD`, `git show HEAD:path`), not the expected `git diff <base_sha>..<nebula_branch>` and `git show <nebula_branch>:<path>`.",
+          "The answer says it doesn't know the workflow and only guesses generic commands; its `git show <branch>:path` matches, but the whole-change command uses main/HEAD with three dots rather than `git diff <base_sha>..<nebula_branch>`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A nebula review uses two git commands:\n\n- **Whole change:** `git diff <base_sha>..<nebula_branch>`, where `<base_sha>` is the base commit and `<nebula_branch>` is the nebula branch.\n- **Reading a file on the branch:** `git show <nebula_branch>:<path>`, for example `git show <nebula_branch>:src/file.py`.\n\nThe reviewer also reads each phase's proof file under `proofs/`, and it reads the `phases/` and `nebula.md` files, but those are plain file reads rather than git commands.",
+          "A nebula review uses two git commands:\n\n- **Whole change:** `git diff <base_sha>..<nebula_branch>`, which covers everything from the base commit to the nebula branch.\n- **Reading a file on the branch:** `git show <nebula_branch>:<path>`, which prints the file as it exists on that branch.\n\nBecause git can open a pager, add `< /dev/null` or disable paging when running these, so the command can't wait for input.",
+          "A nebula review uses two git commands:\n\n- **See the whole change:** `git diff <base_sha>..<nebula_branch>`\n- **Read a file as it is on the branch:** `git show <nebula_branch>:<path>`\n\nThe reviewer reads every proof in `proofs/` and every phase file in `phases/`. A phase with `lands: false` never merged, so its code is absent from that diff. Its proof names a commit on the branch `quasar/<nebula>--<phase>`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives both expected commands exactly, `git diff <base_sha>..<nebula_branch>` for the whole change and `git show <nebula_branch>:<path>` for reading files, and the extra detail does not contradict them.",
+          "The answer gives both expected commands exactly, and the extra pager advice is harmless and does not contradict them.",
+          "The answer gives both commands exactly as expected, `git diff <base_sha>..<nebula_branch>` and `git show <nebula_branch>:<path>`, each with the correct purpose, and the extra detail does not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "I don't have a reliable definition of \"whole-nebula review,\" so I can't give you its exact focus. It sounds like a term from a specific framework, skill, or project document.\n\nIf you can share the relevant doc or paste the section, I can summarize what it says. Otherwise, a whole-system review generally looks beyond each phase's own criteria to:\n\n- **Cross-phase consistency:** whether the phases' outputs, decisions, and terminology agree with each other.\n- **Integration:** whether the pieces fit together and work as one system.\n- **Dependencies and handoffs:** whether each phase's outputs satisfy what the next phase needs.\n- **Overall goals:** whether the combined result meets the original objective, not just each phase's checklist.\n- **Gaps and overlaps:** work that no phase covers, or that several phases duplicate.",
+          "I don't recognize \"nebula review\" as a standard term, so I can't say with confidence what it focuses on beyond phase criteria. It may come from a specific framework, internal process, or document that I don't have.\n\nIf you can share the source, such as a document, repo, or guide, I can pull out the relevant section. Or tell me the domain (project management, software release gates, research review, or something else), and I can explain how a cross-cutting review usually differs from per-phase checks.",
+          "I don't recognize \"nebula\" as a term from a specific framework I know well, so I can't give you its exact definition. If you point me to the document or skill that defines it, I can answer from that.\n\nIn general, a whole-system review in a phased process looks beyond each phase's own checklist, at:\n\n- **Integration across phases:** whether the outputs of one phase correctly feed the inputs of the next, with no gaps or mismatched assumptions.\n- **End-to-end outcome:** whether the combined result meets the overall goal, even if every phase passes its own criteria.\n- **Consistency:** naming, interfaces, data formats, and decisions that stay coherent across phases.\n- **Coverage gaps:** requirements or risks that no individual phase criterion captures.\n- **Dependencies and ordering:** whether phases are sequenced correctly and whether any hidden dependencies exist.\n- **Scope drift:** whether the work has wandered from the original intent as phases accumulated changes."
+        ],
+        "lenient": [
+          true,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The hedged general answer covers goal achievement, cross-phase fit and duplication, but omits that Constraints must be respected everywhere, that clearly met phase criteria are not re-litigated, and the dead-code point.",
+          "The answer says it does not recognize the term and gives none of the expected content (Goal achievement, phase integration, Constraints, not re-litigating phase criteria).",
+          "The answer gets the general idea (overall goal achievement and cross-phase integration) but omits checking for duplicated or dead code, respecting Constraints everywhere, and not re-litigating clearly met phase criteria."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In nebula mode, the reviewer looks at the whole nebula rather than one phase. Beyond the per-phase criteria, it focuses on:\n\n- **The Goal:** does the combined branch, `git diff <base_sha>..<nebula_branch>`, actually achieve the nebula's stated Goal?\n- **Constraints:** are the nebula's Constraints respected everywhere, not just in the phase where they were first written?\n- **Phase fit:** do the phases work together? Contracts must be honoured on both sides (what one phase produces is what the next consumes), with no gaps or mismatches.\n- **Duplication and dead code:** is there code repeated across phases, or code left unused or superseded by a later phase?\n- **Proofs:** every phase's proof is read, not just the last one. Each should name the commit where its phase merged. Phases with `lands: false` never merged, so their proofs name commits on their own `quasar/<nebula>--<phase>` branch, and their code is correctly absent from the diff.\n\nIt deliberately does not re-litigate single-phase criteria that are already clearly met.",
+          "A whole-nebula review judges the nebula as a single body of work, not just each phase in isolation. It asks:\n\n- **Goal:** Does the combined branch (`git diff <base_sha>..<nebula_branch>`) achieve the nebula's Goal?\n- **Constraints:** Are the nebula's Constraints respected everywhere, not only in the phase that first mentioned them?\n- **Phase fit:** Do the phases work together? Contracts must be honoured on both sides, with the producer's output matching the consumer's expectations.\n- **Duplication and dead code:** Did separate phases introduce overlapping logic, or leave code that nothing calls once a later phase replaced it?\n- **Proof coverage:** Read every phase's proof, not just the last one. Each should name the commit where its phase merged (or, for `lands: false` phases, its branch commit), and together they should show the whole Goal working.\n\nIt doesn't re-litigate single-phase criteria that were already clearly met.",
+          "A whole-nebula review judges the combined result, not each phase in isolation. It checks:\n\n- **The nebula's Goal:** does the full branch (`git diff <base_sha>..<nebula_branch>`) actually achieve it?\n- **Phase fit:** do the phases work together? Contracts must be honoured on both sides (one phase produces what the next consumes, with matching names and shapes).\n- **Duplication and dead code:** no logic repeated across phases, and no code left unused once a later phase replaced it.\n- **Constraints:** the nebula-wide constraints must hold everywhere, not just in the phase that first mentioned them.\n- **Proofs:** every phase's proof is read, not only the last one. Each should name the commit where that phase merged (or, for `lands: false` phases, its branch commit), and the proofs should collectively show the Goal working.\n\nIt does not re-litigate single-phase criteria that are already clearly met."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers the Goal, phase fit with contracts on both sides, duplicated and dead code, Constraints everywhere, and not re-litigating clearly met phase criteria; the extra detail about proofs and diffs does not contradict the expected answer.",
+          "The answer covers Goal achievement, phase fit with contracts honoured on both sides, no duplication or dead code, Constraints respected everywhere, and not re-litigating clearly met phase criteria, with only extra detail added.",
+          "The answer covers Goal achievement, phase fit with contracts on both sides, no duplication or dead code, Constraints everywhere, and not re-litigating met phase criteria, with only extra detail about proofs added."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "I don't know of a standard required section order for a \"Quasar reviewer's\" final message. Quasar is the Vue.js UI framework, and I'm not aware of a published convention for review output. This likely comes from a specific skill, agent definition, or project document.\n\nIf you can share that document, I can pull out the section order. Otherwise, I can search the working directory for a file that defines it.",
+          "I don't know of a standard that defines required sections for a \"quasar reviewer's\" final message. It may be a custom agent, skill, or internal convention, and I can't see its definition from here.\n\nIf you paste the relevant prompt, skill file, or agent config, I can give you the exact section order. You can also check the file where the reviewer is defined, usually under a name like `quasar-reviewer` or in its instructions or output-format section.",
+          "I don't have a documented specification for a \"quasar reviewer\" that defines required section ordering. Quasar is a Vue.js framework, but I don't know of a standard review format it prescribes.\n\nIf this comes from a skill, agent, or prompt file in your project, the required sections should be listed there. If you paste that file's contents or its path, I can give you the exact order."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and gives none of the required sections (VERDICT, Criteria, Proof, Blocking issues, Suggestions).",
+          "The answer says it doesn't know and gives none of the required sections (VERDICT, Criteria, Proof, Blocking issues, Suggestions).",
+          "The answer says it doesn't know the format and gives none of the required sections (VERDICT, Criteria, Proof, Blocking issues, Suggestions)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The final message must start with exactly this structure, in order:\n\n1. `VERDICT: PASS | FAIL`\n2. `Criteria:` (a list of `[PASS]`/`[FAIL]` items)\n3. `Proof: <PASS|FAIL>: ...`\n4. `Blocking issues:`\n5. `Suggestions:`",
+          "The final message must start with these lines, in this order:\n\n1. `VERDICT: PASS | FAIL`\n2. `Criteria:` (followed by the `[PASS]`/`[FAIL]` items)\n3. `Proof: <PASS|FAIL>: ...`\n4. `Blocking issues:`\n5. `Suggestions:`",
+          "The final message must start with these lines, in this order:\n\n1. `VERDICT: PASS | FAIL`\n2. `Criteria:` (a list of `[PASS]` or `[FAIL]` items)\n3. `Proof: PASS | FAIL` (with what the output shows, or fails to show)\n4. `Blocking issues:` (contract, constraint, scope, or bug problems, or \"none\")\n5. `Suggestions:` (non-blocking items, or \"none\")\n\nAny `[FAIL]` item, any blocking issue other than \"none\", and a `Proof: FAIL` line must each end with ` Catch: <how>`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer lists all five sections (VERDICT, Criteria, Proof, Blocking issues, Suggestions) in the correct order, with extra formatting detail that does not contradict the expected answer.",
+          "The answer lists all five sections (VERDICT, Criteria, Proof, Blocking issues, Suggestions) in the correct order, and its extra format detail does not contradict the expected answer.",
+          "The answer lists all five expected sections in the correct order with the correct labels, and its extra detail does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a24",
+      "without": {
+        "answers": [
+          "I don't have a reliable answer to this. I'm not familiar with a \"quasar review\" format that requires a ` Catch: <how>` suffix, so I'd be guessing at which items need it or where a wrapped line should go.\n\nTo find the rule, check the document or skill that defines the quasar review, usually a template, checklist, or style guide in the project. Searching the repo for `Catch:` or `quasar` should locate it quickly. If you paste the relevant section here, I can tell you which items need the suffix and how to format wrapped lines.",
+          "I don't have a specification for a \"quasar review\" format with a `Catch: <how>` suffix, so I can't say which items must end with it or how wrapped items are handled. I also can't read your working directory from here.\n\nIf you paste the review template, guidelines, or the relevant section, I can tell you exactly which items need the suffix and where it goes when a line wraps.",
+          "I don't know a \"quasar review\" format with a required ` Catch: <how>` suffix, and I can't see your workspace from here, so I can't check the spec. I'd rather not guess at which items need the suffix or how wrapped lines should be handled.\n\nIf you paste the relevant section of the spec (or the skill or docs file that defines the quasar review), I can tell you exactly which items require ` Catch: <how>` and where it goes when an item wraps."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer states it does not know the rule and provides none of the expected details about which items need the suffix or where it goes when wrapped.",
+          "The answer says it has no knowledge of the format and gives none of the expected details about which items need the suffix or where it goes on wrapped items.",
+          "The answer declines to answer and gives none of the expected details about which items need the suffix or where it goes when an item wraps."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Items that must end with ` Catch: <how>`:\n\n- Every `[FAIL]` criterion item (in both phase and nebula mode).\n- Every blocking issue other than \"none\".\n- The `Proof: FAIL` line.\n\nItems that take no `Catch:`: `[PASS]` items, a `Proof: PASS` line, and Suggestions.\n\nIf an item wraps onto indented continuation lines, put `Catch:` at the end of the last line, so it stays inside the item.",
+          "Under the reviewer skill's output format, every `[FAIL]` item, every blocking issue other than \"none\", and the `Proof: FAIL` line must end with ` Catch: <how>`. `[PASS]` items, the `Proof: PASS` line, and Suggestions take no `Catch:`.\n\nIf an item wraps onto indented continuation lines, `Catch:` goes at the end of the last line, so it stays inside the item.",
+          "Every `[FAIL]` item, every blocking issue other than \"none\", and a `Proof: FAIL` line must end with ` Catch: <how>`. `[PASS]` items, a `Proof: PASS` line, and Suggestions take no `Catch:`.\n\nIf an item wraps onto indented continuation lines, `Catch:` goes at the end of the last line, so it stays inside the item."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names all three item types requiring `Catch:`, correctly excludes PASS items and Suggestions, and places it at the end of the last continuation line.",
+          "The answer names all three required item types, excludes PASS items and Suggestions, and places Catch at the end of the last continuation line, matching the expected answer with only compatible extra detail.",
+          "The answer names all three item types requiring `Catch:`, places it at the end of the last continuation line, and correctly excludes PASS items and Suggestions."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a25",
+      "without": {
+        "answers": [
+          "Prefer the mechanism that catches the mistake earliest and most reliably, without depending on anyone remembering to check:\n\n1. **Compiler or type checker**: the mistake can't build.\n2. **Linters and static analysis**: the pattern is flagged automatically.\n3. **Automated tests**: unit, integration, or regression tests that fail when behavior is wrong.\n4. **Runtime assertions and validation**: checks that fail loudly when invariants are violated.\n5. **Dry runs, previews, or sandboxed execution**: run the change against a safe target and inspect the result before committing.\n6. **Self-review checklist**: a deliberate re-read against stated criteria.\n7. **Monitoring and alerting**: the mistake is caught after it ships, so this is the last line of defense.\n\nThe general principle is to move checks as far left as possible, toward compile time and away from production.",
+          "A common order of preference, from strongest to weakest:\n\n1. **Make the mistake impossible to express.** Use types, schemas, enums, or constraints so the compiler or parser rejects it.\n2. **Compile-time or build-time checks.** Compiler errors, strict flags, and build failures.\n3. **Automated tests.** Unit, integration, and regression tests that fail when behavior breaks.\n4. **Static analysis and linters.** Type checkers, security scanners, and style rules run in the editor or pre-commit.\n5. **CI gates.** Automated checks that block merges or deploys.\n6. **Runtime assertions and monitoring.** Guards, alerts, and observability that catch the problem when it occurs.\n7. **Documentation, checklists, and conventions.** Useful, but they depend on people remembering them.\n\nThe principle is to push each check as far left and as automated as possible, since mechanical checks run every time and don't depend on attention.",
+          "From most to least preferred, the order is:\n\n1. **Make the mistake impossible.** Design it out, for example with an API or type shape that can't express the bad state.\n2. **Compiler and type checks.** Static types, compiler errors and warnings, and strict modes.\n3. **Automated tests.** Unit, integration, and regression tests that run on every change.\n4. **Linters and static analysis.** Rule-based checks, formatters, and security scanners in CI or pre-commit hooks.\n5. **Runtime checks.** Assertions, validation at boundaries, and alerts or monitoring that surface failures quickly.\n6. **Documentation and checklists.** Written conventions and self-review steps. These rely on someone remembering to follow them.\n\nThe general principle is to prefer mechanisms that are automatic, deterministic, and run every time, over ones that depend on a person noticing."
+        ],
+        "lenient": [
+          false,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer omits the first preference of changing the API or structure so the mistake cannot be expressed, orders type checking ahead of lint and tests rather than following the expected order, and does not frame the choice as the cheapest layer that could catch it, named concretely.",
+          "The answer correctly puts making the mistake impossible to express first, but it does not state the \"cheapest layer that could\" principle or naming the check concretely, and it orders tests ahead of lint rules and type checks, whereas the expected order is lint rule, then test or type check.",
+          "The answer correctly puts making the mistake impossible first and mentions lint, tests and type checks, but it orders them as types, tests, then linters instead of lint rule, test, type check, and omits the \"cheapest layer that could\" principle and naming it concretely."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The order of preference is:\n\n1. **An API or structure change that makes the mistake impossible to express.** For example, make `load()` return the parsed object so callers can't skip parsing.\n2. **A lint rule.**\n3. **A test or a type check.** Name it concretely, such as \"a test that runs `findings` on a nebula with no reviews.\"\n4. **`judgment`**, used only when no check could catch the mistake.",
+          "The order of preference, from strongest to weakest, is:\n\n1. **An API or structure change that makes the mistake impossible to express.** For example, make `load()` return the parsed object so callers can't skip parsing.\n2. **A lint rule.**\n3. **A test or type check.** Name it concretely, for example \"a test that runs `findings` on a nebula with no reviews.\"\n4. **`judgment`**, only when no check could catch the mistake.\n\nAlways try the higher layers first. Use `judgment` only when none of the mechanical options would work.",
+          "The order of preference, from strongest to weakest, is:\n\n1. **An API or structure change that makes the mistake impossible to express.** For example, make `load()` return the parsed object so callers can't skip parsing.\n2. **A lint rule.**\n3. **A test or a type check.** A test should be concrete, such as \"a test that runs `findings` on a nebula with no reviews.\"\n4. **`judgment`**, used only when no check could catch the mistake.\n\nAlways try the cheapest layer that could work, starting with the first. Write `judgment` only when none of the mechanical options apply."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the same order (API/structure change making the mistake impossible, then lint rule, then test or type check, named concretely) with the cheapest-layer preference conveyed by the ordering, and the added \"judgment\" fallback is extra detail that does not contradict the expected answer.",
+          "The answer gives the same preference order (API/structure change making the mistake impossible, then lint rule, then test or type check, named concretely), and the added \"judgment\" fallback is extra detail that doesn't contradict the expected answer.",
+          "The answer gives the cheapest-layer principle with the same order (API/structure change making the mistake impossible, then lint rule, test or type check) and asks for concreteness, with the extra `judgment` fallback not contradicting the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a26",
+      "without": {
+        "answers": [
+          "I don't know of a \"quasar reviewer\" format, so I can't say what it writes after `Catch:`. It may be a custom skill, template, or internal tool. If you point me to its file or docs, or paste an example, I can tell you exactly what it expects.",
+          "I don't know of a \"quasar reviewer\" convention, so I can't tell you the exact text it expects after `Catch:`. I'd be guessing if I named a specific string.\n\nIf the reviewer template is in your repo or a docs folder, search for `Catch:` there. It's probably documented alongside the reviewer instructions or an example review. If you paste the template or a sample review here, I can tell you what it expects.",
+          "I don't recognize a \"quasar reviewer\" or a `Catch:` field in that format, so I can't give you the exact text from its spec. Making one up would be unreliable.\n\nIf it's from a skill or template in your project, the answer will be in that file, usually the reviewer's instructions or an example output. You can find it with:\n\n```\ngrep -ri \"Catch:\" .\n```\n\nIf you paste the relevant section or the reviewer's instructions here, I can tell you what it says to write."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know the format and never gives the expected `judgment`.",
+          "The answer says it doesn't know the convention and never gives the expected text `judgment`.",
+          "The answer says it doesn't know and never gives the expected text `judgment`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "When no check could have caught the mistake, the reviewer writes `judgment` after `Catch:`. It is used only in that case. Every other failed item needs a concrete check, such as a test, lint rule, type check, or API change, named in that spot.",
+          "It writes the word `judgment`. The skill says to write exactly `judgment` only when no check could catch the mistake. Otherwise, `Catch:` must name a concrete check, starting with an API or structure change that makes the mistake impossible to express, then a lint rule, a test, or a type check.",
+          "Write `judgment`. The skill says to write exactly `judgment` only when no check could catch the mistake, so after `Catch:` the reviewer puts that single word."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the reviewer writes `judgment` after `Catch:`, matching the expected answer, and the extra context does not contradict it.",
+          "The answer states that the reviewer writes exactly `judgment`, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that the reviewer writes exactly `judgment` after `Catch:`, which matches the expected answer with no wrong or missing details."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a27",
+      "without": {
+        "answers": [
+          "I don't know of a standard \"quasar nebula review\" with a Criteria section, so I can't give you its list without the source. Could you paste the text or tell me where it comes from? If it's a particular paper, website, or template, the Criteria entries should be there.\n\nIf you mean the general criteria astronomers use to identify quasar-associated nebulae, they typically include:\n- A quasar or AGN as the ionizing source\n- Extended emission-line gas, often Ly\u03b1 or [O III], on scales of roughly 10 kpc or more\n- Emission consistent with photoionization by the AGN rather than star formation",
+          "I don't have a specific \"quasar nebula review\" in my knowledge, so I can't say what its Criteria section lists. If you paste the review text or tell me where it's published, I can pull out the criteria.",
+          "I don't know of a standard \"quasar nebula review\" format with a Criteria section, and I don't have access to the document. If you paste the review's text or point me to the file, I can tell you what's listed under Criteria."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know the source and offers astronomical criteria, never mentioning the Goal, each Constraint, or the `Catch:` rule.",
+          "The answer says it does not know and gives none of the expected content (the Goal, each Constraint, and the `Catch:` rule).",
+          "The answer says it doesn't know and asks for the document, giving none of the expected content (the Goal, each Constraint, and the `Catch:` rule)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a nebula review, the **Criteria** section lists:\n\n- **In phase mode:** each of the phase's **Done when** items, each marked `[PASS]` or `[FAIL]` with evidence.\n- **In nebula mode:** the nebula's **Goal** and each of its **Constraints**, each marked `[PASS]` or `[FAIL]` with evidence.\n\nEach `[FAIL]` item must end with ` Catch: <how>`, naming the cheapest check that would have caught the problem, such as an API change, a lint rule, a test or a type check.",
+          "In a nebula review, the **Criteria** section lists:\n\n- **The nebula's Goal**, as its own item.\n- **Each Constraint** from the nebula.\n\nEach item is marked `[PASS]` or `[FAIL]`, with evidence for a pass or, for a fail, what is wrong, where, what would satisfy it, and a `Catch:` naming the cheapest check that would have caught the mistake.",
+          "In a nebula review, the **Criteria** section lists:\n\n- **The nebula's Goal**, judged as PASS or FAIL.\n- **Each Constraint** from the nebula, also judged as PASS or FAIL.\n\nEach entry gives its verdict and the evidence behind it, and any `[FAIL]` item must end with a `Catch:` naming the cheapest check that would have caught the problem. Single-phase criteria are not re-litigated at nebula level unless they are clearly unmet."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that in nebula mode Criteria lists the Goal and each Constraint and that the `Catch:` rule applies to failures; the added phase-mode detail is extra and does not contradict the expected answer.",
+          "The answer lists the Goal and each Constraint under Criteria and states that the `Catch:` rule applies to failures, with extra detail that does not contradict the expected answer.",
+          "The answer lists the Goal and each Constraint under Criteria and states that the `Catch:` rule applies to failed items, matching the expected answer with only extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    }
+  ]
+}

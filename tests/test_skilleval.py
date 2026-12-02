@@ -1,0 +1,940 @@
+"""Tests for scripts/skilleval.py. Run: python3 -m unittest -v tests.test_skilleval
+
+Every model call goes to tests/fake_claude.py; no test calls the real claude.
+"""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import skilleval  # noqa: E402
+
+FAKE = ROOT / "tests" / "fake_claude.py"
+SAMPLE = ROOT / "tests" / "fixtures" / "skilleval" / "sample-skill.md"
+ENV_KEYS = ("QUASAR_SKILLEVAL_CLAUDE", "QUASAR_SKILLEVAL_CACHE", "QUASAR_SKILLEVAL_TIMEOUT",
+            "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "PATH")
+
+
+def run_main(*argv) -> tuple[int, str, str]:
+    """Run skilleval's main in-process; (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = skilleval.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class FakeClaudeCase(unittest.TestCase):
+    """Points skilleval at the fake runner and a temporary cache, and logs its calls."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        saved = {k: os.environ.get(k) for k in ENV_KEYS}
+
+        def restore():
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.addCleanup(restore)
+        self.cache = self.tmp / "cache"
+        self.log = self.tmp / "calls.jsonl"
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = str(FAKE)
+        os.environ["QUASAR_SKILLEVAL_CACHE"] = str(self.cache)
+        os.environ["FAKE_CLAUDE_LOG"] = str(self.log)
+        os.environ.pop("FAKE_CLAUDE_MODE", None)
+        os.environ.pop("QUASAR_SKILLEVAL_TIMEOUT", None)
+        os.environ.pop("CLAUDE_CODE_DISABLE_AUTO_MEMORY", None)
+
+    def chdir(self, path) -> None:
+        """Make path the working directory for the rest of the test."""
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(path)
+
+    def calls(self) -> list[dict]:
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    run_main = staticmethod(run_main)
+
+
+class CallModelTests(FakeClaudeCase):
+
+    def test_plain_call_returns_text_and_cost(self):
+        r = skilleval.call_model("haiku", "sys", "hello")
+        self.assertEqual(r, {"text": "[without skill] hello", "data": None, "cost_usd": 0.0125,
+                             "cached": False})
+        (call,) = self.calls()
+        argv = call["argv"]
+        self.assertEqual(argv[:6], ["-p", "--model", "haiku", "--output-format", "json", "--system-prompt"])
+        self.assertEqual(argv[6], "sys")
+        for f in ("--tools", "--setting-sources"):
+            self.assertEqual(argv[argv.index(f) + 1], "")
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertIn("--no-session-persistence", argv)
+        self.assertNotIn("--json-schema", argv)
+        self.assertEqual(call["stdin"], "hello")
+
+    def test_schema_call_returns_structured_output(self):
+        r = skilleval.call_model("sonnet", "sys", "Question: a b\nExpected answer: b\n",
+                                 skilleval.LEAK_SCHEMA)
+        self.assertEqual(r["data"]["leaks"], True)
+        argv = self.calls()[0]["argv"]
+        self.assertEqual(json.loads(argv[argv.index("--json-schema") + 1]), skilleval.LEAK_SCHEMA)
+
+    def test_cache_returns_stored_result_for_free(self):
+        first = skilleval.call_model("haiku", "s", "p", cache_dir=self.cache)
+        second = skilleval.call_model("haiku", "s", "p", cache_dir=self.cache)
+        self.assertFalse(first["cached"])
+        self.assertTrue(second["cached"])
+        self.assertEqual(second["cost_usd"], 0.0)
+        self.assertEqual(second["text"], first["text"])
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_cache_key_covers_every_input(self):
+        skilleval.call_model("haiku", "s", "p", cache_dir=self.cache)
+        variants = [
+            dict(model="sonnet", system="s", prompt="p"),
+            dict(model="haiku", system="s2", prompt="p"),
+            dict(model="haiku", system="s", prompt="p2"),
+            dict(model="haiku", system="s", prompt="p", schema=skilleval.LEAK_SCHEMA),
+            dict(model="haiku", system="s", prompt="p", sample=1),
+        ]
+        for v in variants:
+            with self.subTest(**{k: str(x)[:20] for k, x in v.items()}):
+                r = skilleval.call_model(cache_dir=self.cache, **v)
+                self.assertFalse(r["cached"])
+        self.assertEqual(len(self.calls()), 1 + len(variants))
+
+    def test_no_cache_dir_always_calls(self):
+        skilleval.call_model("haiku", "s", "p")
+        skilleval.call_model("haiku", "s", "p")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertFalse(self.cache.exists())
+
+    def test_failures_raise_model_error(self):
+        cases = {
+            "exit": "exited 3",
+            "garbage": "isn't JSON",
+            "is_error": "reported an error",
+            "no_structured": "no structured_output",
+        }
+        for mode, message in cases.items():
+            with self.subTest(mode=mode):
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                with self.assertRaisesRegex(skilleval.ModelError, message):
+                    skilleval.call_model("haiku", "s", "p", {"type": "object", "properties": {}},
+                                         cache_dir=self.cache)
+        self.assertFalse(self.cache.exists(), "a failed call must not be cached")
+
+    def test_missing_executable_raises_model_error(self):
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = str(self.tmp / "no-such-claude")
+        with self.assertRaisesRegex(skilleval.ModelError, "not found"):
+            skilleval.call_model("haiku", "s", "p")
+
+    def test_timeout_raises_model_error(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "sleep"
+        os.environ["QUASAR_SKILLEVAL_TIMEOUT"] = "0.5"
+        with self.assertRaisesRegex(skilleval.ModelError, "longer than 0.5s"):
+            skilleval.call_model("haiku", "s", "p")
+
+
+class IsolationTests(FakeClaudeCase):
+    """Every call runs in an empty temporary directory with auto-memory off."""
+
+    def test_atomize_and_probe_calls_are_isolated_from_the_repository(self):
+        in_git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(in_git.stdout.strip(), "true", "the tests run from a git work tree")
+        self.chdir(ROOT)
+        atoms = self.tmp / "atoms"
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(atoms), "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        code, _, stderr = self.run_main("probe", str(SAMPLE), "--atoms", str(atoms / "atoms.json"),
+                                        "--out", str(self.tmp / "results.json"))
+        self.assertEqual(code, 0, stderr)
+        calls = self.calls()
+        kinds = {"answer" if "--json-schema" not in c["argv"] else
+                 next(iter(json.loads(c["argv"][c["argv"].index("--json-schema") + 1])["properties"]))
+                 for c in calls}
+        self.assertEqual(kinds, {"atoms", "leaks", "answer", "lenient"})
+        for c in calls:
+            self.assertEqual({k: c[k] for k in ("cwd_in_git", "cwd_is_temp", "auto_memory_disabled")},
+                             {"cwd_in_git": False, "cwd_is_temp": True, "auto_memory_disabled": True})
+
+    def test_cache_entry_from_before_isolation_is_not_reused(self):
+        model, system, prompt, schema, sample = "haiku", "s", "p", None, 0
+        old_key = hashlib.sha256(json.dumps({"model": model, "system": system, "prompt": prompt,
+                                             "schema": schema, "sample": sample},
+                                            sort_keys=True).encode()).hexdigest()
+        self.assertNotEqual(old_key, skilleval.cache_key(model, system, prompt, schema, sample))
+        stale = self.cache / old_key[:2] / f"{old_key}.json"
+        stale.parent.mkdir(parents=True)
+        stale.write_text(json.dumps({"text": "Per your memory notes, ...", "data": None, "cost_usd": 0.5}))
+        r = skilleval.call_model(model, system, prompt, schema, cache_dir=self.cache, sample=sample)
+        self.assertEqual(r, {"text": "[without skill] p", "data": None, "cost_usd": 0.0125,
+                             "cached": False})
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_relative_executable_path_is_resolved_before_the_cwd_changes(self):
+        self.chdir(ROOT)
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "tests/fake_claude.py"
+        r = skilleval.call_model("haiku", "s", "p")
+        self.assertEqual(r["text"], "[without skill] p")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_bare_executable_name_is_looked_up_on_path(self):
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "fake-claude").symlink_to(FAKE)
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "fake-claude"
+        self.assertEqual(skilleval.call_model("haiku", "s", "p")["text"], "[without skill] p")
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "no-such-claude-anywhere"
+        with self.assertRaisesRegex(skilleval.ModelError, "'no-such-claude-anywhere': not found"):
+            skilleval.call_model("haiku", "s", "p")
+
+    def test_call_directories_are_removed_on_success_and_failure(self):
+        temp_root = self.tmp / "temp-root"
+        temp_root.mkdir()
+        saved = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", saved)
+        tempfile.tempdir = str(temp_root)
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def recording_mkdtemp(*args, **kwargs):
+            path = real_mkdtemp(*args, **kwargs)
+            made.append(path)
+            return path
+        self.addCleanup(setattr, tempfile, "mkdtemp", real_mkdtemp)
+        tempfile.mkdtemp = recording_mkdtemp
+        os.environ["QUASAR_SKILLEVAL_TIMEOUT"] = "0.5"
+        for mode, message in (("", None), ("exit", "exited 3"), ("garbage", "isn't JSON"),
+                              ("sleep", "longer than 0.5s")):
+            with self.subTest(mode=mode or "success"):
+                made.clear()
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                if message is None:
+                    skilleval.call_model("haiku", "s", "p")
+                else:
+                    with self.assertRaisesRegex(skilleval.ModelError, message):
+                        skilleval.call_model("haiku", "s", "p")
+                self.assertEqual(len(made), 1)
+                self.assertEqual(Path(made[0]).parent, temp_root)
+                self.assertTrue(Path(made[0]).name.startswith("skilleval-call-"))
+                self.assertEqual(list(temp_root.iterdir()), [])
+
+
+class OutcomeTests(unittest.TestCase):
+
+    def test_outcome_table(self):
+        self.assertEqual(skilleval.outcome(True, True), "redundant")
+        self.assertEqual(skilleval.outcome(True, False), "harmful")
+        self.assertEqual(skilleval.outcome(False, True), "novel")
+        self.assertEqual(skilleval.outcome(False, False), "ineffective")
+        self.assertEqual(skilleval.OUTCOMES, ("redundant", "harmful", "novel", "ineffective"))
+
+    def test_arm_passes_by_strict_majority(self):
+        cases = [
+            ([], False), ([True], True), ([False], False),
+            ([True, False], False), ([True, True], True),
+            ([True, False, False], False), ([True, True, False], True), ([True, True, True], True),
+        ]
+        for verdicts, expected in cases:
+            with self.subTest(verdicts=verdicts):
+                self.assertIs(skilleval.arm_passes(verdicts), expected)
+
+
+def good_atoms_doc() -> dict:
+    return {
+        "version": 1, "skill": "s.md", "skill_sha256": "0" * 64, "model": "sonnet", "draw": 0,
+        "cost_usd": 0.1, "dropped_leaks": 0, "dropped_invalid": 0,
+        "atoms": [
+            {"id": "a01", "kind": "proposition", "lines": [1, 2], "question": "q1", "answer": "x"},
+            {"id": "a02", "kind": "contract", "lines": [3, 3], "question": "q2", "answer": "y"},
+        ],
+    }
+
+
+class LoadAtomsTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def write(self, doc) -> Path:
+        path = self.tmp / "atoms.json"
+        path.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+        return path
+
+    def test_accepts_a_good_file(self):
+        self.assertEqual(skilleval.load_atoms(self.write(good_atoms_doc())), good_atoms_doc())
+
+    def test_rejects_each_malformation(self):
+        def without(key):
+            def f(d):
+                del d[key]
+            return f
+
+        def atom(**changes):
+            def f(d):
+                for k, v in changes.items():
+                    if v is None:
+                        del d["atoms"][0][k]
+                    else:
+                        d["atoms"][0][k] = v
+            return f
+
+        def dup_id(d):
+            d["atoms"][1]["id"] = "a01"
+
+        cases = [(f"missing {k}", without(k), k) for k in skilleval.ATOMS_KEYS]
+        cases += [
+            ("version 2", lambda d: d.update(version=2), "version"),
+            ("atoms not a list", lambda d: d.update(atoms={}), "not a list"),
+        ]
+        cases += [(f"atom missing {f}", atom(**{f: None}), f"missing {f}") for f in skilleval.ATOM_FIELDS]
+        cases += [
+            ("unknown kind", atom(kind="fact"), "kind 'fact'"),
+            ("one line number", atom(lines=[1]), "not two integers"),
+            ("string lines", atom(lines=["1", "2"]), "not two integers"),
+            ("line zero", atom(lines=[0, 2]), "1 <= first <= last"),
+            ("reversed lines", atom(lines=[3, 2]), "1 <= first <= last"),
+            ("duplicate id", dup_id, "more than once"),
+        ]
+        for name, change, message in cases:
+            with self.subTest(name):
+                doc = good_atoms_doc()
+                change(doc)
+                with self.assertRaisesRegex(ValueError, message):
+                    skilleval.load_atoms(self.write(doc))
+
+    def test_rejects_invalid_json(self):
+        with self.assertRaisesRegex(ValueError, "not valid JSON"):
+            skilleval.load_atoms(self.write("{nope"))
+
+
+class AtomizeTests(FakeClaudeCase):
+
+    def atomize(self, out, *extra):
+        return self.run_main("atomize", str(SAMPLE), "--out", str(out), "--count", "6", *extra)
+
+    def test_writes_atoms_without_leaks_or_malformed_atoms(self):
+        out = self.tmp / "out"
+        code, stdout, stderr = self.atomize(out)
+        self.assertEqual(code, 0, stderr)
+        doc = skilleval.load_atoms(out / "atoms.json")
+        self.assertEqual(list(doc), list(skilleval.ATOMS_KEYS))
+        self.assertEqual(doc["skill"], str(SAMPLE))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
+        self.assertEqual(doc["dropped_leaks"], 1)
+        self.assertEqual(doc["dropped_invalid"], 2)
+        atoms = doc["atoms"]
+        self.assertEqual(len(atoms), 5)
+        self.assertEqual([a["id"] for a in atoms], [f"a{i:02d}" for i in range(1, 6)])
+        starts = [a["lines"][0] for a in atoms]
+        self.assertEqual(starts, sorted(starts))
+        n_lines = len(SAMPLE.read_text().splitlines())
+        for a in atoms:
+            self.assertIn(a["kind"], ("proposition", "contract"))
+            self.assertLessEqual(a["lines"][1], n_lines)
+            self.assertNotIn(a["answer"].lower(), a["question"].lower())
+        self.assertIn("contract", {a["kind"] for a in atoms})
+        # 1 atomizer call + one leak check per well-formed atom (6), each costing 0.0125
+        self.assertEqual(len(self.calls()), 7)
+        self.assertAlmostEqual(doc["cost_usd"], 7 * 0.0125)
+        self.assertEqual(stdout.strip(),
+                         "atoms: 5 kept, 1 leaks dropped, 2 invalid dropped, cost $0.0875")
+
+    def test_atomizer_prompt_numbers_lines_and_asks_for_count(self):
+        self.atomize(self.tmp / "out")
+        first = self.calls()[0]
+        self.assertIn("about 6 atoms", first["stdin"])
+        self.assertIn("   1 | ---", first["stdin"])
+        self.assertIn("sonnet", first["argv"])
+
+    def test_repeat_run_is_cached_and_free(self):
+        self.atomize(self.tmp / "one")
+        before = len(self.calls())
+        code, stdout, _ = self.atomize(self.tmp / "two")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), before, "a repeated atomize must not call the executable")
+        self.assertTrue(stdout.strip().endswith("cost $0.0000"), stdout)
+        one = json.loads((self.tmp / "one" / "atoms.json").read_text())
+        two = json.loads((self.tmp / "two" / "atoms.json").read_text())
+        self.assertEqual(two["cost_usd"], 0.0)
+        self.assertEqual(one["atoms"], two["atoms"])
+
+    def test_new_draw_calls_again(self):
+        self.atomize(self.tmp / "one")
+        before = len(self.calls())
+        code, stdout, _ = self.atomize(self.tmp / "two", "--draw", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), 2 * before)
+        self.assertEqual(json.loads((self.tmp / "two" / "atoms.json").read_text())["draw"], 1)
+        self.assertTrue(stdout.strip().endswith("cost $0.0875"), stdout)
+
+    def test_default_cache_comes_from_environment(self):
+        self.atomize(self.tmp / "out")
+        self.assertTrue(any(self.cache.rglob("*.json")), "calls should be cached in QUASAR_SKILLEVAL_CACHE")
+
+    def test_cache_flag_overrides_default(self):
+        other = self.tmp / "other-cache"
+        self.atomize(self.tmp / "out", "--cache", str(other))
+        self.assertTrue(any(other.rglob("*.json")))
+        self.assertFalse(self.cache.exists())
+
+    def test_any_jobs_count_gives_the_same_atoms(self):
+        results = []
+        for jobs, cache in (("1", "c1"), ("8", "c8")):
+            out = self.tmp / f"out-{jobs}"
+            code, _, stderr = self.atomize(out, "--jobs", jobs, "--cache", str(self.tmp / cache))
+            self.assertEqual(code, 0, stderr)
+            results.append(json.loads((out / "atoms.json").read_text())["atoms"])
+        self.assertEqual(results[0], results[1])
+
+    def test_model_failure_is_reported_on_stderr(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "exit"
+        code, stdout, stderr = self.atomize(self.tmp / "out")
+        self.assertEqual(code, 1)
+        self.assertIn("error:", stderr)
+        self.assertFalse((self.tmp / "out" / "atoms.json").exists())
+
+    def test_missing_skill_is_an_error(self):
+        code, _, stderr = self.run_main("atomize", str(self.tmp / "nope.md"), "--out", str(self.tmp / "o"))
+        self.assertEqual(code, 1)
+        self.assertIn("no such file", stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_runs_as_a_script(self):
+        out = self.tmp / "out"
+        p = subprocess.run([str(ROOT / "scripts" / "skilleval.py"), "atomize", str(SAMPLE),
+                            "--out", str(out), "--count", "6"],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"^atoms: 5 kept, 1 leaks dropped, 2 invalid dropped, cost \$\d+\.\d{4}\n$")
+        self.assertTrue(os.access(FAKE, os.X_OK), "tests/fake_claude.py must be executable")
+
+
+RESULTS_KEYS = ["version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
+                "answerer", "judge", "samples", "cost_usd", "atoms"]
+
+
+class ProbeTests(FakeClaudeCase):
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(self.tmp / "atoms"),
+                                        "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        self.atoms_file = self.tmp / "atoms" / "atoms.json"
+        self.atoms = skilleval.load_atoms(self.atoms_file)["atoms"]
+        self.log.unlink()
+        self.results = self.tmp / "results.json"
+
+    def probe(self, *extra, skill=SAMPLE):
+        return self.run_main("probe", str(skill), "--atoms", str(self.atoms_file),
+                             "--out", str(self.results), *extra)
+
+    def test_writes_results_in_the_contract_format(self):
+        code, stdout, stderr = self.probe("--samples", "3")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.results.read_text())
+        self.assertEqual(list(doc), RESULTS_KEYS)
+        self.assertIsNone(skilleval.results_problem(doc))
+        self.assertEqual(doc["version"], 1)
+        self.assertEqual(doc["skill"], str(SAMPLE))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()))
+        self.assertEqual(doc["atoms_file"], str(self.atoms_file))
+        self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
+        self.assertEqual((doc["answerer"], doc["judge"], doc["samples"]), ("haiku", "sonnet", 3))
+        # 5 atoms x 2 arms x 3 samples, one answer and one judge call each
+        self.assertEqual(len(self.calls()), 60)
+        self.assertAlmostEqual(doc["cost_usd"], 60 * 0.0125)
+        self.assertEqual([e["id"] for e in doc["atoms"]], [a["id"] for a in self.atoms])
+        strict_outcomes = set()
+        for entry in doc["atoms"]:
+            with self.subTest(atom=entry["id"]):
+                self.assertEqual(list(entry), ["id", "without", "with", "outcome"])
+                for arm in ("without", "with"):
+                    self.assertEqual(list(entry[arm]), ["answers", "lenient", "strict", "reasons"])
+                    for field in entry[arm].values():
+                        self.assertEqual(len(field), 3)
+                    for a in entry[arm]["answers"]:
+                        self.assertTrue(a.startswith(f"[{arm} skill] "), a)
+                for mode in ("lenient", "strict"):
+                    expected = skilleval.outcome(skilleval.arm_passes(entry["without"][mode]),
+                                                 skilleval.arm_passes(entry["with"][mode]))
+                    self.assertEqual(entry["outcome"][mode], expected)
+                strict_outcomes.add(entry["outcome"]["strict"])
+        self.assertGreaterEqual(len(strict_outcomes), 2)
+        counts = {o: sum(e["outcome"]["strict"] == o for e in doc["atoms"]) for o in skilleval.OUTCOMES}
+        self.assertEqual(stdout.strip(), "probe: 5 atoms, strict: "
+                         + ", ".join(f"{n} {o}" for o, n in counts.items()) + ", cost $0.7500")
+
+    def test_arms_differ_only_by_the_skill_text(self):
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 0, stderr)
+        skill_text = SAMPLE.read_text()
+        questions = {a["question"] for a in self.atoms}
+        answers = [c for c in self.calls() if "--json-schema" not in c["argv"]]
+        judges = [c for c in self.calls() if "--json-schema" in c["argv"]]
+        self.assertEqual((len(answers), len(judges)), (10, 10))
+        systems = {"with": set(), "without": set()}
+        for c in answers:
+            argv = c["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "haiku")
+            self.assertIn(c["stdin"], questions)
+            system = argv[argv.index("--system-prompt") + 1]
+            systems["with" if skill_text in system else "without"].add(system)
+        self.assertEqual(len(systems["with"]), 1)
+        self.assertEqual(len(systems["without"]), 1)
+        (with_system,), (without_system,) = systems["with"], systems["without"]
+        self.assertTrue(with_system.startswith(without_system))
+        self.assertNotIn("Brewing tea", without_system)
+        for c in judges:
+            argv = c["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+            self.assertEqual(json.loads(argv[argv.index("--json-schema") + 1]), skilleval.JUDGE_SCHEMA)
+            self.assertRegex(c["stdin"], r"(?m)^Question: .+\nExpected answer: .+\nGiven answer: .+$")
+
+    def test_model_flags_are_used(self):
+        code, _, stderr = self.probe("--answerer", "small", "--judge", "big")
+        self.assertEqual(code, 0, stderr)
+        models = [c["argv"][c["argv"].index("--model") + 1] for c in self.calls()]
+        self.assertEqual(sorted(set(models)), ["big", "small"])
+        doc = json.loads(self.results.read_text())
+        self.assertEqual((doc["answerer"], doc["judge"]), ("small", "big"))
+
+    def test_rerun_makes_no_calls_and_costs_nothing(self):
+        self.probe("--samples", "3")
+        first = json.loads(self.results.read_text())
+        before = len(self.calls())
+        code, stdout, _ = self.probe("--samples", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), before, "a repeated probe must not call the executable")
+        self.assertTrue(stdout.strip().endswith("cost $0.0000"), stdout)
+        second = json.loads(self.results.read_text())
+        self.assertEqual(second["cost_usd"], 0.0)
+        self.assertEqual(second["atoms"], first["atoms"])
+
+    def test_more_samples_pay_only_for_new_ones(self):
+        self.probe("--samples", "1")
+        self.assertEqual(len(self.calls()), 20)
+        code, _, _ = self.probe("--samples", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), 60)
+        self.assertAlmostEqual(json.loads(self.results.read_text())["cost_usd"], 40 * 0.0125)
+
+    def test_an_edited_skill_is_probed_with_its_own_hash(self):
+        edited = self.tmp / "edited.md"
+        edited.write_text(SAMPLE.read_text().replace("80 °C", "75 °C") + "\nOne more line here.\n")
+        code, _, stderr = self.probe(skill=edited)
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.results.read_text())
+        self.assertEqual(doc["skill"], str(edited))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(edited))
+        self.assertNotEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()) + 4)
+        systems = [c["argv"][c["argv"].index("--system-prompt") + 1] for c in self.calls()
+                   if "--json-schema" not in c["argv"]]
+        with_systems = {s for s in systems if "<skill>" in s}
+        self.assertEqual(len(with_systems), 1)
+        self.assertIn(edited.read_text(), with_systems.pop())
+
+    def test_judge_verdict_rejects_missing_and_mistyped_fields(self):
+        good = {"lenient": True, "strict": False, "reason": "r"}
+        self.assertEqual(skilleval.judge_verdict(good), good)
+        for field, bad in (("lenient", None), ("strict", None), ("reason", None),
+                           ("lenient", "yes"), ("strict", 1), ("reason", 3)):
+            with self.subTest(field=field, bad=bad):
+                data = dict(good)
+                if bad is None:
+                    del data[field]
+                else:
+                    data[field] = bad
+                with self.assertRaisesRegex(skilleval.ModelError, f"no (bool|str) '{field}'"):
+                    skilleval.judge_verdict(data)
+
+    def test_model_failure_names_the_atom_and_leaves_out_alone(self):
+        for mode, message in (("bad_judge", "judge's reply has no bool 'lenient'"),
+                              ("exit", "exited 3")):
+            for existing in (True, False):
+                with self.subTest(mode=mode, existing=existing):
+                    if existing:
+                        self.results.write_text("previous results\n")
+                    else:
+                        self.results.unlink(missing_ok=True)
+                    os.environ["FAKE_CLAUDE_MODE"] = mode
+                    code, stdout, stderr = self.probe("--cache", str(self.tmp / f"cache-{mode}"))
+                    self.assertEqual(code, 1)
+                    self.assertEqual(stdout, "")
+                    self.assertRegex(stderr, r"^error: atom a\d\d: ")
+                    self.assertIn(message, stderr)
+                    if existing:
+                        self.assertEqual(self.results.read_text(), "previous results\n")
+                    else:
+                        self.assertFalse(self.results.exists())
+                    self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if p.name.startswith(".")), [])
+
+    def test_missing_skill_or_bad_atoms_is_an_error(self):
+        code, _, stderr = self.probe(skill=self.tmp / "nope.md")
+        self.assertEqual(code, 1)
+        self.assertIn("no such file", stderr)
+        self.atoms_file.write_text("{nope")
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 1)
+        self.assertIn("not valid JSON", stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.results.exists())
+
+    def test_runs_as_a_script(self):
+        p = subprocess.run([str(ROOT / "scripts" / "skilleval.py"), "probe", str(SAMPLE),
+                            "--atoms", str(self.atoms_file), "--out", str(self.results)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"^probe: 5 atoms, strict: \d+ redundant, \d+ harmful, "
+                                   r"\d+ novel, \d+ ineffective, cost \$\d+\.\d{4}\n$")
+
+
+FIXTURES = ROOT / "tests" / "fixtures" / "skilleval"
+BASE = "tests/fixtures/skilleval/results-base.json"
+REGRESSED = "tests/fixtures/skilleval/results-regressed.json"
+ATOMS_SAMPLE = "tests/fixtures/skilleval/atoms-sample.json"
+REPORT_HEADINGS = ["## Summary", "## Outcome counts", "## Harmful atoms", "## Ineffective atoms",
+                   "## Per-line view"]
+ARM_PASSES = {"redundant": (True, True), "harmful": (True, False),
+              "novel": (False, True), "ineffective": (False, False)}
+
+
+def arm(passes: bool, answer: str) -> dict:
+    return {"answers": [answer], "lenient": [passes], "strict": [passes], "reasons": ["r"]}
+
+
+class ReportCompareCase(unittest.TestCase):
+    """Runs from the repository root, as the fixtures' relative paths need."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+
+    run_main = staticmethod(run_main)
+
+    def make_case(self, skill_text: str, specs: list, name: str = "case") -> tuple[Path, Path, Path]:
+        """Write a skill, its atoms and one-sample results; specs are (id, [first, last], strict outcome).
+
+        Every atom's lenient outcome equals its strict one. Returns (skill, atoms, results) paths.
+        """
+        d = self.tmp / name
+        d.mkdir()
+        skill = d / "SKILL.md"
+        skill.write_text(skill_text)
+        atoms = d / "atoms.json"
+        atoms.write_text(json.dumps({
+            "version": 1, "skill": str(skill), "skill_sha256": skilleval.sha256_file(skill),
+            "model": "sonnet", "draw": 0, "cost_usd": 0.0, "dropped_leaks": 0, "dropped_invalid": 0,
+            "atoms": [{"id": i, "kind": "contract", "lines": lines, "question": f"question {i}?",
+                       "answer": f"answer {i}"} for i, lines, _ in specs],
+        }))
+        results = d / "results.json"
+        results.write_text(json.dumps(self.results_doc(skill, atoms, specs)))
+        return skill, atoms, results
+
+    @staticmethod
+    def results_doc(skill: Path, atoms: Path, specs: list) -> dict:
+        entries = []
+        for i, _, o in specs:
+            without, with_ = ARM_PASSES[o]
+            entries.append({"id": i, "without": arm(without, f"plain answer {i}"),
+                            "with": arm(with_, f"skilled answer {i}"),
+                            "outcome": {"lenient": o, "strict": o}})
+        return {"version": 1, "skill": str(skill), "skill_sha256": skilleval.sha256_file(skill),
+                "skill_words": len(skill.read_text().split()), "atoms_file": str(atoms),
+                "atoms_sha256": skilleval.sha256_file(atoms), "answerer": "haiku", "judge": "sonnet",
+                "samples": 1, "cost_usd": 0.5, "atoms": entries}
+
+    def section(self, text: str, heading: str) -> str:
+        start = text.index(heading + "\n")
+        rest = text[start + len(heading) + 1:]
+        nxt = rest.find("\n## ")
+        return rest if nxt < 0 else rest[:nxt]
+
+
+class FixtureTests(ReportCompareCase):
+
+    def test_fixture_hashes_match_the_files(self):
+        atoms = json.loads((FIXTURES / "atoms-sample.json").read_text())
+        self.assertEqual(atoms["skill_sha256"], skilleval.sha256_file(FIXTURES / "sample-skill.md"))
+        self.assertEqual(atoms["skill"], "tests/fixtures/skilleval/sample-skill.md")
+        skilleval.load_atoms(FIXTURES / "atoms-sample.json")
+        for name in ("results-base.json", "results-regressed.json"):
+            with self.subTest(fixture=name):
+                doc = skilleval.load_results(FIXTURES / name)
+                self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(FIXTURES / "sample-skill.md"))
+                self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(FIXTURES / "atoms-sample.json"))
+                self.assertEqual(doc["atoms_file"], ATOMS_SAMPLE)
+                for a in doc["atoms"]:
+                    self.assertEqual(a["outcome"], skilleval.atom_outcomes(a), a["id"])
+
+    def test_base_covers_every_strict_outcome_and_regressed_has_a_regression(self):
+        base = skilleval.load_results(FIXTURES / "results-base.json")
+        self.assertEqual({skilleval.atom_outcomes(a)["strict"] for a in base["atoms"]},
+                         set(skilleval.OUTCOMES))
+        regressed = skilleval.load_results(FIXTURES / "results-regressed.json")
+        lost = [n["id"] for b, n in zip(base["atoms"], regressed["atoms"])
+                if skilleval.arm_passes(b["with"]["strict"]) and not skilleval.arm_passes(n["with"]["strict"])]
+        self.assertTrue(lost)
+
+
+class ReportTests(ReportCompareCase):
+
+    def test_headings_in_order_with_their_contents(self):
+        code, out, err = self.run_main("report", BASE)
+        self.assertEqual(code, 0, err)
+        headings = [line for line in out.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings, REPORT_HEADINGS)
+        summary = self.section(out, "## Summary")
+        for text in ("tests/fixtures/skilleval/sample-skill.md", "haiku", "sonnet", "3", "$0.2874", "208"):
+            self.assertIn(text, summary)
+        self.assertNotIn("Skill atomized", summary)
+        counts = self.section(out, "## Outcome counts")
+        for row in ("| redundant | 5 | 3 |", "| harmful | 2 | 1 |", "| novel | 2 | 4 |",
+                    "| ineffective | 1 | 2 |"):
+            self.assertIn(row, counts)
+        harmful = self.section(out, "## Harmful atoms")
+        self.assertEqual(re.findall(r"^### (a\d+)", harmful, re.M), ["a06", "a10"])
+        for text in ("contract, lines 20-21", "Which teas get milk?", "Black tea only; never green tea.",
+                     "strict fail: Both, to taste.", "strict pass: Black tea, not green."):
+            self.assertIn(text, harmful)
+        ineffective = self.section(out, "## Ineffective atoms")
+        self.assertEqual(re.findall(r"^### (a\d+)", ineffective, re.M), ["a07"])
+        self.assertIn("https://example.com/kettle", ineffective)
+        lines = self.section(out, "## Per-line view")
+        self.assertIn(" 7 R Good tea depends", lines)
+        self.assertIn(" 1 · ---", lines)
+
+    def test_line_markers_follow_urgency(self):
+        text = "".join(f"line {n}\n" for n in range(1, 11))
+        specs = [("a1", [1, 6], "redundant"), ("a2", [2, 5], "novel"), ("a3", [3, 4], "ineffective"),
+                 ("a4", [4, 4], "harmful"), ("a5", [6, 8], "novel"), ("a6", [8, 9], "redundant")]
+        _, _, results = self.make_case(text, specs)
+        code, out, err = self.run_main("report", str(results))
+        self.assertEqual(code, 0, err)
+        markers = re.findall(r"^\s*(\d+) (\S) line \d+$", self.section(out, "## Per-line view"), re.M)
+        self.assertEqual("".join(m for _, m in markers), "RNIHNNNNR·")
+        self.assertEqual(skilleval.line_outcomes(
+            [{"id": "x", "lines": [2, 3]}, {"id": "y", "lines": [3, 3]}],
+            {"x": "harmful", "y": "redundant"}, 3), [None, "harmful", "harmful"])
+
+    def test_outcomes_are_recomputed_from_verdicts(self):
+        _, _, results = self.make_case("one\ntwo\n", [("a1", [1, 2], "harmful")])
+        doc = json.loads(results.read_text())
+        doc["atoms"][0]["outcome"] = {"lenient": "novel", "strict": "novel"}
+        results.write_text(json.dumps(doc))
+        code, out, _ = self.run_main("report", str(results))
+        self.assertEqual(code, 0)
+        self.assertIn("### a1", self.section(out, "## Harmful atoms"))
+        self.assertIn("1 H one", out)
+
+    def test_changed_skill_skips_only_the_per_line_view(self):
+        changed = self.tmp / "changed.md"
+        changed.write_text((FIXTURES / "sample-skill.md").read_text() + "- One more rule.\n")
+        code, out, err = self.run_main("report", BASE, "--skill", str(changed))
+        self.assertEqual(code, 0, err)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("## ")], REPORT_HEADINGS)
+        self.assertIn("| novel | 2 | 4 |", out)
+        self.assertIn("### a06", out)
+        lines = self.section(out, "## Per-line view")
+        self.assertIn("skipped", lines)
+        self.assertIn("changed since atomizing", lines)
+        self.assertNotIn("Good tea depends", lines)
+
+    def test_summary_names_the_atomized_skill_when_different(self):
+        skill, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        other = self.tmp / "edited.md"
+        other.write_text("one, edited\n")
+        doc = json.loads(results.read_text())
+        doc["skill"] = str(other)
+        results.write_text(json.dumps(doc))
+        code, out, _ = self.run_main("report", str(results))
+        self.assertEqual(code, 0)
+        summary = self.section(out, "## Summary")
+        self.assertIn(f"Skill probed: {other}", summary)
+        self.assertIn(f"Skill atomized: {skill}", summary)
+
+    def test_missing_or_stale_atoms_file_exits_2(self):
+        _, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        atoms.write_text(atoms.read_text() + "\n")
+        code, _, err = self.run_main("report", str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        self.assertIn("changed", err)
+        atoms.unlink()
+        code, _, err = self.run_main("report", str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        self.assertIn("missing", err)
+
+    def test_html_is_self_contained_and_escaped(self):
+        text = "# Title\nSee https://example.com/a?b=1&c=2 and <tag> here.\nplain\n"
+        _, _, results = self.make_case(text, [("a1", [2, 2], "harmful"), ("a2", [1, 3], "novel")])
+        out = self.tmp / "r.html"
+        code, _, err = self.run_main("report", str(results), "--html", str(out))
+        self.assertEqual(code, 0, err)
+        page = out.read_text()
+        self.assertNotIn("<script", page.lower())
+        self.assertNotRegex(page, r"(src=|href=|url\()\s*[\"']?https?:")
+        self.assertNotIn("<tag>", page)
+        self.assertIn("See https://example.com/a?b=1&amp;c=2 and &lt;tag&gt; here.", page)
+        self.assertRegex(page, r'class="l harmful"><span class="n">2</span>')
+        self.assertRegex(page, r'class="l novel"><span class="n">1</span>')
+        self.assertIn("legend", page)
+        self.assertIn("<style>", page)
+        for o in skilleval.OUTCOMES:
+            self.assertIn(f"<td>{o}</td>", page)
+
+
+class CompareTests(ReportCompareCase):
+
+    def test_same_results_exit_0(self):
+        code, out, err = self.run_main("compare", BASE, BASE)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Words: 208 → 208", out)
+        self.assertIn("PASS", out)
+
+    def test_regression_exits_1_and_is_shown(self):
+        code, out, _ = self.run_main("compare", BASE, REGRESSED)
+        self.assertEqual(code, 1)
+        regressions = self.section(out, "## Regressions")
+        self.assertEqual(re.findall(r"^### (a\d+)", regressions, re.M), ["a05"])
+        for text in ("How long does black tea steep", "4 minutes.", "strict fail: 3 minutes.",
+                     "strict fail: About 5 minutes."):
+            self.assertIn(text, regressions)
+        self.assertIn("| novel | 2 | 4 | 2 | 3 |", out)
+
+    def test_improvement_is_not_a_regression(self):
+        self.assertEqual(self.run_main("compare", REGRESSED, BASE)[0], 0)
+
+    def test_no_harmful(self):
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--no-harmful")[0], 1)
+        _, _, clean = self.make_case("one\ntwo\n", [("a1", [1, 1], "novel"), ("a2", [2, 2], "redundant")])
+        self.assertEqual(self.run_main("compare", str(clean), str(clean), "--no-harmful")[0], 0)
+
+    def test_waivers(self):
+        waivers = self.tmp / "waivers.json"
+        waivers.write_text(json.dumps({"a05": "noise flip: lines 16-17 unchanged"}))
+        code, out, err = self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))
+        self.assertEqual(code, 0, err)
+        self.assertIn("- a05 (waived regression): noise flip: lines 16-17 unchanged",
+                      self.section(out, "## Waived atoms"))
+        self.assertIn("None.", self.section(out, "## Regressions"))
+        waivers.write_text(json.dumps({"a06": "bad atom", "a10": "bad atom"}))
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--no-harmful", "--waivers", str(waivers))[0], 0)
+        missing = self.tmp / "none.json"
+        self.assertEqual(self.run_main("compare", BASE, REGRESSED, "--waivers", str(missing))[0], 1)
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--waivers", str(missing))[0], 0)
+
+    def test_bad_waivers_exit_2(self):
+        waivers = self.tmp / "waivers.json"
+        for doc in ({"a99": "no such atom"}, {"a05": ""}, {"a05": 3}, ["a05"], "nope"):
+            with self.subTest(waivers=doc):
+                waivers.write_text(json.dumps(doc))
+                code, _, err = self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))
+                self.assertEqual(code, 2)
+                self.assertIn(str(waivers), err)
+        waivers.write_text("{not json")
+        self.assertEqual(self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))[0], 2)
+
+    def test_stale_skill_exits_2(self):
+        code, _, err = self.run_main("compare", BASE, REGRESSED, "--skill", str(SAMPLE))
+        self.assertEqual(code, 1, err)
+        changed = self.tmp / "changed.md"
+        changed.write_text(SAMPLE.read_text() + "x\n")
+        code, _, err = self.run_main("compare", BASE, REGRESSED, "--skill", str(changed))
+        self.assertEqual(code, 2)
+        self.assertIn("stale", err)
+
+    def test_malformed_results_exit_2(self):
+        good = json.loads((FIXTURES / "results-base.json").read_text())
+
+        def edit(f):
+            doc = json.loads(json.dumps(good))
+            f(doc)
+            return doc
+
+        cases = {
+            "not json": "{",
+            "not an object": [],
+            "missing key": edit(lambda d: d.pop("judge")),
+            "wrong version": edit(lambda d: d.update(version=2)),
+            "short verdicts": edit(lambda d: d["atoms"][0]["with"]["strict"].pop()),
+            "non-bool verdict": edit(lambda d: d["atoms"][0]["without"]["lenient"].__setitem__(0, "yes")),
+            "missing arm": edit(lambda d: d["atoms"][0].pop("with")),
+            "unknown atom": edit(lambda d: d["atoms"][0].update(id="zz")),
+        }
+        bad = self.tmp / "bad.json"
+        for name, doc in cases.items():
+            with self.subTest(case=name):
+                bad.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+                for argv in (("compare", BASE, str(bad)), ("compare", str(bad), BASE), ("report", str(bad))):
+                    code, _, err = self.run_main(*argv)
+                    self.assertEqual(code, 2, argv)
+                    self.assertIn("error:", err)
+        self.assertEqual(self.run_main("compare", BASE, str(self.tmp / "absent.json"))[0], 2)
+
+    def test_different_atoms_exit_2(self):
+        _, _, other = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        code, _, err = self.run_main("compare", BASE, str(other))
+        self.assertEqual(code, 2)
+        self.assertIn("different atoms", err)
+
+    def test_missing_or_stale_new_atoms_file_exits_2(self):
+        _, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        atoms.write_text(atoms.read_text() + " ")
+        code, _, err = self.run_main("compare", str(results), str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        atoms.unlink()
+        code, _, err = self.run_main("compare", str(results), str(results))
+        self.assertEqual(code, 2)
+        self.assertIn("missing", err)
+
+    def test_usage_error_is_told_apart(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            skilleval.main(["compare", BASE])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("usage:", err.getvalue())
+        _, _, err2 = self.run_main("compare", BASE, str(self.tmp / "absent.json"))
+        self.assertNotIn("usage:", err2)
+        self.assertIn("absent.json", err2)
+
+    def test_runs_as_a_script(self):
+        p = subprocess.run([str(ROOT / "scripts" / "skilleval.py"), "compare", BASE, REGRESSED],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, cwd=ROOT)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("FAIL: 1 regression(s).", p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

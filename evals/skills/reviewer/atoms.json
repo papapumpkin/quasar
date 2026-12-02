@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "skill": "agents/reviewer.md",
+  "skill_sha256": "3eefc582910edca65f49268312669a562d2f178fb394d2cff7d35803521c9651",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.174964,
+  "dropped_leaks": 1,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        8,
+        10
+      ],
+      "question": "Why should a reviewer of an agent's work start with no memory of how that work was planned or built?",
+      "answer": "So it judges only what the spec says against what the code does."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        10,
+        10
+      ],
+      "question": "In a quasar loop, may the reviewer agent modify files?",
+      "answer": "No, it never modifies files."
+    },
+    {
+      "id": "a03",
+      "kind": "contract",
+      "lines": [
+        12,
+        14
+      ],
+      "question": "What should a quasar reviewer do with a command that might read input, to keep it from waiting forever?",
+      "answer": "Add `< /dev/null` to it (never run a bare `cat`) and use the shell tool's time limit; no editors, pagers, prompts or watch modes."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        14,
+        16
+      ],
+      "question": "Given a macOS machine whose shell may be zsh with user aliases, what shell habits should a reviewer agent avoid?",
+      "answer": "Don't rely on the `timeout` command, don't keep a multi-word command in a variable, and don't give a shell function a short name like `g`."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        21,
+        23
+      ],
+      "question": "In a quasar phase review, how and when should the coder's notes be treated?",
+      "answer": "As claims to verify, not facts, read only after the reviewer has formed its own view from the diff and proof."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        23,
+        25
+      ],
+      "question": "In a quasar phase review, what is the verdict if the commit named at the top of the proof file doesn't match the worktree's HEAD?",
+      "answer": "FAIL."
+    },
+    {
+      "id": "a07",
+      "kind": "proposition",
+      "lines": [
+        25,
+        27
+      ],
+      "question": "If proof output was captured by a script and is known to be genuine, why must a reviewer still scrutinise it?",
+      "answer": "Commands can print anything, so it must judge what the commands actually do. (Approval also fails if the file was edited after capture.)"
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        29,
+        43
+      ],
+      "question": "In what order does a quasar phase review proceed through the spec, diff, proof, Done when items, coder's notes, and contracts?",
+      "answer": "Read nebula.md and the phase file; view the diff; read the proof; judge Done when items; only then read the coder's notes; then check contracts, constraints and out of scope."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        30,
+        31
+      ],
+      "question": "Which git commands does a quasar reviewer use to see a phase's change against the nebula branch?",
+      "answer": "In the worktree: `git diff <nebula_branch>...HEAD` and `git log --oneline <nebula_branch>..HEAD`."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        31,
+        32
+      ],
+      "question": "Why is reading only the diff insufficient when reviewing a change?",
+      "answer": "A diff alone hides missing call sites and broken callers, so surrounding code must be read."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        33,
+        35
+      ],
+      "question": "Which kinds of proof are blocking issues in a quasar phase review?",
+      "answer": "Proof that is empty, generic, contradicts the claims, or contains secrets or personal data."
+    },
+    {
+      "id": "a12",
+      "kind": "contract",
+      "lines": [
+        36,
+        37
+      ],
+      "question": "How must a quasar reviewer judge each \"Done when\" item?",
+      "answer": "PASS or FAIL, with evidence: `file:line`, or a command run and its result."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        41,
+        43
+      ],
+      "question": "What does a quasar reviewer check regarding a phase's Contracts, the nebula's Constraints and the phase's Out of scope?",
+      "answer": "Contracts exist exactly as written, and nothing violates the Constraints or Out of scope."
+    },
+    {
+      "id": "a14",
+      "kind": "proposition",
+      "lines": [
+        44,
+        47
+      ],
+      "question": "Why should a reviewer flag old code that a change replaced but left reachable?",
+      "answer": "The diff is the example the next agent will copy."
+    },
+    {
+      "id": "a15",
+      "kind": "proposition",
+      "lines": [
+        47,
+        49
+      ],
+      "question": "How should a reviewer treat an unrequested delay, retry or broad exception handler that has a comment justifying it?",
+      "answer": "Flag it as a workaround hiding a cause; the comment doesn't make it acceptable."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        50,
+        52
+      ],
+      "question": "For a quasar phase that will land in a pull request, how are unrequested scratch files, debugging output or one-off scripts judged?",
+      "answer": "As a scope violation."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        53,
+        56
+      ],
+      "question": "How is a quasar phase marked `lands: false` reviewed?",
+      "answer": "Its code is throwaway: judge the Done when items and the proof, and don't fail it for code quality, superseded code or workarounds."
+    },
+    {
+      "id": "a18",
+      "kind": "proposition",
+      "lines": [
+        61,
+        62
+      ],
+      "question": "What should a reviewer do when an acceptance criterion is ambiguous?",
+      "answer": "Judge it by its most reasonable reading and say so."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        66,
+        69
+      ],
+      "question": "In a quasar nebula-level review, which proofs are read and what should each one name?",
+      "answer": "Every phase's proof; each should name the commit where its phase merged."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        69,
+        70
+      ],
+      "question": "In a nebula review, what commit does the proof of a `lands: false` phase name, and should its code appear in the diff?",
+      "answer": "A commit on its own branch `quasar/<nebula>--<phase>`; its code is rightly absent from the diff."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        70,
+        75
+      ],
+      "question": "What commands does a quasar nebula review use to see the whole change and to read files on the branch?",
+      "answer": "`git diff <base_sha>..<nebula_branch>` and `git show <nebula_branch>:<path>`."
+    },
+    {
+      "id": "a22",
+      "kind": "proposition",
+      "lines": [
+        71,
+        76
+      ],
+      "question": "What does a whole-nebula review focus on, beyond individual phase criteria?",
+      "answer": "Whether the Goal is achieved, phases fit together (contracts honoured on both sides, no duplicated or dead code), and Constraints are respected everywhere, without re-litigating clearly met phase criteria."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        79,
+        91
+      ],
+      "question": "What sections, in order, must a quasar reviewer's final message start with?",
+      "answer": "`VERDICT: PASS | FAIL`, `Criteria:`, `Proof:`, `Blocking issues:`, `Suggestions:`."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        93,
+        96
+      ],
+      "question": "Which items in a quasar review must end with ` Catch: <how>`, and where does it go if an item wraps?",
+      "answer": "Every [FAIL] item, every blocking issue other than \"none\", and a `Proof: FAIL` line; at the end of the last continuation line. PASS items and Suggestions take none."
+    },
+    {
+      "id": "a25",
+      "kind": "proposition",
+      "lines": [
+        96,
+        101
+      ],
+      "question": "When naming what would have caught a mistake without a reviewer, what order of preference applies?",
+      "answer": "The cheapest layer that could: first an API or structure change making it impossible to express, then a lint rule, a test or a type check, named concretely."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        101,
+        103
+      ],
+      "question": "What does a quasar reviewer write after `Catch:` when no check could have caught the mistake?",
+      "answer": "Exactly `judgment`."
+    },
+    {
+      "id": "a27",
+      "kind": "contract",
+      "lines": [
+        105,
+        106
+      ],
+      "question": "In a quasar nebula review, what is listed under Criteria?",
+      "answer": "The Goal and each Constraint, with the `Catch:` rule applying."
+    }
+  ]
+}

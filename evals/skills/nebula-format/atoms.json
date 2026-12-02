@@ -1,0 +1,392 @@
+{
+  "version": 1,
+  "skill": "skills/nebula/FORMAT.md",
+  "skill_sha256": "7b61e2bea83fc2b2881ec7bf7613a3ce8f75e36f8ba80a83d4cbadeb555f6f0c",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.228369,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "contract",
+      "lines": [
+        3,
+        4
+      ],
+      "question": "At what path does a Quasar nebula folder live, and what is the default for the home variable involved?",
+      "answer": "$QUASAR_HOME/<repo>-<hash>/<nebula-name>/, outside the repository; QUASAR_HOME defaults to ~/.quasar."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        5,
+        5
+      ],
+      "question": "Which quasar.py command prints a nebula's directory and creates it?",
+      "answer": "quasar.py dir <name>"
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        11,
+        12
+      ],
+      "question": "What does the numeric prefix on a nebula phase filename determine?",
+      "answer": "Only the order of the listing."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        13,
+        13
+      ],
+      "question": "May an agent hand-edit a nebula's state.json?",
+      "answer": "No; only quasar.py writes it, never edit it by hand."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        34,
+        35
+      ],
+      "question": "How should a shell command be written in nebula frontmatter?",
+      "answer": "Unquoted on its own '- ' line; everything after '- ' is used exactly as written, including #, :, backslashes and quotes."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        36,
+        40
+      ],
+      "question": "In Quasar frontmatter, how do you write a list-item command that both starts and ends with a quote, such as \"my tool\" --name \"x\"?",
+      "answer": "Wrap the whole item in single quotes and double any single quotes inside, because a matching outer quote pair is stripped."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        41,
+        42
+      ],
+      "question": "In Quasar frontmatter, when does ' #' begin a comment on a non-comment line?",
+      "answer": "After an unquoted 'key: value', but not after a '- ' list item."
+    },
+    {
+      "id": "a08",
+      "kind": "proposition",
+      "lines": [
+        48,
+        49
+      ],
+      "question": "Do cd and shell variables carry over between successive Quasar check or proof commands?",
+      "answer": "No; each runs separately with bash -c from the top of the checkout. Only files persist."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        52,
+        54
+      ],
+      "question": "What is Quasar's default per-command timeout, and how should a command that needs a background server be written?",
+      "answer": "600 seconds; start and use the server within one command, since background processes are killed when their command ends."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        55,
+        58
+      ],
+      "question": "How should a Quasar command verify that a tool is expected to fail with status 2?",
+      "answer": "Test the status, e.g. `tool bad-input; test $? -eq 2`, and also check the output, since other mistakes can give the same status."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        59,
+        59
+      ],
+      "question": "How do you make a failure early in a pipeline fail a Quasar command?",
+      "answer": "Add `set -o pipefail;`, since otherwise the status is the last command's."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        63,
+        66
+      ],
+      "question": "After a Quasar phase rebases because another landed first, when does its earlier approval still hold?",
+      "answer": "When the phase's changed lines are identical to the approved ones, even if adjacent lines were edited; checks are rerun, otherwise a new review is needed."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        68,
+        69
+      ],
+      "question": "How should acceptance criteria about what a parallel phase changed be worded, and why?",
+      "answer": "In terms of \"this phase's diff\", because after a rebase files also contain other phases' work."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        76,
+        77
+      ],
+      "question": "What are the defaults of the `base` and `pr` keys in nebula.md?",
+      "answer": "base: the branch checked out when the run starts; pr: stacked (one PR per phase; the alternative is single)."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        99,
+        99
+      ],
+      "question": "How is the Decisions section of nebula.md maintained and what does each entry contain?",
+      "answer": "Append-only; each entry gives the decision, why, and what was ruled out."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        104,
+        104
+      ],
+      "question": "Which section of nebula.md is required?",
+      "answer": "Only ## Goal."
+    },
+    {
+      "id": "a17",
+      "kind": "proposition",
+      "lines": [
+        104,
+        108
+      ],
+      "question": "Are untracked or ignored files such as node_modules or .env available when quasar.py check runs commands, and what follows?",
+      "answer": "No; it uses a clean temporary checkout of the exact commit, so setup: must create whatever is needed, including submodules."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        109,
+        110
+      ],
+      "question": "What requirements must every Quasar setup, check and proof command meet, and which may use the network?",
+      "answer": "Exit 0, leave tracked files unchanged, need no interactive input; only setup: should use the network."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        112,
+        115
+      ],
+      "question": "After deliberately fixing nebula.md or a phase spec while phases are running, what must the planner do and what is reset?",
+      "answer": "Run quasar.py start again for each running phase; it clears the earlier check and approval and restarts the failed-review count."
+    },
+    {
+      "id": "a20",
+      "kind": "proposition",
+      "lines": [
+        112,
+        113
+      ],
+      "question": "Which part of nebula.md can still change for a phase once it has started?",
+      "answer": "Only ## Decisions."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        121,
+        121
+      ],
+      "question": "What characters may a Quasar phase id use, and must it be unique?",
+      "answer": "Lowercase letters, digits and '-'; it must be unique."
+    },
+    {
+      "id": "a22",
+      "kind": "proposition",
+      "lines": [
+        131,
+        136
+      ],
+      "question": "How prescriptive should a phase spec's Goal and Context be about implementation?",
+      "answer": "Goal says what, not how; Context points at files and symbols without dictating the edit list."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        140,
+        142
+      ],
+      "question": "If phase B consumes something another phase produces, what must B's frontmatter and contracts include?",
+      "answer": "The producing phase in B's depends_on, with the interface written exactly (signatures, names, paths)."
+    },
+    {
+      "id": "a24",
+      "kind": "proposition",
+      "lines": [
+        145,
+        149
+      ],
+      "question": "What makes a good 'Done when' criterion, and where do command-decidable criteria go?",
+      "answer": "A statement a reviewer can judge true or false from diff and code, preferably an observable outcome; command-decidable things go in checks:."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        157,
+        158
+      ],
+      "question": "What must a phase file contain, and which missing sections only trigger a validate warning?",
+      "answer": "Required: ## Goal, ## Done when, at least one proof command. Warnings: missing Context, Contracts or Out of scope."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        165,
+        168
+      ],
+      "question": "Where is proof output captured, and what happens if that file is later edited?",
+      "answer": "In proofs/<id>.md with a recorded hash; approving, merging and writing the PR body all fail."
+    },
+    {
+      "id": "a27",
+      "kind": "contract",
+      "lines": [
+        169,
+        170
+      ],
+      "question": "What must proof output never print, and why?",
+      "answer": "Secrets or personal data, because it goes into the pull request, which may be public."
+    },
+    {
+      "id": "a28",
+      "kind": "proposition",
+      "lines": [
+        172,
+        175
+      ],
+      "question": "Why is a plain full test-suite run a poor phase proof, and what is better?",
+      "answer": "It proves nothing specific to the phase; exercise the new behaviour and print readable evidence."
+    },
+    {
+      "id": "a29",
+      "kind": "proposition",
+      "lines": [
+        176,
+        178
+      ],
+      "question": "How should behaviour with many paths, such as parsers or concurrent flows, be proven?",
+      "answer": "With property-based tests over many generated inputs or a model check, printing the results."
+    },
+    {
+      "id": "a30",
+      "kind": "contract",
+      "lines": [
+        179,
+        181
+      ],
+      "question": "When a single run is the proof for a UI change, what should be provided?",
+      "answer": "A screenshot of the changed state captured from the running program, with the proof printing where it was saved."
+    },
+    {
+      "id": "a31",
+      "kind": "contract",
+      "lines": [
+        192,
+        194
+      ],
+      "question": "Which frontmatter setting marks a phase whose code is throwaway and whose value is its result?",
+      "answer": "lands: false"
+    },
+    {
+      "id": "a32",
+      "kind": "proposition",
+      "lines": [
+        199,
+        201
+      ],
+      "question": "What happens to the commits and proof of a passing non-landing phase?",
+      "answer": "The nebula branch doesn't move; commits stay on a local branch never pushed and deleted by clean --all; the proof appears in the PR of the phase it depends on."
+    },
+    {
+      "id": "a33",
+      "kind": "proposition",
+      "lines": [
+        202,
+        204
+      ],
+      "question": "What does a phase depending on a non-landing phase receive from it?",
+      "answer": "Its handoff note but none of its files; a file needed later must come from a landing phase."
+    },
+    {
+      "id": "a34",
+      "kind": "contract",
+      "lines": [
+        205,
+        206
+      ],
+      "question": "What dependencies should a non-landing phase declare, and why?",
+      "answer": "Every phase whose work it exercises, since it never rebases."
+    },
+    {
+      "id": "a35",
+      "kind": "proposition",
+      "lines": [
+        207,
+        209
+      ],
+      "question": "Should tests the project will keep running go in a throwaway phase?",
+      "answer": "No; they are permanent and land in the phase whose behaviour they cover."
+    },
+    {
+      "id": "a36",
+      "kind": "proposition",
+      "lines": [
+        215,
+        217
+      ],
+      "question": "What is the right size for a phase, and what goes wrong if finer or coarser?",
+      "answer": "One coherent reviewable change, about one PR; finer makes coders re-learn the codebase, coarser makes review unreliable."
+    },
+    {
+      "id": "a37",
+      "kind": "contract",
+      "lines": [
+        218,
+        219
+      ],
+      "question": "When should a depends_on edge be added between phases?",
+      "answer": "Only when one consumes something the other produces or would conflict heavily with it."
+    },
+    {
+      "id": "a38",
+      "kind": "contract",
+      "lines": [
+        220,
+        221
+      ],
+      "question": "What should a coder do if its phase spec is wrong?",
+      "answer": "Not edit the phase file; report a spec defect for the planner to fix."
+    }
+  ]
+}

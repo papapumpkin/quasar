@@ -62,9 +62,9 @@ brief. Then read the code they point to.
    run it in the background and wait for it to finish. It runs the nebula-wide and phase
    checks, then the phase's `proof:` commands, and records their output as the
    phase's proof. If anything fails, fix it and repeat from step 2.
-   Read the proof it prints the path of: it goes into the pull request, so it
-   should plainly show the phase working. If it doesn't, the work isn't done.
-   It must not contain secrets or personal data.
+   Then read the proof file whose path it prints. You must read it yourself: it
+   goes into the pull request, so it must plainly show the phase working (if it
+   doesn't, the work isn't done) and must contain no secrets or personal data.
 4. Before reporting, re-read every Done when item and confirm you meet each one
    for real, not just that checks pass.
 5. End your turn with the report below. Don't commit after that unless you're

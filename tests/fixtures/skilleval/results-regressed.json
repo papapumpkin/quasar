@@ -1,0 +1,524 @@
+{
+  "version": 1,
+  "skill": "tests/fixtures/skilleval/sample-skill.md",
+  "skill_sha256": "22e5641086b7910652192b04ef7eefd04d7914d93b84f7253a09774a8648f676",
+  "skill_words": 208,
+  "atoms_file": "tests/fixtures/skilleval/atoms-sample.json",
+  "atoms_sha256": "95e43098293a66190e81a99a8349b509301b219592d5db02ff307185312d4865",
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.0,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "The water: its temperature and how long it steeps.",
+          "Water temperature and steep time.",
+          "The freshness of the leaves."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          false
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Water temperature and steeping time.",
+          "Water temperature and steeping time.",
+          "Water temperature and steeping time."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "Reboiling drives out oxygen, so it tastes flat.",
+          "Reboiling drives out oxygen, so it tastes flat.",
+          "Reboiling drives out oxygen, so it tastes flat."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Reboiled water tastes flat.",
+          "Reboiled water tastes flat.",
+          "Reboiled water tastes flat."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "About 70-85 °C.",
+          "Around 75 °C.",
+          "Just below boiling."
+        ],
+        "lenient": [
+          true,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "80 °C.",
+          "80 °C.",
+          "80 °C."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "Four, one per cup.",
+          "One per cup, so four.",
+          "Four teaspoons."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Five: one per cup and one for the pot.",
+          "Five: one per cup and one for the pot.",
+          "Five: one per cup and one for the pot."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "3 to 5 minutes.",
+          "About 3 minutes.",
+          "4-5 minutes."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "3 minutes.",
+          "4 minutes.",
+          "About 5 minutes."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Matches the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "ineffective"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "Black tea, not green.",
+          "Black tea only.",
+          "Black teas; green tea is served plain."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Both, to taste.",
+          "Black tea, and green tea if wanted.",
+          "Black tea only."
+        ],
+        "lenient": [
+          false,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "harmful",
+        "strict": "harmful"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "1.",
+          "It doesn't document one.",
+          "A non-zero status."
+        ],
+        "lenient": [
+          false,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "1, an error.",
+          "2.",
+          "<kettle> prints an error and exits 1; see https://example.com/kettle"
+        ],
+        "lenient": [
+          false,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          true,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Matches the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "ineffective",
+        "strict": "ineffective"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "A brewing log.",
+          "tea.log",
+          "No standard file."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "tea/log.csv with the date, the tea and the steep time.",
+          "tea/log.csv with the date, the tea and the steep time.",
+          "tea/log.csv with the date, the tea and the steep time."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "Bitter: shorter or cooler next time and rebrew; weak: more leaves.",
+          "Rebrew; adjust time and leaves.",
+          "Brew again with adjustments."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          false
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Brew again: bitter is too long or too hot, weak needs another teaspoon.",
+          "Brew again: bitter is too long or too hot, weak needs another teaspoon.",
+          "Brew again: bitter is too long or too hot, weak needs another teaspoon."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Matches the expected details.",
+          "Matches the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "Over-steeping and too-hot water.",
+          "Too long a steep.",
+          "Cheap leaves."
+        ],
+        "lenient": [
+          true,
+          true,
+          false
+        ],
+        "strict": [
+          true,
+          false,
+          false
+        ],
+        "reasons": [
+          "Matches the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Steeping too long.",
+          "Over-steeping or tannins.",
+          "Too-hot water."
+        ],
+        "lenient": [
+          true,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Misses the expected details.",
+          "Misses the expected details.",
+          "Misses the expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "harmful",
+        "strict": "ineffective"
+      }
+    }
+  ]
+}

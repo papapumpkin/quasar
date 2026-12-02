@@ -447,6 +447,37 @@ edits `state.json` can get around the script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
 so it must not contain secrets.
 
+## Evaluating skills
+
+The `skill-eval` skill measures what a skill or agent prompt actually teaches a
+model, and `scripts/skilleval.py` does the work. It splits the file into about
+25 atoms (a question and the answer the file implies), asks Haiku each question
+without and with the file in context, and has Sonnet judge every answer
+leniently (the idea) and strictly (the exact details). Each atom is then
+`redundant` (known anyway: may be cut), `harmful` (the file made things worse:
+fix first), `novel` (the file teaches it: keep) or `ineffective` (the file fails
+to teach it: rewrite). Ask your agent to evaluate a skill, or run the commands
+yourself from the root of the repository that holds it:
+
+```bash
+skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (--draw N or --count N for a fresh set)
+skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3
+skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
+skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3
+skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--waivers FILE]
+```
+
+Probing calls real models through `claude -p`, a few dollars per skill at most;
+`--samples 3` roughly triples that. Each call runs in an empty temporary
+directory with Claude Code's auto-memory off, so answers see only the prompt and
+the skill, never your project memory or repository. Every call is cached on
+disk, so re-running on unchanged files is free. `compare` exits 1 if the edited file stopped
+teaching anything the original taught (strict, with the file in context), or,
+with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
+of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and
+results in `evals/skills/<target>/` so later edits can be compared with the
+baseline. `skilleval.py <command> --help` has every flag.
+
 ## Plugin contents
 
 | Part | What it does |
@@ -455,6 +486,7 @@ so it must not contain secrets.
 | `skills/run` | Scheduler: runs the quasar loops, final review and pull request |
 | `skills/show` | Opens a nebula as a page to read and comment on, and applies the comments |
 | `skills/dream` | Runs the dreamer on demand, or shows the lessons |
+| `skills/skill-eval` | Measures what a skill or agent prompt teaches a model, and edits it by the evidence |
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
@@ -465,6 +497,7 @@ so it must not contain secrets.
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
+| `scripts/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
 
