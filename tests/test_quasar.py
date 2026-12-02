@@ -903,6 +903,103 @@ class FlowTests(Fixture):
         self.assertEqual(ph["fails_since_start"], 5)
         self.assertEqual(ph["counts"]["failed_reviews"], 11)
 
+    def test_fingerprint_changes_with_any_part_of_the_spec(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        neb = quasar.Nebula("demo")
+        edits = [(d / "nebula.md", "- Start small.", "- Start small. Later decision."),
+                 (d / "nebula.md", "Demonstrate", "Show"),
+                 (d / "phases" / "02-b.md", "- it works", "- it works well")]
+        for path, old, new in edits:
+            with self.subTest(file=path.name, edit=new):
+                before = neb.fingerprint()
+                path.write_text(path.read_text().replace(old, new))
+                self.assertNotEqual(neb.fingerprint(), before)
+        before = neb.fingerprint()
+        (d / "phases" / "02-b.md").rename(d / "phases" / "03-b.md")     # names count too
+        self.assertNotEqual(neb.fingerprint(), before)
+        self.assertEqual(neb.fingerprint(), neb.fingerprint())
+
+    def test_approve_nebula_refuses_an_invalid_spec(self):
+        self.write_nebula([phase("a", ["missing"])])
+        neb = quasar.Nebula("demo")
+        with self.assertRaises(quasar.QuasarError):
+            quasar.approve_nebula(neb)
+        self.assertNotIn("approval", neb.load_state())
+
+    def test_approval_status_is_none_current_or_changed(self):
+        d = self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "none")
+        approval = quasar.approve_nebula(neb)
+        self.assertRegex(approval["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(approval, {"at": approval["at"], "fingerprint": neb.fingerprint()})
+        self.assertEqual(neb.load_state()["approval"], approval)
+        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "current")
+        (d / "nebula.md").write_text(NEBULA_MD + "- A later decision.\n")
+        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "changed")
+
+    def test_status_shows_the_approval(self):
+        d = self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        lines = self.run_cli("status", "demo")[1].splitlines()
+        self.assertEqual(lines[1], "approval: none")
+        self.assertNotIn("approval", json.loads(self.run_cli("status", "demo", "--json")[1]))
+        approval = quasar.approve_nebula(neb)
+        lines = self.run_cli("status", "demo")[1].splitlines()
+        self.assertEqual(lines[1], f"approval: current ({approval['at']})")
+        self.assertEqual(json.loads(self.run_cli("status", "demo", "--json")[1])["approval"], approval)
+        (d / "phases" / "01-a.md").write_text(phase("a", done="- it works, clarified"))
+        lines = self.run_cli("status", "demo")[1].splitlines()
+        self.assertEqual(lines[1], f"approval: changed since {approval['at']}")
+
+    def write_report(self, text):
+        path = Path(self.tmp.name) / "review.md"
+        path.write_text(text)
+        return str(path)
+
+    def test_review_report_is_saved_with_its_verdict(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        saved = d / "reviews" / "a.md"
+        code, out = self.run_cli("review", "demo", "a", sha, "fail",
+                                 "--report", self.write_report("VERDICT: FAIL\nBlocking issues:\n- x\n"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(saved.read_text(), f"Verdict: fail at {sha}\n\nVERDICT: FAIL\nBlocking issues:\n- x\n")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("review", "demo", "a", sha, "pass",
+                                 "--report", self.write_report("VERDICT: PASS\n"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(saved.read_text(), f"Verdict: pass at {sha}\n\nVERDICT: PASS\n")   # replaced
+
+    def test_review_report_is_saved_when_the_cap_is_reached(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.fail_reviews(sha, 4)
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", self.write_report("fifth\n"))
+        self.assertEqual(code, quasar.EXIT_CAP, out)
+        self.assertEqual((d / "reviews" / "a.md").read_text(), f"Verdict: fail at {sha}\n\nfifth\n")
+
+    def test_review_report_is_not_saved_when_review_exits_1(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        saved = d / "reviews" / "a.md"
+        # pass before check: refused, nothing saved
+        code, out = self.run_cli("review", "demo", "a", sha, "pass", "--report", self.write_report("PASS\n"))
+        self.assertEqual(code, 1, out)
+        self.assertFalse(saved.exists())
+        # an unreadable report records nothing, not even a failed review
+        missing = str(Path(self.tmp.name) / "no-such-report.md")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", missing)
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot read the review report", out)
+        self.assertFalse(saved.exists())
+        self.assertNotIn("counts", self.phase_state(d, "a"))
+        # an earlier report stays when a later review is refused
+        self.run_cli("review", "demo", "a", sha, "fail", "--report", self.write_report("first\n"))
+        code, out = self.run_cli("review", "demo", "a", sha, "pass", "--report", self.write_report("PASS\n"))
+        self.assertEqual(code, 1, out)
+        self.assertEqual(saved.read_text(), f"Verdict: fail at {sha}\n\nfirst\n")
+
     def test_counts_record_checks_reviews_rebases_and_spec_defects(self):
         d = self.write_nebula([phase("a", checks=["test -f a.txt"]), phase("b")])
         info = self.start("a")

@@ -190,6 +190,7 @@ class Nebula:
         self.worktrees_dir = self.dir / "worktrees"
         self.state_path = self.dir / "state.json"
         self.proofs_dir = self.dir / "proofs"
+        self.reviews_dir = self.dir / "reviews"
         self.checkouts_dir = self.dir / "checkouts"
         self.branch = f"quasar/{name}"
 
@@ -215,7 +216,7 @@ class Nebula:
             except QuasarError as e:
                 errors.append(f"nebula.md: {e}")
         phases: dict[str, dict] = {}
-        files = sorted(self.phases_dir.glob("*.md")) if self.phases_dir.exists() else []
+        files = self.phase_files()
         if not files:
             errors.append(f"no phase files in {self.phases_dir}")
         for path in files:
@@ -266,6 +267,18 @@ class Nebula:
         if cycle:
             errors.append("dependency cycle: " + " -> ".join(cycle))
         return meta, phases, errors, warnings
+
+    def phase_files(self) -> list[Path]:
+        return sorted(self.phases_dir.glob("*.md")) if self.phases_dir.exists() else []
+
+    def fingerprint(self) -> str:
+        """Hash of the whole spec as a person read it: every byte of nebula.md
+        (Decisions included) and of each phase file, each taken with its name."""
+        h = hashlib.sha256()
+        for path in [self.dir / "nebula.md"] + self.phase_files():
+            data = path.read_bytes() if path.exists() else b""
+            h.update(f"{path.name}\0{hashlib.sha256(data).hexdigest()}\n".encode())
+        return h.hexdigest()
 
     def nebula_hash(self) -> str:
         """Hash of everything in nebula.md that is fixed while a phase runs. The
@@ -347,6 +360,28 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
+def approve_nebula(neb: Nebula) -> dict:
+    """Record that a person approved the nebula as it is now. Only the review page
+    calls this; no command approves."""
+    with neb.lock():
+        _, phases, errors, _ = neb.load_spec()
+        if errors:
+            raise QuasarError("nebula is invalid; run `validate` for details:\n  " + "\n  ".join(errors))
+        state = neb.synced_state(phases)
+        state["approval"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                             "fingerprint": neb.fingerprint()}
+        neb.save_state(state)
+        return state["approval"]
+
+
+def approval_status(neb: Nebula, state: dict) -> str:
+    """none, current (approved as the spec is now) or changed (edited since)."""
+    approval = state.get("approval")
+    if not approval:
+        return "none"
+    return "current" if approval.get("fingerprint") == neb.fingerprint() else "changed"
+
+
 def ready_phases(phases: dict[str, dict], state: dict) -> list[str]:
     st = state["phases"]
     return [pid for pid in sorted(phases, key=lambda p: phases[p]["file"])
@@ -422,6 +457,9 @@ def cmd_status(args) -> int:
         return 0
     ready = set(ready_phases(phases, state)) if not errors else set()
     print(f"nebula {neb.name}  branch {neb.branch}  dir {neb.dir}")
+    at = (state.get("approval") or {}).get("at")
+    print("approval: " + {"none": "none", "current": f"current ({at})",
+                          "changed": f"changed since {at}"}[approval_status(neb, state)])
     for pid in sorted(state["phases"], key=lambda p: phases.get(p, {}).get("file", p)):
         ph = state["phases"][pid]
         status = ph["status"] + (" (ready)" if pid in ready else "")
@@ -719,6 +757,12 @@ def resolve_on_branch(neb: Nebula, ph: dict, ref: str) -> str:
 
 @locked
 def cmd_review(args) -> int:
+    report = None
+    if args.report is not None:
+        try:
+            report = Path(args.report).read_text()
+        except (OSError, UnicodeDecodeError) as e:
+            raise QuasarError(f"cannot read the review report {args.report}: {e}")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = resolve_on_branch(neb, ph, args.sha)
@@ -727,12 +771,18 @@ def cmd_review(args) -> int:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
         verified_proof(neb, args.phase, ph, sha)
         ph["approved_sha"] = sha
-        neb.save_state(state)
+    else:
+        count(ph, "failed_reviews")
+        ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
+    neb.save_state(state)
+    if report is not None:
+        neb.reviews_dir.mkdir(parents=True, exist_ok=True)
+        (neb.reviews_dir / f"{args.phase}.md").write_text(
+            f"Verdict: {args.verdict} at {sha}\n\n{report}")
+    if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
-    count(ph, "failed_reviews")
-    fails = ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
-    neb.save_state(state)
+    fails = ph["fails_since_start"]
     if fails >= REVIEW_CAP:
         print(f"cap: {args.phase} has failed review {fails} times under this spec. Decide whether "
               "the spec is at fault before reviewing it again.")
@@ -1178,6 +1228,9 @@ def build_parser() -> argparse.ArgumentParser:
              phase=True)
     sp.add_argument("sha")
     sp.add_argument("verdict", choices=["pass", "fail"])
+    sp.add_argument("--report", metavar="FILE",
+                    help="the reviewer's full report; saved as reviews/<phase>.md once the "
+                         "verdict is recorded")
     sp.description = ("Record a reviewer's verdict. pass needs checks and proof passed at the sha "
                       f"and approves it. Exit 0; exit {EXIT_CAP} on a fail once the phase has "
                       f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors.")

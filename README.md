@@ -142,6 +142,7 @@ nebula.md        goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
+reviews/*.md     each phase's latest reviewer report, with its verdict
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof

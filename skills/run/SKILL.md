@@ -16,7 +16,8 @@ the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
 Run commands exactly; never edit `state.json` by hand.
 
-No human approval is needed at any step. Keep going until the pull request is
+No human approval is needed at any step: a person may approve the nebula on its
+page, but never check or wait for that. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
 check that cannot run on this machine).
 
@@ -29,7 +30,7 @@ check that cannot run on this machine).
   coder. Run `quasar start <name> <phase>` (it reuses the worktree and keeps its
   commits) and spawn a fresh coder as below, telling it to read `git log` and
   `git diff quasar/<name>...HEAD` in the worktree to see what was already done.
-  A phase in `spec-defect` needs the defect fixed first (step 4).
+  A phase in `spec-defect` needs the defect fixed first (section 4).
 
 ## 2. Start every ready phase
 
@@ -56,21 +57,28 @@ captured the phase's proof.
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
    proof file path, and the coder's `Notes` section labelled as claims to verify. Nothing else, and
    never earlier reviews.
-2. Record its verdict: `quasar review <name> <phase> <sha> pass` or `... fail`,
-   with the sha that was reviewed.
+2. Write the reviewer's full report, unchanged, to
+   `/tmp/quasar-<name>-<phase>-review.md` (never inside a worktree, where it could
+   be committed). Record its verdict with the sha that was reviewed:
+   `quasar review <name> <phase> <sha> pass --report /tmp/quasar-<name>-<phase>-review.md`,
+   or `... fail --report ...`. Pass `--report` on every `review` call: the script
+   keeps the latest report per phase for the review page.
+   - `pass`, exit 1: the commit's checks or proof aren't current. Resume the coder:
+     "Run check on your current commit and report READY." Then review the sha it
+     reports with a new reviewer.
    - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
      send the reviewer's blocking findings verbatim. It fixes them and reports again.
    - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
-     as the planner. If a criterion is ambiguous or wrong, fix it (step 4). If the
+     as the planner. If a criterion is ambiguous or wrong, fix it (section 4). If the
      spec is right, run `quasar set <name> <phase> spec-defect --note "<why>"` and
      keep running the other phases. When nothing else can run, stop and tell the
      user which phases are stuck and why.
 3. On `pass`, run `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>"`:
-   - Exit 0: the phase passed. Go back to step 2, since new phases may be ready.
+   - Exit 0: the phase passed. Go back to section 2, since new phases may be ready.
      For a `lands: false` phase this records the pass without moving the nebula branch.
    - Exit 3: another phase landed first. Resume the coder: "Rebase onto
      `<nebula_branch>`, run check, report READY." `land` that new sha with no
-     reviewer: the approval carries over if the phase's changes are identical.
+     reviewer: the review carries over if the phase's changes are identical.
    - Exit 4: the sha needs a review. Spawn a new reviewer for it, then `review`
      and `land` again as above.
    - Exit 1: read the error. Usually the coder must run check on its current
@@ -78,7 +86,7 @@ captured the phase's proof.
 
 **`SPEC-DEFECT`**: the coder believes a criterion cannot be met as written.
 1. `quasar set <name> <phase> spec-defect --note "<one-line summary>"`.
-2. Fix the spec as the planner (step 4).
+2. Fix the spec as the planner (section 4).
 3. `quasar start <name> <phase>` to accept the new spec, then resume the same
    coder: "The phase file was updated; re-read it and continue."
 
@@ -99,9 +107,9 @@ When `quasar status <name>` shows every phase `passed`:
 1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
    path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
    branch (both from `quasar status <name> --json`).
-2. `PASS`: go to step 6.
+2. `PASS`: go to section 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
-   nebula skill), validate, spec-review them, and return to step 2.
+   nebula skill), validate, spec-review them, and return to section 2.
 
 ## 6. Pull requests and cleanup
 
