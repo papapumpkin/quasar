@@ -8,21 +8,27 @@ In a test:
         ...
         fake.requests   # [{"method", "path", "headers", "body"}, ...]
 
-Run as a script, `--demo` runs `quasar.py judge-probe` against it, and
+It also serves Ollama's `GET /api/version` and `GET /api/tags` from the state
+files of a `FakeOllama` machine (`ollama_dir`), for judge-setup tests.
+
+Run as a script, `--demo` runs `quasar.py judge-probe` against it,
 `--demo-verdict` runs `quasar.py judge` on a throwaway phase whose report
 claims tests the diff doesn't add, `--demo-questions` shows the questions
-`judge` asks about a phase whose diff changes a test file, and `--demo-report`
-runs `quasar.py judge-report` on records written for a throwaway nebula.
+`judge` asks about a phase whose diff changes a test file, `--demo-report`
+runs `quasar.py judge-report` on records written for a throwaway nebula, and
+`--demo-setup` runs `quasar.py judge-setup` and `judge-stop` on fake machines.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,11 +64,13 @@ class FakeJudge:
     not_json: answer 200 with a body that isn't JSON.
     missing:  question ids to leave out of the answers.
     delay:    seconds to wait before answering.
+    ollama_dir: a FakeOllama machine's folder, whose state files the Ollama
+              routes (GET_ROUTES) read on every request.
     """
 
     def __init__(self, answers=None, defaults=None, usage=False, input_tokens=1234,
                  model="fake-nimble", status=None, detail=None, not_json=False,
-                 missing=(), delay=0.0):
+                 missing=(), delay=0.0, ollama_dir=None):
         self.answers = dict(answers or {})
         self.defaults = {"noul": noul(0.5), **(defaults or {})}
         self.usage = usage
@@ -73,6 +81,7 @@ class FakeJudge:
         self.not_json = not_json
         self.missing = set(missing)
         self.delay = delay
+        self.ollama_dir = Path(ollama_dir) if ollama_dir is not None else None
         self.requests: list[dict] = []
         self._stopping = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -150,7 +159,8 @@ class FakeJudge:
 
             def do_GET(self):
                 self._record()
-                self._send(404, {}, b'{"detail": "Not Found"}')
+                route = GET_ROUTES.get(self.path)
+                self._send(*(route(fake) if route else (404, {}, b'{"detail": "Not Found"}')))
 
             def do_POST(self):
                 body = self._record()
@@ -162,6 +172,201 @@ class FakeJudge:
                 self._send(*fake.respond(body))
 
         return Handler
+
+
+# --------------------------------------------------------------------------
+# Ollama's management routes, read from a FakeOllama machine's state files
+# --------------------------------------------------------------------------
+
+SERVER_DOWN = (503, {}, b'{"detail": "fake ollama server is down"}')
+
+
+def api_version(fake: FakeJudge) -> tuple[int, dict, bytes]:
+    machine = fake.ollama_dir
+    if machine is None or (machine / "server-down").exists():
+        return SERVER_DOWN
+    version = (machine / "server-version").read_text().strip()
+    return 200, {}, json.dumps({"version": version}).encode()
+
+
+def api_tags(fake: FakeJudge) -> tuple[int, dict, bytes]:
+    machine = fake.ollama_dir
+    if machine is None or (machine / "server-down").exists():
+        return SERVER_DOWN
+    names = (machine / "models").read_text().split()
+    return 200, {}, json.dumps({"models": [{"name": n, "model": n} for n in names]}).encode()
+
+
+GET_ROUTES = {
+    "/api/version": api_version,
+    "/api/tags": api_tags,
+}
+
+
+# --------------------------------------------------------------------------
+# A fake machine for judge-setup: fake ollama, brew, sudo and curl
+# --------------------------------------------------------------------------
+
+FAKE_OLLAMA = r"""#!/bin/sh
+D='{dir}'
+echo "ollama $*" >> "$D/commands.log"
+case "$1" in
+--version)
+  if [ -e "$D/server-down" ]; then
+    echo "Warning: could not connect to a running Ollama instance"
+    echo "Warning: client version is $(cat "$D/binary-version")"
+  else
+    echo "ollama version is $(cat "$D/server-version")"
+    if [ "$(cat "$D/server-version")" != "$(cat "$D/binary-version")" ]; then
+      echo "Warning: client version is $(cat "$D/binary-version")"
+    fi
+  fi ;;
+serve)
+  cp "$D/binary-version" "$D/server-version"
+  rm -f "$D/server-down"
+  echo $$ > "$D/serve-pid"
+  exec "$D/libexec/ollama" 600 ;;
+pull)
+  for p in 0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100; do
+    printf 'pulling 8a1f: %s%%\r' "$p"
+    sleep "$(cat "$D/pull-delay")"
+  done
+  printf '\nverifying sha256 digest\nwriting manifest\nsuccess\n'
+  case "$2" in *:*) echo "$2" ;; *) echo "$2:latest" ;; esac >> "$D/models" ;;
+stop)
+  if [ -e "$D/server-down" ]; then echo "Error: could not connect to ollama server"; exit 1; fi ;;
+*)
+  echo "fake ollama: unknown command $1" >&2; exit 2 ;;
+esac
+"""
+
+FAKE_BREW = r"""#!/bin/sh
+D='{dir}'
+echo "brew $*" >> "$D/commands.log"
+case "$1 $2 $3" in
+"install ollama "|"upgrade ollama ")
+  cp "$D/ollama.fake" "$D/bin/ollama"
+  chmod +x "$D/bin/ollama"
+  cp "$D/new-version" "$D/binary-version"
+  [ -e "$D/brew-service" ] || echo none > "$D/brew-service" ;;
+"services list ")
+  echo "Name   Status  User File"
+  if [ -e "$D/brew-service" ]; then
+    echo "ollama $(cat "$D/brew-service") user ~/Library/LaunchAgents/homebrew.mxcl.ollama.plist"
+  fi ;;
+"services start ollama"|"services restart ollama")
+  cp "$D/binary-version" "$D/server-version"
+  rm -f "$D/server-down"
+  echo started > "$D/brew-service" ;;
+"services stop ollama")
+  touch "$D/server-down"
+  echo none > "$D/brew-service" ;;
+*)
+  echo "fake brew: unknown command $*" >&2; exit 1 ;;
+esac
+"""
+
+FAKE_SUDO = r"""#!/bin/sh
+D='{dir}'
+echo "sudo $*" >> "$D/commands.log"
+[ -e "$D/sudo-ok" ]
+"""
+
+FAKE_CURL = r"""#!/bin/sh
+D='{dir}'
+echo "curl $*" >> "$D/commands.log"
+cat "$D/install.sh"
+"""
+
+FAKE_INSTALLER = r"""D='{dir}'
+echo "install.sh" >> "$D/commands.log"
+cp "$D/ollama.fake" "$D/bin/ollama"
+chmod +x "$D/bin/ollama"
+cp "$D/new-version" "$D/binary-version"
+"""
+
+
+class FakeOllama:
+    """A machine for judge-setup, in a folder: fake `ollama` (if installed),
+    `brew` (if Homebrew is), `sudo` and `curl` in bin/, and the state files
+    they and FakeJudge's Ollama routes share. Every fake logs its arguments to
+    commands.log. `sudo` and `curl` are always fakes, so the real ones in
+    /usr/bin are never reached.
+
+    ollama:   installed binary version, or None for no Ollama.
+    server:   running server version, or None when it is down.
+    brew:     Homebrew is installed. brew_service: the `brew services list`
+              status of ollama ("started", "none"), or None for no line.
+    sudo:     `sudo -n true` succeeds.
+    models:   names /api/tags lists. new_version: what installing or
+              upgrading gives. pull_delay: seconds per 5% of a pull.
+    """
+
+    def __init__(self, folder, ollama=None, server=None, brew=False, brew_service=None,
+                 sudo=False, models=(), new_version="0.40.19", pull_delay=0.0):
+        self.dir = Path(folder)
+        self.bin = self.dir / "bin"
+        self.home = self.dir / "home"
+        for d in (self.bin, self.home, self.dir / "libexec"):
+            d.mkdir(parents=True, exist_ok=True)
+        # `ollama serve` becomes a sleep whose process name is ollama, as ps shows it
+        (self.dir / "libexec" / "ollama").symlink_to(shutil.which("sleep", path="/bin:/usr/bin"))
+        self.write("ollama.fake", FAKE_OLLAMA)
+        self.write("install.sh", FAKE_INSTALLER)
+        self.write("commands.log", "")
+        self.write("new-version", new_version + "\n")
+        self.write("pull-delay", f"{pull_delay}\n")
+        self.write("models", "".join(m + "\n" for m in models))
+        self.write("binary-version", (ollama or "0.0.0") + "\n")
+        self.write("server-version", (server or "0.0.0") + "\n")
+        if server is None:
+            self.write("server-down", "")
+        if brew_service is not None:
+            self.write("brew-service", brew_service + "\n")
+        if sudo:
+            self.write("sudo-ok", "")
+        if ollama is not None:
+            self.write("bin/ollama", FAKE_OLLAMA, executable=True)
+        if brew:
+            self.write("bin/brew", FAKE_BREW, executable=True)
+        self.write("bin/sudo", FAKE_SUDO, executable=True)
+        self.write("bin/curl", FAKE_CURL, executable=True)
+
+    def write(self, name: str, text: str, executable: bool = False) -> None:
+        path = self.dir / name
+        path.write_text(text.replace("{dir}", str(self.dir)))
+        if executable:
+            path.chmod(0o755)
+
+    def env(self, platform: str, url: str | None = None, wait: float = 5.0) -> dict[str, str]:
+        """The environment to run quasar.py in: no QUASAR_JUDGE_* but these,
+        PATH = the fakes plus /usr/bin:/bin, and this machine's QUASAR_HOME."""
+        extra = {"QUASAR_JUDGE_PLATFORM": platform, "QUASAR_JUDGE_SETUP_WAIT": str(wait)}
+        if url is not None:
+            extra["QUASAR_JUDGE_URL"] = url
+        env = {k: v for k, v in judge_env(**extra).items() if k != "OLLAMA_HOST"}
+        return {**env, "PATH": f"{self.bin}:/usr/bin:/bin", "QUASAR_HOME": str(self.home)}
+
+    def commands(self) -> list[str]:
+        return (self.dir / "commands.log").read_text().splitlines()
+
+    def serve_pid(self) -> int | None:
+        path = self.dir / "serve-pid"
+        return int(path.read_text()) if path.exists() else None
+
+    def cleanup(self) -> None:
+        """Kill a fake `ollama serve` left running."""
+        pid = self.serve_pid()
+        if pid is not None:
+            try:
+                os.kill(pid, 9)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+def run_quasar(args: list[str], env: dict[str, str], timeout: float = 120) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(QUASAR), *args], env=env, cwd=env["QUASAR_HOME"],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
 
 
 def demo() -> int:
@@ -436,11 +641,60 @@ def demo_report() -> int:
     return report.returncode
 
 
+def demo_setup() -> int:
+    """Run `quasar.py judge-setup` on three fake machines, and `judge-stop` after the first."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import judge
+    scenarios = [
+        ("Linux, nothing installed, passwordless sudo, no config",
+         "linux", dict(sudo=True), False, True),
+        ("macOS with Homebrew: Ollama 0.40.19 installed, a stale 0.32.15 service running, no Nimble",
+         "darwin", dict(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started"),
+         False, False),
+        ("macOS with Homebrew: everything ready, judge.json included",
+         "darwin", dict(ollama="0.40.19", server="0.40.19", brew=True, brew_service="started",
+                        models=("nimble:latest", "qwen3:8b")), True, False),
+    ]
+    ok = True
+    for title, plat, machine_args, configured, then_stop in scenarios:
+        with tempfile.TemporaryDirectory() as tmp:
+            def hide(text: str) -> str:
+                return text.replace(str(Path(tmp).resolve()), "$TMP").replace(tmp, "$TMP")
+            machine = FakeOllama(Path(tmp) / "machine", **machine_args)
+            try:
+                with FakeJudge(answers={judge.PROBE_ID: noul(0.02)}, usage=True,
+                               model="nimble:latest", ollama_dir=machine.dir) as fake:
+                    env = machine.env(plat, url=fake.url)
+                    if configured:
+                        (machine.home / "judge.json").write_text(json.dumps({"url": fake.url}) + "\n")
+                    print(f"## {title}")
+                    print(f"$ QUASAR_JUDGE_PLATFORM={plat} QUASAR_JUDGE_URL={fake.url} quasar.py judge-setup")
+                    commands = []
+                    for args in (["judge-setup"], ["judge-stop"]) if then_stop else (["judge-setup"],):
+                        if args == ["judge-stop"]:
+                            print("$ quasar.py judge-stop")
+                        start = len(machine.commands())
+                        run = run_quasar(args, env)
+                        sys.stdout.write(hide(run.stdout + run.stderr))
+                        print(f"exit status {run.returncode}")
+                        ok = ok and run.returncode == 0
+                        commands.append((args[0], machine.commands()[start:]))
+                    for name, ran in commands:
+                        print(f"fake commands run by {name}:")
+                        for line in ran:
+                            print(f"  {hide(line)}")
+                    print()
+            finally:
+                machine.cleanup()
+    return 0 if ok else 1
+
+
 DEMOS = {
     "--demo": demo,
     "--demo-verdict": demo_verdict,
     "--demo-questions": demo_questions,
     "--demo-report": demo_report,
+    "--demo-setup": demo_setup,
 }
 
 

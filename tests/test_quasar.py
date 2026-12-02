@@ -3173,5 +3173,461 @@ class JudgeShadowEmptyReportTests(JudgeShadowEnv, Fixture):
         self.assertIn("exit status 0", run.stdout)
 
 
+# --------------------------------------------------------------------------
+# Fast judge: judge-setup and judge-stop on fake machines
+# --------------------------------------------------------------------------
+
+FakeOllama = fake_judge_server.FakeOllama
+NIMBLE = ("nimble:latest",)
+STEPS = ["config", "binary", "version", "server", "model", "probe"]
+CHANGING = ("install", "upgrade", "services start", "services restart", "services stop",
+            "serve", "pull", "stop", "curl", "install.sh")
+
+
+class JudgeSetupCase(unittest.TestCase):
+    """Helpers: a fake machine (fake executables and state files), a fake
+    server that serves its Ollama routes and the probe, and quasar.py run in
+    a subprocess with PATH, QUASAR_HOME and QUASAR_JUDGE_PLATFORM set."""
+
+    def machine(self, **kwargs) -> FakeOllama:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        machine = FakeOllama(Path(tmp.name) / "machine", **kwargs)
+        self.addCleanup(machine.cleanup)
+        return machine
+
+    def fake(self, machine, p_yes=0.02) -> FakeJudge:
+        fake = FakeJudge(answers={judge.PROBE_ID: noul(p_yes)}, model="nimble:latest",
+                         ollama_dir=machine.dir).start()
+        self.addCleanup(fake.stop)
+        return fake
+
+    def env(self, machine, platform="darwin", url=True, wait=5.0, **extra):
+        """url=True: the fake server's URL (a new fake if there is none yet);
+        None: leave QUASAR_JUDGE_URL unset (the no-config cases)."""
+        if url is True:
+            if not hasattr(self, "server"):
+                self.server = self.fake(machine)
+            url = self.server.url
+        return {**machine.env(platform, url=url, wait=wait), **extra}
+
+    def quasar(self, env, *args):
+        run = fake_judge_server.run_quasar(list(args), env)
+        return run.returncode, run.stdout + run.stderr
+
+    def steps(self, out):
+        """[(step, status)] for each 'setup: <step>: <status>: ...' line."""
+        lines = [line.split(": ", 3) for line in out.splitlines() if line.startswith("setup: ")]
+        for parts in lines:
+            if parts[1] != "stopped":
+                self.assertEqual(len(parts), 4, parts)
+                self.assertIn(parts[2], ("ok", "done", "skipped", "failed"), parts)
+        return [tuple(parts[1:3]) for parts in lines]
+
+    def state(self, machine):
+        path = machine.home / "judge-server.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def assert_steps(self, out, expected):
+        self.assertEqual(self.steps(out), [tuple(e.split(":")) for e in expected], out)
+
+
+class JudgeSetupStateTests(JudgeSetupCase):
+    """judge-setup in each machine state: the commands it runs, in order."""
+
+    def test_everything_ready(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", brew=True, brew_service="started",
+                         models=NIMBLE)
+        env = self.env(m)
+        (m.home / "judge.json").write_text(json.dumps({"url": self.server.url}))
+        code, out = self.quasar(env, "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:ok", "binary:ok", "version:ok", "server:ok", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version"])
+        self.assertIsNone(self.state(m))
+        self.assertEqual(len(out.splitlines()), 6, out)
+        self.assertEqual([r["path"] for r in self.server.requests][-1], "/v1/systemone")
+
+    def test_missing_on_macos_with_homebrew(self):
+        m = self.machine(brew=True, models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:done", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["brew install ollama", "ollama --version", "brew services list",
+                                        "brew services start ollama"])
+        self.assertEqual(self.state(m)["method"], "brew")
+
+    def test_missing_on_macos_without_homebrew(self):
+        m = self.machine()
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:failed"])
+        self.assertIn("https://ollama.com/download", out)
+        self.assertEqual(m.commands(), [])
+
+    def test_missing_on_linux_with_passwordless_sudo(self):
+        m = self.machine(sudo=True, models=NIMBLE)
+        code, out = self.quasar(self.env(m, platform="linux"), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:done", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["sudo -n true", "curl -fsSL https://ollama.com/install.sh",
+                                        "install.sh", "ollama --version", "ollama serve"])
+
+    @unittest.skipIf(os.geteuid() == 0, "as root the installer needs no sudo")
+    def test_missing_on_linux_without_passwordless_sudo(self):
+        m = self.machine(models=NIMBLE)
+        code, out = self.quasar(self.env(m, platform="linux"), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:failed"])
+        self.assertIn("run: curl -fsSL https://ollama.com/install.sh | sh", out)
+        self.assertEqual(m.commands(), ["sudo -n true"])
+
+    def test_missing_on_linux_with_homebrew(self):
+        m = self.machine(brew=True, models=NIMBLE)
+        code, out = self.quasar(self.env(m, platform="linux"), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands()[0], "brew install ollama")
+        self.assertNotIn("sudo -n true", m.commands())
+
+    def test_too_old_with_homebrew(self):
+        m = self.machine(ollama="0.30.1", brew=True, brew_service="none", models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:done", "server:done", "model:ok", "probe:ok"])
+        self.assertIn("0.30.1 -> 0.40.19", out)
+        self.assertEqual(m.commands(), ["ollama --version", "brew upgrade ollama", "ollama --version",
+                                        "brew services list", "brew services start ollama"])
+
+    def test_too_old_on_linux(self):
+        m = self.machine(ollama="0.30.1", sudo=True, models=NIMBLE)
+        code, out = self.quasar(self.env(m, platform="linux"), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands(), ["ollama --version", "sudo -n true",
+                                        "curl -fsSL https://ollama.com/install.sh", "install.sh",
+                                        "ollama --version", "ollama serve"])
+
+    def test_server_not_running_homebrew(self):
+        m = self.machine(ollama="0.40.19", brew=True, brew_service="none", models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version", "brew services list", "brew services start ollama"])
+        state = self.state(m)
+        self.assertEqual((state["started_by"], state["method"], state["pid"]), ("quasar", "brew", None))
+        self.assertRegex(state["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_server_not_running_no_homebrew(self):
+        m = self.machine(ollama="0.40.19", models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version", "ollama serve"])
+        state = self.state(m)
+        self.assertEqual((state["started_by"], state["method"]), ("quasar", "serve"))
+        self.assertEqual(state["pid"], m.serve_pid())
+        self.assertTrue((m.home / "ollama.log").exists())
+
+    def test_server_never_answers(self):
+        m = self.machine(ollama="0.40.19", models=NIMBLE)
+        (m.bin / "ollama").write_text((m.bin / "ollama").read_text().replace(
+            'rm -f "$D/server-down"', ':'))
+        code, out = self.quasar(self.env(m, wait=0.5), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])
+        self.assertIn("within 0.5 s", out)
+
+    def test_stale_server_homebrew(self):
+        m = self.machine(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started",
+                         models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertIn("ollama 0.32.15 was running", out)
+        self.assertEqual(m.commands(), ["ollama --version", "brew services list", "brew services restart ollama"])
+        self.assertEqual(self.state(m)["method"], "brew")
+
+    def test_stale_server_quasar_started(self):
+        m = self.machine(ollama="0.40.19", server="0.32.15", models=NIMBLE)
+        old = subprocess.Popen([str(m.bin / "ollama"), "serve"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, start_new_session=True, env=m.env("darwin"))
+        self.addCleanup(old.wait)
+        self.addCleanup(lambda: old.poll() is None and old.kill())
+        deadline = time.monotonic() + 10
+        while m.serve_pid() != old.pid and time.monotonic() < deadline:
+            time.sleep(0.02)
+        (m.dir / "server-version").write_text("0.32.15\n")
+        (m.dir / "commands.log").write_text("")
+        (m.home / "judge-server.json").write_text(json.dumps(
+            {"started_by": "quasar", "method": "serve", "pid": old.pid, "at": "2026-12-02T10:00:00Z"}))
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version", "ollama serve"])
+        self.assertEqual(old.wait(timeout=10), -signal.SIGTERM)
+        state = self.state(m)
+        self.assertEqual(state["method"], "serve")
+        self.assertNotEqual(state["pid"], old.pid)
+        self.assertEqual(state["pid"], m.serve_pid())
+
+    def test_stale_server_someone_elses(self):
+        m = self.machine(ollama="0.40.19", server="0.32.15", brew=True, brew_service="none",
+                         models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])
+        self.assertIn("quasar didn't start it", out)
+        self.assertEqual(m.commands(), ["ollama --version", "brew services list"])
+        self.assertIsNone(self.state(m))
+
+    def test_nimble_missing(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=("qwen3:8b",))
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:ok", "model:done", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version", "ollama pull nimble"])
+        progress = [line for line in out.splitlines() if "%" in line]
+        self.assertEqual([re.search(r"(\d+)%", line).group(1) for line in progress],
+                         [str(p) for p in range(0, 101, 10)], out)
+        self.assertIn("  success", out.splitlines())
+        self.assertIsNone(self.state(m))
+
+    def test_config_missing(self):
+        m = self.machine(ollama="0.30.1")
+        code, out = self.quasar(self.env(m, url=None), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:failed"])
+        self.assertEqual(json.loads((m.home / "judge.json").read_text()),
+                         {"url": judge.DEFAULT_URL, "model": judge.DEFAULT_MODEL})
+        self.assertEqual(m.commands(), ["ollama --version"])
+
+    def test_config_missing_uses_the_url_variable(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        env = self.env(m)
+        code, out = self.quasar(env, "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((m.home / "judge.json").read_text()),
+                         {"url": self.server.url, "model": judge.DEFAULT_MODEL})
+
+    def test_config_present_is_untouched(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        env = self.env(m)
+        text = json.dumps({"url": self.server.url, "timeout": 30}, indent=4)
+        (m.home / "judge.json").write_text(text)
+        code, out = self.quasar(env, "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.steps(out)[0], ("config", "ok"))
+        self.assertEqual((m.home / "judge.json").read_text(), text)
+
+    def test_non_ollama_config_runs_only_the_probe(self):
+        m = self.machine(ollama="0.30.1", brew=True)
+        code, out = self.quasar(self.env(m, QUASAR_JUDGE_MODEL="jev-1"), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:skipped", "version:skipped", "server:skipped",
+                                "model:skipped", "probe:ok"])
+        self.assertIn("quasar doesn't manage this server", out)
+        self.assertEqual(m.commands(), [])
+        self.assertEqual([r["path"] for r in self.server.requests], ["/v1/systemone"])
+
+    def test_tagged_model_is_managed(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=("nimble:9b",))
+        code, out = self.quasar(self.env(m, QUASAR_JUDGE_MODEL="nimble:9b"), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands(), ["ollama --version"])
+
+
+class JudgeSetupContractTests(JudgeSetupCase):
+    """One line per step, stopping at the first failure; exit codes; --dry-run."""
+
+    def test_probe_wrong_answer_fails(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        self.server = self.fake(m, p_yes=0.97)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:ok", "model:ok", "probe:failed"])
+        self.assertIn("0.970", out)
+
+    def test_invalid_config(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        (m.home / "judge.json").write_text("{not json")
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines()[0].split(": ")[:3], ["setup", "config", "failed"])
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(m.commands(), [])
+
+    def test_dry_run_changes_nothing(self):
+        m = self.machine(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started")
+        code, out = self.quasar(self.env(m), "judge-setup", "--dry-run")
+        self.assertEqual(code, 1, out)
+        self.assert_steps(out, ["config:skipped", "binary:ok", "version:ok", "server:skipped",
+                                "model:skipped", "probe:skipped"])
+        self.assertIn("would write", out)
+        self.assertIn("would run brew services restart ollama", out)
+        self.assertEqual(m.commands(), ["ollama --version", "brew services list"])
+        self.assertEqual(sorted(p.name for p in m.home.iterdir()), [])
+        self.assertNotIn("/v1/systemone", [r["path"] for r in self.server.requests])
+
+    def test_dry_run_on_an_empty_machine(self):
+        for platform, args in (("darwin", dict(brew=True)), ("linux", dict(sudo=True))):
+            with self.subTest(platform=platform):
+                m = self.machine(**args)
+                code, out = self.quasar(self.env(m, platform=platform), "judge-setup", "--dry-run")
+                self.assertEqual(code, 1, out)
+                self.assertEqual(len(self.steps(out)), 6, out)
+                self.assertIn("would run", out)
+                self.assertFalse([c for c in m.commands() if any(w in c for w in CHANGING)], m.commands())
+                self.assertEqual(list(m.home.iterdir()), [])
+
+    def test_dry_run_when_ready_probes(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        env = self.env(m)
+        (m.home / "judge.json").write_text(json.dumps({"url": self.server.url}))
+        code, out = self.quasar(env, "judge-setup", "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:ok", "binary:ok", "version:ok", "server:ok", "model:ok", "probe:ok"])
+        self.assertEqual(m.commands(), ["ollama --version"])
+
+    def test_version_parsing(self):
+        import judge_setup
+        self.assertEqual(judge_setup.binary_version(
+            "ollama version is 0.32.15\nWarning: client version is 0.40.19\n"), (0, 40, 19))
+        self.assertEqual(judge_setup.binary_version(
+            "Warning: client version is 0.40.19\nollama version is 0.32.15\n"), (0, 40, 19))
+        self.assertEqual(judge_setup.binary_version("ollama version is 0.36.0-rc1"), (0, 36, 0))
+        self.assertIsNone(judge_setup.binary_version("no version here"))
+
+
+class JudgeSetupStopTests(JudgeSetupCase):
+    """judge-stop: unload always (managed config), stop only a quasar-started server."""
+
+    def test_no_config_does_nothing(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19")
+        code, out = self.quasar(self.env(m, url=None), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(m.commands(), [])
+        self.assertEqual(list(m.home.iterdir()), [])
+
+    def test_non_ollama_config_does_nothing(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", brew=True)
+        (m.home / "judge-server.json").write_text(json.dumps(
+            {"started_by": "quasar", "method": "brew", "pid": None, "at": "2026-12-02T10:00:00Z"}))
+        code, out = self.quasar(self.env(m, url="https://jev.example.com"), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands(), [])
+        self.assertFalse((m.home / "judge-stop.marker").exists())
+        self.assertTrue((m.home / "judge-server.json").exists())
+
+    def test_invalid_config(self):
+        m = self.machine(ollama="0.40.19")
+        (m.home / "judge.json").write_text("[]")
+        code, out = self.quasar(self.env(m), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertTrue(out.startswith("stop: invalid config: "), out)
+        self.assertEqual(m.commands(), [])
+
+    def test_server_someone_else_started_stays_up(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", brew=True, brew_service="started")
+        code, out = self.quasar(self.env(m), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands(), ["ollama stop nimble"])
+        self.assertTrue((m.home / "judge-stop.marker").exists())
+        self.assertIn("stop: server: skipped", out)
+
+    def test_unload_failure_still_exits_0(self):
+        m = self.machine(ollama="0.40.19")
+        code, out = self.quasar(self.env(m), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertIn("stop: unload: skipped", out)
+
+    def test_stops_a_brew_service_setup_started(self):
+        m = self.machine(ollama="0.40.19", brew=True, brew_service="none", models=NIMBLE)
+        env = self.env(m)
+        self.assertEqual(self.quasar(env, "judge-setup")[0], 0)
+        (m.dir / "commands.log").write_text("")
+        code, out = self.quasar(env, "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(m.commands(), ["ollama stop nimble", "brew services stop ollama"])
+        self.assertIsNone(self.state(m))
+        self.assertTrue((m.dir / "server-down").exists())
+
+    def test_stops_ollama_serve_setup_started(self):
+        m = self.machine(ollama="0.40.19", models=NIMBLE)
+        env = self.env(m)
+        self.assertEqual(self.quasar(env, "judge-setup")[0], 0)
+        pid = self.state(m)["pid"]
+        self.assertTrue(is_running(pid))
+        (m.dir / "commands.log").write_text("")
+        code, out = self.quasar(env, "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"stop: server: done: stopped ollama serve (pid {pid})", out)
+        self.assertEqual(m.commands(), ["ollama stop nimble"])
+        self.assertFalse(is_running(pid))
+        self.assertIsNone(self.state(m))
+
+    def test_recorded_pid_that_is_not_ollama_is_not_killed(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19")
+        other = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL)
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        (m.home / "judge-server.json").write_text(json.dumps(
+            {"started_by": "quasar", "method": "serve", "pid": other.pid, "at": "2026-12-02T10:00:00Z"}))
+        code, out = self.quasar(self.env(m), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"pid {other.pid} is no longer an ollama process", out)
+        self.assertIsNone(other.poll())
+        self.assertFalse((m.home / "judge-server.json").exists())
+
+    def test_stop_during_a_slow_pull(self):
+        m = self.machine(ollama="0.40.19", pull_delay=0.2)
+        env = self.env(m)
+        setup = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "quasar.py"), "judge-setup"],
+                                 env=env, cwd=env["QUASAR_HOME"], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: setup.poll() is None and setup.kill())
+        deadline = time.monotonic() + 30
+        while "ollama pull nimble" not in m.commands() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIn("ollama pull nimble", m.commands())
+        pid = self.state(m)["pid"]
+        code, stop_out = self.quasar(env, "judge-stop")
+        self.assertEqual(code, 0, stop_out)
+        self.assertIn(f"stopped ollama serve (pid {pid})", stop_out)
+        out, _ = setup.communicate(timeout=60)
+        self.assertEqual(setup.returncode, 1, out)
+        self.assertEqual(out.splitlines()[-1], "setup: stopped: judge-stop ran during setup", out)
+        self.assertNotIn(("probe", "ok"), self.steps(out))
+        self.assertNotIn("/v1/systemone", [r["path"] for r in self.server.requests])
+        self.assertFalse(is_running(pid))
+        self.assertIsNone(self.state(m))
+
+    def test_marker_before_setup_starts_is_ignored(self):
+        m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)
+        (m.home / "judge-stop.marker").touch()
+        os.utime(m.home / "judge-stop.marker", (time.time() - 60, time.time() - 60))
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 0, out)
+
+    def test_demo(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo-setup"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(run.stdout.count("exit status 0"), 4, run.stdout)
+        self.assertIn("brew services restart ollama", run.stdout)
+        self.assertIn("stop: server: done: stopped ollama serve", run.stdout)
+
+
+def is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL).stdout.strip()
+    return bool(stat) and not stat.startswith("Z")
+
+
 if __name__ == "__main__":
     unittest.main()

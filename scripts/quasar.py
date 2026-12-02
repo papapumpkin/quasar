@@ -1544,11 +1544,11 @@ def _judge():
     return judge
 
 
-def _shown_url(url: str) -> str:
-    """The URL without any user:password part."""
-    import urllib.parse
-    parts = urllib.parse.urlsplit(url)
-    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+def _judge_setup():
+    """The module that sets up and releases the fast judge's local server."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import judge_setup
+    return judge_setup
 
 
 def cmd_judge_probe(args) -> int:
@@ -1564,7 +1564,7 @@ def cmd_judge_probe(args) -> int:
               f"{judge.DEFAULT_URL}, model {judge.DEFAULT_MODEL}) or set QUASAR_JUDGE_URL")
         return 0
     print(f"config: {config.source}")
-    print(f"url: {_shown_url(config.url)}")
+    print(f"url: {judge.shown_url(config.url)}")
     started = time.monotonic()
     try:
         answers = judge.ask(config, judge.PROBE_STATE, [judge.probe_question()])
@@ -1647,6 +1647,15 @@ def cmd_judge_report(args) -> int:
     return 0
 
 
+def cmd_judge_setup(args) -> int:
+    return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run)
+
+
+def cmd_judge_stop(args) -> int:
+    _judge_setup().stop(quasar_home(), os.environ)
+    return 0
+
+
 @locked
 def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
@@ -1693,6 +1702,19 @@ def build_parser() -> argparse.ArgumentParser:
                       "the fake-email probe. Exit 0: not configured, or answered correctly; "
                       "1: wrong answer, server unavailable, or invalid config.")
     sp.set_defaults(func=cmd_judge_probe)
+    sp = sub.add_parser("judge-setup", help="install, upgrade, start and configure Ollama and Nimble for the fast judge")
+    sp.description = ("Ready the fast judge's local server, one step at a time: config, binary, version, "
+                      "server, model, probe. Prints 'setup: <step>: <ok|done|skipped|failed>: <detail>' "
+                      "per step and stops at the first failure. Only a local URL with the default model "
+                      "gets the Ollama steps. Exit 0 when the final probe passes, 1 otherwise.")
+    sp.add_argument("--dry-run", action="store_true",
+                    help="print what each step would do, and run nothing that changes anything")
+    sp.set_defaults(func=cmd_judge_setup)
+    sp = sub.add_parser("judge-stop", help="unload the fast judge's model, and stop its server if judge-setup started it")
+    sp.description = ("With a local Ollama Nimble config: touch the stop marker (a running judge-setup "
+                      "then stops), unload the model, and stop the server if judge-setup started it. "
+                      "Otherwise do nothing. Always exit 0.")
+    sp.set_defaults(func=cmd_judge_stop)
     add("dir", cmd_dir, "print (and create) the nebula's directory")
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")
