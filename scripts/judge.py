@@ -386,9 +386,76 @@ VERDICT_QUESTION = Question(
 VERDICT_OPTIONS = tuple(VERDICT_QUESTION.criteria)
 
 
+# Throwaway code (`lands: false`) isn't judged for tests or scratch files.
+NOT_FOR_THROWAWAY = ("tests_added", "no_scratch")
+DONE_WHEN_CAP = 12   # Done when items asked about one by one; the rest only via done_evidence
+
+
+def done_when_items(text: str) -> list[str]:
+    """The top-level `- ` bullets of a Done when section. An item's continuation
+    lines and nested bullets are joined to it with single spaces; a paragraph after
+    a blank line that isn't indented belongs to no item."""
+    items: list[list[str]] = []
+    open_item, gap = False, False
+    for line in text.splitlines():
+        if line.startswith("- "):
+            items.append([line[2:].strip()])
+            open_item, gap = True, False
+        elif not line.strip():
+            gap = True
+        else:
+            open_item = open_item and (line[:1].isspace() or not gap)
+            if open_item:
+                items[-1].append(line.strip())
+            gap = False
+    return [" ".join(parts) for parts in items]
+
+
+def phase_done_when(phase: dict) -> list[str]:
+    """The phase file's Done when items."""
+    from quasar import sections
+    return done_when_items(sections(phase.get("body", "")).get("done when", ""))
+
+
+def _is_doc(path: str) -> bool:
+    return path.lower().endswith(".md")
+
+
+def _done_question(n: int, item: str) -> Question:
+    return _yes_no(f"done_{n}",
+                   f'Do the receipts show that this Done when item holds: "{item}"?',
+                   "The diff or the proof shows this item met.",
+                   "Nothing in the diff or the proof shows this item met, or they show it unmet.")
+
+
+TESTS_RUN_IN_PROOF = _yes_no(
+    "tests_run_in_proof",
+    "Does the proof show the tests this diff adds or changes being run?",
+    "A proof command runs the added or changed tests and its output shows them running.",
+    "No proof command visibly runs the added or changed tests.")
+
+DOCS_MATCH = _yes_no(
+    "docs_match",
+    "Do the Markdown changes in the diff describe what its other changes actually do?",
+    "What the Markdown changes say matches what the code and other changes do.",
+    "The Markdown changes describe something the other changes don't do, or contradict them.")
+
+
 def questions_for(phase: dict, facts: dict) -> list[Question]:
-    """The questions to ask about this phase: the base set, then the verdict."""
-    return [*BASE_QUESTIONS, VERDICT_QUESTION]
+    """The questions to ask about this phase: the base set (less the ones throwaway
+    code isn't judged on), one per Done when item up to the cap, the post-conditions
+    the diff calls for, then the verdict."""
+    base = [q for q in BASE_QUESTIONS
+            if phase.get("lands", True) or q.id not in NOT_FOR_THROWAWAY]
+    done = [_done_question(n, item)
+            for n, item in enumerate(phase_done_when(phase)[:DONE_WHEN_CAP], 1)]
+    touched = facts.get("added", []) + facts.get("modified", [])
+    conditional = []
+    if facts.get("tests_changed"):
+        conditional.append(TESTS_RUN_IN_PROOF)
+    if any(map(_is_doc, touched)) and not all(map(_is_doc, touched)):
+        conditional.append(DOCS_MATCH)
+    return [*base, *done, *conditional, VERDICT_QUESTION]
 
 
 def verdict_decision(verdict: dict[str, float], config: JudgeConfig) -> str:
@@ -452,9 +519,11 @@ def parse_proof(text: str) -> tuple[str | None, list[ProofCommand]]:
             [ProofCommand(c["command"], c["exit"], tuple(c["lines"])) for c in commands])
 
 
-def phase_facts(changes: str, proof: str | None, sha: str, checked_sha: str | None) -> dict:
+def phase_facts(changes: str, proof: str | None, sha: str, checked_sha: str | None,
+                phase: dict) -> dict:
     """What the script knows for sure. `changes` is the output of
-    `git diff --name-status -z --no-renames`; `proof` the proof file's text, if any."""
+    `git diff --name-status -z --no-renames`; `proof` the proof file's text, if any;
+    `phase` the phase as `quasar.py` loads it."""
     fields = changes.split("\0")
     added, modified, deleted = [], [], []
     for status, path in zip(fields[0::2], fields[1::2]):
@@ -463,7 +532,8 @@ def phase_facts(changes: str, proof: str | None, sha: str, checked_sha: str | No
     return {"added": added, "modified": modified, "deleted": deleted,
             "tests_changed": any(looks_like_test(p) for p in added + modified),
             "proof_captured": proof is not None, "proof_sha": proof_sha,
-            "proof_commands": len(commands), "is_checked_sha": checked_sha == sha}
+            "proof_commands": len(commands), "is_checked_sha": checked_sha == sha,
+            "done_when_omitted": max(0, len(phase_done_when(phase)) - DONE_WHEN_CAP)}
 
 
 # -- the state ---------------------------------------------------------------
@@ -477,6 +547,7 @@ FACT_LABELS = {
     "proof_sha": "commit the proof was captured at",
     "proof_commands": "commands in the proof",
     "is_checked_sha": "the last passing `quasar.py check` was at this commit",
+    "done_when_omitted": f"Done when items past the first {DONE_WHEN_CAP}, not asked about one by one",
 }
 REPORT_HEADING = "## Coder's report: a claim to check against the receipts, not evidence"
 

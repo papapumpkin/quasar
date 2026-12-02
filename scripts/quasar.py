@@ -1600,7 +1600,7 @@ def cmd_judge(args) -> int:
     diff, changes = phase_diff(neb, sha)
     proof_path = neb.proofs_dir / f"{args.phase}.md"
     proof = proof_path.read_text(errors="replace") if proof_path.exists() else None
-    facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"))
+    facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
     record = judge.judge_phase(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha)
     with neb.lock():
         try:
