@@ -150,7 +150,8 @@ nothing landed: open no pull request, and report each phase's proof to the user.
 
 Before pushing anything, write every PR body with the `quasar summary` commands
 below and read the proof in each one. If a command fails, or the proof shows
-secrets or personal data, stop and tell the user.
+secrets or personal data, stop: push nothing and open no pull request, and go to
+section 7, whose final message tells the user why.
 
 **Stacked (the default):** one PR per phase, each built on the one before.
 1. Push every phase branch in one command:
