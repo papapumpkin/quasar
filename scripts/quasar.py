@@ -546,6 +546,9 @@ def cmd_start(args) -> int:
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     neb.save_state(state)
+    ledger = _ledger()
+    ledger.record(neb.dir, {"event": "start", "phase": pid, "spec_hash": hashes["spec_hash"],
+                            "guidance_hash": ledger.guidance_hash(worktree)})
     print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
                       "nebula_branch": neb.branch, "spec": phases[pid]["path"],
                       "nebula_md": str(neb.dir / "nebula.md"), "lands": phases[pid]["lands"],
@@ -656,44 +659,55 @@ def cmd_check(args) -> int:
     checks = [("nebula", c) for c in as_list(meta.get("checks"))] + \
              [("phase", c) for c in phase["checks"]]
     timeout = int(meta.get("timeout", DEFAULT_TIMEOUT))
-    proof = None
+    proof, failed = None, []
+    started_at = time.monotonic()
     # The lock is not held here: commands can be slow, and other phases keep moving.
     with clean_checkout(neb, args.phase, head) as checkout:
-        ok = all(run_command("setup", c, checkout, timeout, args.tail)
-                 for c in as_list(meta.get("setup")))
-        if ok:
+        for c in as_list(meta.get("setup")):
+            if not run_command("setup", c, checkout, timeout, args.tail):
+                failed.append({"scope": "setup", "command": c})
+                break
+        if not failed:
             # Run every check, even after a failure, so the coder sees them all.
-            ok = all([run_command(scope, c, checkout, timeout, args.tail) for scope, c in checks])
+            failed += [{"scope": "check", "command": c} for scope, c in checks
+                       if not run_command(scope, c, checkout, timeout, args.tail)]
             if not checks:
                 print("no command checks defined")
-        if ok:
-            proof = run_proof(phase, checkout, head, timeout, args.tail)
+        if not failed:
+            proof, failed = run_proof(phase, checkout, head, timeout, args.tail)
+    seconds = round(time.monotonic() - started_at, 1)
     with neb.lock():
         # Reload: other phases, or this one, may have changed in the meantime.
         _, _, state, ph = _running_phase(neb, args.phase)
         if any(ph.get(k) != started.get(k) for k in ("spec_hash", "nebula_hash")):
             raise QuasarError("the spec changed while checks were running; run `check` again")
         count(ph, "checks")
+        event = {"event": "check", "phase": args.phase, "sha": head, "ok": proof is not None,
+                 "failed": failed, "seconds": seconds}
         if proof is None:
             ph.pop("checked_sha", None)
             ph.pop("proof_hash", None)
             neb.save_state(state)
+            _ledger().record(neb.dir, event)
             return EXIT_FAIL
         neb.proofs_dir.mkdir(parents=True, exist_ok=True)
         (neb.proofs_dir / f"{args.phase}.md").write_bytes(proof.encode())
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
         neb.save_state(state)
+        _ledger().record(neb.dir, event)
     print(f"ok: all checks pass and proof captured at {head[:10]}")
     print(f"proof: {neb.proofs_dir / (args.phase + '.md')}")
     return 0
 
 
-def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int) -> str | None:
+def run_proof(phase: dict, checkout: Path, head: str, timeout: int,
+              tail: int) -> tuple[str | None, list[dict]]:
     """Run the phase's proof commands in a checkout of `head`. Returns the proof
-    document, or None if a command failed or changed the checked-out code."""
+    document, or None if a command failed or changed the checked-out code, and
+    what failed as {"scope": "proof", "command"} entries."""
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
-    ok = True
+    failed = []
     for command in phase["proof"]:
         code, output = run_shell(command, checkout, timeout)
         lines = ANSI_RE.sub("", output).rstrip().splitlines()
@@ -704,18 +718,18 @@ def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int) -
         if code == 0:
             print(f"proof [0] {command}")
         else:
-            ok = False
+            failed.append({"scope": "proof", "command": command})
             print_failure("proof", command, code, lines, timeout, tail)
     changed = git("status", "--porcelain", "--untracked-files=no", cwd=checkout)
     if changed:
-        ok = False
+        failed.append({"scope": "proof", "command": "(changed tracked files)"})
         print("FAIL [proof] setup, check or proof commands changed tracked files; "
               "they must leave the code as committed:")
         print(changed)
     if git("rev-parse", "HEAD", cwd=checkout) != head:
-        ok = False
+        failed.append({"scope": "proof", "command": "(moved the checkout)"})
         print("FAIL [proof] setup, check or proof commands moved the checkout to another commit")
-    return "\n".join(parts) if ok else None
+    return (None if failed else "\n".join(parts)), failed
 
 
 def verified_proof(neb: Nebula, pid: str, ph: dict, sha: str) -> str:
@@ -822,13 +836,17 @@ def cmd_review(args) -> int:
     append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
                                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                        "verdict": args.verdict})
+    round_ = None
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         rounds = neb.reviews_dir / args.phase
         rounds.mkdir(parents=True, exist_ok=True)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
         last = max((int(f.name[:3]) for f in rounds.iterdir() if ROUND_FILE.match(f.name)), default=0)
-        (rounds / f"{last + 1:03d}.md").write_text(saved)
+        round_ = last + 1
+        (rounds / f"{round_:03d}.md").write_text(saved)
+    _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
+                               "verdict": args.verdict, "round": round_})
     if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
@@ -854,6 +872,7 @@ def cmd_land(args) -> int:
     if lands and not is_ancestor(neb.repo, neb.branch, head):
         count(ph, "rebases")
         neb.save_state(state)
+        _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "behind"})
         print(f"behind: {ph['branch']} does not contain the latest {neb.branch}. "
               f"Rebase it onto {neb.branch}, run `check` again, then land the new commit.")
         return EXIT_BEHIND
@@ -864,6 +883,8 @@ def cmd_land(args) -> int:
     if approved != head:
         # A clean rebase keeps an approval only when the phase's changes are identical.
         if not approved or phase_changes(neb, approved) != phase_changes(neb, head):
+            _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
+                                       "outcome": "needs-review"})
             print(f"review: {head[:10]} has not been approved"
                   + (f" and its changes differ from those approved at {approved[:10]}"
                      if approved else "") + ". Review it, then `review` and `land` again.")
@@ -876,6 +897,8 @@ def cmd_land(args) -> int:
         if args.note:
             ph["note"] = args.note
         neb.save_state(state)
+        _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
+                                   "outcome": "passed-no-land"})
         git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
               f"{neb.branch} is unchanged")
@@ -895,6 +918,7 @@ def cmd_land(args) -> int:
     if args.note:
         ph["note"] = args.note
     neb.save_state(state)
+    _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "landed"})
     # The phase branch stays: it marks where this phase ends on the nebula branch,
     # which is the head of its pull request when PRs are stacked.
     git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
@@ -918,7 +942,31 @@ def cmd_set(args) -> int:
     if args.note is not None:
         ph["note"] = args.note
     neb.save_state(state)
+    _ledger().record(neb.dir, {"event": "set", "phase": args.phase, "status": args.status,
+                               "note": args.note})
     print(f"ok: {args.phase} -> {args.status}")
+    return 0
+
+
+AGENT_ROLES = ("coder", "reviewer", "spec-reviewer", "dreamer")
+
+
+@locked
+def cmd_agent(args) -> int:
+    neb = Nebula(args.nebula)
+    if not (neb.dir / "nebula.md").exists():
+        raise QuasarError(f"missing {neb.dir / 'nebula.md'}")
+    if args.role not in AGENT_ROLES:
+        raise QuasarError(f"unknown role {args.role!r}; use one of {', '.join(AGENT_ROLES)}")
+    if args.phase != "-" and args.phase not in neb.load_spec()[1]:
+        raise QuasarError(f"unknown phase {args.phase!r}; use a phase id, or - for the whole nebula")
+    ledger = _ledger()
+    transcript = ledger.find_transcript(args.agent_id)
+    ledger.record(neb.dir, {"event": "agent", "phase": args.phase, "role": args.role,
+                            "agent_id": args.agent_id,
+                            "transcript": str(transcript) if transcript else None})
+    print(f"ok: {args.role} {args.agent_id} recorded for {args.phase}")
+    print(f"transcript: {transcript}" if transcript else "transcript: not found yet")
     return 0
 
 
@@ -1492,6 +1540,14 @@ DETACH = ("import subprocess, sys; subprocess.Popen(sys.argv[2:], stdin=subproce
           "stdout=open(sys.argv[1], 'w'), stderr=subprocess.STDOUT, start_new_session=True)")
 
 
+def _ledger():
+    """The ledger module, imported on first use."""
+    if "ledger" not in sys.modules:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ledger
+    return ledger
+
+
 def _viewer(neb: Nebula):
     """The view module, after making sure the nebula exists."""
     if not (neb.dir / "nebula.md").exists():
@@ -1816,6 +1872,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("set", cmd_set, "set a phase's status (pending, running, spec-defect)", phase=True)
     sp.add_argument("status", choices=[s for s in STATUSES if s != "passed"])
     sp.add_argument("--note")
+    sp = add("agent", cmd_agent, "record which agent works on a phase, and where its transcript is",
+             phase=True)
+    sp.add_argument("role", help=", ".join(AGENT_ROLES))
+    sp.add_argument("agent_id", metavar="agent-id")
+    sp.description = ("Append an agent event to the nebula's ledger.jsonl: the agent's role and "
+                      "id, and its transcript under $CLAUDE_CONFIG_DIR (or ~/.claude) if it is "
+                      "there yet. The phase is a phase id from the spec, or - for an agent that "
+                      "serves the whole nebula. Exit 1 on an unknown phase or role.")
     sp = add("summary", cmd_summary, "print a markdown pull request body for the nebula, or one phase")
     sp.add_argument("--phase", help="body for this phase's PR in a stack")
     sp = add("render", cmd_render, "print the whole nebula as one markdown document for review")

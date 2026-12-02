@@ -65,6 +65,9 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    one for the whole nebula, all in parallel in one message. Give each only the
    repository path and the absolute paths to `nebula.md` and its phase file (or the
    `phases/` folder). Pass no summary of this conversation: the files must stand alone.
+   Record each one in the nebula's ledger:
+   `quasar agent <name> <phase> spec-reviewer <agent-id>`, with `-` as the phase for
+   a reviewer of the whole nebula or of every phase.
 7. **Fix the gaps they find.** Add missing context, sharpen criteria, add
    dependency edges. Where you disagree with a finding, add a line to Decisions
    saying why. Re-validate, and re-review any phase you changed substantially.
@@ -92,7 +95,8 @@ the nebula, so rebuild your memory from the files first:
    changed anything in `nebula.md` besides Decisions, every other running phase
    must accept it too: run `quasar start <name> <phase>` for each, then tell its
    coder to re-read `nebula.md`, run check again and report.
-5. Have one `quasar:spec-reviewer` agent review the changed phase before it runs again.
+5. Have one `quasar:spec-reviewer` agent review the changed phase before it runs again,
+   and record it: `quasar agent <name> <phase> spec-reviewer <agent-id>`.
 
 ## Adding fix-up phases
 

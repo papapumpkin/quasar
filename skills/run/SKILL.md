@@ -49,7 +49,9 @@ Run `quasar ready <name>`. For each phase listed:
    the phase id, the JSON above, the full path to `quasar.py`, and the handoff
    notes of the phases it depends on (from `quasar status <name> --json`, field
    `note`). Nothing else from this conversation.
-3. Remember which agent ID belongs to which phase.
+3. Remember which agent ID belongs to which phase, and record it in the ledger:
+   `quasar agent <name> <phase> coder <agent-id>`. Do this for every coder you
+   spawn, including on resume. It only records; carry on whatever it prints.
 
 Start all ready phases at once; they run in parallel.
 
@@ -62,7 +64,9 @@ captured the phase's proof.
 1. Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
    proof file path, and the coder's `Notes` section labelled as claims to verify. Nothing else, and
-   never earlier reviews.
+   never earlier reviews. Then run `quasar agent <name> <phase> reviewer <agent-id>`,
+   as for every reviewer you spawn, including after `review pass` exits 1 and after
+   `land` exits 4 below.
 
    While it works, run the fast judge on the same sha. Write the coder's latest
    full report, unchanged, to `/tmp/quasar-<name>-<phase>-notes.md`, then run
@@ -122,10 +126,13 @@ When `quasar status <name>` shows every phase `passed`:
 
 1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
    path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
-   branch (both from `quasar status <name> --json`).
+   branch (both from `quasar status <name> --json`). Then run
+   `quasar agent <name> - reviewer <agent-id>`.
 2. `PASS`: go to section 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
-   nebula skill), validate, spec-review them, and return to section 2.
+   nebula skill), validate, spec-review them, and return to section 2. Record each
+   spec reviewer you spawn with `quasar agent <name> <phase> spec-reviewer <agent-id>`
+   (`-` as the phase for one that reviews the whole nebula).
 
 ## 6. Pull requests and cleanup
 

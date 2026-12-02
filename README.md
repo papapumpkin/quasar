@@ -118,6 +118,7 @@ quasar.py judge-stop                        # unload it, and stop its server if 
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
+quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 ```
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
@@ -151,6 +152,13 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
      passed their first review. That pass rate shows how well the loop works, and
      corrections that keep coming back are the ones worth turning into checks.
      `--json` gives the same rounds, pass rounds included, for agents.
+   - every run command (`start`, `check`, `review`, `land`, `set`) appends one
+     event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
+     failed and how long it took, each review's round, how each land ended, and
+     which version of quasar's prompts was in use. The scheduler runs
+     `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
+     the ledger also says which agent did the work and where its transcript is.
+     A ledger write that fails prints a warning and changes nothing else.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -320,6 +328,8 @@ proofs/*.md      each phase's captured proof output
 reviews/*.md     each phase's latest reviewer report, with its verdict
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
+ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
+                 changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
@@ -329,6 +339,10 @@ The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
 `judge.json` (its configuration), and `judge-server.json`, `judge-stop.marker` and
 `ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
 started.
+
+The ledger stays local, like everything here: it never goes into a pull request,
+a proof or the review page. The transcripts it points to stay where Claude Code
+wrote them, under `$CLAUDE_CONFIG_DIR` (default `~/.claude`).
 
 The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md).
 
@@ -392,6 +406,7 @@ so it must not contain secrets.
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |

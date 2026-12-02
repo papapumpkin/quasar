@@ -17,6 +17,8 @@ A nebula is a folder outside the repository, at
   judgements/<phase>.jsonl
                      the fast judge's shadow verdicts and the reviewer's verdicts, one JSON
                      line each, written by quasar.py judge and review
+  ledger.jsonl       the run's events (start, check, review, land, set, agent), one JSON
+                     line each, appended by quasar.py; it stays local
   comments.json      review comments, written by quasar.py view and comments
   worktrees/         one git worktree per running phase, managed by quasar.py
   checkouts/         temporary clean checkouts used by quasar.py check
