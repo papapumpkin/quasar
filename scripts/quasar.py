@@ -978,10 +978,9 @@ def _cell(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict | None]:
+def nebula_document(neb: Nebula) -> tuple[str, str]:
     """The whole nebula as one markdown document for a person to read and review.
-    Returns (title, markdown, dependency graph or None). With `mermaid` the graph
-    is also drawn in the markdown."""
+    Returns (title, markdown)."""
     nebula_md = neb.dir / "nebula.md"
     if not nebula_md.exists():
         raise QuasarError(f"missing {nebula_md}")
@@ -1003,7 +1002,6 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
     facts.append(f"pull requests: {meta.get('pr', 'stacked')}")
 
     title = meta.get("title", neb.name)
-    graph = None
     out = [f"# {title}", "", " · ".join(facts), ""]
     if errors or warnings:
         out += ["> **The spec has errors.** Run `validate` after fixing them." if errors else
@@ -1018,19 +1016,6 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
             label = STATUS_LABELS[status[pid]] + ("" if phases[pid]["lands"] else ", does not land")
             out.append(f"| {i} | {_cell(phases[pid]['title'])} (`{pid}`) | {deps} | {label} |")
         out.append("")
-        if not errors and any(phases[pid]["depends_on"] for pid in order):
-            graph = {"order": order, "status": status,
-                     "deps": {pid: phases[pid]["depends_on"] for pid in order}}
-        if graph and mermaid:
-            node = {pid: f"p{i}" for i, pid in enumerate(order, 1)}
-            out += ["```mermaid", "graph LR"]
-            for pid in order:
-                mark = " ✓" if status[pid] == "passed" else ""
-                out.append(f'  {node[pid]}["{pid}{mark}"]')
-            for pid in order:
-                out += [f"  {node[dep]} --> {node[pid]}"
-                        for dep in phases[pid]["depends_on"] if dep in node]
-            out += ["```", ""]
 
     out += [body.strip(), ""]
     run = "".join(block + "\n" for block in (
@@ -1060,7 +1045,7 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
                 out += [block]
         if st.get("note"):
             out += [f"**{'Handoff' if status[pid] == 'passed' else 'Note'}:** {st['note']}", ""]
-    return title, "\n".join(out).rstrip() + "\n", graph
+    return title, "\n".join(out).rstrip() + "\n"
 
 
 def cmd_render(args) -> int:
@@ -1098,7 +1083,7 @@ def cmd_view(args) -> int:
         print("ok: viewer stopped" if live else "ok: viewer was not running")
         return 0
     if args.foreground:
-        view.serve(neb, lambda: nebula_document(neb, mermaid=False), port=args.port)
+        view.serve(neb, lambda: nebula_document(neb), port=args.port)
         return 0
     if not live:
         # A short-lived helper starts the server, so it outlives this command
@@ -1126,13 +1111,11 @@ def cmd_comments(args) -> int:
     neb = Nebula(args.nebula)
     view = _viewer(neb)
     try:
-        if args.add:
-            print(view.add_comment(neb, args.add, author="agent")["id"])
         if args.reply:
             view.add_reply(neb, args.reply[0], args.reply[1], author="agent")
         if args.resolve:
             view.set_resolved(neb, args.resolve, True)
-        if args.add or args.reply or args.resolve:
+        if args.reply or args.resolve:
             return 0
         comments = [c for c in view.load_comments(neb) if args.all or not c["resolved"]]
     except view.ViewError as e:
@@ -1220,7 +1203,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--reply", nargs=2, metavar=("ID", "TEXT"), help="add a reply to a comment")
     sp.add_argument("--resolve", metavar="ID", help="mark a comment resolved")
-    sp.add_argument("--add", metavar="TEXT", help="add a comment on the whole nebula")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")

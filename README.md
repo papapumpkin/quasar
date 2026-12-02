@@ -80,9 +80,10 @@ without stopping for approval and opens the pull request. Run it again to resume
 an interrupted nebula.
 
 `/quasar:show` is optional. It opens the whole nebula in your browser as one
-page, with the phase table and dependency graph. Select any text to comment on
-it, the way you would in a shared document. Ask your agent to address the comments
-and it fixes the spec and answers each thread; the page updates by itself.
+page, with a table of the phases and what each depends on. Select any text to
+comment on it, the way you would in a shared document; reply to a thread or
+resolve it on the page. Ask your agent to address the comments and it fixes the
+spec and answers each thread; the page updates by itself.
 
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:

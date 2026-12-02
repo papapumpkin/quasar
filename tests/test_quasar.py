@@ -1022,7 +1022,7 @@ class RenderTests(Fixture):
         self.assertIn("### Done when\n- it works", out)
         self.assertIn("**Checks, run after every phase**\n\n```bash\ntest -f README.md\n```", out)
         self.assertIn("**Proof**\n\n```bash\nls\n```", out)
-        self.assertIn("```mermaid\ngraph LR\n  p1[\"a\"]\n  p2[\"b\"]\n  p1 --> p2\n```", out)
+        self.assertNotIn("mermaid", out)               # the phase table shows dependencies
         self.assertNotIn("\n---\nid:", out)          # no raw frontmatter
 
     def test_render_leaves_headings_inside_code_alone(self):
@@ -1032,7 +1032,6 @@ class RenderTests(Fixture):
         self.assertEqual(code, 0, out)
         self.assertIn("```\n## not a heading\n```", out)
         self.assertIn("#### Detail", out)
-        self.assertNotIn("mermaid", out)               # no dependencies, no graph
 
     def test_render_shows_status_and_spec_problems(self):
         d = self.write_nebula([phase("a"), phase("b", deps=("missing",))])
@@ -1077,6 +1076,7 @@ class MarkdownTests(unittest.TestCase):
 
             1. first
             2. second
+               1. inner
 
             > quoted
 
@@ -1092,7 +1092,7 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("<h1>Title</h1>", out)
         self.assertIn("<p>Some <em>text</em> with <code>a &lt; b</code> and <strong>bold</strong>\nwrapped.</p>", out)
         self.assertIn("<li>one\ncontinued\n<ul>\n<li>nested <code>x</code></li>\n</ul></li>\n<li>two</li>", out)
-        self.assertIn("<ol>\n<li>first</li>\n<li>second</li>\n</ol>", out)
+        self.assertIn("<ol>\n<li>first</li>\n<li>second\n<ol>\n<li>inner</li>\n</ol></li>\n</ol>", out)
         self.assertIn("<blockquote>\n<p>quoted</p>\n</blockquote>", out)
         self.assertIn("<th>A</th>", out)
         self.assertIn("<td><code>x | y</code></td>", out)
@@ -1102,12 +1102,14 @@ class MarkdownTests(unittest.TestCase):
     def test_html_and_unsafe_links_are_not_live(self):
         out = self.html("""\
             <script>alert(1)</script> [x](javascript:alert(1)) [ok](https://example.com/a?b=1&c=2)
+            [mail](mailto:a@example.com) [here](#goal)
             see https://example.com/page. snake_case_name and 2 * 3 * 4 stay plain
             """)
         self.assertNotIn("<script>", out)
         self.assertNotIn('href="javascript', out)
         self.assertIn('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener">ok</a>', out)
-        self.assertIn('rel="noopener">https://example.com/page</a>.', out)
+        self.assertIn('<a href="mailto:a@example.com" target="_blank" rel="noopener">mail</a>', out)
+        self.assertIn('<a href="#goal" target="_blank" rel="noopener">here</a>', out)
         self.assertIn("snake_case_name and 2 * 3 * 4 stay plain", out)
 
 
@@ -1118,7 +1120,7 @@ class ViewTests(Fixture):
         self.neb = quasar.Nebula("demo")
 
     def serve(self):
-        server = view.make_server(self.neb, lambda: quasar.nebula_document(self.neb, mermaid=False))
+        server = view.make_server(self.neb, lambda: quasar.nebula_document(self.neb))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
@@ -1144,8 +1146,8 @@ class ViewTests(Fixture):
         doc = json.loads(body)
         self.assertEqual(doc["title"], "Demo nebula")
         self.assertIn("<h2>Phase 2: Phase b</h2>", doc["html"])
-        self.assertIn('<figure class="graph"><svg', doc["html"])
-        self.assertNotIn("mermaid", doc["html"])
+        self.assertIn("<td>Phase b (<code>b</code>)</td><td><code>a</code></td><td>Pending</td>", doc["html"])
+        self.assertIn("<p>Demonstrate the scheduler.</p>", doc["html"])
         # the page picks up spec edits
         before = json.loads(self.call(base + "/api/state")[1])["hash"]
         self.assertEqual(before, doc["hash"])
@@ -1174,9 +1176,8 @@ class ViewTests(Fixture):
         self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": False})[0], 200)
         self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "One more thing"})[0], 200)
         self.assertEqual(len(json.loads(self.run_cli("comments", "demo", "--json")[1])[0]["thread"]), 3)
-        self.assertEqual(self.call(base + "/api/comments/c1/delete", {})[0], 200)
-        self.assertEqual(self.call(base + "/api/comments", {"body": "again"})[0], 200)
-        self.assertEqual(view.load_comments(self.neb)[0]["id"], "c2")     # ids are not reused
+        self.assertEqual(self.call(base + "/api/comments", {"body": "again", "quote": "b"})[0], 200)
+        self.assertEqual([c["id"] for c in view.load_comments(self.neb)], ["c1", "c2"])
 
     def test_bad_requests(self):
         base = self.serve()
