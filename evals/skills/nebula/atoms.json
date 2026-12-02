@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "skill": "skills/nebula/SKILL.md",
+  "skill_sha256": "c8029c0c64c426437290a15d34f075aad5d2863371d51ca6f1762c51d3930a0d",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.174942,
+  "dropped_leaks": 1,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "contract",
+      "lines": [
+        14,
+        16
+      ],
+      "question": "In the nebula planning workflow, which two reference files must the planner read, and when each?",
+      "answer": "COMMANDS.md before running any quasar command, and FORMAT.md before writing anything (without reading quasar.py)."
+    },
+    {
+      "id": "a02",
+      "kind": "proposition",
+      "lines": [
+        20,
+        22
+      ],
+      "question": "In a nebula spec, how should context be balanced against instruction?",
+      "answer": "Be generous with why, where, patterns, constraints and decisions; sparing with how. Say what done looks like, not the steps."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        23,
+        24
+      ],
+      "question": "What is the cold-read test for a nebula phase?",
+      "answer": "Whether a capable engineer who missed the conversation could do it with only nebula.md, the phase file and the code."
+    },
+    {
+      "id": "a04",
+      "kind": "proposition",
+      "lines": [
+        25,
+        29
+      ],
+      "question": "What makes a good success criterion for a quasar phase?",
+      "answer": "It is checkable, either a command in checks: or a statement a reviewer can judge true or false from the code; neither vague nor over-specific."
+    },
+    {
+      "id": "a05",
+      "kind": "proposition",
+      "lines": [
+        30,
+        33
+      ],
+      "question": "In what order of preference should a nebula planner choose the layer that enforces a rule?",
+      "answer": "An API that can't express the mistake, then a check, then reviewer-judged prose."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        34,
+        38
+      ],
+      "question": "What must every nebula phase provide to show its behaviour working, and does a passing test suite count?",
+      "answer": "proof: commands whose output shows the behaviour; it is captured on the reviewed commit into the pull request. \"Tests pass\" is a check, not proof."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        39,
+        45
+      ],
+      "question": "How should a nebula handle throwaway work whose result matters, such as a one-off migration script?",
+      "answer": "Put it in its own phase with lands: false; its proof reaches the pull request but its code stays on a local branch."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        46,
+        48
+      ],
+      "question": "When one nebula phase builds an interface another phase uses, what must the planner do?",
+      "answer": "Write the interface identically in both phase files and add the depends_on edge."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        49,
+        49
+      ],
+      "question": "How many phases does a nebula usually have, and how big is each?",
+      "answer": "Usually 2\u20138 phases, each one coherent, reviewable change."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        53,
+        55
+      ],
+      "question": "While planning a nebula, how should material ambiguity be handled when the user is present versus not?",
+      "answer": "If present, ask all questions in one batch; otherwise decide and record the decision."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        58,
+        61
+      ],
+      "question": "What must be true of a nebula's checks: commands on the base branch, and how are untracked needs like installed dependencies handled?",
+      "answer": "They must pass on the base branch now; add setup: commands for anything git doesn't track and test them in a clean checkout."
+    },
+    {
+      "id": "a12",
+      "kind": "contract",
+      "lines": [
+        64,
+        69
+      ],
+      "question": "Which quasar commands surface past learning during planning, and how is an applied lesson recorded?",
+      "answer": "quasar lessons and quasar findings; add a Decisions entry starting `Applied lesson L<n>:` saying how."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        70,
+        72
+      ],
+      "question": "What should a planner do if `quasar lessons` reports errors?",
+      "answer": "Tell the user, plan without lessons, suggest /quasar:dream to repair the file, and never edit the lessons file itself."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        73,
+        75
+      ],
+      "question": "What are the steps and commands from naming a new nebula to checking its files?",
+      "answer": "Name it in kebab-case, run quasar dir <name>, write nebula.md then phase files in phases/, run quasar validate <name> and fix every error."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        76,
+        78
+      ],
+      "question": "How many spec reviewer agents are spawned for a new nebula, depending on its phase count?",
+      "answer": "With 3 or fewer phases, one quasar:spec-reviewer for everything; with more, one per phase plus one for the whole nebula, all in parallel in one message."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        78,
+        82
+      ],
+      "question": "What information is given to a nebula spec reviewer?",
+      "answer": "Only the repository path, absolute paths to nebula.md and the phase file or phases/ folder, and the lessons file path if it exists; no conversation summary."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        83,
+        85
+      ],
+      "question": "What command records a spec reviewer in the ledger, and what is used as the phase for a whole-nebula reviewer?",
+      "answer": "quasar agent <name> <phase> spec-reviewer <agent-id>, with `-` as the phase."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        88,
+        95
+      ],
+      "question": "After handing off a planned (non-hardening) nebula, when does the planner run it versus only offer to?",
+      "answer": "If the user asked to build the work, continue straight into quasar:run; otherwise offer /quasar:run <name>."
+    },
+    {
+      "id": "a19",
+      "kind": "proposition",
+      "lines": [
+        99,
+        100
+      ],
+      "question": "When does a quasar coder report a spec defect?",
+      "answer": "When a criterion is contradictory, impossible or wrong for the code as it really is."
+    },
+    {
+      "id": "a20",
+      "kind": "proposition",
+      "lines": [
+        105,
+        108
+      ],
+      "question": "What kind of fix should be made for a spec defect, and may a criterion be weakened?",
+      "answer": "The smallest correct fix; never weaken a criterion just to let work pass, only fix it to say what is actually needed."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        109,
+        113
+      ],
+      "question": "After fixing a spec defect, what commands are run, including when nebula.md changed beyond Decisions?",
+      "answer": "Append a Decisions entry, quasar validate <name>, quasar set <name> <phase> pending; if nebula.md changed otherwise, quasar start <name> <phase> for every other running phase and have its coder re-read nebula.md, rerun check and report."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        119,
+        121
+      ],
+      "question": "If the final whole-nebula review finds problems, how are they addressed?",
+      "answer": "Don't reopen finished phases; write new fix-up phases with depends_on covering touched phases, then validate and spec-review them."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        125,
+        126
+      ],
+      "question": "How is a hardening nebula named?",
+      "answer": "<nebula>-hardening, then <nebula>-hardening-2 and so on."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        130,
+        137
+      ],
+      "question": "In a hardening phase, how many mistakes are addressed, and what happens to existing examples of the mistake?",
+      "answer": "One recurring mistake per phase, and the same phase removes existing examples from the repository."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        138,
+        142
+      ],
+      "question": "What must a hardening phase's proof show for a new check?",
+      "answer": "The check failing with its message on a reproduction of the original mistake, and passing on the current code."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        143,
+        146
+      ],
+      "question": "In what form does a hardening phase's Context cite the review findings it addresses?",
+      "answer": "<nebula> <phase> round <N>, quoting no more than a few words."
+    },
+    {
+      "id": "a27",
+      "kind": "contract",
+      "lines": [
+        147,
+        151
+      ],
+      "question": "Is a hardening nebula ever run automatically, and what base branch does one planned after a run use?",
+      "answer": "Never; only offer /quasar:run <name>. Its base: is the base branch of the nebula that produced it."
+    }
+  ]
+}

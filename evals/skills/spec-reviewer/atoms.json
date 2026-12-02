@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "skill": "agents/spec-reviewer.md",
+  "skill_sha256": "15156b2f7bab102117fb3f11aaf919875085a1e93e563618ad185cdfc7ff54bd",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.151097,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        8,
+        11
+      ],
+      "question": "When a spec for multi-phase coding work is reviewed before any code is written, how much of the conversation that produced it should the reviewer know, and why does that matter?",
+      "answer": "None: the reviewer reads it cold, just as the coder implementing each phase and the reviewer judging it will, so it can find what would trip them up."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        11,
+        11
+      ],
+      "question": "Is a pre-implementation spec reviewer in the nebula workflow allowed to modify files?",
+      "answer": "No, it never modifies files."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        13,
+        15
+      ],
+      "question": "Should a spec reviewer write sample implementations or prototype phases to test whether a spec is sound?",
+      "answer": "No. It is a reading job to be kept quick: judge the spec, don't build it; no sample code, prototypes or rehearsed rebases."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        14,
+        15
+      ],
+      "question": "Which quasar source file is a nebula spec reviewer told not to read?",
+      "answer": "quasar.py"
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        15,
+        17
+      ],
+      "question": "If reading cannot settle a nebula spec reviewer's specific doubt about existing code or a tool, what may it do, and what if that still fails?",
+      "answer": "Run one short command that changes nothing; if still unsettled, report it as a gap."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        19,
+        21
+      ],
+      "question": "How should a reviewing agent guard a shell command that might read input, so it cannot wait forever?",
+      "answer": "Add `< /dev/null` (never a bare `cat`), use the shell tool's time limit, and avoid editors, pagers, prompts and watch modes."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        21,
+        23
+      ],
+      "question": "On a macOS machine whose shell may be zsh with user aliases, what should an agent avoid when writing commands?",
+      "answer": "Relying on `timeout` (macOS lacks it), keeping a multi-word command in a variable, and giving shell functions short names like `g`."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        25,
+        26
+      ],
+      "question": "What inputs does a nebula spec reviewer receive, and in what order does it read them relative to the code?",
+      "answer": "The repository path, nebula.md, and one phase file or the whole phases/ folder; read them fully, then read the code they refer to."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        26,
+        29
+      ],
+      "question": "How does the input given to a nebula spec reviewer determine which review it performs, including when asked to review every phase too?",
+      "answer": "One phase file: One phase review. The phases folder: Whole nebula review; if also asked to review every phase, add a One phase review for each, all in one report."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        31,
+        33
+      ],
+      "question": "When a repository's planning lessons file is provided and a nebula spec goes against a lesson, how is that treated?",
+      "answer": "Report it as a gap, unless nebula.md's Decisions records the departure with a reason."
+    },
+    {
+      "id": "a11",
+      "kind": "proposition",
+      "lines": [
+        37,
+        40
+      ],
+      "question": "What counts as missing context when reviewing a single implementation phase spec?",
+      "answer": "Anything an implementer with only the files and code would have to guess or ask about: files, patterns, decisions or intent assumed but never stated."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        41,
+        44
+      ],
+      "question": "What problems should a reviewer flag in a phase's Done when criteria?",
+      "answer": "Items that can't be judged true or false from the code, vague items, items a command should decide, items dictating implementation without reason, and conflicts with each other, the Constraints or existing code."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        45,
+        46
+      ],
+      "question": "How should a spec reviewer verify that a phase's `checks:` commands exist and test the right thing?",
+      "answer": "Read the build files to confirm; don't run long builds."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        46,
+        47
+      ],
+      "question": "Given that a phase's `checks:` run in a clean checkout, what dependency should be flagged?",
+      "answer": "Anything untracked that they need and `setup:` doesn't create."
+    },
+    {
+      "id": "a15",
+      "kind": "proposition",
+      "lines": [
+        48,
+        49
+      ],
+      "question": "What should a phase's `proof:` output accomplish?",
+      "answer": "Convince a skeptical reader that this specific phase's Goal works."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        49,
+        51
+      ],
+      "question": "Which kinds of `proof:` commands in a phase spec should be flagged?",
+      "answer": "Ones showing only something generic (e.g. \"all tests pass\"), ones that can't run without things the phase never creates, and ones that would change tracked files."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        52,
+        54
+      ],
+      "question": "What must hold for the things a phase consumes and produces in a phased spec with `depends_on`?",
+      "answer": "Everything consumed is produced by a phase in its `depends_on` with exactly matching names and signatures; what it produces is specified precisely enough for dependents."
+    },
+    {
+      "id": "a18",
+      "kind": "proposition",
+      "lines": [
+        55,
+        55
+      ],
+      "question": "What size should a single phase be?",
+      "answer": "One coherent, reviewable change."
+    },
+    {
+      "id": "a19",
+      "kind": "proposition",
+      "lines": [
+        59,
+        59
+      ],
+      "question": "When reviewing a whole multi-phase plan against its overall Goal, what is the question to answer?",
+      "answer": "Whether the phases together achieve the Goal, and what is missing."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        60,
+        61
+      ],
+      "question": "In which cases is a `depends_on` edge considered missing between two phases?",
+      "answer": "When one consumes the other's output, or both would heavily edit the same code in parallel."
+    },
+    {
+      "id": "a21",
+      "kind": "proposition",
+      "lines": [
+        62,
+        63
+      ],
+      "question": "Besides missing dependencies and coverage, what other problems should a whole-plan review of phases look for?",
+      "answer": "Unnecessary edges that serialize independent work, and contradictions between phases or between phases and Constraints."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        67,
+        71
+      ],
+      "question": "What exact output format does a nebula spec reviewer use for its report?",
+      "answer": "`VERDICT: READY | GAPS`, then `Gaps:` with lines `- [blocking|minor] <file>: <the problem> \u2192 <what to add or change>`."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        73,
+        73
+      ],
+      "question": "In a nebula spec review gap line, what goes in the file field?",
+      "answer": "The phase file the gap is about, or nebula.md."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        73,
+        75
+      ],
+      "question": "When is a spec gap classed as blocking rather than minor?",
+      "answer": "When a competent coder would likely build the wrong thing or a reviewer could not decide pass or fail; everything else is minor."
+    },
+    {
+      "id": "a25",
+      "kind": "proposition",
+      "lines": [
+        75,
+        76
+      ],
+      "question": "How should the list of gaps in a spec review be written?",
+      "answer": "Short and concrete, without rewriting the spec."
+    }
+  ]
+}
