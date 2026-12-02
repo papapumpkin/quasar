@@ -53,7 +53,7 @@ followed by `  - item` lines. Every value fits on one line.
 
 ## How phases merge
 
-Phases merge one at a time, by fast-forward. If another phase merged first, the
+Phases land one at a time, by fast-forward. If another phase landed first, the
 coder rebases and fixes any conflicts, then runs the checks again. If the phase's
 changes are identical to the approved ones, the approval carries over. Otherwise
 it needs a new review. Parallel phases may edit the same file, so you don't need to
@@ -105,7 +105,7 @@ the network.
 Once a phase starts, everything in `nebula.md` except `## Decisions` is fixed for
 it, just like its phase file. After a deliberate fix, the planner runs
 `quasar.py start` again for each running phase. That clears the phase's earlier
-check and approval.
+check and approval, and restarts its count of failed reviews.
 
 ## Phase file
 

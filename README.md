@@ -104,11 +104,16 @@ quasar.py render <name>                     # the same document as plain Markdow
      that exact commit. The proof output is captured as evidence that the phase
      works (not just that nothing broke);
    - a new reviewer judges each "Done when" item and the proof against the code;
-   - a failing review goes back to the same coder, which keeps its context;
-   - once a review passes, the approved commit fast-forwards onto
-     `quasar/<nebula>`. Any other commit is refused. If another phase got there
+   - the scheduler records every verdict with `quasar.py review`. A failing review
+     goes back to the same coder, which keeps its context. After 5 failed reviews
+     the scheduler checks whether the spec is at fault, fixes it or marks the phase
+     a spec defect;
+   - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
+     approved commit. Any other commit is refused. If another phase got there
      first, the coder rebases and checks again. The approval carries over only if the
      phase's changes are identical; otherwise, a new reviewer checks them.
+   - the script counts checks, failed reviews, rebases and spec defects per phase;
+     `quasar.py status` shows them.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -153,8 +158,8 @@ so a commit message can mention these. Only the scheduler pushes, and only
 `quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
 untouched, so the plugin doesn't change git in your other sessions.
 
-The script records a hash of each phase's proof and refuses to approve it, merge
-it or put it in a pull request if the file was edited.
+The script records a hash of each phase's proof and refuses to record a passing
+review, land the phase or put it in a pull request if the file was edited.
 
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
@@ -179,7 +184,7 @@ so it must not contain secrets.
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
-| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, merges, the review page |
+| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
 
