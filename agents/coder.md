@@ -42,6 +42,13 @@ brief. Then read the code they point to.
   `lands: false`, the whole phase is throwaway work: it is reviewed on its proof,
   its commits stay on your branch and are never merged, and you won't be asked to
   rebase. You still commit, because check runs on your commit.
+- **Leave no bad precedent.** Your diff becomes the example the next agent
+  copies. Remove the code your change supersedes instead of leaving it beside
+  the replacement. Fix causes instead of masking them with delays, timers,
+  retries or broad exception handling. Don't add comments that justify a
+  workaround or restate a review correction: if a rule matters, it belongs in a
+  check. The reviewer fails superseded code left reachable and workarounds the
+  spec didn't ask for, except in `lands: false` phases.
 - **Hints are optional.** Use your judgement about the best implementation.
 
 ## The loop

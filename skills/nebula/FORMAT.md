@@ -13,6 +13,7 @@ A nebula is a folder outside the repository, at
   state.json         written by quasar.py only; never edit it by hand
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
   reviews/<id>.md    each phase's latest reviewer report, written by quasar.py review
+  reviews/<id>/      every review round of the phase (001.md, 002.md, ...), read by quasar.py findings
   comments.json      review comments, written by quasar.py view and comments
   worktrees/         one git worktree per running phase, managed by quasar.py
   checkouts/         temporary clean checkouts used by quasar.py check
@@ -167,6 +168,12 @@ what it says?", for the reviewer and for whoever reads the pull request.
   run the new command or endpoint against sample input, run the new tests
   verbosely, show before/after output, or print a benchmark. Plain `go test ./...`
   proves nothing about this phase specifically.
+- One run proves one path. When behaviour has many paths (async or concurrent
+  flows, parsers, algorithms), prove it with property-based tests over many
+  generated inputs, or a model check of the design, and print their results.
+- When a single run is the evidence, capture it from the running program: the
+  recorded output of a real session, or for a UI, a screenshot of the state the
+  phase changes, with the proof printing where it was saved.
 - If the proof needs something to exist (a sample file, a demo script), make
   creating it part of the phase's Done when.
 - For a refactor with no new behaviour, prove the behaviour is unchanged: run the

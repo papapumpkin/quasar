@@ -36,6 +36,7 @@ EXIT_REVIEW = 4    # the commit to land needs a new review
 EXIT_CAP = 5       # the phase has failed review REVIEW_CAP times
 REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
 COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
+ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md: one file per review round
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # output lines kept per proof command
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
@@ -796,9 +797,12 @@ def cmd_review(args) -> int:
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
     neb.save_state(state)
     if report is not None:
-        neb.reviews_dir.mkdir(parents=True, exist_ok=True)
-        (neb.reviews_dir / f"{args.phase}.md").write_text(
-            f"Verdict: {args.verdict} at {sha}\n\n{report}")
+        saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
+        rounds = neb.reviews_dir / args.phase
+        rounds.mkdir(parents=True, exist_ok=True)
+        (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
+        last = max((int(f.name[:3]) for f in rounds.iterdir() if ROUND_FILE.match(f.name)), default=0)
+        (rounds / f"{last + 1:03d}.md").write_text(saved)
     if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
@@ -1185,6 +1189,111 @@ def _review_parts(text: str) -> list:
     return [p for p in parts if p]
 
 
+REPORT_HEADER = re.compile(r"^(criteria|proof|blocking issues|suggestions):\s*(.*)$", re.I)
+PROOF_FAIL = re.compile(r"^proof:\s*fail(?:[:\- ]|$)\s*[:-]?\s*(.*)$", re.I)
+
+
+def _empty_item(text: str) -> bool:
+    """True for a "none" item: `none`, `None.`, `none (nothing blocks)`."""
+    t = text.strip().rstrip(".,;:!").strip().lower()
+    return t == "none" or t.startswith("none (")
+
+
+def review_findings(report: str) -> dict:
+    """The failed criteria, the failed Proof line's text (or None) and the blocking
+    issues of a reviewer's report. Tolerant: bold, blank lines and a preamble are
+    fine, and a report with no recognisable structure just has no findings."""
+    criteria: list[str] = []
+    blocking: list[str] = []
+    proof: list[str] | None = None
+    section, current = None, None   # current: the list the last line was appended to
+    for raw in report.splitlines():
+        line = raw.replace("**", "")
+        stripped = line.strip()
+        header = REPORT_HEADER.match(stripped)
+        if header:
+            section, current = header.group(1).lower(), None
+            if section == "proof":
+                fail = PROOF_FAIL.match(stripped)
+                if fail and proof is None:
+                    proof = [fail.group(1).strip()]
+                    current = proof
+            elif section == "blocking issues" and header.group(2).strip():
+                blocking.append(header.group(2).strip())
+            continue
+        if not stripped:
+            continue
+        indented = line[:1].isspace()
+        if section in ("criteria", "blocking issues") and (stripped == "-" or stripped.startswith("- ")) \
+                and (not indented or current is None):
+            target = criteria if section == "criteria" else blocking
+            target.append(stripped[1:].strip())
+            current = target
+        elif indented and current is not None:
+            current[-1] += " " + stripped
+        else:
+            current = None
+    return {
+        "failed_criteria": [c for c in criteria if re.match(r"^\[FAIL\]", c, re.I) and not _empty_item(c)],
+        "proof_failure": proof[0].strip() if proof is not None else None,
+        "blocking": [b for b in blocking if b and not _empty_item(b)],
+    }
+
+
+def review_round(neb_name: str, phase: str, path: Path) -> dict:
+    """One recorded review round (reviews/<phase>/<NNN>.md) with its findings."""
+    first, _, report = path.read_text(errors="replace").partition("\n")
+    m = re.match(r"Verdict: (pass|fail) at (\S+)", first)
+    if not m:   # not written by `review`; read the reviewer's own verdict line if any
+        report = path.read_text(errors="replace")
+        body = re.search(r"^\W*VERDICT:\W*(PASS|FAIL)", report, re.I | re.M)
+        verdict, sha = (body.group(1).lower() if body else "fail"), ""
+    else:
+        verdict, sha = m.group(1), m.group(2)
+    return {"nebula": neb_name, "phase": phase, "round": int(path.name[:3]), "sha": sha,
+            "verdict": verdict, **review_findings(report)}
+
+
+def cmd_findings(args) -> int:
+    root = quasar_home() / repo_key(repo_root("."))
+    known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
+    unknown = [n for n in args.nebulas if n not in known]
+    if unknown:
+        raise QuasarError(f"no nebula named {', '.join(unknown)} for this repository "
+                          "(see `quasar.py list`)")
+    rounds: list[dict] = []
+    for name in sorted(set(args.nebulas)) if args.nebulas else known:
+        reviews = root / name / "reviews"
+        if not reviews.is_dir():
+            continue
+        for phase_dir in sorted(p for p in reviews.iterdir() if p.is_dir()):
+            files = sorted(f for f in phase_dir.iterdir() if f.is_file() and ROUND_FILE.match(f.name))
+            rounds += [review_round(name, phase_dir.name, f) for f in files]
+    firsts: dict[tuple, dict] = {}
+    for r in rounds:
+        firsts.setdefault((r["nebula"], r["phase"]), r)
+    totals = {"phases_reviewed": len(firsts), "rounds_total": len(rounds),
+              "rounds_failed": sum(r["verdict"] == "fail" for r in rounds),
+              "first_review_passed": sum(r["verdict"] == "pass" for r in firsts.values())}
+    if args.json:
+        print(json.dumps({"rounds": rounds, **totals}, indent=2))
+        return 0
+    for r in rounds:
+        if r["verdict"] != "fail":
+            continue
+        print(f"{r['nebula']} {r['phase']} round {r['round']} at {r['sha'][:10]}")
+        for c in r["failed_criteria"]:
+            print(f"  {c}")
+        if r["proof_failure"] is not None:
+            print(f"  proof: {r['proof_failure']}")
+        for b in r["blocking"]:
+            print(f"  blocking: {b}")
+    print(f"{totals['phases_reviewed']} phases reviewed, {totals['rounds_total']} rounds, "
+          f"{totals['rounds_failed']} failed; first review passed for "
+          f"{totals['first_review_passed']} of {totals['phases_reviewed']} phases")
+    return 0
+
+
 PROOF_COMMAND = re.compile(r"(?ms)^## `([^\n]*)`\n\nexit (\S+)\n\n(`{4,})text\n(.*?)\n?\3$")
 
 
@@ -1435,6 +1544,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("list", help="list nebulas for the current repository")
     sp.set_defaults(func=cmd_list)
+    sp = sub.add_parser("findings", help="list failed review findings and the first-review pass rate")
+    sp.description = ("List failed review findings (failed criteria, a failed Proof line and "
+                      "blocking issues of every failed review round) and the first-review pass rate: "
+                      "how many phases passed their first review. Covers the named nebulas, or every nebula "
+                      "of the current repository. Reads reviews/<phase>/<NNN>.md; changes nothing.")
+    sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
+    sp.add_argument("--json", action="store_true", help="every round, pass rounds included, as JSON")
+    sp.set_defaults(func=cmd_findings)
     add("dir", cmd_dir, "print (and create) the nebula's directory")
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")
@@ -1449,8 +1566,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("sha")
     sp.add_argument("verdict", choices=["pass", "fail"])
     sp.add_argument("--report", metavar="FILE",
-                    help="the reviewer's full report; saved as reviews/<phase>.md once the "
-                         "verdict is recorded")
+                    help="the reviewer's full report; saved as reviews/<phase>.md, and kept as "
+                         "round reviews/<phase>/<NNN>.md, once the verdict is recorded")
     sp.description = ("Record a reviewer's verdict. pass needs checks and proof passed at the sha "
                       f"and approves it. Exit 0; exit {EXIT_CAP} on a fail once the phase has "
                       f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors.")
