@@ -792,6 +792,13 @@ def resolve_on_branch(neb: Nebula, ph: dict, ref: str) -> str:
     return sha
 
 
+def append_judgement(neb: Nebula, phase: str, record: dict) -> None:
+    """Append one line to judgements/<phase>.jsonl. Hold the nebula lock."""
+    neb.judgements_dir.mkdir(parents=True, exist_ok=True)
+    with open(neb.judgements_dir / f"{phase}.jsonl", "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 @locked
 def cmd_review(args) -> int:
     report = None
@@ -812,6 +819,9 @@ def cmd_review(args) -> int:
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
     neb.save_state(state)
+    append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
+                                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                       "verdict": args.verdict})
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         rounds = neb.reviews_dir / args.phase
@@ -1608,10 +1618,32 @@ def cmd_judge(args) -> int:
         except QuasarError as e:
             print(f"judge: not recorded: {e}")
             return 0
-        neb.judgements_dir.mkdir(parents=True, exist_ok=True)
-        with open(neb.judgements_dir / f"{args.phase}.jsonl", "a") as f:
-            f.write(json.dumps(record) + "\n")
+        append_judgement(neb, args.phase, record)
     print("\n".join(judge.result_lines(record, args.phase)))
+    return 0
+
+
+def cmd_judge_report(args) -> int:
+    root = quasar_home() / repo_key(repo_root("."))
+    known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
+    if args.nebula not in known:
+        raise QuasarError(f"no nebula named {args.nebula} for this repository (see `quasar.py list`)")
+    phases = []
+    for name in known if args.all else [args.nebula]:
+        neb = Nebula(name)
+        with neb.lock():
+            files = sorted(neb.judgements_dir.glob("*.jsonl")) if neb.judgements_dir.is_dir() else []
+            for path in files:
+                records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+                review_file = neb.reviews_dir / f"{path.stem}.md"
+                phases.append((name, path.stem, records,
+                               str(review_file) if review_file.exists() else None))
+    judge = _judge()
+    data = judge.report_data(phases)
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        print("\n".join(judge.report_lines(data)))
     return 0
 
 
@@ -1714,6 +1746,13 @@ def build_parser() -> argparse.ArgumentParser:
                       "Exit 0 whatever the judge says or whether it is reachable; exit 1 only "
                       "when the phase is not running, the sha is not on the phase branch, or "
                       "--notes can't be read.")
+    sp = add("judge-report", cmd_judge_report, "compare the fast judge's shadow decisions with the reviewer's verdicts")
+    sp.add_argument("--all", action="store_true", help="cover every nebula of the current repository")
+    sp.add_argument("--json", action="store_true")
+    sp.description = ("Pair each recorded review with the fast judge's last decision on the same "
+                      "commit before it (judgements/<phase>.jsonl) and report counts, agreement, "
+                      "calibration by p(accept), mean p(yes) per question, latency and every "
+                      "disagreement. Reads only; exit 0.")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")

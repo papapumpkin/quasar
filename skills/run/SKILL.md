@@ -53,10 +53,20 @@ Coders end their turn with one of these reports. Handle each as it arrives.
 
 **`READY <sha>`**: the coder has committed, and `quasar check` passes and has
 captured the phase's proof.
-1. Spawn a **new** `quasar:reviewer` agent (never reuse one). Give it: the phase
+1. Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
    proof file path, and the coder's `Notes` section labelled as claims to verify. Nothing else, and
    never earlier reviews.
+
+   While it works, run the fast judge on the same sha. Write the coder's latest
+   full report, unchanged, to `/tmp/quasar-<name>-<phase>-notes.md`, then run
+   `quasar judge <name> <phase> <sha> --notes /tmp/quasar-<name>-<phase>-notes.md > /dev/null 2>&1 || true`.
+   This is shadow mode: nothing about the judge, its output or its records is
+   ever given to any agent or used for any decision. If the command is cut off
+   or fails, carry on and record the review as normal. Do this every time you
+   spawn a reviewer for a sha, including after `review pass` exits 1 and after
+   `land` exits 4 below, always before recording that review. The user compares
+   the two judges later with `quasar judge-report <name>`.
 2. Write the reviewer's full report, unchanged, to
    `/tmp/quasar-<name>-<phase>-review.md` (never inside a worktree, where it could
    be committed). Record its verdict with the sha that was reviewed:
@@ -65,7 +75,7 @@ captured the phase's proof.
    keeps the latest report per phase for the review page.
    - `pass`, exit 1: the commit's checks or proof aren't current. Resume the coder:
      "Run check on your current commit and report READY." Then review the sha it
-     reports with a new reviewer.
+     reports with a new reviewer and the fast judge, as in step 1.
    - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
      send the reviewer's blocking findings verbatim. It fixes them and reports again.
    - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
@@ -79,8 +89,8 @@ captured the phase's proof.
    - Exit 3: another phase landed first. Resume the coder: "Rebase onto
      `<nebula_branch>`, run check, report READY." `land` that new sha with no
      reviewer: the review carries over if the phase's changes are identical.
-   - Exit 4: the sha needs a review. Spawn a new reviewer for it, then `review`
-     and `land` again as above.
+   - Exit 4: the sha needs a review. Spawn a new reviewer for it and run the fast
+     judge, as in step 1, then `review` and `land` again as above.
    - Exit 1: read the error. Usually the coder must run check on its current
      commit: resume it, then retry. Never record a review that didn't happen.
 

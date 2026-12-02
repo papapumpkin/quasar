@@ -14,6 +14,7 @@ import json
 import math
 import re
 import socket
+import statistics
 import time
 import urllib.error
 import urllib.parse
@@ -752,3 +753,176 @@ def result_lines(record: dict, phase_id: str) -> list[str]:
              f"{phase_id} {record['sha'][:10]}"]
             + [f"  {qid} p(yes)={p:.2f}" for qid, p in record["answers"].items()]
             + ["  verdict " + " ".join(f"{o}={verdict[o]:.2f}" for o in VERDICT_OPTIONS)])
+
+
+# --------------------------------------------------------------------------
+# judge-report
+# --------------------------------------------------------------------------
+# Pairs every reviewer verdict with the fast judge's decision on the same commit
+# and compares the two. Pure reading: the records come from judgements/*.jsonl.
+
+DECISIONS = ("pass", "fail", "unsure")
+REVIEW_VERDICTS = ("pass", "fail")
+RULES = ("decision", "verdict_decision")
+# p(accept) bands, fixed whatever thresholds are configured so reports stay comparable.
+BANDS = ("[0.9, 1]", "[0.7, 0.9)", "[0.3, 0.7)", "(0.05, 0.3)", "[0, 0.05]")
+LOW_YES = 0.5   # a disagreement lists the questions answered below this
+
+
+def band(p_accept: float) -> str:
+    if p_accept >= 0.9:
+        return BANDS[0]
+    if p_accept >= 0.7:
+        return BANDS[1]
+    if p_accept >= 0.3:
+        return BANDS[2]
+    if p_accept > 0.05:
+        return BANDS[3]
+    return BANDS[4]
+
+
+def pair_reviews(records: Sequence[dict]) -> list[tuple[dict, dict | None]]:
+    """Each review line with the last judge line for the same sha before it in the
+    file, or None. File order decides; a judge line after its review is not paired."""
+    last: dict[str, dict] = {}
+    pairs = []
+    for record in records:
+        if record.get("kind") == "judge":
+            last[record["sha"]] = record
+        elif record.get("kind") == "review":
+            pairs.append((record, last.get(record["sha"])))
+    return pairs
+
+
+def _share_of(part: int, whole: int) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
+
+
+def report_data(phases) -> dict:
+    """The report over `phases`: (nebula, phase, records in file order, path of the
+    phase's review file or None) for each phase."""
+    counts = {"reviews": 0, "judged": 0, "unavailable": 0, "not_judged": 0}
+    judged = []
+    latencies, tokens = [], []
+    for nebula, phase, records, review_file in phases:
+        for record in records:
+            if record.get("kind") != "judge":
+                continue
+            if record["error"] is None:
+                latencies.append(record["latency_ms"])
+            if record["input_tokens"] is not None:
+                tokens.append(record["input_tokens"])
+        for review, judgement in pair_reviews(records):
+            counts["reviews"] += 1
+            if judgement is None:
+                counts["not_judged"] += 1
+            elif judgement["error"] is not None:
+                counts["unavailable"] += 1
+            else:
+                counts["judged"] += 1
+                judged.append((nebula, phase, review_file, review["verdict"], judgement))
+
+    matrix = {}
+    for rule in RULES:
+        table = {d: {v: 0 for v in REVIEW_VERDICTS} for d in DECISIONS}
+        for *_, verdict, judgement in judged:
+            table[judgement[rule]][verdict] += 1
+        confident = sum(table[d][v] for d in ("pass", "fail") for v in REVIEW_VERDICTS)
+        agreed = table["pass"]["pass"] + table["fail"]["fail"]
+        matrix[rule] = {"table": table, "confident": confident, "agreed": agreed,
+                        "agreement": _share_of(agreed, confident)}
+
+    calibration = []
+    for label in BANDS:
+        verdicts = [v for *_, v, j in judged if band(j["verdict"]["accept"]) == label]
+        passed = verdicts.count("pass")
+        calibration.append({"band": label, "pairs": len(verdicts), "reviewer_passed": passed,
+                            "pass_share": _share_of(passed, len(verdicts))})
+
+    ids = list(dict.fromkeys(qid for *_, j in judged for qid in [*j["answers"], *j["vetoed_by"]]))
+    questions = {}
+    for qid in ids:
+        by_verdict = {v: [j["answers"][qid] for *_, verdict, j in judged
+                          if verdict == v and qid in j["answers"]] for v in REVIEW_VERDICTS}
+        questions[qid] = {"passed_mean": _mean(by_verdict["pass"]), "passed_pairs": len(by_verdict["pass"]),
+                          "failed_mean": _mean(by_verdict["fail"]), "failed_pairs": len(by_verdict["fail"]),
+                          "vetoes": sum(qid in j["vetoed_by"] for *_, j in judged)}
+
+    disagreements = []
+    for nebula, phase, review_file, verdict, j in judged:
+        if (j["decision"], verdict) not in (("pass", "fail"), ("fail", "pass")):
+            continue
+        disagreements.append({
+            "nebula": nebula, "phase": phase, "sha": j["sha"], "decision": j["decision"],
+            "review_verdict": verdict, "p_accept": j["verdict"]["accept"],
+            "low": {qid: p for qid, p in j["answers"].items() if p < LOW_YES},
+            "review_file": review_file})
+
+    return {"counts": counts, "matrix": matrix, "calibration": calibration,
+            "questions": questions,
+            "latency": {"median_ms": statistics.median(latencies) if latencies else None,
+                        "judge_calls": len(latencies),
+                        "max_input_tokens": max(tokens) if tokens else None},
+            "disagreements": disagreements}
+
+
+def _percent(share: float | None) -> str:
+    return "-" if share is None else f"{share:.0%}"
+
+
+def _p(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def report_lines(data: dict) -> list[str]:
+    """`quasar.py judge-report`'s text output for `report_data`."""
+    c = data["counts"]
+    lines = [f"1. Reviews: {c['reviews']} (judged {c['judged']}, judge unavailable "
+             f"{c['unavailable']}, not judged {c['not_judged']})"]
+    if not c["judged"]:
+        lines.append("No judged reviews yet: nothing to compare.")
+        return lines
+
+    lines += ["", "2. Fast judge against the reviewer (judged reviews only)"]
+    for rule, title in (("decision", "decision (verdict and vetoes)"),
+                        ("verdict_decision", "verdict_decision (verdict only)")):
+        m = data["matrix"][rule]
+        lines += [f"  {title}:", f"    {'fast':<8}{'reviewer pass':>15}{'reviewer fail':>15}"]
+        lines += [f"    {d:<8}{m['table'][d]['pass']:>15}{m['table'][d]['fail']:>15}" for d in DECISIONS]
+        lines.append(f"    agreement on pass/fail: {m['agreed']} of {m['confident']} "
+                     f"({_percent(m['agreement'])})")
+    vetoes = [f"{qid} {q['vetoes']}" for qid, q in data["questions"].items() if q["vetoes"]]
+    lines.append(f"  vetoes by question: {', '.join(vetoes) or 'none'}")
+
+    lines += ["", "3. Calibration by p(accept)",
+              f"  {'band':<14}{'pairs':>6}{'reviewer passed':>17}"]
+    lines += [f"  {b['band']:<14}{b['pairs']:>6}{_percent(b['pass_share']):>17}"
+              for b in data["calibration"]]
+
+    width = max(len("question"), *(len(qid) for qid in data["questions"])) + 2
+    lines += ["", "4. Mean p(yes) by reviewer verdict",
+              f"  {'question':<{width}}{'passed (n)':>14}{'failed (n)':>14}"]
+    for qid, q in data["questions"].items():
+        passed = f"{_p(q['passed_mean'])} ({q['passed_pairs']})"
+        failed = f"{_p(q['failed_mean'])} ({q['failed_pairs']})"
+        lines.append(f"  {qid:<{width}}{passed:>14}{failed:>14}")
+
+    lat = data["latency"]
+    median = "-" if lat["median_ms"] is None else f"{lat['median_ms']:g} ms"
+    tokens = "-" if lat["max_input_tokens"] is None else str(lat["max_input_tokens"])
+    lines += ["", f"5. Latency: median {median} over {lat['judge_calls']} answered judge calls; "
+                  f"largest input_tokens {tokens}"]
+
+    lines += ["", f"6. Disagreements: {len(data['disagreements'])}"]
+    for d in data["disagreements"]:
+        low = ", ".join(f"{qid} {p:.2f}" for qid, p in d["low"].items()) or "none"
+        lines.append(f"  {d['nebula']} {d['phase']} {d['sha'][:10]} p(accept)={d['p_accept']:.2f}: "
+                     f"fast {d['decision']}, reviewer {d['review_verdict']}")
+        lines.append(f"    p(yes) < {LOW_YES}: {low}")
+        if d["review_file"]:
+            lines.append(f"    review: {d['review_file']}")
+    return lines
