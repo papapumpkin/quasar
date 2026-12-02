@@ -12,12 +12,9 @@ in their own worktrees and keep their context for the whole phase. Reviewers
 only against the written criteria. When a spec needs fixing you briefly become
 the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
-directly from inside the repository, as one quoted path:
-`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
-variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
-variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
-it could be an older program. Run commands exactly; never edit `state.json` by hand.
+`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
+`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
+Run commands exactly; never edit `state.json` by hand.
 
 No human approval is needed at any step. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
