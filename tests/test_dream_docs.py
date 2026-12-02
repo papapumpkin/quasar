@@ -16,6 +16,7 @@ import quasar  # noqa: E402
 DREAMER = "agents/dreamer.md"
 DREAM_SKILL = "skills/dream/SKILL.md"
 PLANNER = "skills/nebula/SKILL.md"
+RUN_SKILL = "skills/run/SKILL.md"
 
 # Text only Claude Code understands. The dreamer is given two paths and must work
 # from any coding agent.
@@ -92,6 +93,31 @@ class PlannerTests(unittest.TestCase):
         text = (ROOT / "agents/spec-reviewer.md").read_text()
         self.assertIn("lessons file", text,
                       "agents/spec-reviewer.md: say what to do when it also receives a lessons file")
+
+
+def last_section(text: str) -> tuple[str, str]:
+    """The last `## ` heading of a Markdown file and the text under it."""
+    heading, _, body = text.rpartition("\n## ")[2].partition("\n")
+    return heading, body
+
+
+class AfterRunTests(unittest.TestCase):
+
+    def test_run_skill_ends_with_dream_and_harden(self):
+        heading, body = last_section((ROOT / RUN_SKILL).read_text())
+        self.assertIn("Dream", heading, (
+            f"{RUN_SKILL}: the last section must be the dream-and-harden step, run after "
+            f"the pull requests are open; it is '## {heading}'"))
+        for needle in ("quasar:dreamer", "-hardening"):
+            self.assertIn(needle, body, (
+                f"{RUN_SKILL}: the '## {heading}' section must name {needle!r}: it spawns "
+                "the dreamer and plans a `<name>-hardening` nebula"))
+
+    def test_planner_has_hardening_section(self):
+        headings = [line for line in (ROOT / PLANNER).read_text().splitlines()
+                    if line.startswith("## ")]
+        self.assertIn("## Hardening nebulas", headings,
+                      f"{PLANNER}: add a '## Hardening nebulas' section after 'Adding fix-up phases'")
 
 
 if __name__ == "__main__":

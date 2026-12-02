@@ -173,9 +173,50 @@ After `quasar clean`, run `quasar judge-stop > /dev/null 2>&1 || true`. It unloa
 the judge's model and stops its server if setup started it. Run it too if the run
 stops early, for any reason, after `judge-setup` was started.
 
-Finally, tell the user the PR links in stack order, the
-phases, and any spec fixes made along the way. Name any phases that didn't land
-and the local branch each one's work is on (`quasar/<name>--<phase>`). For a stack, add that the PRs
-merge from the bottom up; when a merged PR's branch is deleted, GitHub moves the
-next PR onto the base branch. Merge commits or rebase-merging keep the stack
-intact; squash-merging means each next PR needs a rebase.
+Don't send the final message yet: section 7 sends it. Note what it must report:
+the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't
+open them), the phases, any spec fixes made along the way, and any phases that
+didn't land with the local branch each one's work is on (`quasar/<name>--<phase>`).
+For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
+branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
+rebase-merging keep the stack intact; squash-merging means each next PR needs a
+rebase. If you stopped above because a `summary` failed or proof showed secrets,
+the final message says why instead of giving PR links.
+
+## 7. Dream and harden
+
+Run this section after section 6, whatever happened there: PRs opened, branch
+names given instead, nothing landed, or a stop because a `summary` failed or proof
+showed secrets. Don't run it when the run stopped earlier, for example with
+phases stuck in spec-defect. Dreaming and hardening never delay or change the
+pull requests: they are already open.
+
+1. **Dream.** Spawn one `quasar:dreamer` agent. Give it the absolute repository
+   path, the absolute path of `${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py` and
+   `nebula: <name>`. Record it with `quasar agent <name> - dreamer <agent-id>`.
+   Wait for its report. If it fails, or its report has no `DREAM` block, note that
+   in one line for the final message and skip to step 4.
+2. **Decide whether to harden.** Skip to step 4 if section 6 stopped because
+   proof showed secrets, if the nebula just run is itself a hardening nebula (its
+   name ends in `-hardening` or `-hardening-<n>`), or if the report's `Harden:`
+   is `- none`.
+3. **Plan a hardening nebula** from the `Harden:` items with the `quasar:nebula`
+   skill, following its "Hardening nebulas" section. Name it `<name>-hardening`;
+   if `quasar list` already shows that name, use `<name>-hardening-2`, then `-3`,
+   and so on. Set its `base:` to the base branch
+   of the nebula that just ran (`base` in `quasar status <name> --json`), because
+   the hardening work belongs on top of that nebula's merged code. Ask the user
+   nothing: decide, and record each choice in its Decisions. Run the planner's
+   steps through 7 (validate, spec review, fix the gaps, re-validate). Never run
+   it.
+4. **Send the final message.** In one message, tell the user:
+   - everything section 6 noted;
+   - what the dream changed: the report's `Lessons:` line, or the one line saying
+     the dreamer failed;
+   - when a hardening nebula was planned: its name, its phases and the findings
+     each addresses, and the offer `/quasar:run <hardening-name>`, telling the user
+     to merge this nebula's pull requests and pull before running it;
+   - the dreamer's `Notes:` when they are not "none";
+   - the first-review pass rate for this nebula and for the repository: the last
+     line only of each of `quasar signals <name> | tail -n 1` and
+     `quasar signals | tail -n 1`. Don't read the rest of their output.

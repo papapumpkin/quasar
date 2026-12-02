@@ -183,6 +183,17 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
 6. The work is opened as **stacked pull requests**: one per phase, each built on
    the one before, in the order the phases landed. Each PR shows its phase's
    goal, criteria and proof. Set `pr: single` in `nebula.md` for one PR instead.
+7. Once the pull requests are open, the scheduler **dreams and hardens**. It runs
+   the [dreamer](#dreaming) once, which updates the repository's lessons. When
+   the dreamer finds corrections that a check or a guidance change could stop,
+   the scheduler plans a **hardening nebula**, `<nebula>-hardening`: each of its
+   phases makes one such change, removes old examples of the mistake, and proves
+   the new check fails on the original mistake. It is validated and
+   spec-reviewed, then offered as `/quasar:run <nebula>-hardening`, never run:
+   merge and pull the first nebula's PRs before running it. The final message
+   gives the first-review pass rate for the nebula and for the repository, the
+   measure of how well the loop works. Dreaming never delays or changes the PRs,
+   and a dreamer that fails only adds one line to that message.
 
 The run starts `quasar.py judge-setup` in the background at the start and runs
 `quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other.

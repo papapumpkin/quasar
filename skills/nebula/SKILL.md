@@ -27,6 +27,10 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
   statement a reviewer can judge true or false from the code. Vague criteria
   ("clean", "well tested") make the loop arbitrary; over-specific ones ("exactly
   five helpers") force bad code.
+- **Checks before prose.** A criterion a command can decide belongs in `checks:`,
+  where it holds on every run; reviewer-judged prose is for judgment calls only.
+  Push each rule to the cheapest layer that will hold it: an API that can't
+  express the mistake, then a check, then prose.
 - **Every phase proves itself.** Give each phase `proof:` commands whose output
   shows its behaviour working: the new command run on sample input, the new
   tests run verbosely, before/after output. The script captures that output on
@@ -87,7 +91,8 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    `/quasar:show <name>`, comment on anything, and approve it there when satisfied;
    `/quasar:run` doesn't wait for that approval. If they asked you to build the
    work, not just plan it, continue straight into the `quasar:run` skill; otherwise
-   offer `/quasar:run <name>`.
+   offer `/quasar:run <name>`. A hardening nebula is the exception: always offer it,
+   never run it (see "Hardening nebulas").
 
 ## Fixing a spec defect
 
@@ -114,3 +119,33 @@ the nebula, so rebuild your memory from the files first:
 If the final whole-nebula review finds problems, do not reopen finished phases.
 Write new phases that fix them, with `depends_on` covering the phases they touch,
 then validate and spec-review them like any other phase.
+
+## Hardening nebulas
+
+A hardening nebula, named `<nebula>-hardening` (or `-hardening-2`, ...), stops
+mistakes that reviewers keep correcting by hand. It is planned from the dreamer's
+`Harden:` items, usually by `/quasar:run` after a run, with the same steps as any
+nebula, plus these rules:
+
+- **One recurring mistake per phase, at the cheapest layer that will hold it.**
+  First an API or structure change that makes the mistake impossible to express.
+  Else a check (lint rule, test, type check) wired into commands the repository
+  already runs, whose failure message names the fix. Guidance (agent or skill
+  prompts, or the repository's `CLAUDE.md` or `AGENTS.md`) only when no check can
+  decide it.
+- **Clean up the examples.** The same phase removes existing examples of the
+  mistake from the repository, so agents stop copying them.
+- **Prove it catches the original mistake.** Each phase's proof shows the new
+  check failing on a reproduction of the original mistake (a test fixture, or the
+  rejected commit's code when it is still reachable), with its message, and
+  passing on the current code. For a guidance change, the proof shows the changed
+  text.
+- **Quote the findings, briefly.** Each phase's Context names the findings it
+  addresses as `<nebula> <phase> round <N>`, the form `quasar signals` reads back
+  as quotes, so later dreams skip them and can see whether the mistake came back.
+  Quote no more than a few words of any review or comment.
+- **Offer it, never run it.** Hand-off always offers `/quasar:run <name>` and never
+  runs it, even when planning was started by `/quasar:run`: it is new scope the
+  user hasn't seen. Planned from `/quasar:run`'s "Dream and harden" step, it asks
+  the user nothing (decide, and record each choice in Decisions), and its `base:`
+  is the base branch of the nebula that produced it.
