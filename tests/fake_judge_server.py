@@ -310,8 +310,18 @@ class FakeOllama:
         self.home = self.dir / "home"
         for d in (self.bin, self.home, self.dir / "libexec"):
             d.mkdir(parents=True, exist_ok=True)
-        # `ollama serve` becomes a sleep whose process name is ollama, as ps shows it
-        (self.dir / "libexec" / "ollama").symlink_to(shutil.which("sleep", path="/bin:/usr/bin"))
+        # `ollama serve` becomes a sleep whose process name is ollama, as ps shows it.
+        # macOS names a process after its binary, so a symlink to BSD sleep works.
+        # Linux names a shebang script after the script itself, and a symlink
+        # would not work there: uutils sleep (Ubuntu 26.04+) is a multi-call
+        # binary that exits 1 when called as "ollama".
+        fake_serve = self.dir / "libexec" / "ollama"
+        if sys.platform == "darwin":
+            fake_serve.symlink_to(shutil.which("sleep", path="/bin:/usr/bin"))
+        else:
+            fake_serve.write_text(f"#!{sys.executable}\nimport sys, time\n"
+                                  "time.sleep(float(sys.argv[1]))\n")
+            fake_serve.chmod(0o755)
         self.write("ollama.fake", FAKE_OLLAMA)
         self.write("install.sh", FAKE_INSTALLER)
         self.write("commands.log", "")
