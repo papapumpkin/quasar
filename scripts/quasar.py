@@ -1314,8 +1314,9 @@ def review_findings(report: str) -> dict:
     }
 
 
-def review_round(neb_name: str, phase: str, path: Path) -> dict:
-    """One recorded review round (reviews/<phase>/<NNN>.md) with its findings."""
+def review_round(neb_name: str, phase: str, path: Path, round_: int | None = None) -> dict:
+    """One recorded review round (reviews/<phase>/<NNN>.md, numbered by its name, or
+    another file written by `review` given its round number) with its findings."""
     first, _, report = path.read_text(errors="replace").partition("\n")
     m = re.match(r"Verdict: (pass|fail) at (\S+)", first)
     if not m:   # not written by `review`; read the reviewer's own verdict line if any
@@ -1324,7 +1325,8 @@ def review_round(neb_name: str, phase: str, path: Path) -> dict:
         verdict, sha = (body.group(1).lower() if body else "fail"), ""
     else:
         verdict, sha = m.group(1), m.group(2)
-    return {"nebula": neb_name, "phase": phase, "round": int(path.name[:3]), "sha": sha,
+    number = int(path.name[:3]) if round_ is None else round_
+    return {"nebula": neb_name, "phase": phase, "round": number, "sha": sha,
             "verdict": verdict, **review_findings(report)}
 
 
@@ -1763,6 +1765,15 @@ def cmd_lessons(args) -> int:
     return 0
 
 
+def cmd_signals(args) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.modules.setdefault("quasar", sys.modules[__name__])   # one QuasarError when run as a script
+    import dream_signals
+    data = dream_signals.gather(repo_root("."), args.nebulas)
+    print(json.dumps(data, indent=2) if args.json else dream_signals.markdown(data))
+    return 0
+
+
 def cmd_judge_setup(args) -> int:
     return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run)
 
@@ -1813,6 +1824,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="every round, pass rounds included, as JSON")
     sp.set_defaults(func=cmd_findings)
+    sp = sub.add_parser("signals", help="gather what the repository's past nebulas can teach")
+    sp.description = ("Print what the named nebulas, or every nebula of the current repository, can "
+                      "teach: human comments and decisions, review findings with their Catch: tags, "
+                      "failed checks, rebases and spec defects from the ledger and state, outcomes "
+                      "after merge (merged, reverted, follow-up commits), clean phases and the "
+                      "first-review pass rate. Reads files and git only; changes nothing.")
+    sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
+    sp.add_argument("--json", action="store_true", help="everything as one JSON object")
+    sp.set_defaults(func=cmd_signals)
     sp = sub.add_parser("lessons", help="print the repository's lessons for an agent, or check the file")
     sp.description = ("Print the ## Lessons entries of the repository's lessons file (with --all, the "
                       "## Watching entries too). --check [FILE] checks the file's format, evidence rule "

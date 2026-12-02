@@ -111,6 +111,7 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
+quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes
 quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
@@ -120,6 +121,12 @@ quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's 
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 ```
+
+`quasar.py signals` gathers what the repository's nebulas can teach, from their
+files and git: your comments and the Decisions, review findings with their
+`Catch:` tags, failed checks, rebases and spec defects, phases that went clean,
+the first-review pass rate, and what became of each landed phase on the base
+branch (merged, reverted, or patched by later commits). It only reads.
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 
@@ -409,6 +416,7 @@ so it must not contain secrets.
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
+| `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
