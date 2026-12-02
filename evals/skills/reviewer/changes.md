@@ -13,3 +13,8 @@
 - a09 (redundant both modes), the exact `git diff`/`git log` commands: kept.
   They are quasar-specific commands.
 - No ineffective or harmful atoms. No waivers.
+- verbatim-handoffs (orchestration-patterns): phase mode never uses `## Request`
+  as a criterion and treats Request words in proof as blocking; nebula mode adds
+  the Request to Criteria, failing it only for something asked for that the work
+  doesn't do and Decisions doesn't rule out. Re-probed: strict 5 / 0 / 22 / 0,
+  no regressions, no waivers, $0.4586.

@@ -12,3 +12,8 @@
 - a26 (redundant both modes), a proof command that can't work is a spec defect:
   kept. It is a quasar-specific contract.
 - No waivers.
+- verbatim-handoffs (orchestration-patterns): the coder reads `## Request` as
+  intent with the Decisions that read it, keeps its words out of proofs and
+  commits, and reports SPEC-DEFECT when a criterion contradicts it on a point no
+  Decisions entry settles. Re-probed: strict 2 / 0 / 25 / 0, no regressions, no
+  waivers, $0.4657.

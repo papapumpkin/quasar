@@ -115,6 +115,24 @@ class Fixture(unittest.TestCase):
             (d / "phases" / f"{i:02d}-{pid}.md").write_text(text)
         return d
 
+    def start(self, pid):
+        code, out = self.run_cli("start", "demo", pid)
+        self.assertEqual(code, 0, out)
+        return json.loads(out)
+
+    def pass_phase(self, pid, filename, note=None):
+        info = self.start(pid)
+        sha = self.commit_in(info["worktree"], filename)
+        self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", pid, sha, "pass")[0], 0)
+        argv = ["land", "demo", pid, sha] + (["--note", note] if note else [])
+        code, out = self.run_cli(*argv)
+        self.assertEqual(code, 0, out)
+        return sha
+
+    def phase_state(self, d, pid):
+        return json.loads((d / "state.json").read_text())["phases"][pid]
+
     def commit_in(self, worktree, filename, content="x\n"):
         Path(worktree, filename).write_text(content)
         sh("git", "add", ".", cwd=worktree)
@@ -188,11 +206,6 @@ class ValidateTests(Fixture):
 
 
 class FlowTests(Fixture):
-    def start(self, pid):
-        code, out = self.run_cli("start", "demo", pid)
-        self.assertEqual(code, 0, out)
-        return json.loads(out)
-
     def test_ready_order_follows_dependencies(self):
         self.write_nebula([phase("a"), phase("b"), phase("c", ["a", "b"])])
         code, out = self.run_cli("ready", "demo")
@@ -242,16 +255,6 @@ class FlowTests(Fixture):
         self.assertIn("checked out", out)
         sh("git", "checkout", "-q", "main", cwd=self.repo)
         self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
-
-    def pass_phase(self, pid, filename, note=None):
-        info = self.start(pid)
-        sha = self.commit_in(info["worktree"], filename)
-        self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
-        self.assertEqual(self.run_cli("review", "demo", pid, sha, "pass")[0], 0)
-        argv = ["land", "demo", pid, sha] + (["--note", note] if note else [])
-        code, out = self.run_cli(*argv)
-        self.assertEqual(code, 0, out)
-        return sha
 
     def branch_head(self, branch):
         return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
@@ -517,9 +520,6 @@ class FlowTests(Fixture):
 
     def cli_command(self, *argv):
         return shlex.join([sys.executable, "-B", str(ROOT / "scripts" / "quasar.py"), *argv])
-
-    def phase_state(self, d, pid):
-        return json.loads((d / "state.json").read_text())["phases"][pid]
 
     def test_check_keeps_changes_other_phases_make_while_it_runs(self):
         # a's check merges b, so b's merge always lands in the middle of a's check.
@@ -1196,11 +1196,6 @@ class FindingsLiteralTests(FindingsFixture):
 
 
 class FindingsTests(FindingsFixture):
-    def start(self, pid):
-        code, out = self.run_cli("start", "demo", pid)
-        self.assertEqual(code, 0, out)
-        return json.loads(out)
-
     def write_report(self, text):
         path = Path(self.tmp.name) / "review.md"
         path.write_text(text)
@@ -3899,6 +3894,172 @@ class JudgeSetupStopTests(JudgeSetupCase):
         self.assertEqual(run.stdout.count("exit status 0"), 4, run.stdout)
         self.assertIn("brew services restart ollama", run.stdout)
         self.assertIn("stop: server: done: stopped ollama serve", run.stdout)
+
+
+REQUEST = """\
+> (2026-12-02, the user) make it fasterr, the PRIVATE-WORDS-7f3 bit matters most
+>
+> (2026-12-02, ticket ABC-12) Startup takes 9s; it should take under 2.
+"""
+
+DEFECT_REPORT = """\
+SPEC-DEFECT
+Criterion: `make` prints the version
+Why: the repository has no Makefile, and no phase creates one.
+Suggested fix: run `python3 setup.py --version` instead.
+"""
+
+
+class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
+    """The user's Request reaches only the agents and page that should see it, and a coder's
+    SPEC-DEFECT report is kept word for word."""
+
+    def write_request(self, d):
+        path = d / "nebula.md"
+        path.write_text(path.read_text().replace("## Goal\n", f"## Request\n{REQUEST}\n## Goal\n"))
+
+    def page(self):
+        return quasar.nebula_page(quasar.Nebula("demo"))["sections"]
+
+    def ledger_sets(self, d):
+        return [e for e in (json.loads(line) for line in (d / "ledger.jsonl").read_text().splitlines())
+                if e["event"] == "set"]
+
+    def write_defect(self, text, name="defect.md"):
+        path = Path(self.tmp.name) / name
+        path.write_text(text)
+        return str(path)
+
+    def test_verbatim_request_is_in_no_pr_body(self):
+        d = self.write_nebula([phase("a"), phase("b", ["a"])])
+        self.write_request(d)
+        self.pass_phase("a", "a.txt", note="a.txt exists.")
+        self.pass_phase("b", "b.txt")
+        for argv in (["summary", "demo"], ["summary", "demo", "--phase", "a"],
+                     ["summary", "demo", "--phase", "b"]):
+            code, out = self.run_cli(*argv)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Do " if "--phase" in argv else "Demonstrate the scheduler.", out)
+            self.assertNotIn("PRIVATE-WORDS-7f3", out)
+            self.assertNotIn("ticket ABC-12", out)
+            self.assertNotIn("Request", out)
+
+    def test_verbatim_request_is_not_in_the_fast_judges_receipts(self):
+        d = self.write_nebula([phase("a", proof=("echo proof-ran",))])
+        self.write_request(d)
+        worktree = self.start("a")["worktree"]
+        sha = self.commit_in(worktree, "feature.py", "FEATURE = 1\n")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        fake = FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
+                         defaults={"noul": noul(0.9)}).start()
+        self.addCleanup(fake.stop)
+        os.environ["QUASAR_JUDGE_URL"] = fake.url
+        notes = Path(self.tmp.name) / "ready.txt"
+        notes.write_text("READY abc\nHandoff: added feature.py.\nNotes: none\n")
+        code, out = self.run_cli("judge", "demo", "a", sha, "--notes", str(notes))
+        self.assertEqual(code, 0, out)
+        [request] = fake.requests
+        sent = json.dumps(request["body"])
+        self.assertIn("Do a.", sent)                    # the receipts were sent
+        self.assertIn("+FEATURE = 1", sent)
+        self.assertNotIn("PRIVATE-WORDS-7f3", sent)
+        self.assertNotIn("ticket ABC-12", sent)
+
+    def test_verbatim_request_shows_in_the_overview_and_nowhere_else(self):
+        d = self.write_nebula([phase("a")])
+        self.write_request(d)
+        sections = self.page()
+        overview = sections[0]
+        self.assertEqual(overview["id"], "overview")
+        self.assertIn(f"## Request\n\n{REQUEST.strip()}", overview["parts"])
+        self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["overview"])
+        self.assertNotIn("request", [s["id"] for s in sections])
+        self.assertEqual([s["id"] for s in sections][:4], ["overview", "needs-you", "goal", "decisions"])
+        doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
+        html_by_id = {s["id"]: s["html"] for s in doc["sections"]}
+        self.assertIn("<h2>Request</h2>\n<blockquote>\n<p>(2026-12-02, the user) make it fasterr, "
+                      "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["overview"])
+        self.assertEqual([sid for sid, text in html_by_id.items() if "PRIVATE-WORDS-7f3" in text],
+                         ["overview"])
+
+    def test_verbatim_request_absent_shows_no_request_heading(self):
+        self.write_nebula([phase("a")])
+        sections = self.page()
+        self.assertNotIn("Request", json.dumps(sections))
+        self.assertEqual(len(sections[0]["parts"]), 2)   # title and chips only
+
+    def test_defect_report_is_kept_word_for_word_and_numbered_per_phase(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        self.start("a")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "no Makefile",
+                                 "--report", self.write_defect(DEFECT_REPORT))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "defects" / "a" / "001.md").read_text(), DEFECT_REPORT)
+        self.assertEqual(self.phase_state(d, "a")["status"], "spec-defect")
+        self.assertEqual(self.phase_state(d, "a")["note"], "no Makefile")
+        self.start("a")
+        second = DEFECT_REPORT.replace("Makefile", "setup.py")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "no setup.py",
+                                 "--report", self.write_defect(second))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "defects" / "a" / "002.md").read_text(), second)
+        self.assertEqual((d / "defects" / "a" / "001.md").read_text(), DEFECT_REPORT)
+        code, out = self.run_cli("set", "demo", "b", "spec-defect", "--report", self.write_defect("b's\n"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in (d / "defects" / "b").iterdir()), ["001.md"])
+        self.assertEqual([(e["phase"], e["status"], e["note"], e["report"]) for e in self.ledger_sets(d)],
+                         [("a", "spec-defect", "no Makefile", "defects/a/001.md"),
+                          ("a", "spec-defect", "no setup.py", "defects/a/002.md"),
+                          ("b", "spec-defect", None, "defects/b/001.md")])
+        self.assertEqual(self.phase_state(d, "a")["counts"]["spec_defects"], 2)
+
+    def test_defect_report_is_refused_with_any_other_status(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        for status in ("pending", "running"):
+            code, out = self.run_cli("set", "demo", "a", status, "--report", self.write_defect(DEFECT_REPORT))
+            self.assertEqual(code, 1, out)
+            self.assertIn("--report is only for the spec-defect status", out)
+        self.assertEqual(self.phase_state(d, "a")["status"], "running")
+        self.assertFalse((d / "defects").exists())
+        self.assertEqual(self.ledger_sets(d), [])
+
+    def test_defect_report_that_cannot_be_read_changes_nothing(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect",
+                                 "--report", str(Path(self.tmp.name) / "missing.md"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot read the spec-defect report", out)
+        self.assertEqual(self.phase_state(d, "a")["status"], "running")
+        self.assertFalse((d / "defects").exists())
+
+    def test_defect_report_absent_set_behaves_as_before(self):
+        d = self.write_nebula([phase("a")])
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "unclear")
+        self.assertEqual((code, out), (0, "ok: a -> spec-defect\n"))
+        self.assertFalse((d / "defects").exists())
+        [event] = self.ledger_sets(d)
+        self.assertNotIn("report", event)
+        self.assertEqual({k: event[k] for k in ("phase", "status", "note")},
+                         {"phase": "a", "status": "spec-defect", "note": "unclear"})
+
+    def test_defect_report_latest_is_shown_under_needs_you(self):
+        self.write_nebula([phase("a"), phase("b")])
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "first note",
+                     "--report", self.write_defect("SPEC-DEFECT\nCriterion: old one\n", "first.md"))
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "the note",
+                     "--report", self.write_defect(DEFECT_REPORT))
+        self.run_cli("set", "demo", "b", "spec-defect", "--note", "b has only a note")
+        needs = next(s for s in self.page() if s["id"] == "needs-you")["parts"][1]
+        self.assertIn("- **Phase 1: Phase a is a spec defect.** The coder reported:\n\n"
+                      + textwrap.indent(DEFECT_REPORT.strip(), "  "), needs)
+        self.assertNotIn("old one", needs)
+        self.assertNotIn("the note", needs)
+        self.assertIn("- **Phase 2: Phase b is a spec defect.** b has only a note", needs)
+        doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
+        html_needs = next(s["html"] for s in doc["sections"] if s["id"] == "needs-you")
+        self.assertIn("Suggested fix: run <code>python3 setup.py --version</code> instead.", html_needs)
 
 
 def is_running(pid: int) -> bool:

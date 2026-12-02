@@ -8,3 +8,9 @@
 - No strict redundant atoms. The five lenient-redundant atoms (a04, a08, a10,
   a20, a25) are strict novel, so their text stays as is.
 - No waivers.
+- verbatim-handoffs (orchestration-patterns): planning step 4 now starts
+  `nebula.md` with a word-for-word `## Request` and records readings of
+  ambiguous parts in Decisions; "Fixing a spec defect" step 1 reads the latest
+  `defects/<phase>/` report; "Hardening nebulas" quotes the dreamer's `Harden:`
+  items as the Request. Re-probed: strict 0 / 0 / 27 / 0, no regressions, no
+  waivers, $0.4559.

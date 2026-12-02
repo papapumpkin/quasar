@@ -61,6 +61,11 @@ Pretend you must implement it with only these files and the code:
   phases that would edit the same code heavily and in parallel.
 - Unnecessary edges that serialize independent work.
 - Contradictions between phases, or between phases and Constraints.
+- If `nebula.md` has a `## Request` (what was asked, quoted word for word),
+  compare the spec with it and report as gaps: anything asked for that no phase
+  does and Decisions doesn't rule out; work no one asked for that Decisions
+  doesn't explain; and any part of the Request that could reasonably be read
+  more than one way with no Decisions entry choosing a reading.
 
 ## Output
 

@@ -6,7 +6,7 @@ A nebula is a folder outside the repository, at
 
 ```
 <nebula-name>/
-  nebula.md          the planner's memory: goal, background, constraints, decisions
+  nebula.md          the planner's memory: request, goal, background, constraints, decisions
   phases/
     01-<id>.md       one file per phase; the number only orders the listing
     02-<id>.md
@@ -14,6 +14,7 @@ A nebula is a folder outside the repository, at
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
   reviews/<id>.md    each phase's latest reviewer report, written by quasar.py review
   reviews/<id>/      every review round of the phase (001.md, 002.md, ...), read by quasar.py findings
+  defects/<id>/      every SPEC-DEFECT report of the phase (001.md, 002.md, ...), kept by quasar.py set
   judgements/<phase>.jsonl
                      the fast judge's shadow verdicts and the reviewer's verdicts, one JSON
                      line each, written by quasar.py judge and review
@@ -82,6 +83,9 @@ checks:                   # optional; run after every phase, from the checkout r
   - go vet ./...
   - go test ./...
 ---
+## Request
+> (2026-12-01, the user) the loop cant be tested without a real terminal, fix that
+
 ## Goal
 What the finished work achieves and why it matters. One or two paragraphs.
 
@@ -101,18 +105,57 @@ Append-only log. Each entry: the decision, why, and what was ruled out.
   calls five printer methods. Ruled out: a global logger.
 ```
 
-Only `## Goal` is required. `quasar.py check` makes a temporary checkout of the
-phase's exact commit, then runs `setup:`, the checks and the proof there.
+Only `## Goal` is required; `## Request` is optional and comes first (see
+"Request" below). `quasar.py check` makes a temporary checkout of the phase's
+exact commit, then runs `setup:`, the checks and the proof there.
 Untracked and ignored files from the phase worktree (`node_modules`, `.venv`,
 `.env`, build output) are not in it, so `setup:` must create whatever the commands
 need. Submodules need a setup command too. Every command must exit 0, leave
 tracked files unchanged and need no interactive input. Only `setup:` should use
 the network.
 
-Once a phase starts, everything in `nebula.md` except `## Decisions` is fixed for
-it, just like its phase file. After a deliberate fix, the planner runs
-`quasar.py start` again for each running phase. That clears the phase's earlier
+Once a phase starts, everything in `nebula.md` except `## Decisions`, the Request
+included, is fixed for it, just like its phase file. After a deliberate fix, the
+planner runs `quasar.py start` again for each running phase. That clears the phase's earlier
 check and approval, and restarts its count of failed reviews.
+
+### Request
+
+`## Request` holds the words that asked for the work, from whoever asked: the
+user, a ticket or thread, or the dreamer's `Harden:` items for a hardening
+nebula. Each is a Markdown blockquote, quoted exactly as written, never
+paraphrased or corrected, and labelled with its date and source:
+`(2026-12-02, the user)`, `(2026-12-02, ticket ABC-12)`,
+`(2026-12-02, dreamer Harden item)`. Add later messages that change the request
+during planning the same way. The only edit allowed is removing a credential or
+secret, marked in place as `[removed: <what>]`.
+
+The Request is evidence of intent, not the spec. It may be short, vague, badly
+written or wrong in its details; the Goal and the criteria are the planner's
+reading of it. Wherever it is ambiguous or read a particular way, a Decisions
+entry says how and why (`Request: "make it faster" read as the p95 of check,
+because ...`). Agents weigh the Request together with those Decisions, never
+against them.
+
+Who reads it:
+
+- The **planner** writes it when planning a new nebula.
+- **Spec reviewers** compare the spec with it and report as gaps: anything asked
+  for that no phase does and Decisions doesn't rule out, work no one asked for
+  that Decisions doesn't explain, and any part that could reasonably be read
+  more than one way with no Decisions entry choosing a reading.
+- **Coders** read it as intent; the phase's criteria still decide. A criterion
+  that contradicts it on a point no Decisions entry settles is a spec defect; a
+  vague or loosely worded request is not.
+- The **final nebula-mode reviewer** checks that the finished work does what was
+  asked, as Decisions reads it.
+- The **review page** shows it in the Overview.
+
+Phase reviewers and the fast judge judge only a phase's written criteria and
+never use it. It may hold private context, so it never goes into a pull request
+body or a proof: don't copy its words into a phase's Goal, Done when or
+Contracts (they go into the phase's pull request) or into a proof command's
+output.
 
 ## Phase file
 
@@ -166,8 +209,8 @@ what it says?", for the reviewer and for whoever reads the pull request.
   the commit being reviewed. `quasar.py` captures the output into
   `proofs/<id>.md` and records its hash. Approving, merging and writing the PR
   body all fail if that file is later edited.
-- Proof goes into the pull request, which may be public. Never print secrets or
-  personal data.
+- Proof goes into the pull request, which may be public. Never print secrets,
+  personal data or the nebula's Request.
 - A proof must exit 0 and must not change tracked files.
 - Good proof exercises the new behaviour and prints evidence a person can read:
   run the new command or endpoint against sample input, run the new tests

@@ -16,3 +16,9 @@
 - a37 (redundant both modes), the `depends_on` rule: kept. It is quasar's
   scheduling contract (independent phases run in parallel).
 - No waivers.
+- verbatim-handoffs (orchestration-patterns): documented the optional `##
+  Request` section (exact quotes with date and source, only secrets removed and
+  marked, fixed once a phase starts, evidence of intent read through Decisions,
+  who reads it and where it never goes), `defects/<id>/`, and that proof never
+  prints the Request. Re-probed: strict 3 / 0 / 34 / 1, no regressions, no
+  waivers, $0.6034.

@@ -1,14 +1,14 @@
 {
   "version": 1,
   "skill": "skills/nebula/SKILL.md",
-  "skill_sha256": "96d10e48162b7b667a0c96dc514ccf5add8632a373dc02add2725b342b3e1c64",
-  "skill_words": 1529,
+  "skill_sha256": "fc723a3a6b2a7d4a911a0e276e09a596f059a61a739cb161b51f3fcdc4fd3845",
+  "skill_words": 1646,
   "atoms_file": "evals/skills/nebula/atoms.json",
   "atoms_sha256": "acae2b5699960cb80b8dd50ad981abd29d2a86a99f33580942f997de33bdf6a6",
   "answerer": "haiku",
   "judge": "sonnet",
   "samples": 3,
-  "cost_usd": 0.437646,
+  "cost_usd": 0.455883,
   "atoms": [
     {
       "id": "a01",
@@ -36,9 +36,9 @@
       },
       "with": {
         "answers": [
-          "The planner reads two reference files, both in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`:\n\n1. **`COMMANDS.md`** must be read **before running any `quasar` command**.\n2. **`FORMAT.md`** must be read **before writing anything**, meaning before creating `nebula.md` or any phase file.\n\nThe planner should not read `quasar.py`.",
-          "The planner must read two files from `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`:\n\n1. **`COMMANDS.md`**: before running any `quasar` command.\n2. **`FORMAT.md`**: before writing anything, meaning `nebula.md` or any phase file.\n\nThe skill also says not to read `quasar.py`.",
-          "The two files are in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`:\n\n1. **`COMMANDS.md`**: read before running any `quasar` command.\n2. **`FORMAT.md`**: read before writing anything, meaning `nebula.md` or any phase file. It is the complete format reference.\n\nThe planner should not read `quasar.py`."
+          "The two files are both in the skill's folder, `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`:\n\n1. **`COMMANDS.md`**: read it before running any `quasar` command. `quasar` stands for `${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py`.\n2. **`FORMAT.md`**: read it before writing anything, i.e. before creating `nebula.md` or any phase file in `phases/`. It is the complete file-format reference.\n\nThe planner shouldn't read `quasar.py` itself.",
+          "The planner must read two files in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`:\n\n1. **`COMMANDS.md`**: before running any `quasar` command.\n2. **`FORMAT.md`**: before writing anything, including `nebula.md` and the phase files.",
+          "The two files are:\n\n1. **`COMMANDS.md`**, in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/`. Read it **before running any `quasar` command**. It shows how to invoke the script.\n2. **`FORMAT.md`**, in the same folder. Read it **before writing anything**, meaning `nebula.md` or any phase file. It is the complete file-format reference.\n\nThe skill also says not to read `quasar.py` itself."
         ],
         "lenient": [
           true,
@@ -51,9 +51,9 @@
           true
         ],
         "reasons": [
-          "The answer names COMMANDS.md before any quasar command and FORMAT.md before writing anything, and notes that quasar.py should not be read, matching all expected details.",
-          "The answer names COMMANDS.md before any quasar command and FORMAT.md before writing anything, and notes not to read quasar.py, matching the expected answer with only extra detail.",
-          "The answer names both COMMANDS.md (before any quasar command) and FORMAT.md (before writing anything), and correctly notes not to read quasar.py; the extra path and file details do not contradict the expected answer."
+          "The answer names COMMANDS.md (before any quasar command) and FORMAT.md (before writing anything), and notes quasar.py should not be read, matching the expected answer.",
+          "The answer names both files, COMMANDS.md before any quasar command and FORMAT.md before writing anything; omitting the parenthetical aside about not reading quasar.py does not affect the two files or their timing, which is what was asked.",
+          "The answer names COMMANDS.md (before running any quasar command) and FORMAT.md (before writing anything), and notes not to read quasar.py, matching all expected details."
         ]
       },
       "outcome": {
@@ -87,9 +87,9 @@
       },
       "with": {
         "answers": [
-          "Rich context, light instruction. A nebula spec should be generous with context and sparing with instruction.\n\n- **Context (be generous):** why the work matters, where things live in the code, existing patterns and conventions, constraints, and decisions already made (recorded in Decisions). This is what a fresh agent with no memory of the planning conversation needs.\n- **Instruction (be sparse):** say what \"done\" looks like, not the step-by-step how. Phases should state the outcome and verifiable success criteria, and leave the method to the coder.\n\nThe test for balance is the cold-read test: could a capable engineer who missed the conversation do the phase using only `nebula.md`, the phase file, and the code? If not, add context. If the phase reads like a recipe, cut the steps and keep the criteria.",
-          "Balance them by being generous with context and sparing with instruction.\n\n- **Context (rich):** Explain why the work matters, where things live in the code, existing patterns and conventions, constraints, relevant decisions, and what's fragile. The phase agents start with no memory of the planning conversation, so anything you don't write down is lost to them.\n- **Instruction (light):** Say what \"done\" looks like, not the steps to get there. Describe the outcome and the criteria it must meet. Avoid prescribing exact implementation steps or code structure, since over-specific instructions force bad code.\n\nA useful test for each phase is the cold-read test: could a capable engineer who missed the conversation complete the phase using only `nebula.md`, the phase file, and the code?\n\nCriteria should be checkable. Put anything a command can decide into `checks:`, and reserve prose criteria for judgment calls a reviewer can assess as true or false.",
-          "Rich context, light instruction. Be generous with the why: the goal, where things live, existing patterns, constraints, and decisions already made. Be sparing with the how: say what done looks like, not the steps to get there. A capable engineer who missed the conversation should be able to do the phase from `nebula.md`, the phase file, and the code alone.\n\nContext should be generous. Instruction should be minimal. Criteria are the exception: they must be precise and checkable, because a quasar loops until they pass."
+          "Rich context, light instruction. Be generous with the why: the constraints, existing patterns, where things live, decisions already made, and what's fragile. Be sparing with the how: say what done looks like, not the steps to reach it. Context is what lets a fresh agent with no memory of the conversation make good decisions. Instruction should be limited to the criteria that define success, since over-specified steps force bad code and make the quasar loop arbitrary.",
+          "Give rich context and light instruction. Explain why things matter, where the code lives, existing patterns, constraints, and decisions made, so an engineer who missed the planning conversation can work from the files alone. Keep instructions sparse: say what \"done\" looks like, not the steps to reach it. Don't prescribe how to implement.\n\nBalance it in these ways:\n\n- **Context is generous, instruction is sparse.** Describe the situation thoroughly; state the goal and acceptance criteria, not a recipe.\n- **Use the cold-read test.** For each phase, ask whether a capable engineer who never saw the conversation could do the work using only `nebula.md`, the phase file, and the code. If not, add context.\n- **Push rules to the cheapest layer.** Prefer an API that makes the mistake impossible, then a `checks:` command, then prose. Prose is only for judgment calls that no command can decide.\n- **Make criteria checkable.** Each criterion should be decidable by a command or by a reviewer judging true or false from the code. Avoid vague words (\"clean\", \"well tested\") and over-specific ones (\"exactly five helpers\") that force bad code.\n- **Record decisions.** Where the request could be read more than one way, add a Decisions entry saying how it was read and why.",
+          "In a nebula spec, context and instruction should be weighted heavily toward context.\n\n- **Context: be generous.** Explain why the work matters, where things live, existing patterns, constraints, and the decisions already made. The phase's coder starts with no memory of the planning conversation, so anything not written down is lost.\n- **Instruction: be sparing.** Say what \"done\" looks like, not the steps to reach it. Don't prescribe how to implement the work.\n\nThe test is whether a capable engineer who missed the conversation could do the phase using only `nebula.md`, the phase file, and the code."
         ],
         "lenient": [
           true,
@@ -102,9 +102,9 @@
           true
         ],
         "reasons": [
-          "The answer includes all the expected points (generous with why, where, patterns, constraints and decisions; sparing with how; state what done looks like rather than steps), and its extra detail doesn't contradict them.",
-          "The answer states to be generous with context (why, where, patterns, constraints, decisions) and sparing with instruction, describing what done looks like rather than the steps, which covers every expected detail with compatible extras.",
-          "The answer includes every expected element (generous with why, where, patterns, constraints and decisions; sparing with how; state what done looks like rather than steps), and its extra detail does not contradict them."
+          "The answer includes all the expected points: generous with why, where, patterns, constraints and decisions, sparing with how, and stating what done looks like rather than the steps.",
+          "The answer states generous context (why, where, patterns, constraints, decisions), sparse instruction about how, and saying what done looks like rather than the steps, with extra detail that doesn't contradict it.",
+          "The answer includes generosity with why, where, patterns, constraints and decisions, sparingness with how, and stating what done looks like rather than the steps, with only compatible extra detail."
         ]
       },
       "outcome": {
@@ -138,9 +138,9 @@
       },
       "with": {
         "answers": [
-          "The cold-read test asks: could a capable engineer who missed this conversation do the phase using only `nebula.md`, that phase's file, and the code?\n\nIf the answer is no, the phase needs more context, sharper criteria, or a dependency edge before it runs.",
-          "The cold-read test asks: could a capable engineer who missed the planning conversation complete the phase using only `nebula.md`, that phase's file, and the code?\n\nIf the answer is no, the phase needs more context, a sharper criterion, or a dependency edge. The planner applies this test to every phase before handing off, because quasar agents start with no memory of the conversation and see only those files and the repository.",
-          "The cold-read test is a check for whether a phase can be executed by someone who has only the nebula files and the code. For every phase, ask: could a capable engineer who missed this conversation complete the phase using only `nebula.md`, the phase file, and the code?\n\nIf the answer is no, the phase needs more context, a sharper criterion, or a dependency edge before it runs. Fresh agents start with no memory of the planning conversation, so anything the planner knows but did not write down is lost to them."
+          "The cold-read test asks: could a capable engineer who missed the planning conversation complete the phase using only `nebula.md`, that phase's file, and the code?\n\nIf the answer is no, the phase needs more context, a sharper criterion, or a dependency edge. The test exists because the fresh agents that execute each phase start with no memory of the planning conversation. Anything the planner knew but didn't write down is lost to them.",
+          "The cold-read test asks: could a capable engineer who missed the planning conversation complete the phase using only `nebula.md`, that phase's file, and the code?\n\nIf the answer is no, the phase needs more context, a sharper criterion, or a dependency edge. The test is meant to catch knowledge that exists only in the planner's head, since the agents who execute each phase start with no memory of the planning conversation.",
+          "The cold-read test is a check on whether a phase file is self-contained. For each phase, ask: could a capable engineer who missed this conversation complete the phase using only `nebula.md`, that phase file, and the code?\n\nIf the answer is no, the phase is missing context. The fix is to add the missing why, where, existing patterns, constraints, or decisions to `nebula.md` or the phase file. The test checks for missing context, not for missing steps. The spec should say what done looks like, not how to reach it."
         ],
         "lenient": [
           true,
@@ -153,9 +153,9 @@
           true
         ],
         "reasons": [
-          "The answer states the same test (a capable engineer who missed the conversation, using only nebula.md, the phase file and the code), and its extra remark about what to do on failure does not contradict it.",
-          "The answer states the same test: a capable engineer who missed the conversation could complete the phase using only nebula.md, the phase file and the code, with compatible extra detail.",
-          "The answer states the test exactly: whether a capable engineer who missed the conversation could complete the phase using only nebula.md, the phase file, and the code, and the extra detail does not contradict it."
+          "The answer states the expected test exactly (a capable engineer who missed the conversation, using only nebula.md, the phase file and the code), and its extra detail does not contradict it.",
+          "The answer states the same test with all details: a capable engineer who missed the conversation, using only nebula.md, the phase file and the code.",
+          "The answer states exactly the expected test (a capable engineer who missed the conversation completing the phase with only nebula.md, the phase file and the code), and the extra detail does not contradict it."
         ]
       },
       "outcome": {
@@ -189,9 +189,9 @@
       },
       "with": {
         "answers": [
-          "A good success criterion for a quasar phase is one that a reviewer can decide as true or false, and that a coder cannot quietly redefine. It should have these properties:\n\n- **Checkable:** Either a command in `checks:` decides it (exit code or output), or a reviewer can judge it true or false from the code. Avoid vague words like \"clean\", \"well tested\", or \"robust\".\n- **Behavioural, not structural:** Say what must be true when the work is done, not the steps to get there. \"Running `quasar status` lists each phase's state\" is better than \"add a function that loops over phases.\"\n- **Precise where it matters, loose elsewhere:** Pin down the contract or behaviour that other phases depend on. Over-specific criteria, like \"exactly five helpers\", force bad code.\n- **Cheap at the right layer:** If a command can decide it, put it in `checks:`, where it holds on every run. Reserve prose for judgment calls. Where possible, make the mistake impossible to express in the API rather than checking for it.\n- **Independent of the coder's edits:** The coder cannot change criteria, so they must be fixed in the phase file and must not depend on the coder's own tests being right.\n- **Backed by proof:** Pair criteria with `proof:` commands that show the behaviour working, such as running the new command on sample input, so the reviewer sees evidence and not just a pass.\n\nExample:\n\n- Vague: \"The status command is well tested.\"\n- Good: \"`quasar status <name>` prints one line per phase with its state, and exits non-zero when the nebula does not exist.\" This is checkable by a command in `checks:`, names the observable behaviour, and is precise about the contract other phases use.",
-          "A good quasar success criterion is **checkable**: a reviewer or a command can decide it true or false from the code, with no judgment about intent. It should be:\n\n1. **Decidable.** Either a command in `checks:` decides it (exit code 0 or not), or a reviewer can judge a concrete statement true or false from the code. Avoid vague words like \"clean\", \"well tested\", \"robust\" or \"good performance\".\n\n2. **Specific about the observable outcome, not the steps.** Say what done looks like, not how to get there. \"`quasar report` accepts `--json` and prints a valid JSON object with the keys `phase`, `status` and `criteria`\" is good. \"Add a `--json` flag using the `json` module\" over-prescribes.\n\n3. **Not over-specific.** \"Exactly five helpers\" or \"the function must be named `parse_row`\" forces bad code. Constrain behaviour and interfaces that other phases depend on, and leave internal structure to the coder.\n\n4. **Scoped to this phase.** It should cover what this phase delivers, so a loop can finish it without depending on later phases.\n\n5. **Backed by a check where possible.** Push each rule to the cheapest layer that holds it: an API that can't express the mistake, then a `checks:` command, then prose. Prose is for real judgment calls only.\n\n6. **Stable across runs.** Since the coder can't edit criteria, a criterion should pass for any correct implementation, not just one particular one.\n\n**Examples**\n\n| Weak | Strong |\n|---|---|\n| \"Code is clean\" | \"`ruff check src/` exits 0\" (in `checks:`) |\n| \"Errors are handled\" | \"Passing a missing file path makes the command exit 2 and print the path to stderr\" |\n| \"Tests are good\" | \"`pytest tests/test_export.py` passes and covers the empty-input case\" |\n| \"Uses a sensible data structure\" | \"Lookups by `id` are O(1) on average\" (a reviewer can judge this from the code) |\n\nEach phase should also have `proof:` commands that show its behaviour working, since \"tests pass\" alone is only a check.",
-          "A good success criterion for a quasar phase is one that a reviewer or a command can decide as true or false, without judgement calls.\n\n**Make it checkable:**\n- **Prefer a command in `checks:`.** If a command can decide it (tests, lint, type check, a script's output), put it there. It then holds on every run.\n- **Otherwise, write a statement a reviewer can verify from the code.** For example, \"`parse_config` returns an error for an empty file instead of panicking\" beats \"error handling is robust.\"\n\n**Avoid vague wording:**\n- \"Clean\", \"well tested\", \"robust\", \"maintainable\" give the loop nothing to converge on.\n- Replace them with a concrete, observable condition.\n\n**Avoid over-specifying:**\n- \"Exactly five helper functions\" or \"uses this specific algorithm\" forces bad code and blocks valid solutions.\n- Say what must be true, not how to get there.\n\n**Keep it tied to the phase:**\n- Each criterion should check something this phase delivers, not the whole nebula's goals.\n- If another phase depends on an interface, state that interface identically in both phase files so the criterion can be checked against the same contract.\n\n**Push rules to the cheapest layer:**\n- If an API can't express the mistake, prefer that over a check.\n- If a check can catch it, prefer that over prose.\n- Use prose only for real judgement calls.\n\n**Example:**\n\nWeak: \"The new export feature works well and is tested.\"\n\nStrong:\n- `checks:` runs `pytest tests/export` and it passes.\n- \"`export_csv` writes a header row whose columns match the `Order` dataclass field names in order.\"\n- \"`export_csv` on an empty list writes only the header and returns without error.\"\n\nEach of these can be decided true or false, and a coder can't satisfy them by editing the criteria themselves."
+          "A good quasar success criterion is **checkable**: a quasar loop can decide pass or fail from it, and so can a reviewer reading the code. It has these properties:\n\n1. **Decidable by a command or by a clear true/false judgment.** If a command can decide it, put it in `checks:` (for example, `pytest tests/test_export.py`, or a lint or type-check command). It then holds on every run. Use prose criteria only for judgment calls a reviewer can settle from the code, such as \"the export logic lives in one module, not duplicated across the CLI and API layers.\"\n\n2. **Specific about the outcome, not the method.** Say what done looks like, not how to get there. \"`quasar export --format csv` writes one row per record with a header line\" is good. \"Use the csv module and a for loop\" is too prescriptive and forces bad code.\n\n3. **Not over-specified.** \"Exactly five helper functions\" forces artificial structure. Require the behaviour or property that matters.\n\n4. **Free of vague words.** \"Clean\", \"well tested\", \"robust\", \"maintainable\" can't be decided, so the loop becomes arbitrary. Replace them with something observable: \"every new public function has a unit test in `tests/`, and `ruff check` passes.\"\n\n5. **Testable against the base branch.** Each criterion should be something that fails before the phase's work and passes after it. Make sure the checks already pass on the base branch, so a failure always means the phase.\n\n6. **Runnable in a clean checkout.** Checks run in a fresh checkout, so anything git doesn't track (installed dependencies, generated files) needs a `setup:` command.\n\n7. **Owned by the phase.** The coder can't edit criteria. Each one should belong to this phase's scope, not depend on work from a later phase.\n\n**Quick test:** could a capable engineer who never saw the conversation read only the criterion and the code, and say unambiguously whether it passes?\n\nPhase `proof:` commands are separate from criteria. Proof shows the behaviour working (for example, running the new command on sample input) and goes into the phase's pull request. Criteria decide whether the loop passes.",
+          "A good quasar success criterion is one a reviewer can decide as true or false, and that holds on every run.\n\n- **Checkable.** Either a command in `checks:` decides it (exit status, test result), or a reviewer can judge it true or false from the code. \"Clean\" or \"well tested\" fail this test.\n- **Specific enough to decide, loose enough not to force bad code.** \"The `export` command writes valid CSV with a header row\" is good. \"Exactly five helper functions\" is over-specified and pushes the coder toward contorted code.\n- **Limited to the phase.** It describes behaviour this phase delivers, not work owned by a later phase.\n- **Consistent with the contracts.** Any interface a criterion names must match the form used in the phase that builds it and in every phase that uses it.\n- **Not something the coder can edit.** Quasar's loop runs until the criteria pass, and the coder can't change them, so each one must be fair and achievable on the base branch.\n\nPrefer the cheapest layer that will hold the rule: an API that can't express the mistake, then a `checks:` command, then prose. Reserve reviewer-judged prose for real judgment calls. Each phase should also have `proof:` commands that show the new behaviour working, since \"tests pass\" is a check, not proof.",
+          "A good quasar success criterion is **checkable**: a reviewer can decide it true or false from the code, or a command can decide it. It should be neither vague nor over-specified.\n\n**Put it in `checks:` when a command can decide it.** Examples: a test suite passes, a linter reports no errors, a type checker is clean, a specific test file exists and passes. These run on every iteration, so they are the strongest form.\n\n**Use prose only for judgment calls the reviewer can answer yes or no.** Examples: \"the new endpoint validates input before touching the database,\" or \"errors from the parser are returned to the caller, not logged and swallowed.\"\n\n**Avoid these failure modes:**\n\n- **Vague:** \"code is clean,\" \"well tested,\" \"handles edge cases.\" The loop has no way to know when it's done.\n- **Over-specified:** \"exactly five helper functions,\" \"uses a class named X.\" These force awkward code and don't measure the outcome you care about.\n- **Contradictory or impossible:** two criteria that can't both hold, or one that depends on something outside the phase. A coder who hits this reports a spec defect.\n- **Editable by the coder:** criteria can't be weakened by the coder, so write them as the true requirement, not as what's easiest to meet.\n\n**Pair criteria with proof.** Criteria say the phase is correct; `proof:` commands show it working (for example, running the new command on sample input), and those outputs go into the pull request.\n\n**Push each rule to the cheapest layer that holds it:** first make the mistake impossible to express in the API, then enforce it with a check, and use prose criteria only as a last resort."
         ],
         "lenient": [
           true,
@@ -204,9 +204,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a criterion must be checkable, either by a command in `checks:` or judged true or false by a reviewer from the code, and warns against both vague and over-specific criteria, with extra detail that does not contradict the expected answer.",
-          "The answer states that a criterion must be checkable, via a command in `checks:` or a reviewer's true/false judgment from the code, and warns against both vague and over-specific criteria, with only extra detail beyond that.",
-          "The answer states that a criterion must be checkable, either as a command in `checks:` or a statement a reviewer can verify true or false from the code, and that it should be neither vague nor over-specified, with the extra detail not contradicting the expected answer."
+          "The answer states that criteria must be checkable, either by a command in `checks:` or by a true/false judgment from the code, and warns against both vague and over-specific wording, covering every expected detail.",
+          "The answer states that a criterion must be checkable, via a command in `checks:` or a reviewer's true/false judgment from the code, and that it must be neither vague nor over-specified, with only additional detail beyond that.",
+          "The answer states that a criterion must be checkable, either by a command in `checks:` or by a reviewer judging true or false from the code, and neither vague nor over-specified, which covers every detail expected."
         ]
       },
       "outcome": {
@@ -240,9 +240,9 @@
       },
       "with": {
         "answers": [
-          "The planner should push each rule to the cheapest layer that will hold it, in this order:\n\n1. **An API or structure that makes the mistake impossible to express.** Strongest, because nothing needs to catch the error.\n2. **A check**: a command in `checks:` (test, lint rule, type check) that decides the criterion automatically and holds on every run.\n3. **Prose**: a criterion or guidance (in the nebula, a phase, or `CLAUDE.md`/`AGENTS.md`) that a reviewer judges true or false. Use this only for judgement calls that no command can decide.",
-          "The planner should prefer, from strongest to weakest:\n\n1. **API or structure change**: make the mistake impossible to express, for example by changing an interface, type, or file layout so the wrong thing cannot be written.\n2. **Check**: a command in `checks:` (lint rule, test, type check) wired into commands the repository already runs, whose failure message names the fix.\n3. **Prose**: guidance in the nebula's criteria, agent or skill prompts, or the repository's `CLAUDE.md` or `AGENTS.md`. Use this only when no check can decide the rule, and reserve reviewer-judged prose for true judgment calls.",
-          "The planner should prefer the cheapest layer that can hold the rule, in this order:\n\n1. **An API or structure that makes the mistake impossible to express.** Change the interface, types or file layout so the wrong thing can't be written.\n2. **A check.** A command in `checks:` (test, lint rule, type check) that decides the criterion automatically on every run, with a failure message that names the fix.\n3. **Prose.** A criterion or guidance text that a reviewer judges true or false. Use this only for judgment calls that no command can decide. Agent or skill prompts and `CLAUDE.md`/`AGENTS.md` fall here."
+          "The order of preference is:\n\n1. **An API or structure that makes the mistake impossible to express.** Change the interface so the wrong thing can't be written.\n2. **A check.** A command in `checks:` (a lint rule, test, or type check wired into commands the repository already runs), whose failure message names the fix.\n3. **Prose.** A criterion or guidance (agent or skill prompts, or `CLAUDE.md`/`AGENTS.md`), used only when no check can decide the rule. Reviewer-judged prose is for judgment calls only.",
+          "The order of preference, from cheapest and strongest to most flexible:\n\n1. **An API or structure that makes the mistake impossible to express.** Change the interface so the wrong thing can't be written.\n2. **A check**, such as a lint rule, test, or type check, wired into commands the repository already runs. Its failure message should name the fix.\n3. **Prose**, in the nebula's criteria or guidance (agent or skill prompts, or `CLAUDE.md`/`AGENTS.md`). Use this only when no check can decide the rule.\n\nPush each rule as high up this list as it will go. Criteria a command can decide belong in `checks:`, and reviewer-judged prose is reserved for judgment calls.",
+          "The planner should push each rule to the cheapest layer that will hold it, in this order:\n\n1. **An API or structure that makes the mistake impossible to express.** Strongest, because nothing can break it.\n2. **A check**, a command in `checks:` (a test, lint rule, or type check) whose failure message names the fix. It runs on every phase and holds every time.\n3. **Prose**, a criterion a reviewer judges true or false, or guidance in agent prompts or `CLAUDE.md`/`AGENTS.md`. Use this only for judgment calls that no command can decide."
         ],
         "lenient": [
           true,
@@ -255,9 +255,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the same three layers in the same order (an API or structure that can't express the mistake, then a check, then reviewer-judged prose), and its extra detail does not contradict the expected answer.",
-          "The answer gives the same order (API/structure that makes the mistake inexpressible, then a check, then reviewer-judged prose), with extra detail that does not contradict it.",
-          "The answer gives the same order as expected (an API or structure that makes the mistake inexpressible, then a check, then reviewer-judged prose), with only extra elaboration."
+          "The answer gives the same three layers in the same order (inexpressible API, then check, then reviewer-judged prose), and its extra detail does not contradict the expected answer.",
+          "The answer gives the same three layers in the same order (an API that makes the mistake impossible, then a check, then reviewer-judged prose), with only consistent extra detail.",
+          "The answer gives the same order (an API that can't express the mistake, then a check, then reviewer-judged prose), with extra consistent detail."
         ]
       },
       "outcome": {
@@ -291,9 +291,9 @@
       },
       "with": {
         "answers": [
-          "Every phase must have `proof:` commands whose output shows its behaviour working. Examples are running the new command on sample input, running the new tests verbosely, or showing before/after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\nA passing test suite does not count. \"Tests pass\" is a `checks:` entry, which gates the loop, not proof of behaviour.",
-          "Every phase must include `proof:` commands. These are commands whose output shows the phase's behaviour working, such as running the new command on sample input, running the new tests verbosely, or showing before/after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\nA passing test suite does not count as proof. \"Tests pass\" is a `checks:` entry, which gates the loop, not evidence of behaviour. Proof has to show the feature actually doing something.",
-          "Every phase must have **`proof:` commands** whose output shows the phase's behaviour working. Examples include running the new command on sample input, running the new tests verbosely, or showing before-and-after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\n**A passing test suite does not count as proof.** \"Tests pass\" is a `checks:` entry, which decides whether the loop is done. Proof is separate: it shows the behaviour itself."
+          "Every nebula phase must provide **proof:** commands. These are commands whose output shows the phase's behaviour working, such as the new command run on sample input, the new tests run verbosely, or before/after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\nA passing test suite does **not** count. \"Tests pass\" is a **check** (a `checks:` entry that gates the loop), not proof. Proof has to show the behaviour itself.",
+          "Every nebula phase must provide **proof**: `proof:` commands whose output shows the phase's behaviour working, such as the new command run on sample input, the new tests run verbosely, or before/after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\n**A passing test suite does not count.** \"Tests pass\" is a `checks:` entry, which gates the loop, not proof. Proof has to show the behaviour itself.",
+          "Every nebula phase must provide **`proof:` commands**: commands whose output shows the phase's behaviour working, such as the new command run on sample input, the new tests run verbosely, or before/after output. The script captures that output on the reviewed commit and attaches it to the phase's pull request.\n\nA passing test suite does **not** count. \"Tests pass\" is a `checks:` entry, not proof. Checks gate the loop, but proof is the evidence of behaviour that reviewers see in the pull request."
         ],
         "lenient": [
           true,
@@ -306,9 +306,9 @@
           true
         ],
         "reasons": [
-          "The answer states that each phase needs `proof:` commands whose output shows the behaviour, captured on the reviewed commit into the pull request, and that \"tests pass\" is a check rather than proof.",
-          "The answer states that each phase needs `proof:` commands whose output shows the behaviour, captured on the reviewed commit into the pull request, and that passing tests are a check rather than proof.",
-          "The answer states that each phase needs `proof:` commands whose output shows the behaviour, captured on the reviewed commit into the pull request, and that passing tests is a check rather than proof."
+          "The answer states that each phase needs proof: commands whose output shows the behaviour, captured on the reviewed commit into the pull request, and that passing tests is a check rather than proof.",
+          "The answer states that each phase must give proof commands whose output shows the behaviour, captured on the reviewed commit and attached to the pull request, and that passing tests is a check rather than proof.",
+          "The answer states that each phase needs `proof:` commands showing the behaviour, captured on the reviewed commit into the pull request, and that passing tests is a check rather than proof."
         ]
       },
       "outcome": {
@@ -342,9 +342,9 @@
       },
       "with": {
         "answers": [
-          "Put it in its own phase and set `lands: false`. That phase gets the same loop as any other: its criteria are checked, and its `proof:` output reaches the pull request. The difference is that its code stays on a local branch and doesn't merge into the codebase.\n\nFor each piece of work, decide whether it is permanent (the feature, its tests, its docs, which land) or throwaway (a one-off migration script, a smoke test against a live system, a dry run, which don't). Throwaway work whose result matters gets its own `lands: false` phase. Work whose result doesn't matter can be left out of the nebula.\n\nThe reason for this split is that a pull request should hold only what the codebase keeps, but reviewers still need evidence that the throwaway work succeeded. The proof output gives them that evidence without the script itself entering the repository.",
-          "A nebula puts throwaway work whose result matters in its own phase with `lands: false`.\n\n- **Own phase.** It gets the same loop as any phase: its criteria must pass, and its `proof:` output is captured.\n- **Code stays local.** Its code is kept on a local branch and does not go into the pull request. Only its proof output reaches the pull request, so the outcome is recorded without the one-off script becoming permanent.\n- **Proof shows the result.** Give it `proof:` commands that show what the throwaway work actually did, such as a dry run's output, a migration's before/after counts, or a smoke test's result against the live system.\n\nUse this only when the work is throwaway but its outcome matters. Permanent code, including its tests and docs, belongs in a normal phase that lands.",
-          "A throwaway phase with a result that matters gets `lands: false` in its phase file. That keeps its code out of the permanent branch while its proof still reaches the pull request.\n\nConcretely:\n\n- **Its own phase.** Don't mix throwaway work into a permanent phase. Put it in a separate phase file, such as `phases/03-migrate-users.md`, with `lands: false` in the frontmatter.\n- **Same loop.** It runs through the same quasar loop as any phase, with checks and a reviewer.\n- **Proof still matters.** Give it `proof:` commands that show the result, such as the migration's before and after row counts, a dry-run output, or a smoke test against the live system. The script captures that output and puts it in the phase's pull request.\n- **Code stays local.** Its code remains on a local branch and does not merge into the base branch.\n- **Dependents.** If a permanent phase depends on the migration having run, add a `depends_on` edge and state the expected result in the contract, so the dependent phase can verify it without the script's code.\n\nCheck the exact field names and proof syntax in `FORMAT.md`, under \"What lands\" and \"Proof\", before writing the phase file."
+          "Put it in its own phase with `lands: false`.\n\nThrowaway work whose result matters, such as a one-off migration script, a smoke test against a live system, or a dry run, gets the same phase loop as any other work. Its proof output still reaches the pull request, but its code stays on a local `quasar/<name>` branch and never merges into the codebase.\n\nSteps for the planner:\n\n1. **Decide permanence per piece of work.** Permanent code (the feature, its tests, its docs) goes in normal phases. Anything the codebase shouldn't keep goes in a separate phase.\n2. **Mark that phase `lands: false`** in its phase file, following the \"What lands\" section of FORMAT.md.\n3. **Give it real `checks:` and `proof:`.** The checks should verify the script did its job, for example row counts match before and after, or a dry run reports the expected changes. The proof should show the output, since that output is what reviewers see in the pull request.\n4. **Add `depends_on` edges** so that any permanent phase that relies on the migration's result runs after it.\n5. **Validate** with `quasar validate <name>`, then spec-review as usual.\n\nIf the throwaway work is only a means to an end, such as a scratch experiment that doesn't need a record, don't create a phase for it. Keep it out of the nebula and let the coder do it inside a permanent phase's loop.",
+          "Put it in its own phase with `lands: false`.\n\nThrowaway work whose result matters, such as a one-off migration script, a smoke test against a live system, or a dry run, gets the same loop as any other phase, so its criteria and proof apply. Its code stays on a local branch and does not go into the pull request. Its proof output still reaches the pull request, so reviewers can see what the run did.\n\nConcretely:\n\n- **Phase file:** set `lands: false` in its frontmatter. Write the phase as usual: Context on why the work is needed and what it touches, criteria that define a successful run, and `proof:` commands that show the result (for example, row counts before and after, or the dry-run output).\n- **Dependencies:** if the permanent code depends on the migration's outcome, or the migration needs the permanent code, add `depends_on` edges in the right direction so the order is explicit.\n- **Decide permanence per piece:** the migration script itself is usually throwaway, but anything the codebase keeps (a helper, a test, a doc note) belongs in a separate phase that lands.\n\nDon't put throwaway code in a permanent phase just because it has to run. Keep it separate so the pull request holds only what the codebase keeps.",
+          "A throwaway phase with a result that matters gets its own phase with `lands: false`. The phase runs through the same loop as any other: its criteria and `proof:` commands must hold, and the reviewer approves it. The difference is where the code ends up. It stays on a local branch and does not go into the pull request, but its proof output still reaches the pull request.\n\nUse this when the script's effects or output matter but its code doesn't belong in the codebase. Examples are a one-off data migration, a smoke test against a live system, or a dry run.\n\nConcretely:\n\n- **Set `lands: false`** in the phase's front matter.\n- **Write criteria that prove the result**, such as \"the migration reports N rows converted and zero failures\" or \"the dry run lists the expected changes.\" Use `checks:` where a command can decide it.\n- **Add `proof:` commands** that show the outcome, such as the migration's summary output or the before-and-after query results. The script captures this output on the reviewed commit and attaches it to the pull request.\n- **Use `depends_on`** so that permanent phases needing the migration's result run after it.\n\nBefore you plan this, check `FORMAT.md` (\"What lands\") for the exact fields, since it is the authoritative reference for this format."
         ],
         "lenient": [
           true,
@@ -357,9 +357,9 @@
           true
         ],
         "reasons": [
-          "The answer states all expected details: a separate phase with `lands: false`, proof reaching the pull request, and code staying on a local branch.",
-          "The answer states all the expected details: its own phase with `lands: false`, proof output reaching the pull request, and code staying on a local branch, with only consistent extra elaboration.",
-          "The answer states all the expected details: a separate phase with `lands: false`, proof reaching the pull request, and code staying on a local branch without merging."
+          "The answer states all the expected points: a separate phase with `lands: false`, proof reaching the pull request, and code staying on a local branch, with extra guidance that does not contradict them.",
+          "The answer states all expected details: a separate phase with `lands: false`, proof output reaching the pull request, and code staying on a local branch, with extra guidance that does not contradict them.",
+          "The answer states all expected points: a separate phase with `lands: false`, proof reaching the pull request, and code staying on a local branch and out of the PR."
         ]
       },
       "outcome": {
@@ -393,9 +393,9 @@
       },
       "with": {
         "answers": [
-          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** Give the exact signature, names, types and semantics in the producing phase's contract and in the consuming phase's contract, word for word, so neither coder has to guess or reconcile them.\n\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer doesn't start until the interface exists.\n\n3. **Check the contract is checkable.** Where possible, back it with a `checks:` command or a criterion a reviewer can judge, so a mismatch fails the loop instead of surfacing at integration.\n\n4. **Validate and spec-review** both phases (`quasar validate <name>`, then a `quasar:spec-reviewer` per phase, recorded with `quasar agent`) before the work runs.",
-          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** The exact signature, names, types and behaviour go into the producing phase's contract and the consuming phase's contract, word for word. The coders never see each other's conversation, so each file has to stand alone.\n\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer doesn't start until the interface exists.\n\n3. **Make the contract checkable where possible.** If a command can verify the interface (a type check, a test that imports it, or a call on sample input), put it in `checks:` for the producing phase, and give it `proof:` that shows it working.\n\n4. **Check the cold-read test.** Confirm that a capable engineer with only `nebula.md`, the phase file and the code could implement the producer and the consumer without asking anything.",
-          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** The producing phase's contract and the consuming phase's contract should state the same names, signatures, types and behaviour, word for word, so neither coder has to guess.\n\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer doesn't start until the interface exists.\n\nThe skill frames this under \"Contracts are where precision belongs\": the interface is the one place where precision matters most, because the two phases are executed by separate fresh agents that share only the nebula files and the code."
+          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** The exact signature, names, types, and behaviour go in the producer's phase file and in the consumer's phase file, word for word, so neither coder has to guess what the other will build.\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer doesn't start until the interface exists.",
+          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** The exact same definition (names, signatures, types, values, and behaviour) goes in the producing phase's contract and in the consuming phase's contract. Neither file should paraphrase it.\n\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer runs only after the interface exists.\n\n3. **Make it checkable where possible.** Put a command for the interface in `checks:` (for example, a test that imports and calls it), so both coders can verify it holds on every run rather than relying on prose.\n\n4. **Record the decision in `nebula.md` if it involved a real trade-off**, then run `quasar validate <name>` to confirm the edge and contract are well formed.",
+          "When one phase builds an interface that another phase uses, the planner must:\n\n1. **Write the interface identically in both phase files.** Give the same precise definition (names, signatures, types, behaviour, and any values or formats) in the producing phase's file and in the consuming phase's file, so neither coder has to guess what the other delivers.\n\n2. **Add a `depends_on` edge** from the consuming phase to the producing phase, so the consumer runs only after the interface exists.\n\n3. **Make the contract checkable where possible.** Where the interface can be verified by a command, put that in the `checks:` (or `proof:`) of the producing phase, so a broken interface fails its own phase rather than surfacing later in the consumer.\n\n4. **Validate and spec-review.** Run `quasar validate <name>` to catch a missing or broken edge, and have the spec reviewer confirm both files agree."
         ],
         "lenient": [
           true,
@@ -408,9 +408,9 @@
           true
         ],
         "reasons": [
-          "The answer includes both expected details, writing the interface identically in both phase files and adding a depends_on edge from consumer to producer, and the extra steps do not contradict them.",
-          "The answer states both required actions, writing the interface identically in both phase files and adding the depends_on edge (from consumer to producer), and its extra advice does not contradict them.",
-          "The answer states both required actions, writing the interface identically in both phase files and adding the depends_on edge from consumer to producer, with only consistent extra detail."
+          "The answer states both required actions, writing the interface identically in both phase files and adding the depends_on edge (correctly directed from consumer to producer), with only consistent extra detail.",
+          "The answer states both required actions, writing the interface identically in both phase files and adding the depends_on edge from consumer to producer, and the extra advice does not contradict them.",
+          "The answer states both required actions, writing the interface identically in both phase files and adding the depends_on edge from consumer to producer, and the extra advice does not contradict them."
         ]
       },
       "outcome": {
@@ -444,9 +444,9 @@
       },
       "with": {
         "answers": [
-          "The skill gives no fixed count. It says a nebula usually has **2 to 8 phases**, and each phase should be **one coherent, reviewable change**: one pull request's worth of work that a reviewer can understand as a single unit.\n\nSome guidance from the same rules:\n\n- **Phase size is measured by coherence, not lines or time.** A phase should do one thing that can be reviewed on its own, with its own proof commands.\n- **Split when a phase mixes concerns** or when its criteria can't be judged together.\n- **Keep throwaway work separate.** One-off scripts, live-system smoke tests, and dry runs go in their own phase with `lands: false`, so they don't add noise to the permanent code.\n- **Fix-up phases are added later** if a final review finds problems, rather than reopening finished phases.",
-          "The skill doesn't give a fixed count. It says a nebula is usually **2 to 8 phases**, and each phase should be **one coherent, reviewable change**: a single pull-request-sized unit of work that a fresh agent can finish and verify on its own.\n\nIf you're planning a nebula, the guidance is to size phases so that each has its own clear success criteria (checks and proof commands) and so that dependencies between phases are explicit with `depends_on`. The skill doesn't specify line counts or file counts, so judge size by whether the change is coherent and reviewable as one unit.",
-          "The skill doesn't give a fixed count. It says \"Usually 2\u20138 phases,\" and each phase should be \"one coherent, reviewable change.\"\n\nSo a typical nebula has 2 to 8 phases, and each phase is a single change that a reviewer can read in one sitting. A phase is not a single file or a single function, and it isn't a whole feature if that would make it too large to review."
+          "The skill gives no fixed count for a nebula's phases, but it does give a usual range and a size rule.\n\n- **Number of phases:** usually 2\u20138. The skill says this for phase count, and it also notes that with 3 or fewer phases there is one spec-reviewer for the whole nebula, while with more there is one per phase plus one for the whole nebula.\n- **Size of each phase:** one coherent, reviewable change, meaning one pull request's worth of work that a reviewer can take in at once.",
+          "Usually 2 to 8 phases. Each phase should be one coherent, reviewable change, so a single pull request's worth of work.",
+          "The skill's guidance is \"usually 2\u20138 phases,\" with each phase being one coherent, reviewable change. Each phase should be sized to a single reviewable pull request, so a nebula typically has about 2 to 8 phases, and the planner should split work further only when a phase would get too large to review as one change."
         ],
         "lenient": [
           true,
@@ -459,9 +459,9 @@
           true
         ],
         "reasons": [
-          "The answer states both that there are usually 2 to 8 phases and that each is one coherent, reviewable change, with extra detail that doesn't contradict the expected answer.",
-          "The answer states 2 to 8 phases, each one coherent, reviewable change, matching the expected answer, and its extra detail does not contradict it.",
-          "The answer states usually 2\u20138 phases, each one coherent, reviewable change, matching the expected answer, and its added elaboration does not contradict it."
+          "The answer states the usual range of 2\u20138 phases and that each is one coherent, reviewable change, matching the expected answer, with extra detail that does not contradict it.",
+          "The answer states 2\u20138 phases, each one coherent, reviewable change, matching the expected answer, and the pull request gloss is a consistent elaboration.",
+          "The answer states usually 2\u20138 phases, each one coherent, reviewable change, and the added pull-request sizing detail is consistent with that."
         ]
       },
       "outcome": {
@@ -495,9 +495,9 @@
       },
       "with": {
         "answers": [
-          "When the user is present, you ask. When they aren't, you decide and record the decision.\n\n- **User present:** If the ambiguity is material (it affects scope, or it is an approach with real trade-offs), ask the user. Batch all questions into a single message rather than asking one at a time. Otherwise, make the call yourself and note it.\n- **User not present:** Don't ask and don't stall. Pick the most reasonable option and write it into `nebula.md` under Decisions, so the fresh agents and the user can see what was chosen and why. If you deliberately go against a relevant lesson from `quasar lessons`, record that reason there too.",
-          "The skill's rule is: if the user is present and something material is ambiguous, ask, in one batch. If the user is not present, decide and record the decision.\n\n**User present:**\n- Ask about anything material to scope or to an approach with real trade-offs.\n- Put all the questions in a single batch, not one at a time.\n- Don't ask about minor details. Decide those and move on.\n\n**User not present:**\n- Don't stop to ask. Make the decision yourself.\n- Pick the option that best fits the goal and the code's existing conventions.\n- Record each decision in the Decisions section of `nebula.md`, so the coders and reviewers can see what was chosen and why.",
-          "**When the user is present:** ask. If something material is ambiguous, such as scope or an approach with real trade-offs, ask the user in one batch rather than asking one question at a time.\n\n**When the user is not present:** decide, and record each decision in the nebula's Decisions section so the reasoning survives for the coders and reviewers. Hardening nebulas planned from `/quasar:run`'s \"Dream and harden\" step work this way: they ask the user nothing.\n\nIn both cases, \"material\" means it changes scope or the approach in a way that matters. Minor details don't need a question or a decision entry."
+          "When the user is present, you ask. If something material is ambiguous, such as the scope or an approach with real trade-offs, ask the user in one batch of questions before planning further. Otherwise, decide and record the decision.\n\nWhen the user is not present, you never stop to ask. You decide the ambiguity yourself and record each choice as a Decisions entry in `nebula.md`, stating how you read the ambiguous part and why. For any part of the request that could be read more than one way, add that entry, so the fresh agents who execute the phases can see the reasoning.",
+          "When the user is present, you ask. If something material is ambiguous, such as the scope or an approach with real trade-offs, you raise it with the user in one batch of questions before writing the nebula. Otherwise you decide it yourself.\n\nWhen the user is not present, you don't ask. You make the call, choose the more reasonable reading or approach, and record it in the nebula's `## Decisions` section. Each entry says how you read the ambiguous part and why. Where a part could be read more than one way, you add a Decisions entry for it, so the fresh agents and the user can see the choice and change it later.\n\nIn both cases, the aim is the same: don't leave the spec's meaning up to the coders. Ask when a human is there to answer. When no one is, decide and write the decision down.",
+          "When the user is present, material ambiguity goes to them. If something is ambiguous in a way that matters (scope, or an approach with real trade-offs), ask in one batch rather than trickling questions. Otherwise, decide it yourself and record the decision.\n\nWhen the user is not present, you decide. Pick the reading that best fits the request and the code, and record it as a Decisions entry in `nebula.md`. Where a part of the request could be read more than one way, write a Decisions entry saying how you read it and why. The spec reviewers and the coders work from the files alone, so the Decisions entry is how the ambiguity gets resolved for them."
         ],
         "lenient": [
           true,
@@ -510,9 +510,9 @@
           true
         ],
         "reasons": [
-          "The answer states that when the user is present all questions are batched into one message, and otherwise the agent decides and records the decision (in nebula.md), matching every expected detail with compatible extra information.",
-          "The answer states that with the user present, material questions are asked in one batch, and otherwise the decision is made and recorded, matching the expected answer with only extra elaboration.",
-          "The answer states both expected behaviors, asking all questions in one batch when the user is present and otherwise deciding and recording the decision, with extra detail that does not contradict them."
+          "The answer states that a present user is asked all material ambiguities in one batch, and otherwise the agent decides and records the decision, with compatible extra detail.",
+          "The answer states that a present user gets all questions in one batch before writing, and otherwise the agent decides and records the decision, matching the expected answer with compatible extra detail.",
+          "The answer states that a present user gets all material ambiguities asked in one batch, and that otherwise the agent decides and records the decision, with compatible extra detail about `nebula.md`."
         ]
       },
       "outcome": {
@@ -546,9 +546,9 @@
       },
       "with": {
         "answers": [
-          "Each check command must pass on the base branch before the nebula starts, so a failing check always means the phase caused it. Find the real commands the repository uses (tests, linters, type checks), run them on the base branch, and fix or drop any that already fail.\n\nChecks run in a clean checkout, which contains only what git tracks. Anything untracked, such as installed dependencies, must be set up with `setup:` commands. Test those setup commands in a clean checkout too, so you know they work before a phase relies on them.",
-          "**Checks on the base branch:** Every command in a phase's `checks:` must already pass on the base branch before the nebula runs. That way, a failing check always means the phase broke something, not that the code was already broken.\n\n**Untracked needs:** Checks run in a clean checkout, which contains only what git tracks. Anything untracked, such as installed dependencies, must be set up by `setup:` commands. Test those commands in a clean checkout to confirm they work.",
-          "**Checks on the base branch:** Every command in a phase's `checks:` must already pass on the base branch before the nebula runs. Then a failing check always means the phase's work is at fault, not a pre-existing problem. Confirm this by running the real test, lint and type-check commands on the base branch during planning.\n\n**Untracked needs:** Checks run in a clean checkout, so anything git doesn't track, such as installed dependencies, won't be there. Declare these in `setup:` commands, which run before the checks. Test the `setup:` commands in a clean checkout too, to confirm they produce a working environment from scratch."
+          "Two rules from the nebula planning guidance:\n\n**Checks must hold on the base branch.** Before a nebula is planned, the commands you put in a phase's `checks:` must already pass on the base branch. That way, a failing check always means the phase's own change caused it, not a problem that was already there. You confirm this when you study the code and find the real test, lint and type-check commands.\n\n**Untracked needs go in `setup:`.** Checks run in a clean checkout, which contains only what git tracks. Anything git doesn't track, such as installed dependencies, must be provided by `setup:` commands. For example, a dependency install step. You test those setup commands in a clean checkout too, so you know they work before any coder depends on them.",
+          "Each check must be a real command from the repository (tests, linters, type checks) that **passes on the base branch before you finish planning**. Then a failing check always means the phase caused it.\n\nChecks run in a **clean checkout**, so anything git doesn't track, such as installed dependencies, must be set up by `setup:` commands. Test those setup commands in a clean checkout too, so you know they work.",
+          "From the nebula skill's planning rules:\n\n**Checks must be true on the base branch now.** Before you write a phase, the check commands you choose have to pass on the base branch as it stands. Then a failing check always means the phase broke something, not that the baseline was already broken. Find the real commands (tests, linters, type checks) and confirm they pass before you use them.\n\n**Untracked needs go in `setup:`.** Checks run in a clean checkout, so anything git doesn't track must be provided by `setup:` commands. Typical examples are installed dependencies. Test the `setup:` commands in a clean checkout too, to confirm the checks really run from there."
         ],
         "lenient": [
           true,
@@ -561,9 +561,9 @@
           true
         ],
         "reasons": [
-          "The answer states that checks must pass on the base branch, that untracked needs are handled with `setup:` commands, and that these should be tested in a clean checkout, matching every expected detail.",
-          "The answer states that checks must already pass on the base branch and that untracked needs like dependencies are handled with setup: commands tested in a clean checkout, matching every expected detail.",
-          "The answer states that checks must already pass on the base branch, that setup: commands handle anything git doesn't track, and that these should be tested in a clean checkout, covering every expected detail."
+          "The answer states that checks must already pass on the base branch, that untracked needs such as installed dependencies go in setup: commands, and that those commands are tested in a clean checkout, matching all expected details.",
+          "The answer states that checks must pass on the base branch, that untracked needs like dependencies are handled by setup: commands, and that those commands should be tested in a clean checkout, matching every expected detail.",
+          "The answer states that checks must pass on the base branch now, that anything git doesn't track must be provided by `setup:` commands, and that these should be tested in a clean checkout, covering every expected detail."
         ]
       },
       "outcome": {
@@ -597,9 +597,9 @@
       },
       "with": {
         "answers": [
-          "Two commands surface past learning during planning:\n\n- **`quasar lessons`** prints what planning in this repository has taught. `quasar lessons --path` prints the path to the lessons file, which you pass to spec reviewers.\n- **`quasar findings`** shows what reviewers kept rejecting.\n\nUse them before writing the spec. When a past correction applies, turn it into a `checks:` command or a criterion up front.\n\nAn applied lesson is recorded as a Decisions entry in `nebula.md` that starts with `Applied lesson L<n>:` and says how the spec applies it. If you deliberately go against a lesson, add a Decisions entry saying why. Never edit the lessons file yourself. If `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file.",
-          "During planning, two commands surface past learning:\n\n- **`quasar lessons`** prints what planning in this repository has taught. Its file path comes from `quasar lessons --path`.\n- **`quasar findings`** prints what reviewers have repeatedly rejected.\n\nTurn any applicable lesson into an up-front `checks:` command or criterion, rather than waiting for a reviewer to repeat the correction.\n\nAn applied lesson is recorded in `nebula.md`'s Decisions section, as an entry that starts with `Applied lesson L<n>:` and says how the lesson was applied. If you deliberately go against a lesson, add a Decisions entry saying why. If `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file. Never edit the lessons file yourself.",
-          "During planning, two commands surface past learning:\n\n- **`quasar lessons`** prints what planning in this repository has taught. Use `quasar lessons --path` to get the path of the lessons file, which you pass to spec reviewers when it exists.\n- **`quasar findings`** shows what reviewers kept rejecting.\n\nTurn a past correction that applies into a `checks:` command or an up-front criterion, rather than waiting for a reviewer to repeat it.\n\n**Recording an applied lesson:** add an entry to the Decisions section of `nebula.md` that starts with `Applied lesson L<n>:` and says how you applied it, for example \"Applied lesson L3: added a `checks:` lint command for the rule.\" If you deliberately go against a lesson, add a Decisions entry starting with the lesson reference and explain why.\n\nIf `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file. Never edit the lessons file yourself."
+          "During planning, two commands surface past learning:\n\n- **`quasar lessons`** prints what planning in this repository has taught. Use `quasar lessons --path` to get the path of the lessons file, which you pass to spec reviewers when it exists.\n- **`quasar findings`** shows what reviewers kept rejecting.\n\nTurn any lesson that applies into an up-front `checks:` command or criterion.\n\nTo record an applied lesson, add an entry to the `## Decisions` section of `nebula.md` that starts with `Applied lesson L<n>:` and says how you applied it, for example `Applied lesson L3: added a check for ...`. If you deliberately go against a lesson, add a Decisions entry saying why, without the `Applied lesson` prefix.\n\nIf `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file. Never edit the lessons file yourself.",
+          "Two commands surface past learning during planning:\n\n- **`quasar lessons`** prints what planning in this repository has taught.\n- **`quasar findings`** prints what reviewers kept rejecting.\n\n`quasar lessons --path` prints the path of the lessons file, which you pass to spec reviewers when it exists.\n\nTo record a lesson you applied, add a Decisions entry to `nebula.md` that starts with `Applied lesson L<n>:` and says how the spec applies it. If you deliberately go against a lesson, add a Decisions entry saying why. Never edit the lessons file yourself. If `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file.",
+          "**Commands:** `quasar lessons` prints what past planning has taught, and `quasar findings` prints what reviewers kept rejecting. Planners should check both before writing a spec. `quasar lessons --path` prints the path of the lessons file, which you pass to spec reviewers when it exists.\n\n**Recording an applied lesson:** add a Decisions entry to `nebula.md` that starts with `Applied lesson L<n>:` and says how the lesson shaped the spec, for example a `checks:` command or an up-front criterion. If you deliberately go against a lesson, add a Decisions entry saying why. Don't edit the lessons file yourself. If `quasar lessons` reports errors, tell the user, plan without lessons, and suggest `/quasar:dream` to repair the file."
         ],
         "lenient": [
           true,
@@ -612,9 +612,9 @@
           true
         ],
         "reasons": [
-          "The answer names both `quasar lessons` and `quasar findings` and says to record an applied lesson as a Decisions entry starting `Applied lesson L<n>:` explaining how, with extra detail that does not contradict the expected answer.",
-          "The answer names both `quasar lessons` and `quasar findings` and says an applied lesson is recorded as a Decisions entry starting `Applied lesson L<n>:` explaining how, with extra detail that does not contradict the expected answer.",
-          "The answer names both `quasar lessons` and `quasar findings` and says to add a Decisions entry starting `Applied lesson L<n>:` describing how it was applied, with extra detail that does not contradict the expected answer."
+          "The answer names both `quasar lessons` and `quasar findings` and says to add a Decisions entry starting `Applied lesson L<n>:` describing how it was applied, with extra detail that doesn't contradict the expected answer.",
+          "The answer names both `quasar lessons` and `quasar findings` and says to add a Decisions entry starting `Applied lesson L<n>:` explaining how it applies, with extra detail that does not contradict the expected answer.",
+          "The answer names both `quasar lessons` and `quasar findings` and says to add a Decisions entry starting `Applied lesson L<n>:` describing how it was applied, with only extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -648,9 +648,9 @@
       },
       "with": {
         "answers": [
-          "If `quasar lessons` reports errors, the planner should:\n\n1. **Tell the user** about the errors.\n2. **Plan without lessons.** Continue planning, but don't apply any lessons from the file.\n3. **Suggest `/quasar:dream`** to repair the lessons file.\n4. **Never edit the lessons file yourself.**",
-          "If `quasar lessons` reports errors, the planner should:\n\n1. **Tell the user** about the errors.\n2. **Plan without lessons.** Continue planning, but don't apply any lessons.\n3. **Suggest `/quasar:dream`** to repair the lessons file.\n\nThe planner must **never edit the lessons file itself**.",
-          "If `quasar lessons` reports errors, the planner should tell the user, plan without lessons, and suggest `/quasar:dream` to repair the lessons file. The planner should never edit the lessons file itself."
+          "If `quasar lessons` reports errors, the planner should:\n\n1. **Tell the user** that the lessons file has errors.\n2. **Plan without lessons.** Continue the planning work without using the lessons output.\n3. **Suggest `/quasar:dream`** to the user, which can repair the lessons file.\n\nThe planner must **never edit the lessons file itself**.",
+          "If `quasar lessons` reports errors, the planner should:\n\n1. **Tell the user** about the errors.\n2. **Plan without lessons.** Continue the planning work without using the lessons output.\n3. **Suggest `/quasar:dream`** to repair the lessons file.\n\nThe planner must **never edit the lessons file itself**.",
+          "If `quasar lessons` reports errors, the planner should:\n\n1. **Tell the user** about the errors.\n2. **Plan without lessons.** Continue planning, but don't apply any lessons.\n3. **Suggest `/quasar:dream`** to repair the lessons file.\n\nThe planner must **never edit the lessons file itself**."
         ],
         "lenient": [
           true,
@@ -663,9 +663,9 @@
           true
         ],
         "reasons": [
-          "The answer includes all four expected actions: tell the user, plan without lessons, suggest /quasar:dream for repair, and never edit the lessons file.",
+          "The answer includes all four expected details: tell the user, plan without lessons, suggest /quasar:dream to repair the file, and never edit the lessons file.",
           "The answer includes all four expected points: tell the user, plan without lessons, suggest /quasar:dream to repair the file, and never edit the lessons file itself.",
-          "The answer includes all four expected actions: tell the user, plan without lessons, suggest /quasar:dream to repair the file, and never edit the lessons file itself."
+          "The answer includes all four details: tell the user, plan without lessons, suggest /quasar:dream to repair the file, and never edit the lessons file itself."
         ]
       },
       "outcome": {
@@ -699,9 +699,9 @@
       },
       "with": {
         "answers": [
-          "1. **Name it** in kebab-case, for example `payment-retries`.\n2. **Get the folder:** `quasar dir payment-retries`. This prints the nebula's directory.\n3. **Write `nebula.md`** in that folder, then one file per phase in `phases/`.\n4. **Validate the files:** `quasar validate payment-retries`. Fix every error it reports and rerun until it passes.\n\nHere `quasar` stands for `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. The file format is in `FORMAT.md` and the command details are in `COMMANDS.md`, both beside the skill.",
-          "The steps from naming a nebula through checking its files:\n\n1. **Name it.** Choose a kebab-case name, for example `csv-export`.\n\n2. **Get its folder:**\n   ```\n   quasar dir csv-export\n   ```\n   This prints the folder path where the nebula's files go. In these steps, `quasar` means `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`.\n\n3. **Write `nebula.md`** in that folder. It holds the goal, background, decisions, and the overview of the phases.\n\n4. **Write the phase files** in the `phases/` folder, one per phase, following the format in `FORMAT.md`.\n\n5. **Validate the nebula:**\n   ```\n   quasar validate csv-export\n   ```\n   Fix every error it reports and run it again until it passes.\n\nBefore running any of these commands, read `COMMANDS.md` and `FORMAT.md` in the skill folder. Then the spec review, in which reviewers check the phases, comes after validation.",
-          "From naming a nebula to checking its files, the steps are:\n\n1. **Name it** in kebab-case, for example `csv-export`.\n2. **Get the folder:** `quasar dir <name>` prints the nebula's directory.\n3. **Write `nebula.md`** in that folder, then one file per phase in its `phases/` subfolder.\n4. **Validate:** `quasar validate <name>`. Fix every error it reports and run it again until it passes.\n5. **Spec review:** spawn `quasar:spec-reviewer` agents, one for the whole nebula and, if there are more than 3 phases, one per phase, all in parallel. Record each with `quasar agent <name> <phase> spec-reviewer <agent-id>`, using `-` as the phase for a whole-nebula reviewer. Fix the gaps they find, then validate again.\n\nHere `quasar` stands for `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. I haven't checked the exact argument syntax in `COMMANDS.md`, so read that file before running these."
+          "Here are the steps from naming a new nebula to validating its files:\n\n1. **Name it** in kebab-case, for example `csv-export`.\n2. **Get the folder:** `quasar dir <name>` prints the nebula's folder path.\n3. **Write `nebula.md`** in that folder. Start it with a `## Request` section that quotes the user's exact words in blockquotes, each with its date and source. Then add a Decisions entry for every part of the request that could be read more than one way.\n4. **Write the phase files** in the `phases/` folder, one per phase.\n5. **Check the files:** `quasar validate <name>`. Fix every error it reports and run it again until it passes.\n\nAfter validation comes spec review, with one `quasar:spec-reviewer` agent per phase plus one for the whole nebula when there are more than 3 phases. Record each reviewer with `quasar agent <name> <phase> spec-reviewer <agent-id>`, using `-` as the phase for the whole-nebula reviewer.\n\nHere `quasar` means `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. I haven't read `COMMANDS.md` or `FORMAT.md` for this answer, so check them for exact syntax and required fields.",
+          "1. **Read the reference files.** Before running commands, read `skills/nebula/COMMANDS.md`. Before writing anything, read `skills/nebula/FORMAT.md`.\n2. **Name the nebula** in kebab-case, for example `add-report-export`.\n3. **Get its folder:** `quasar dir <name>`. This prints the path where the nebula's files go.\n4. **Write the files in that folder:**\n   - `nebula.md`, starting with a `## Request` section that quotes the user's words exactly, with date and source. Add a Decisions entry for any part that could be read more than one way.\n   - One file per phase in `phases/`.\n5. **Check the files:** `quasar validate <name>`. Fix every error it reports and run it again until it passes.\n\nAfter validation comes the spec review by `quasar:spec-reviewer` agents, which the skill describes separately.",
+          "The steps from naming a nebula to checking its files, from the nebula skill:\n\n1. **Name it** in kebab-case, for example `csv-export`.\n2. **Get the folder:** run `quasar dir csv-export`. Here `quasar` means `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. It prints the nebula's folder.\n3. **Write `nebula.md`** in that folder. Start it with a `## Request` section that quotes the user's words exactly in blockquotes, each with its date and source. Add Decisions entries for any part of the request that could be read more than one way.\n4. **Write the phase files** in `phases/`, one per phase.\n5. **Validate:** run `quasar validate csv-export`. Fix every error it reports.\n\nBefore writing, you should also read `COMMANDS.md` and `FORMAT.md` in the skill folder. Step 2 of planning also says to run `quasar lessons` and `quasar findings` for past lessons to apply."
         ],
         "lenient": [
           true,
@@ -714,9 +714,9 @@
           true
         ],
         "reasons": [
-          "The answer gives all the expected steps in order (kebab-case name, quasar dir, nebula.md then phase files in phases/, quasar validate and fix every error), with only extra detail added.",
-          "The answer includes kebab-case naming, `quasar dir <name>`, writing nebula.md then the phase files in phases/, and `quasar validate <name>` with fixing every error, all in the correct order, with only extra detail added.",
-          "The answer includes every expected step in order (kebab-case name, quasar dir <name>, nebula.md then phase files in phases/, quasar validate <name> and fix all errors), with only extra detail about spec review beyond that."
+          "The answer includes every expected step in order (kebab-case name, quasar dir <name>, nebula.md, phase files in phases/, quasar validate <name> and fix every error), and the extra detail does not contradict any of it.",
+          "The answer includes kebab-case naming, `quasar dir <name>`, writing nebula.md and then phase files in phases/, and `quasar validate <name>` with all errors fixed, in the correct order, with only extra detail added.",
+          "The answer includes kebab-case naming, `quasar dir <name>`, writing nebula.md then phase files in phases/, and `quasar validate <name>` with fixing every error, all in order, plus extra detail that doesn't contradict the expected answer."
         ]
       },
       "outcome": {
@@ -750,9 +750,9 @@
       },
       "with": {
         "answers": [
-          "With 3 phases or fewer, the planner spawns **one** `quasar:spec-reviewer` that reviews every phase and the whole nebula. With more than 3 phases, it spawns **one per phase plus one for the whole nebula**, all in parallel in a single message. So a 4-phase nebula gets 5 reviewers, and a 3-phase nebula gets 1.",
-          "With 3 phases or fewer, the planner spawns **one** `quasar:spec-reviewer` that reviews every phase and the whole nebula. With more than 3 phases, it spawns **one per phase plus one for the whole nebula**, all in parallel in a single message. So a 4-phase nebula gets 5 reviewers, and a 3-phase nebula gets 1.",
-          "According to the nebula planning skill, the number of spec reviewer agents depends on the phase count:\n\n- **3 phases or fewer:** spawn **one** `quasar:spec-reviewer` that reviews every phase and the whole nebula.\n- **More than 3 phases:** spawn **one per phase, plus one** for the whole nebula, so (phases + 1) agents in total.\n\nAll of them are launched in parallel in a single message. Each gets only the repository path, the absolute paths to `nebula.md` and its phase file (or the `phases/` folder), and the lessons file path if it exists."
+          "Per the nebula skill's planning steps:\n\n- **3 phases or fewer:** one `quasar:spec-reviewer` reviews every phase and the whole nebula.\n- **More than 3 phases:** one spec reviewer per phase, plus one for the whole nebula, all spawned in parallel in a single message. That makes the total phase count + 1.",
+          "With 3 phases or fewer, one `quasar:spec-reviewer` is spawned, and it reviews every phase and the whole nebula. With more than 3 phases, one reviewer is spawned per phase, plus one for the whole nebula, all in parallel. So a 3-phase nebula gets 1 reviewer, a 4-phase nebula gets 5 (4 per-phase plus 1 whole-nebula), and in general an N-phase nebula with N > 3 gets N + 1.",
+          "With 3 or fewer phases in total, one `quasar:spec-reviewer` is spawned to review every phase and the whole nebula. With more than 3 phases, one reviewer is spawned per phase, plus one for the whole nebula, all in parallel in one message."
         ],
         "lenient": [
           true,
@@ -765,9 +765,9 @@
           true
         ],
         "reasons": [
-          "The answer matches the expected one: a single quasar:spec-reviewer for 3 or fewer phases, otherwise one per phase plus one for the whole nebula, all in parallel in one message.",
-          "The answer matches every detail: one quasar:spec-reviewer for 3 or fewer phases, and otherwise one per phase plus one for the whole nebula, all in parallel in a single message.",
-          "The answer matches every detail: one quasar:spec-reviewer for 3 or fewer phases, one per phase plus one for the whole nebula otherwise, all in parallel in a single message."
+          "The answer matches every detail: one quasar:spec-reviewer for 3 or fewer phases, otherwise one per phase plus one for the whole nebula, all in parallel in a single message.",
+          "The answer matches every detail: one quasar:spec-reviewer for 3 or fewer phases, otherwise one per phase plus one for the whole nebula, spawned in parallel; omitting \"in one message\" is negligible since parallel spawning conveys it.",
+          "The answer matches every detail: a single quasar:spec-reviewer for 3 or fewer phases, otherwise one per phase plus one for the whole nebula, all in parallel in one message."
         ]
       },
       "outcome": {
@@ -801,9 +801,9 @@
       },
       "with": {
         "answers": [
-          "According to the nebula skill, a spec reviewer gets only:\n\n1. **The repository path.**\n2. **The absolute path to `nebula.md`** (the nebula's overview, including Background and Decisions).\n3. **The absolute path to the phase file** it is reviewing, or the `phases/` folder when reviewing every phase or the whole nebula.\n4. **The path to the lessons file**, when it exists (the path printed by `quasar lessons --path`).\n\nIt gets no summary of the planning conversation. The files must stand alone, so the reviewer judges the spec as a fresh agent would, from the written files and the code.",
-          "According to the nebula skill, a spec reviewer receives only:\n\n1. **The repository path.**\n2. **The absolute path to `nebula.md`** (the nebula's overview, including Background and Decisions).\n3. **The absolute path to its phase file**, or, for a reviewer of the whole nebula or of every phase, the absolute path to the `phases/` folder.\n4. **The absolute path to the lessons file**, when it exists (the path printed by `quasar lessons --path`).\n\nIt receives no summary of the planning conversation. The files must stand alone, so anything the planner knew but didn't write down is invisible to the reviewer.",
-          "A nebula spec reviewer gets only files, no summary of the planning conversation:\n\n- **The repository path.**\n- **Absolute paths to `nebula.md`** and to its phase file, or to the `phases/` folder when the reviewer covers every phase.\n- **The lessons file path**, when it exists. Get it from `quasar lessons --path`.\n\nThe files have to stand alone, so the reviewer judges what the planner wrote, not what the planner meant."
+          "According to the nebula skill, a spec reviewer (`quasar:spec-reviewer`) is given only:\n\n1. **The repository path.**\n2. **The absolute path to `nebula.md`** and **the absolute path to its phase file**, or the `phases/` folder when reviewing every phase.\n3. **The path to the lessons file**, when it exists. The planner gets this path from `quasar lessons --path`.\n\nThe planner passes no summary of the planning conversation. The files must stand alone, so the reviewer judges the spec as a cold reader would.",
+          "According to the nebula skill, a spec reviewer is given only:\n\n1. **The repository path.**\n2. **The absolute path to `nebula.md`.**\n3. **The absolute path to the phase file being reviewed** (or the `phases/` folder when reviewing every phase).\n4. **The path to the lessons file**, when it exists (the path printed by `quasar lessons --path`).\n\nThe planner passes no summary of the planning conversation. The reviewer sees only these files and the code, so the nebula must stand on its own.",
+          "According to the nebula skill, a `quasar:spec-reviewer` agent is given only:\n\n1. **The repository path.**\n2. **The absolute path to `nebula.md`** (the nebula's overview file).\n3. **The absolute path to the phase file** it is reviewing, or the `phases/` folder when it reviews every phase.\n4. **The path to the lessons file**, when one exists (the path printed by `quasar lessons --path`).\n\nThe planner passes no summary of the planning conversation. The reviewer sees only these files and the code, so the spec must stand alone."
         ],
         "lenient": [
           true,
@@ -816,9 +816,9 @@
           true
         ],
         "reasons": [
-          "The answer includes the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states no conversation summary is given.",
-          "The answer gives the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states that no conversation summary is passed, with only compatible extra detail.",
-          "The answer includes the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states no conversation summary is given; the extra detail does not contradict the expected answer."
+          "The answer includes the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states that no conversation summary is passed.",
+          "The answer includes the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states that no conversation summary is passed.",
+          "The answer includes the repository path, absolute paths to nebula.md and the phase file or phases/ folder, the lessons file path if it exists, and states that no conversation summary is passed."
         ]
       },
       "outcome": {
@@ -852,9 +852,9 @@
       },
       "with": {
         "answers": [
-          "The command is:\n\n```\nquasar agent <name> <phase> spec-reviewer <agent-id>\n```\n\nFor a reviewer of the whole nebula (or of every phase), use `-` as the phase:\n\n```\nquasar agent <name> - spec-reviewer <agent-id>\n```",
-          "The command is:\n\n```\nquasar agent <name> <phase> spec-reviewer <agent-id>\n```\n\nFor a reviewer of the whole nebula (or of every phase), use `-` as the phase:\n\n```\nquasar agent <name> - spec-reviewer <agent-id>\n```",
-          "The command is `quasar agent <name> <phase> spec-reviewer <agent-id>`. For a reviewer of the whole nebula, or of every phase, use `-` as the phase: `quasar agent <name> - spec-reviewer <agent-id>`."
+          "The command is `quasar agent <name> <phase> spec-reviewer <agent-id>`. For a reviewer of the whole nebula, or of every phase, use `-` as the phase: `quasar agent <name> - spec-reviewer <agent-id>`.",
+          "To record a spec reviewer in the ledger, run:\n\n```\nquasar agent <name> <phase> spec-reviewer <agent-id>\n```\n\nFor a reviewer of the whole nebula (or of every phase), use `-` as the phase:\n\n```\nquasar agent <name> - spec-reviewer <agent-id>\n```",
+          "The command is:\n\n```\nquasar agent <name> <phase> spec-reviewer <agent-id>\n```\n\nFor a reviewer of the whole nebula (or of every phase), use `-` as the phase: `quasar agent <name> - spec-reviewer <agent-id>`."
         ],
         "lenient": [
           true,
@@ -867,9 +867,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the exact command and correctly states that `-` is the phase for a whole-nebula reviewer.",
           "The answer gives the exact command `quasar agent <name> <phase> spec-reviewer <agent-id>` and correctly states that `-` is the phase for a whole-nebula reviewer.",
-          "The answer gives the exact command and correctly states that `-` is the phase for a whole-nebula reviewer."
+          "The answer gives the exact command `quasar agent <name> <phase> spec-reviewer <agent-id>` and correctly states that `-` is the phase for a whole-nebula reviewer.",
+          "The answer gives the exact command and correctly states that `-` is used as the phase for a whole-nebula reviewer."
         ]
       },
       "outcome": {
@@ -903,9 +903,9 @@
       },
       "with": {
         "answers": [
-          "The planner runs it only when the user asked for the work to be built, not just planned. In that case it continues straight into the `quasar:run` skill. Otherwise it only offers `/quasar:run <name>` and leaves the choice to the user.\n\nApproval on the nebula's page isn't a condition for either. `/quasar:run` doesn't wait for it.\n\nA hardening nebula (`<nebula>-hardening`) is always only offered, never run, even when planning started from `/quasar:run`.",
-          "The planner runs it only if the user asked for the work to be built, not just planned. In that case it continues straight into the `quasar:run` skill. Otherwise it tells the user the nebula's name, its phases and their dependency order, and offers `/quasar:run <name>`.\n\nEither way, the user should first read the nebula with `/quasar:show <name>` and approve it there if they're satisfied, though `/quasar:run` doesn't wait for that approval.",
-          "The planner runs it only if the user asked for the work to be built, not just planned. In that case it continues straight into the `quasar:run` skill. Otherwise it tells the user the nebula's name, phases and dependency order, then offers `/quasar:run <name>` and doesn't start it."
+          "From the nebula skill: after handoff of a planned (non-hardening) nebula, the planner continues straight into the `quasar:run` skill only if the user asked it to build the work, not just plan it. Otherwise it offers `/quasar:run <name>` and does not run it. The user is also told to review the nebula with `/quasar:show <name>` and approve it there, but `/quasar:run` does not wait for that approval.",
+          "The planner runs the nebula only when the user asked you to build the work, not just plan it. In that case you continue straight into the `quasar:run` skill. Otherwise you only offer `/quasar:run <name>` and leave it to the user.\n\nThe exception is a hardening nebula (`<nebula>-hardening`). The planner always only offers to run it and never runs it, even when planning was started by `/quasar:run`.",
+          "For a non-hardening nebula, the planner runs it only if the user asked for the work to be built, not just planned. In that case it goes straight into the `quasar:run` skill. Otherwise it tells the user the nebula's name and phases, points them to `/quasar:show <name>` to review and approve, and offers `/quasar:run <name>`.\n\nHardening nebulas are different: the planner always offers `/quasar:run <name>` and never runs it, even when planning started from `/quasar:run`."
         ],
         "lenient": [
           true,
@@ -918,9 +918,9 @@
           true
         ],
         "reasons": [
-          "The answer matches the expected rule: continue into quasar:run if the user asked for the work to be built, otherwise only offer /quasar:run <name>; the extra remarks on approval and hardening nebulas don't contradict it.",
-          "The answer states that the planner continues into quasar:run if the user asked for the work to be built and otherwise offers /quasar:run <name>, matching every detail, with extra information that does not contradict the expected answer.",
-          "The answer matches both conditions: continue into quasar:run if the user asked for the work to be built, otherwise offer /quasar:run <name>, with only extra non-contradictory detail."
+          "The answer states that the planner continues into quasar:run only if the user asked for the work to be built, and otherwise offers /quasar:run <name>, matching the expected answer, with extra detail that does not contradict it.",
+          "The answer states that the planner continues into quasar:run when the user asked to build, and otherwise offers /quasar:run <name>, matching the expected answer, with extra hardening detail that doesn't contradict it.",
+          "The answer states that the planner continues straight into quasar:run only if the user asked for the work to be built, and otherwise offers /quasar:run <name>, matching the expected answer with extra detail that doesn't contradict it."
         ]
       },
       "outcome": {
@@ -954,9 +954,9 @@
       },
       "with": {
         "answers": [
-          "A quasar coder reports a spec defect when a phase's criteria are contradictory, impossible, or wrong for the code as it actually is. In practice that means:\n\n- **Contradictory criteria:** two criteria or checks can't both hold at once.\n- **Impossible criteria:** a check can't pass even with a correct implementation, for example because it depends on something outside the phase's scope or on a command that fails on the base branch.\n- **Wrong for the real code:** a criterion assumes a structure, name, or behaviour the code doesn't have, so satisfying it would require a bad implementation.\n\nA coder does not report a defect just because the work is hard, or because it disagrees with an approach the criteria allow. Coders must not edit criteria, so when they hit a real defect they report it rather than working around it or weakening the criterion. The planner then fixes the nebula, records a Decisions entry, and re-runs the phase.",
-          "A quasar coder reports a spec defect when a phase's criteria are contradictory, impossible, or wrong for the code as it actually is. The coder then stops and reports it rather than weakening the criteria or forcing the work through.\n\nThe planner (who fixes it) then adds a Decisions entry to `nebula.md`, adjusts the criterion, contract, or context, and has a spec-reviewer check the phase before it runs again.",
-          "A quasar coder reports a spec defect when a criterion in its phase is contradictory, impossible, or wrong for the code as it actually is. The coder doesn't work around it or weaken the criterion to get the work to pass. It reports the defect so the planner can fix the spec."
+          "A quasar coder reports a spec defect when a phase's criteria can't be met as written. That means the criteria are:\n\n- **Contradictory:** two criteria or checks can't both pass.\n- **Impossible:** the required behaviour can't be achieved given the code as it really is.\n- **Wrong for the code:** the criteria rest on a wrong assumption about the existing code, such as a missing file, a wrong interface or a check command that doesn't work on the base branch.\n\nThe coder should not report a defect for work that is merely hard, or for a failing criterion that the code change could fix. Those are ordinary retries. The coder also can't edit the criteria, so a defect report is the only way to flag a bad spec.\n\nThe report is written to `defects/<phase>/` in the nebula folder, and the planner then fixes the spec and adds a Decisions entry to `nebula.md`.",
+          "A quasar coder reports a spec defect when a phase's criteria are contradictory, impossible, or wrong for the code as it actually is. Examples:\n\n- Two criteria can't both be satisfied.\n- A criterion requires something the codebase can't do, or the required behaviour would break existing code.\n- A criterion or contract describes code that doesn't match reality (wrong file, wrong interface, wrong assumption about existing behaviour).\n\nThe coder should not report a defect just because the work is hard or the criteria are inconvenient. The fix is then to make the criteria say what is actually needed, not to weaken them to get a pass. The coder writes a defect report to `defects/<phase>/` in the nebula folder, and the planner fixes the spec.",
+          "A quasar coder reports a spec defect when a phase's criteria are contradictory, impossible, or wrong for the code as it actually is. The coder should not work around the problem or weaken the criterion to get the work to pass. Instead, it writes a defect report, which goes into `defects/<phase>/` in the nebula folder, and the planner fixes the spec."
         ],
         "lenient": [
           true,
@@ -969,9 +969,9 @@
           true
         ],
         "reasons": [
-          "The answer states all three expected conditions (criteria contradictory, impossible, or wrong for the code as it actually is), and the extra elaboration does not contradict the expected answer.",
-          "The answer states all three conditions (contradictory, impossible, or wrong for the code as it actually is), and the extra detail about what follows does not contradict the expected answer.",
-          "The answer states all three conditions (contradictory, impossible, or wrong for the code as it actually is), and the extra detail does not contradict the expected answer."
+          "The answer states all three conditions (contradictory, impossible, wrong for the code as it really is), and the extra detail does not contradict the expected answer.",
+          "The answer states all three conditions (criteria contradictory, impossible, or wrong for the code as it actually is), and the extra detail does not contradict the expected answer.",
+          "The answer states all three conditions (contradictory, impossible, or wrong for the code as it really is), and the extra detail does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1005,9 +1005,9 @@
       },
       "with": {
         "answers": [
-          "A spec defect is fixed with the smallest change that makes the spec correct. The options are:\n\n- Adjust a criterion or contract.\n- Add missing context.\n- Split the phase.\n- Change dependent phases that inherit the same mistake.\n\n**You may not weaken a criterion just to let the work pass.** A criterion can be changed when it is contradictory, impossible, or wrong for the code as it really is, but the new wording must say what is actually needed. Making it easier to satisfy without fixing the defect is not allowed.\n\nEvery fix needs a Decisions entry in `nebula.md`, written before any command runs. It should say what was wrong, what changed, and why. Then run `quasar validate <name>` and `quasar set <name> <phase> pending`. If you changed anything in `nebula.md` other than Decisions, restart the other running phases with `quasar start`, and have their coders re-read the nebula and report again. Finally, have a `quasar:spec-reviewer` review the changed phase and record it with `quasar agent`.",
-          "**Fix the smallest thing that is actually wrong.** The options are:\n\n- Adjust a criterion or contract so it says what is actually needed.\n- Add missing context.\n- Split the phase.\n- Change dependent phases that inherited the same mistake.\n\n**A criterion may not be weakened just to let the work pass.** If a criterion is contradictory, impossible, or wrong for the real code, rewrite it to state what the code needs. Loosening it to match the coder's output is not allowed.\n\nEvery fix also needs a Decisions entry in `nebula.md` that says what was wrong, what changed, and why. Write it before running any commands. Then run `quasar validate <name>` and `quasar set <name> <phase> pending`. If you changed `nebula.md` outside Decisions, restart the other running phases with `quasar start` so their coders re-read it. Finally, have a `quasar:spec-reviewer` review the changed phase and record it with `quasar agent`.",
-          "A spec defect is fixed with the smallest correction that makes the criterion say what is actually needed. The options are:\n\n- Adjust the criterion or contract so it matches the code as it really is.\n- Add missing context to the phase.\n- Split the phase.\n- Change dependent phases that inherit the same mistake.\n\n**Criteria may not be weakened just to let the work pass.** A criterion that is contradictory, impossible or wrong should be rewritten to state the real requirement, not loosened until the coder's current output satisfies it.\n\nThe fix also follows a sequence:\n\n1. Append a Decisions entry to `nebula.md` saying what was wrong, what changed and why. Do this before any command.\n2. Run `quasar validate <name>`, then `quasar set <name> <phase> pending`.\n3. If anything in `nebula.md` changed besides Decisions, run `quasar start <name> <phase>` for each other running phase, and tell its coder to re-read `nebula.md`, run check again and report.\n4. Have one `quasar:spec-reviewer` review the changed phase before it runs again, and record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`."
+          "A spec defect fix should be the **smallest correct change**. The planner can:\n\n- adjust a criterion or contract,\n- add missing context,\n- split the phase, or\n- change dependent phases that inherited the same mistake.\n\nEvery fix needs a Decisions entry in `nebula.md` that says what was wrong, what changed, and why. Write it before running any command. Then run `quasar validate <name>` and `quasar set <name> <phase> pending`, and have a spec-reviewer check the changed phase before it runs again.\n\n**A criterion may be corrected, but not weakened just so the work passes.** The fix should state what is actually needed for the code as it really is. If a criterion is contradictory, impossible, or wrong, rewrite it to match the real requirement. Loosening it to make a failing phase pass defeats the point of the criteria.",
+          "A spec defect fix should be the smallest correct change: adjust a criterion or contract, add missing context, split the phase, or change dependent phases that inherit the same mistake. Don't patch the code to fit a broken spec, and don't leave the defect in place.\n\nEvery fix needs a Decisions entry in `nebula.md`, written before any command runs. It should say what was wrong, what changed, and why.\n\n**May a criterion be weakened?** No. A criterion should never be weakened just to let the work pass. Fix it so it states what is actually needed. Rewriting a criterion so the current code satisfies it is weakening, even if the wording looks different.",
+          "A spec defect fix should be the smallest correct change that makes the criterion say what is actually needed for the code as it really is. The usual options are: adjust a criterion or contract, add missing context, split the phase, or change dependent phases that inherit the same mistake. Every fix needs a Decisions entry in `nebula.md` (what was wrong, what changed, why) before any command runs. Then validate, set the phase to `pending`, and have a spec-reviewer check the changed phase before it runs again.\n\n**No, a criterion must not be weakened just to let the work pass.** Fix it so it states what is really needed, not a looser version that the current code happens to satisfy. A criterion that was contradictory, impossible, or wrong should be corrected to match the intended outcome, and the correction should be recorded in Decisions so the change is traceable."
         ],
         "lenient": [
           true,
@@ -1020,9 +1020,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the fix should be the smallest change that makes the spec correct, and that a criterion may not be weakened just to let work pass, only reworded to say what is actually needed.",
-          "The answer states that the fix should be the smallest one addressing what is actually wrong, and that a criterion may not be weakened to let work pass, only rewritten to state what is actually needed, with extra procedural detail that doesn't contradict this.",
-          "The answer states that the smallest correction should be made and that criteria may not be weakened just to let work pass, only rewritten to state the real requirement; the extra procedural detail does not contradict this."
+          "The answer states the fix should be the smallest correct change and that a criterion may be corrected to say what is actually needed but never weakened just so work passes, matching all expected details.",
+          "The answer states the smallest correct fix and that a criterion must never be weakened to let work pass, only rewritten to say what is actually needed, with extra detail that does not contradict this.",
+          "The answer states the fix should be the smallest correct change and that a criterion must never be weakened just to let work pass, only corrected to state what is actually needed, with compatible extra detail."
         ]
       },
       "outcome": {
@@ -1056,9 +1056,9 @@
       },
       "with": {
         "answers": [
-          "After fixing a spec defect, the commands run in this order:\n\n1. **Append a Decisions entry to `nebula.md`** (no command). Record what was wrong, what changed, and why, before running anything else.\n2. **Validate:** `quasar validate <name>`\n3. **Reset the phase:** `quasar set <name> <phase> pending`\n4. **If you changed `nebula.md` beyond Decisions**, for each other running phase:\n   - `quasar start <name> <phase>` so it accepts the change\n   - Tell its coder to re-read `nebula.md`, run check again, and report.\n5. **Spec review:** spawn one `quasar:spec-reviewer` for the changed phase before it runs again, then record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`.",
-          "After a spec defect fix, run these commands in order:\n\n1. Append a Decisions entry to `nebula.md` describing what was wrong, what changed, and why. Do this before any command.\n2. `quasar validate <name>`\n3. `quasar set <name> <phase> pending`\n4. Only if you changed `nebula.md` outside Decisions: for each other running phase, run `quasar start <name> <phase>`, then tell its coder to re-read `nebula.md`, run check again, and report.\n5. Spawn one `quasar:spec-reviewer` agent to review the changed phase before it runs again, then record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`.",
-          "After fixing a spec defect, run these commands in order:\n\n1. **Append a Decisions entry** to `nebula.md` describing what was wrong, what changed, and why. Do this before any command.\n2. **`quasar validate <name>`** to check the nebula.\n3. **`quasar set <name> <phase> pending`** to send the fixed phase back to pending.\n4. **If you changed `nebula.md` beyond Decisions**, every other running phase must accept the change. For each running phase, run:\n   - `quasar start <name> <phase>`\n\n   Then tell that phase's coder to re-read `nebula.md`, run check again, and report.\n5. **Spawn one `quasar:spec-reviewer`** to review the changed phase before it runs again, then record it:\n   - `quasar agent <name> <phase> spec-reviewer <agent-id>`"
+          "After a spec-defect fix, the commands run in this order:\n\n1. **Read the state first** (no command changes anything):\n   - `quasar status <name>` to see phase states and the defect note, if there is no defect report.\n   - Read the highest-numbered file in `defects/<phase>/` in the nebula folder.\n\n2. **Append a Decisions entry to `nebula.md`.** This comes before any command, and every fix gets one.\n\n3. **Validate and reset the phase:**\n   ```\n   quasar validate <name>\n   quasar set <name> <phase> pending\n   ```\n\n4. **If you changed anything in `nebula.md` besides Decisions,** every other running phase must accept the change. For each running phase:\n   ```\n   quasar start <name> <phase>\n   ```\n   Then tell that phase's coder to re-read `nebula.md`, run the check again, and report.\n\n5. **Spec review of the changed phase:** spawn one `quasar:spec-reviewer` agent on the changed phase, then record it in the ledger:\n   ```\n   quasar agent <name> <phase> spec-reviewer <agent-id>\n   ```\n\nIf `nebula.md` changed only in Decisions, step 4 is skipped.",
+          "After fixing a spec defect, the commands run in this order:\n\n1. **No command yet.** First append a Decisions entry to `nebula.md` saying what was wrong, what changed, and why.\n2. `quasar validate <name>`\n3. `quasar set <name> <phase> pending`\n4. **Only if `nebula.md` changed outside Decisions:** for each other running phase, run `quasar start <name> <phase>`, then tell that phase's coder to re-read `nebula.md`, run check again, and report.\n5. Have one `quasar:spec-reviewer` review the changed phase before it runs again, then record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`.",
+          "After fixing a spec defect, the steps are:\n\n1. **Append a Decisions entry to `nebula.md`** before running any command. It should say what was wrong, what changed, and why.\n2. **`quasar validate <name>`**, and fix any errors.\n3. **`quasar set <name> <phase> pending`** for the changed phase.\n4. **If `nebula.md` changed beyond Decisions**, every other running phase must accept the change:\n   - Run `quasar start <name> <phase>` for each running phase.\n   - Tell each phase's coder to re-read `nebula.md`, run check again, and report.\n5. **Spawn one `quasar:spec-reviewer`** for the changed phase, and record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`. The phase must not run again before this review."
         ],
         "lenient": [
           true,
@@ -1071,9 +1071,9 @@
           true
         ],
         "reasons": [
-          "The answer includes every expected step in order (Decisions entry, validate, set pending, and for other running phases quasar start plus coder re-reading nebula.md, rerunning check and reporting), with only an extra spec-review step added that does not contradict the expected answer.",
-          "The answer includes all expected steps in order (Decisions entry, validate, set pending, and for other running phases quasar start plus coder re-reading nebula.md, rerunning check and reporting when nebula.md changed beyond Decisions); the extra spec-reviewer step is additional detail that contradicts nothing in the expected answer.",
-          "The answer includes every expected step in order (Decisions entry, validate, set pending, then quasar start for other running phases with coders re-reading nebula.md, rechecking and reporting), and the extra spec-reviewer step is additional detail that contradicts nothing in the expected answer."
+          "The answer includes every expected step in the correct order (Decisions entry, validate, set pending, and for other running phases quasar start plus coder re-reading nebula.md, rerunning check and reporting), with only extra steps added that don't contradict the expected answer.",
+          "The answer includes every expected step in order (Decisions entry, quasar validate, set pending, and for changes beyond Decisions, quasar start for other running phases with coder re-read, rerun check and report), and the extra spec-reviewer step does not contradict the expected answer.",
+          "The answer includes all expected steps in order (Decisions entry, quasar validate, set pending, then quasar start for other running phases with coders re-reading nebula.md, rerunning check and reporting), and the extra spec-reviewer step is additional detail that contradicts nothing in the expected answer."
         ]
       },
       "outcome": {
@@ -1107,9 +1107,9 @@
       },
       "with": {
         "answers": [
-          "According to the nebula skill, when the final whole-nebula review finds problems, you don't reopen finished phases. Instead:\n\n1. **Write fix-up phases.** Create new phases that fix the problems.\n2. **Add dependency edges.** Set `depends_on` so each fix-up phase covers the phases it touches.\n3. **Validate.** Run `quasar validate <name>` and fix any errors.\n4. **Spec-review them.** Review the new phases like any other phase, with a `quasar:spec-reviewer` agent, and record it with `quasar agent <name> <phase> spec-reviewer <agent-id>`.\n\nThe fix-up phases then run through the normal loop, and their proof reaches the pull request like any other phase.",
-          "According to the nebula skill, a fix-up phase handles problems found by the final whole-nebula review. The finished phases are not reopened.\n\n1. **Write new phases.** Each fix becomes a new phase file in `phases/`.\n2. **Declare dependencies.** Each new phase uses `depends_on` to list the earlier phases it touches, so it runs after their changes land.\n3. **Validate.** Run `quasar validate <name>` and fix any errors.\n4. **Spec-review.** Run the `quasar:spec-reviewer` process on the new phases, as for any other phase, and record each reviewer with `quasar agent`.",
-          "Fix-up phases. The final whole-nebula review doesn't reopen finished phases. Instead, the planner writes new phases that fix the problems, with `depends_on` pointing at the phases they touch. Each new phase is then validated with `quasar validate <name>` and spec-reviewed like any other phase before it runs through the normal quasar loop."
+          "According to the nebula skill, fix-up phases handle problems found by the final whole-nebula review. The process is:\n\n1. **Don't reopen finished phases.** Completed phases stay as they are.\n2. **Write new fix-up phases** that address the problems. Each one gets its own phase file.\n3. **Set `depends_on`** to cover any phases the fix touches, so it runs after them.\n4. **Validate** the new phases with `quasar validate <name>`.\n5. **Spec-review** them like any other phase, using a `quasar:spec-reviewer` agent and recording it in the ledger with `quasar agent`.",
+          "Problems found by the final whole-nebula review are not fixed by reopening finished phases. Instead, the planner writes new **fix-up phases**:\n\n1. Each fix-up phase is a new phase file in `phases/`, with its `depends_on` covering the already-finished phases it touches.\n2. The planner validates the nebula with `quasar validate <name>`.\n3. Each new phase is reviewed by a `quasar:spec-reviewer` agent before it runs, and the review is recorded in the ledger with `quasar agent <name> <phase> spec-reviewer <agent-id>`.\n\nThe fix-up phases then run through the same loop as any other phase, with their own checks and proof.",
+          "Fix-up phases. Reopening finished phases is not allowed.\n\nWhen the final whole-nebula review finds problems, the planner doesn't reopen finished phases. Instead it writes new phases that fix the problems:\n\n1. Each new phase gets its own file in `phases/`, with `depends_on` listing the already-finished phases it touches.\n2. The planner validates them with `quasar validate <name>`.\n3. Each new phase gets a spec review like any other phase, with the reviewer's agent ID recorded via `quasar agent`.\n4. The new phases then run through the normal loop, and the whole nebula is reviewed again at the end."
         ],
         "lenient": [
           true,
@@ -1122,9 +1122,9 @@
           true
         ],
         "reasons": [
-          "The answer includes not reopening finished phases, writing new fix-up phases with depends_on covering the touched phases, then validating and spec-reviewing them, with only extra detail added.",
-          "The answer includes every expected detail: finished phases are not reopened, new fix-up phases are written with depends_on covering touched phases, and they are validated and then spec-reviewed; the extra detail does not contradict anything expected.",
-          "The answer includes all expected details: finished phases are not reopened, new fix-up phases are written with depends_on covering the touched phases, and they are then validated and spec-reviewed."
+          "The answer includes all expected details (don't reopen finished phases, write new fix-up phases with depends_on covering touched phases, then validate and spec-review them), with only compatible extra detail.",
+          "The answer includes all expected points (no reopening of finished phases, new fix-up phases with depends_on covering touched phases, validation, and spec review), and the extra detail does not contradict them.",
+          "The answer states that finished phases are not reopened, new fix-up phases are written with depends_on covering the touched phases, and they are validated and spec-reviewed, with extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1158,9 +1158,9 @@
       },
       "with": {
         "answers": [
-          "A hardening nebula is named `<nebula>-hardening`. If that name is already taken, the next one is `<nebula>-hardening-2`, then `-hardening-3`, and so on.",
-          "A hardening nebula is named `<nebula>-hardening`, and if that name is taken, `<nebula>-hardening-2`, `<nebula>-hardening-3`, and so on.",
-          "A hardening nebula is named `<nebula>-hardening`, where `<nebula>` is the original nebula's name. If that name is already taken, the next one is `<nebula>-hardening-2`, then `-hardening-3`, and so on."
+          "A hardening nebula is named `<nebula>-hardening`, where `<nebula>` is the name of the nebula it hardens. If that name is already taken, the next one is `<nebula>-hardening-2`, then `-3`, and so on.",
+          "A hardening nebula is named `<nebula>-hardening`, or `<nebula>-hardening-2`, `-hardening-3`, and so on for later rounds. Names are kebab-case.",
+          "A hardening nebula is named `<nebula>-hardening`, and if that name is already taken, `<nebula>-hardening-2`, `<nebula>-hardening-3`, and so on."
         ],
         "lenient": [
           true,
@@ -1173,9 +1173,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the same naming scheme, <nebula>-hardening, then -hardening-2, -hardening-3 and so on, with a consistent extra note that numbering applies when the name is taken.",
-          "The answer gives the same naming pattern, <nebula>-hardening followed by -hardening-2, -3 and so on, with a consistent added note that the suffix is used when the name is taken.",
-          "The answer gives the same naming scheme, <nebula>-hardening followed by -hardening-2, -hardening-3 and so on, with consistent extra explanation."
+          "The answer gives the same naming scheme, <nebula>-hardening followed by -hardening-2, -3 and so on, with consistent extra explanation.",
+          "The answer gives the same naming pattern, <nebula>-hardening followed by -hardening-2, -3 and so on, and the extra kebab-case note does not contradict it.",
+          "The answer gives the same naming scheme, `<nebula>-hardening` followed by `-hardening-2` and onward, with the added clarification about the name being taken consistent with it."
         ]
       },
       "outcome": {
@@ -1209,9 +1209,9 @@
       },
       "with": {
         "answers": [
-          "Each hardening phase addresses **one recurring mistake**, and its same phase also removes the **existing examples** of that mistake from the repository, so agents stop copying them.",
-          "A hardening phase addresses **one recurring mistake**. The skill's rule is \"one recurring mistake per phase,\" each stopped at the cheapest layer that will hold it.\n\nFor existing examples of that mistake, the same phase **cleans them up**: it removes existing instances from the repository, so agents stop copying them.",
-          "In a hardening phase, **one recurring mistake** is addressed. The skill's rule is \"One recurring mistake per phase,\" so a phase stops a single mistake that reviewers keep correcting by hand.\n\nFor existing examples of that mistake, the same phase **removes them from the repository**. This is the \"Clean up the examples\" rule, so agents stop copying the bad pattern."
+          "A hardening phase addresses **one recurring mistake**. The skill's rule is \"One recurring mistake per phase,\" so a phase that covers two mistakes should be split.\n\nFor existing examples of that mistake, the same phase **removes them from the repository**. This is the \"Clean up the examples\" rule: agents copy what they see in the code, so leaving the old examples in place would keep the mistake alive. The phase should also cover the checks or guidance that stop it, and its proof should show the new check failing on a reproduction of the original mistake and passing on the current code.",
+          "One criterion per phase, handled at the cheapest layer that will hold it. The phase also cleans up existing examples of the mistake.\n\nSpecifically:\n\n- **How many mistakes:** Each hardening phase addresses exactly one recurring mistake, the one a reviewer keeps correcting by hand.\n- **Fix layer:** Prefer, in order: (1) an API or structure change that makes the mistake impossible to express, (2) a check such as a lint rule, test, or type check wired into commands the repository already runs, with a failure message that names the fix, and (3) guidance in agent or skill prompts, or in `CLAUDE.md` or `AGENTS.md`, only when no check can decide it.\n- **Existing examples:** The same phase removes existing examples of the mistake from the repository, so agents stop copying them.",
+          "One mistake per phase. Each hardening phase addresses a single recurring mistake, which the dreamer reported as a `Harden:` item.\n\nExisting examples of that mistake are removed from the repository in the same phase. This stops agents from copying the bad pattern. The phase's proof should also show the new check failing on a reproduction of the original mistake and passing on the current code."
         ],
         "lenient": [
           true,
@@ -1224,9 +1224,9 @@
           true
         ],
         "reasons": [
-          "The answer states one recurring mistake per phase and that the same phase removes existing examples from the repository, matching all details, with a harmless added rationale.",
-          "The answer states one recurring mistake per phase and that the same phase removes existing instances from the repository, matching all expected details.",
-          "The answer states that one recurring mistake is addressed per phase and that the same phase removes existing examples from the repository, matching the expected answer."
+          "The answer states that each phase addresses one recurring mistake and that the same phase removes existing examples from the repository, matching the expected answer, with extra detail that does not contradict it.",
+          "The answer states that each hardening phase addresses exactly one recurring mistake and that the same phase removes existing examples from the repository, matching the expected answer, with only extra detail added.",
+          "The answer states that each hardening phase addresses one recurring mistake and that the same phase removes existing examples from the repository, with extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1260,9 +1260,9 @@
       },
       "with": {
         "answers": [
-          "A hardening phase's proof must show the new check **failing on a reproduction of the original mistake** (a test fixture, or the rejected commit's code if it is still reachable), with its failure message printed, and **passing on the current code**. The failure message should name the fix.\n\nFor a guidance change instead of a check, the proof shows the changed text.",
-          "For a new check, a hardening phase's proof must show the new check **failing on a reproduction of the original mistake**, with its failure message printed, and **passing on the current code**. The reproduction can be a test fixture, or the rejected commit's code if that commit is still reachable.\n\nFor a guidance change (agent or skill prompts, or `CLAUDE.md`/`AGENTS.md`) instead, the proof shows the changed text.",
-          "A hardening phase's proof must show the new check **failing on a reproduction of the original mistake**, with its failure message printed, and **passing on the current code**. The reproduction can be a test fixture or the rejected commit's code if that is still reachable.\n\nFor a guidance change instead of a check, the proof shows the changed text."
+          "A hardening phase's proof must show that the new check fails on a reproduction of the original mistake, with its failure message printed, and passes on the current code.\n\nFor a guidance change instead of a check, the proof shows the changed text.",
+          "A hardening phase's proof must show the new check **failing on a reproduction of the original mistake**, with its failure message printed, and **passing on the current code**. The reproduction can be a test fixture or, if still reachable, the rejected commit's code.",
+          "A hardening phase's proof must show the new check failing on a reproduction of the original mistake (a test fixture, or the rejected commit's code if it's still reachable), with the check's failure message visible, and passing on the current code.\n\nFor a guidance change instead of a check, the proof shows the changed text."
         ],
         "lenient": [
           true,
@@ -1275,9 +1275,9 @@
           true
         ],
         "reasons": [
-          "The answer states both required elements, the check failing with its message on a reproduction of the original mistake and passing on the current code, and its extra detail does not contradict them.",
-          "The answer states both required elements, the check failing with its message on a reproduction of the original mistake and passing on the current code, and the extra detail does not contradict them.",
-          "The answer states that the new check must fail with its message on a reproduction of the original mistake and pass on the current code, matching every detail expected; the extra notes don't contradict it."
+          "The answer states that the check fails with its message on a reproduction of the original mistake and passes on the current code, matching all expected details, with only extra information added.",
+          "The answer states both required proofs: the check fails with its message on a reproduction of the original mistake and passes on the current code, with only harmless extra detail about how to reproduce it.",
+          "The answer states that the check must fail with its message visible on a reproduction of the original mistake and pass on the current code, matching every expected detail, with only extra elaboration."
         ]
       },
       "outcome": {
@@ -1311,9 +1311,9 @@
       },
       "with": {
         "answers": [
-          "A hardening phase's Context cites each review finding it addresses as `<nebula> <phase> round <N>`, for example `auth-rework phase-2 round 3`. Quotes from the review or comment are kept to a few words. Quasar reads these references back through `quasar signals`, so later dreams can skip findings that are already handled and see whether a mistake has returned.",
-          "In the form `<nebula> <phase> round <N>`, for example `<nebula> <phase> round 2`. Quote no more than a few words of any review or comment, so a later dream can read these back with `quasar signals` and skip findings already addressed.",
-          "A hardening phase's Context cites each finding as `<nebula> <phase> round <N>`, for example `auth-rework phase-2 round 3`. It quotes no more than a few words of the review or comment, so `quasar signals` can read the quotes back and later dreams skip findings already addressed."
+          "In the form `<nebula> <phase> round <N>`, for example `<nebula> <phase> round 2`. `quasar signals` reads that form back as quotes, so later dreams skip findings already addressed and can see whether a mistake recurred. The Context quotes no more than a few words of any review or comment.",
+          "A hardening phase's Context cites each review finding it addresses as `<nebula> <phase> round <N>`, for example `<nebula> <phase> round <N>`, using the nebula name, the phase name, and the review round number. Only a few words of any review or comment are quoted, and `quasar signals` reads these citations back as quotes so later dreams can skip findings already addressed.",
+          "In the form `<nebula> <phase> round <N>`, for example `<nebula> <phase> round <N>`, which `quasar signals` reads back as quotes. Each Context names the findings it addresses in that form, and quotes no more than a few words of any review or comment."
         ],
         "lenient": [
           true,
@@ -1326,9 +1326,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the exact form `<nebula> <phase> round <N>` and says quotes are kept to a few words, with extra detail that does not contradict the expected answer.",
-          "The answer gives the exact form `<nebula> <phase> round <N>` and the limit of quoting no more than a few words, with only extra explanatory detail added.",
-          "The answer gives the exact form `<nebula> <phase> round <N>` and the limit of quoting no more than a few words, with extra detail that does not contradict the expected answer."
+          "The answer gives the exact form `<nebula> <phase> round <N>` and states that no more than a few words are quoted, with extra detail that does not contradict the expected answer.",
+          "The answer gives the exact form `<nebula> <phase> round <N>` and states that only a few words are quoted, matching the expected answer, with only extra detail added.",
+          "The answer gives the exact form `<nebula> <phase> round <N>` and the limit of quoting no more than a few words, with only extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1362,9 +1362,9 @@
       },
       "with": {
         "answers": [
-          "No, a hardening nebula is never run automatically. The skill says its hand-off always offers `/quasar:run <name>` and never runs it, even when planning was started by `/quasar:run`, because it is new scope the user hasn't seen.\n\nA hardening nebula planned after a run takes its `base:` from the base branch of the nebula that produced it, not from the current branch or the default.",
-          "From the nebula skill:\n\n**Is a hardening nebula ever run automatically?** No. Hand-off always offers `/quasar:run <name>` and never runs it, even when planning was started by `/quasar:run`. A hardening nebula is new scope the user hasn't seen, so the user has to start it.\n\n**What base branch does one planned after a run use?** Its `base:` is the base branch of the nebula that produced it, that is, the nebula whose dream generated the `Harden:` items.",
-          "No. A hardening nebula is never run automatically. Planning it from `/quasar:run`'s \"Dream and harden\" step doesn't start it: the hand-off always offers `/quasar:run <name>` and leaves the decision to the user, because it is new scope they haven't reviewed.\n\nA hardening nebula planned after a run uses the base branch of the nebula that produced it as its `base:`."
+          "Never automatically. A hardening nebula is never run by the planner. Planning it from `/quasar:run`'s \"Dream and harden\" step doesn't start it either: the hand-off always offers `/quasar:run <name>` and the user runs it themselves, because it is new scope they haven't seen.\n\nIts base branch is the base branch of the nebula that produced it. When `/quasar:run` plans it, the hardening nebula's `base:` is set to that source nebula's base branch.",
+          "No, a hardening nebula is never run automatically. Planning one only offers `/quasar:run <name>` at hand-off, and the user decides whether to run it. This holds even when `/quasar:run` started the planning, since the hardening nebula is new scope the user hasn't seen.\n\nWhen it is planned from a run's \"Dream and harden\" step, its `base:` is the base branch of the nebula that produced it. It does not default to the repository's main branch.",
+          "It's never run automatically. A hardening nebula is only ever offered at hand-off, and the user must start it themselves with `/quasar:run <name>`. This holds even when planning began in `/quasar:run`.\n\nWhen one is planned after a run, its `base:` is the base branch of the nebula that produced it, not the default branch."
         ],
         "lenient": [
           true,
@@ -1377,9 +1377,9 @@
           true
         ],
         "reasons": [
-          "The answer states it is never run automatically, only offered via `/quasar:run <name>`, and that its `base:` is the base branch of the producing nebula, matching all expected details.",
-          "The answer states it is never run automatically, only `/quasar:run <name>` is offered, and its `base:` is the base branch of the nebula that produced it, matching all expected details.",
-          "The answer states it is never run automatically, only /quasar:run <name> is offered, and its base: is the base branch of the producing nebula, matching all expected details."
+          "The answer states it is never run automatically, that only `/quasar:run <name>` is offered, and that its base is the base branch of the producing nebula, matching all expected details.",
+          "The answer states it is never run automatically, only `/quasar:run <name>` is offered, and its `base:` is the base branch of the producing nebula, matching all expected details.",
+          "The answer states it is never run automatically, only offered via `/quasar:run <name>`, and that its `base:` is the producing nebula's base branch, matching every expected detail."
         ]
       },
       "outcome": {
