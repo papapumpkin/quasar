@@ -1,0 +1,385 @@
+"""Signals: what a repository's past nebulas can teach, gathered from files and git.
+
+`gather(repo, names)` reads each nebula's spec, state.json, comments.json, review
+rounds, ledger and judgements, and asks git what became of each landed phase on the
+base branch. `markdown(data)` writes the same facts for an agent to read. Nothing
+here writes a file or moves a ref, and a broken nebula is reported as far as it can
+be read, never as an error.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import ledger
+import quasar
+from quasar import COUNTS, ROUND_FILE, Nebula, QuasarError, git
+
+HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
+QUOTE_RE = re.compile(r"(?<![\w-])([a-z0-9][a-z0-9-]*) ([a-z0-9][a-z0-9-]*) round (\d+)(?!\d)")
+FOLLOW_UP_DAYS = 30
+FOLLOW_UP_MAX = 5
+
+
+# --------------------------------------------------------------------------
+# Reading files without failing
+# --------------------------------------------------------------------------
+
+def _read_json(path: Path, default):
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError, UnicodeDecodeError):
+        return default
+    return data if isinstance(data, type(default)) else default
+
+
+def _text(value, default: str) -> str:
+    return value if isinstance(value, str) and value else default
+
+
+def _spec(neb: Nebula) -> tuple[dict, str]:
+    """nebula.md's frontmatter and body; an unparsable frontmatter counts as none."""
+    try:
+        text = (neb.dir / "nebula.md").read_text(errors="replace")
+    except OSError:
+        return {}, ""
+    try:
+        return quasar.parse_frontmatter(text)
+    except QuasarError:
+        return {}, text
+
+
+def _phase_files(neb: Nebula) -> list[dict]:
+    """Each phase file with a parsable frontmatter and an id, in file order."""
+    out: dict[str, dict] = {}
+    for path in neb.phase_files():
+        try:
+            text = path.read_text(errors="replace")
+            fm, _ = quasar.parse_frontmatter(text)
+        except (OSError, QuasarError):
+            continue
+        pid = fm.get("id")
+        if isinstance(pid, str) and pid and pid not in out:
+            out[pid] = {"id": pid, "title": _text(fm.get("title"), pid),
+                        "lands": str(fm.get("lands", "true")).lower() != "false", "text": text}
+    return list(out.values())
+
+
+def decisions(body: str) -> list[str]:
+    """The top-level `- ` items of ## Decisions, continuation lines joined by a space."""
+    items: list[str] = []
+    for line in quasar.sections(body).get("decisions", "").splitlines():
+        if line.startswith("- "):
+            items.append(line[2:].strip())
+        elif line.strip() and items:
+            items[-1] += " " + line.strip()
+    return items
+
+
+def comments(neb: Nebula) -> list[dict]:
+    data = _read_json(neb.dir / "comments.json", {})
+    out = []
+    for c in data.get("comments", []) if isinstance(data.get("comments"), list) else []:
+        if not isinstance(c, dict):
+            continue
+        thread = [{"author": str(t.get("author", "")), "body": str(t.get("body", ""))}
+                  for t in c.get("thread", []) if isinstance(t, dict)] \
+            if isinstance(c.get("thread"), list) else []
+        out.append({"id": str(c.get("id", "")), "section": str(c.get("section", "")),
+                    "quote": str(c.get("quote", "")), "resolved": bool(c.get("resolved")),
+                    "thread": thread})
+    return out
+
+
+def review_rounds(neb: Nebula, pid: str) -> list[dict]:
+    """The phase's review rounds, parsed as `findings` parses them. A nebula that ran
+    before round files existed has only reviews/<phase>.md: its single round."""
+    rounds_dir = neb.reviews_dir / pid
+    files = sorted(f for f in rounds_dir.iterdir() if f.is_file() and ROUND_FILE.match(f.name)) \
+        if rounds_dir.is_dir() else []
+    if files:
+        return [quasar.review_round(neb.name, pid, f) for f in files]
+    latest = neb.reviews_dir / f"{pid}.md"
+    return [quasar.review_round(neb.name, pid, latest, 1)] if latest.is_file() else []
+
+
+def round_findings(r: dict) -> list[dict]:
+    """A failed round's findings as `findings` prints them."""
+    if r["verdict"] != "fail":
+        return []
+    texts = list(r["failed_criteria"])
+    if r["proof_failure"] is not None:
+        texts.append(f"proof: {r['proof_failure']}")
+    texts += [f"blocking: {b}" for b in r["blocking"]]
+    return [{"round": r["round"], "text": t} for t in texts]
+
+
+def failed_checks(events: list[dict]) -> list[dict]:
+    """One entry per distinct (scope, command), with the number of check events it failed in."""
+    times: Counter = Counter()
+    for e in events:
+        if e.get("event") != "check" or not isinstance(e.get("failed"), list):
+            continue
+        times.update(dict.fromkeys((str(f.get("scope", "")), str(f.get("command", "")))
+                                   for f in e["failed"] if isinstance(f, dict)).keys())
+    return [{"scope": s, "command": c, "times": n} for (s, c), n in times.items()]
+
+
+def agents(events: list[dict], phase: str) -> list[dict]:
+    out = []
+    for e in events:
+        if e.get("event") != "agent" or e.get("phase") != phase:
+            continue
+        agent_id = str(e.get("agent_id", ""))
+        transcript = e.get("transcript")
+        if not transcript and agent_id:
+            found = ledger.find_transcript(agent_id)
+            transcript = str(found) if found else None
+        out.append({"role": str(e.get("role", "")), "agent_id": agent_id, "transcript": transcript})
+    return out
+
+
+def judgement_lines(neb: Nebula) -> int:
+    if not neb.judgements_dir.is_dir():
+        return 0
+    total = 0
+    for path in neb.judgements_dir.glob("*.jsonl"):
+        try:
+            total += len(path.read_text(errors="replace").splitlines())
+        except OSError:
+            continue
+    return total
+
+
+def hardening_quotes(phase_files: list[dict], nebulas: set[str]) -> list[str]:
+    """Every distinct `<nebula> <phase> round <N>` a hardening nebula's phases quote."""
+    found = {f"{m.group(1)} {m.group(2)} round {int(m.group(3))}"
+             for p in phase_files for m in QUOTE_RE.finditer(p["text"]) if m.group(1) in nebulas}
+    return sorted(found)
+
+
+# --------------------------------------------------------------------------
+# Outcomes from git (a failing git command means "unknown")
+# --------------------------------------------------------------------------
+
+def _lines(repo: Path, *args: str) -> list[str]:
+    return git(*args, cwd=repo, check=False).splitlines()
+
+
+def phase_range(repo: Path, prev: str | None, commit: str) -> list[str]:
+    """The commits of `<prev>..<commit>`, or `commit` alone when `prev` is unknown."""
+    if prev:
+        shas = _lines(repo, "rev-list", f"{prev}..{commit}")
+        if shas:
+            return shas
+    return [commit]
+
+
+def changed_files(repo: Path, shas: list[str]) -> set[str]:
+    files: set[str] = set()
+    for sha in shas:
+        files.update(_lines(repo, "log", "-1", "--no-renames", "--format=", "--name-only", sha))
+    return {f for f in files if f}
+
+
+def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
+            own_range: list[str], all_ranges: set[str]) -> dict:
+    out = {"merged": None, "reverts": [], "follow_ups": []}
+    if not commit or not quasar.branch_exists(repo, base):
+        return out
+    base_ref = f"refs/heads/{base}"
+    merge_base = git("merge-base", commit, base_ref, cwd=repo, check=False)
+    if not merge_base:
+        return out
+    out["merged"] = merge_base == commit
+    if not out["merged"]:
+        return out
+    # Every commit added to the base since the phase landed: sha, author time and
+    # date, parent count and subject, then the full message.
+    log = git("log", "--reverse", "--date-order", "--format=%H%x01%at%x01%as%x01%P%x01%s%x01%B%x02",
+              f"{commit}..{base_ref}", cwd=repo, check=False)
+    later = []
+    for record in log.split("\x02")[:-1]:
+        sha, at, date, parents, subject, message = record.lstrip("\n").split("\x01", 5)
+        later.append({"sha": sha, "at": int(at), "date": date, "merge": len(parents.split()) > 1,
+                      "subject": subject, "message": message})
+    reverted = set()
+    for c in later:
+        for m in re.finditer(r"This reverts commit ([0-9a-f]{7,40})", c["message"]):
+            if any(s.startswith(m.group(1)) for s in own_range):
+                reverted.add(c["sha"])
+    out["reverts"] = [{"sha": c["sha"][:10], "subject": c["subject"]} for c in later if c["sha"] in reverted]
+    nebula_branch = f"quasar/{neb_name}"
+    on_branch = set(_lines(repo, "rev-list", f"{commit}..{base_ref}", f"^refs/heads/{nebula_branch}")) \
+        if quasar.branch_exists(repo, nebula_branch) else None
+    landed_at = git("log", "-1", "--format=%ct", commit, cwd=repo, check=False)
+    deadline = int(landed_at) + FOLLOW_UP_DAYS * 86400 if landed_at.isdigit() else None
+    files = changed_files(repo, own_range)
+    for c in later:
+        if len(out["follow_ups"]) == FOLLOW_UP_MAX:
+            break
+        if (c["merge"] or c["sha"] in reverted or c["sha"] in all_ranges
+                or (on_branch is not None and c["sha"] not in on_branch)
+                or (deadline is not None and c["at"] > deadline)
+                or not files & changed_files(repo, [c["sha"]])):
+            continue
+        out["follow_ups"].append({"sha": c["sha"][:10], "date": c["date"], "subject": c["subject"]})
+    return out
+
+
+# --------------------------------------------------------------------------
+# Gathering
+# --------------------------------------------------------------------------
+
+def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
+    meta, body = _spec(neb)
+    state = _read_json(neb.state_path, {})
+    states = state.get("phases") if isinstance(state.get("phases"), dict) else {}
+    states = {k: v for k, v in states.items() if isinstance(v, dict)}
+    base = _text(state.get("base"), "") or _text(meta.get("base"), "main")
+    events = ledger.read_ledger(neb.dir)
+    files = _phase_files(neb)
+    listed = [(p["id"], p["title"], p["lands"]) for p in files]
+    listed += [(pid, pid, True) for pid in states if pid not in {p["id"] for p in files}]
+
+    # Each landed phase's commit range: from the commit of the phase landed before it.
+    by_index = {st.get("merge_index"): st.get("commit") for st in states.values()
+                if st.get("merge_index") is not None}
+    ranges: dict[str, list[str]] = {}
+    for pid, st in states.items():
+        index, commit = st.get("merge_index"), st.get("commit")
+        if index is None or st.get("landed", True) is False or not isinstance(commit, str):
+            continue
+        prev = state.get("base_sha") if index == 1 else by_index.get(index - 1)
+        ranges[pid] = phase_range(neb.repo, prev if isinstance(prev, str) else None, commit)
+    all_ranges = {sha for shas in ranges.values() for sha in shas}
+
+    phases = []
+    for pid, title, lands in listed:
+        st = states.get(pid, {})
+        counts = st.get("counts") if isinstance(st.get("counts"), dict) else {}
+        counts = {k: int(counts.get(k, 0) or 0) for k in COUNTS}
+        status = _text(st.get("status"), "pending")
+        rounds = review_rounds(neb, pid)
+        phases.append({
+            "id": pid, "title": title, "status": status, "lands": lands, "counts": counts,
+            "clean": status == "passed" and counts["failed_reviews"] == 0 and counts["spec_defects"] == 0,
+            "rounds": len(rounds),
+            "first_review_pass": rounds[0]["verdict"] == "pass" if rounds else None,
+            "findings": [f for r in rounds for f in round_findings(r)],
+            "failed_checks": failed_checks([e for e in events if e.get("phase") == pid]),
+            "agents": agents(events, pid),
+            "outcome": outcome(neb.repo, neb.name, base, st.get("commit") if pid in ranges else None,
+                               ranges.get(pid, []), all_ranges),
+        })
+    hardening = bool(HARDENING_RE.match(neb.name))
+    return {
+        "name": neb.name, "title": _text(meta.get("title"), neb.name), "base": base,
+        "approval": quasar.approval_status(neb, state), "hardening": hardening,
+        "quotes": hardening_quotes(files, nebulas) if hardening else [],
+        "phases": phases, "comments": comments(neb), "decisions": decisions(body),
+        "agents": agents(events, "-"),
+        "extras": {"ledger": (neb.dir / ledger.LEDGER_FILE).is_file(), "judgements": judgement_lines(neb)},
+    }
+
+
+def gather(repo: Path, names: list[str]) -> dict:
+    """Signals for the named nebulas of `repo`, or for all of them, as one object."""
+    root = quasar.quasar_home() / quasar.repo_key(repo)
+    nebulas = {d.name for d in root.iterdir() if (d / "nebula.md").is_file()} if root.is_dir() else set()
+    if names:
+        for name in names:
+            Nebula(name, cwd=repo)   # a malformed name raises its own error
+            if name not in nebulas:
+                raise QuasarError(f"no nebula named {name}")
+    chosen = sorted(set(names) if names else nebulas)
+    out = [nebula_signals(Nebula(name, cwd=repo), nebulas) for name in chosen]
+    phases = [p for n in out for p in n["phases"]]
+    totals = {
+        "nebulas": len(out), "phases": len(phases),
+        "clean": sum(p["clean"] for p in phases),
+        "failed_reviews": sum(p["counts"]["failed_reviews"] for p in phases),
+        "spec_defects": sum(p["counts"]["spec_defects"] for p in phases),
+        "human_comments": sum(bool(c["thread"]) and c["thread"][0]["author"] == "you"
+                              for n in out for c in n["comments"]),
+        "merged": sum(p["outcome"]["merged"] is True for p in phases),
+        "reverted": sum(bool(p["outcome"]["reverts"]) for p in phases),
+        "phases_reviewed": sum(p["rounds"] > 0 for p in phases),
+        "first_review_passed": sum(p["first_review_pass"] is True for p in phases),
+    }
+    return {"repo": repo.name, "nebulas": out, "totals": totals}
+
+
+# --------------------------------------------------------------------------
+# Markdown
+# --------------------------------------------------------------------------
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _phase_line(p: dict) -> str:
+    parts = [p["status"]]
+    if p["clean"]:
+        parts.append("clean")
+    else:
+        parts += [f"{k.replace('_', ' ')} {v}" for k, v in p["counts"].items() if v]
+    parts.append(_plural(p["rounds"], "review round") if p["rounds"] else "no reviews")
+    if p["first_review_pass"] is not None:
+        parts.append("first review " + ("passed" if p["first_review_pass"] else "failed"))
+    o = p["outcome"]
+    parts.append({True: "merged", False: "not merged", None: "merge unknown"}[o["merged"]])
+    parts += [f"reverted by {r['sha']} {r['subject']!r}" for r in o["reverts"]]
+    if o["follow_ups"]:
+        parts.append(_plural(len(o["follow_ups"]), "follow-up"))
+    if not p["lands"]:
+        parts.append("does not land")
+    return f"- {p['id']} ({p['title']}): " + ", ".join(parts)
+
+
+def _agent_line(a: dict) -> str:
+    return f"{a['role']} {a['agent_id']}: " + (a["transcript"] or "no transcript found")
+
+
+def markdown(data: dict) -> str:
+    lines = [f"# Signals for {data['repo']}"]
+    for n in data["nebulas"]:
+        lines += ["", f"## {n['name']}: {n['title']}" + (" (hardening)" if n["hardening"] else ""),
+                  f"Approval: {n['approval']}. Base: {n['base']}.", "", "Phases:"]
+        for p in n["phases"]:
+            lines.append(_phase_line(p))
+            lines += [f"  - {n['name']} {p['id']} round {f['round']}: {f['text']}" for f in p["findings"]]
+            lines += [f"  - check failed {c['times']}x: {c['scope']}: {c['command']}"
+                      for c in p["failed_checks"]]
+            lines += [f"  - follow-up {f['sha']} {f['date']}: {f['subject']}"
+                      for f in p["outcome"]["follow_ups"]]
+            lines += [f"  - agent {_agent_line(a)}" for a in p["agents"]]
+        if not n["phases"]:
+            lines.append("- none")
+        if n["comments"]:
+            lines += ["", "Comments:"]
+            for c in n["comments"]:
+                where = f" in {c['section']}" if c["section"] else ""
+                lines.append(f"- {c['id']} ({'resolved' if c['resolved'] else 'open'}){where} "
+                             f"on {c['quote']!r}")
+                lines += [f"  - {t['author']}: {t['body']}" for t in c["thread"]]
+        if n["decisions"]:
+            lines += ["", "Decisions:"] + [f"- {d}" for d in n["decisions"]]
+        if n["agents"]:
+            lines += ["", "Nebula agents:"] + [f"- {_agent_line(a)}" for a in n["agents"]]
+        if n["quotes"]:
+            lines += ["", "Quotes findings:"] + [f"- {q}" for q in n["quotes"]]
+        extras = n["extras"]
+        shown = (["ledger.jsonl"] if extras["ledger"] else []) + \
+            ([f"{_plural(extras['judgements'], 'judgement')} in judgements/"] if extras["judgements"] else [])
+        if shown:
+            lines += ["", "Extras: " + ", ".join(shown)]
+    t = data["totals"]
+    lines += ["", f"{t['nebulas']} nebulas, {t['phases']} phases, {t['clean']} clean, "
+                  f"{t['failed_reviews']} failed reviews, {t['spec_defects']} spec defects, "
+                  f"{t['human_comments']} human comments, {t['merged']} merged, {t['reverted']} reverted; "
+                  f"first review passed for {t['first_review_passed']} of {t['phases_reviewed']} phases"]
+    return "\n".join(lines)

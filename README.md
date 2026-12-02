@@ -72,12 +72,14 @@ used to open the pull request when it's available.
 /quasar:nebula make the loop package testable without a real terminal
 /quasar:show loop-testability
 /quasar:run loop-testability
+/quasar:dream
 ```
 
 `/quasar:nebula` studies the code, writes the nebula, has spec reviewers read
 each phase cold, and fixes what they couldn't work out. `/quasar:run` executes it
 without stopping for approval and opens the pull request. Run it again to resume
-an interrupted nebula.
+an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
+[Dreaming](#dreaming)); ask it to show the lessons and it only prints them.
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
 you first. It opens on an overview: what the nebula is for, a status chip for each
@@ -111,12 +113,22 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
+quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes
+quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
+quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
 quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
+quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 ```
+
+`quasar.py signals` gathers what the repository's nebulas can teach, from their
+files and git: your comments and the Decisions, review findings with their
+`Catch:` tags, failed checks, rebases and spec defects, phases that went clean,
+the first-review pass rate, and what became of each landed phase on the base
+branch (merged, reverted, or patched by later commits). It only reads.
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 
@@ -149,6 +161,13 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
      passed their first review. That pass rate shows how well the loop works, and
      corrections that keep coming back are the ones worth turning into checks.
      `--json` gives the same rounds, pass rounds included, for agents.
+   - every run command (`start`, `check`, `review`, `land`, `set`) appends one
+     event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
+     failed and how long it took, each review's round, how each land ended, and
+     which version of quasar's prompts was in use. The scheduler runs
+     `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
+     the ledger also says which agent did the work and where its transcript is.
+     A ledger write that fails prints a warning and changes nothing else.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -164,9 +183,52 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
 6. The work is opened as **stacked pull requests**: one per phase, each built on
    the one before, in the order the phases landed. Each PR shows its phase's
    goal, criteria and proof. Set `pr: single` in `nebula.md` for one PR instead.
+7. Once the pull requests are open, the scheduler **dreams and hardens**. It runs
+   the [dreamer](#dreaming) once, which updates the repository's lessons. When
+   the dreamer finds corrections that a check or a guidance change could stop,
+   the scheduler plans a **hardening nebula**, `<nebula>-hardening`: each of its
+   phases makes one such change, removes old examples of the mistake, and proves
+   the new check fails on the original mistake. It is validated and
+   spec-reviewed, then offered as `/quasar:run <nebula>-hardening`, never run:
+   merge and pull the first nebula's PRs before running it. The final message
+   gives the first-review pass rate for the nebula and for the repository, the
+   measure of how well the loop works. Dreaming never delays or changes the PRs,
+   and a dreamer that fails only adds one line to that message.
 
 The run starts `quasar.py judge-setup` in the background at the start and runs
 `quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other.
+
+## Dreaming
+
+Quasar learns from its own runs. Memory comes from three kinds of evidence: what
+you corrected by hand (your comments, spec changes after approval, spec
+defects), outcomes (whether merged work was later reverted or patched), and
+silence (phases that passed first time show what to keep doing). The
+**dreamer** agent ([`agents/dreamer.md`](agents/dreamer.md)) reads it all with
+`quasar.py signals`, keeps the repository's [lessons file](#where-things-live)
+short and checked, and sends each correction that recurs to the cheapest place
+that will stop it:
+
+- a **check** or API change in the repository, when a test, lint rule or type
+  check can catch the mistake;
+- a **guidance** change to the agents' instructions, when only judgment can;
+- a planner **lesson**, when the planner should write nebulas here differently.
+
+The evidence rule keeps memory small: a lesson needs evidence from two different
+nebulas, and an observation from one waits on the watch list. Checks and guidance
+changes are proposed only for corrections that came back, with a reviewer's
+`Catch:` saying how they could be caught. The planner reads the lessons before
+planning, records each one it applied in Decisions (`Applied lesson L2: ...`), and
+gives the file to the spec reviewers, so later dreams can see whether a lesson
+helped.
+
+`/quasar:dream` runs the dreamer on demand. Outcomes reflect your local base
+branch, so pull before dreaming to see merges and reverts.
+
+Nothing here needs Claude. Signals and lessons are plain script output and a
+plain file: another coding agent can run `quasar.py signals` and
+`quasar.py lessons`, follow `agents/dreamer.md` given the repository path and the
+path to `quasar.py`, and check its rewrite with `quasar.py lessons --check`.
 
 ## Fast judge (shadow mode)
 
@@ -318,6 +380,8 @@ proofs/*.md      each phase's captured proof output
 reviews/*.md     each phase's latest reviewer report, with its verdict
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
+ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
+                 changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
@@ -328,7 +392,33 @@ The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
 `ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
 started.
 
+The ledger stays local, like everything here: it never goes into a pull request,
+a proof or the review page. The transcripts it points to stay where Claude Code
+wrote them, under `$CLAUDE_CONFIG_DIR` (default `~/.claude`).
+
 The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md).
+
+Each repository also has one **lessons file**, `lessons.md`, beside its nebula
+folders. It is short on purpose. `## Lessons` holds what the planner should act
+on; each lesson needs evidence from two different nebulas. `## Watching` holds
+observations seen in one nebula so far, waiting for a second. Each entry is one
+line, or a few indented continuation lines, and ends with the nebulas that showed
+it:
+
+```
+## Lessons
+- [L1] Put each new command's tests in their own file. (seen: nebula-a, nebula-b)
+
+## Watching
+- [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
+```
+
+Ids are `L<number>` under Lessons and `W<number>` under Watching, unique in the
+file. Each list holds at most 15 entries of at most 60 words, and every name in a
+seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
+all of this and names the line, the entry and the fix for every error.
+`quasar.py lessons` prints the Lessons entries with their ids for an agent to
+read, and refuses an invalid file.
 
 ## Safety
 
@@ -364,11 +454,16 @@ so it must not contain secrets.
 | `skills/nebula` | Planner: plans a nebula, runs the spec review, fixes spec defects |
 | `skills/run` | Scheduler: runs the quasar loops, final review and pull request |
 | `skills/show` | Opens a nebula as a page to read and comment on, and applies the comments |
+| `skills/dream` | Runs the dreamer on demand, or shows the lessons |
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
+| `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
+| `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
@@ -383,7 +478,7 @@ claude --plugin-dir .          # try the plugin from a checkout
 
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
 use the standard library only, the "never run a command that can wait forever"
-paragraph is the same in all four files that carry it, every subcommand is documented, and the
+paragraph is the same in every agent and command file that carries it, every subcommand is documented, and the
 plugin version is `MAJOR.MINOR.PATCH`. Each failure message says how to fix it. A new
 convention belongs there as a test, not in prose alone.
 

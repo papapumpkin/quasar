@@ -28,6 +28,10 @@ one phase file, do the One phase review. With the folder, do the Whole nebula
 review, and if you are asked to review every phase too, also do the One phase
 review for each phase, all in one report.
 
+You may also receive the repository's lessons file: what planning nebulas here
+has taught. Read it too. Report any place the spec goes against a lesson as a
+gap, unless `nebula.md`'s Decisions records the departure with a reason.
+
 ## One phase
 
 Pretend you must implement it with only these files and the code:
