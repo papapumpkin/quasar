@@ -16,6 +16,7 @@ import contextlib
 import fcntl
 import functools
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -1586,21 +1587,29 @@ DETACH = ("import subprocess, sys; subprocess.Popen(sys.argv[2:], stdin=subproce
           "stdout=open(sys.argv[1], 'w'), stderr=subprocess.STDOUT, start_new_session=True)")
 
 
+_SELF = sys.modules[__name__]
+
+
+def _sibling(name: str):
+    """The module `name` from scripts/, imported on first use. This module is registered
+    as `quasar` first, so a sibling's `import quasar` gets it, not a second copy."""
+    scripts = str(Path(__file__).resolve().parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    sys.modules.setdefault("quasar", _SELF)
+    return importlib.import_module(name)
+
+
 def _ledger():
     """The ledger module, imported on first use."""
-    if "ledger" not in sys.modules:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import ledger
-    return ledger
+    return _sibling("ledger")
 
 
 def _viewer(neb: Nebula):
     """The view module, after making sure the nebula exists."""
     if not (neb.dir / "nebula.md").exists():
         raise QuasarError(f"missing {neb.dir / 'nebula.md'}")
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import view
-    return view
+    return _sibling("view")
 
 
 def viewer_hooks(neb: Nebula, view) -> tuple:
@@ -1681,16 +1690,12 @@ def cmd_comments(args) -> int:
 
 def _judge():
     """The fast judge's client module."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import judge
-    return judge
+    return _sibling("judge")
 
 
 def _judge_setup():
     """The module that sets up and releases the fast judge's local server."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import judge_setup
-    return judge_setup
+    return _sibling("judge_setup")
 
 
 def cmd_judge_probe(args) -> int:
@@ -1791,15 +1796,14 @@ def cmd_judge_report(args) -> int:
 
 def _lessons():
     """The module that reads and checks the repository's lessons file."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import lessons
-    return lessons
+    return _sibling("lessons")
 
 
 def cmd_lessons(args) -> int:
     lessons = _lessons()
     repo = repo_root(".")
-    path = Path(args.check) if isinstance(args.check, str) else lessons.lessons_path(repo)
+    shown = args.check if isinstance(args.check, str) else str(lessons.lessons_path(repo))
+    path = Path(shown)
     if args.path:
         print(path)
         return 0
@@ -1807,9 +1811,9 @@ def cmd_lessons(args) -> int:
         if args.check is None:
             print("no lessons yet")
             return 0
-        print(f"error: no lessons file at {path}")
+        print(f"error: no lessons file at {shown}")
         return EXIT_FAIL
-    errors = lessons.check(path, lessons.nebula_names(repo))
+    errors = lessons.check(shown, lessons.nebula_names(repo))
     for e in errors:
         print(e)
     if errors:
@@ -1819,9 +1823,7 @@ def cmd_lessons(args) -> int:
 
 
 def cmd_signals(args) -> int:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    sys.modules.setdefault("quasar", sys.modules[__name__])   # one QuasarError when run as a script
-    import dream_signals
+    dream_signals = _sibling("dream_signals")
     data = dream_signals.gather(repo_root("."), args.nebulas)
     print(json.dumps(data, indent=2) if args.json else dream_signals.markdown(data))
     return 0

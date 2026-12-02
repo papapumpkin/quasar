@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -241,6 +242,51 @@ class AgentTests(LedgerFixture):
     def test_find_transcript_without_a_config_folder(self):
         self.assertFalse(self.claude.exists())
         self.assertIsNone(ledger.find_transcript("abc"))
+
+    def test_audit_learning_find_transcript_looks_up_the_one_name(self):
+        path = self.transcript("abc")
+        self.transcript("abcd")
+        patterns = []
+        real = type(path).glob
+
+        def glob(folder, pattern, **kwargs):
+            patterns.append(pattern)
+            return real(folder, pattern, **kwargs)
+
+        with mock.patch.object(type(path), "glob", glob):
+            self.assertEqual(ledger.find_transcript("abc"), path)
+            for bad in ("a*", "ab?", "[a]bc", "abc]"):
+                with self.subTest(agent_id=bad):
+                    self.assertIsNone(ledger.find_transcript(bad))
+        self.assertEqual(patterns, ["*/*/subagents/agent-abc.jsonl"])
+
+    def test_audit_learning_transcript_and_guidance_errors_do_not_break_a_run(self):
+        d = self.write_nebula([phase("a")])
+        real_run = ledger.subprocess.run
+
+        def run(argv, *args, **kwargs):
+            if argv[:2] == ["git", "ls-files"]:
+                raise PermissionError(13, "Permission denied")
+            return real_run(argv, *args, **kwargs)
+
+        with mock.patch.object(ledger.subprocess, "run", run):
+            self.assertEqual(ledger.guidance_hash(self.repo), "")
+            self.start("a")
+        with mock.patch.object(ledger, "claude_config_dir", return_value=BrokenDir(self.claude)):
+            self.claude.joinpath("projects").mkdir(parents=True)
+            self.assertIsNone(ledger.find_transcript("abc"))
+            out = self.ok("agent", "demo", "a", "coder", "abc")
+        self.assertIn("transcript: not found yet", out)
+        self.assertEqual(self.events(d, "start")[0]["guidance_hash"], "")
+        self.assertIsNone(self.events(d, "agent")[0]["transcript"])
+        self.assertEqual(ledger.guidance_hash(self.repo / "gone"), "")
+
+
+class BrokenDir(type(Path())):
+    """A folder whose glob fails as an unreadable folder can."""
+
+    def glob(self, pattern, **kwargs):
+        raise PermissionError(13, "Permission denied", str(self))
 
 
 class BrokenLedgerTests(LedgerFixture):

@@ -198,6 +198,14 @@ class LessonsTests(Fixture):
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith(f"{other}:2: W1: no seen list"), out)
 
+    def test_audit_learning_check_prints_the_file_as_given(self):
+        Path("x.md").write_text("## Watching\n- [W1] A.\n")
+        code, out = self.run_cli("lessons", "--check", "./x.md")
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("./x.md:2: W1: no seen list"), out)
+        self.assertEqual(self.run_cli("lessons", "--check", "./gone.md"),
+                         (1, "error: no lessons file at ./gone.md\n"))
+
     def test_path(self):
         home = quasar.quasar_home()
         self.root.rename(Path(self.tmp.name) / "moved")      # no folder for this repository

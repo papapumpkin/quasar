@@ -143,6 +143,63 @@ class Fixture(unittest.TestCase):
                               text=True, check=True).stdout.strip()
 
 
+LOADERS_SCRIPT = r"""
+import argparse, contextlib, io, json, runpy, sys
+path = sys.argv[1]
+sys.argv = [path, "--help"]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        runpy.run_path(path, run_name="__main__")
+except SystemExit:
+    tb = sys.exc_info()[2]
+    while tb.tb_frame.f_code.co_filename != path or tb.tb_frame.f_code.co_name != "<module>":
+        tb = tb.tb_next
+    g = tb.tb_frame.f_globals
+neb = g["Nebula"]("demo")
+neb.dir.mkdir(parents=True)
+(neb.dir / "nebula.md").write_text("---\ntitle: x\n---\n")
+loaded = {}
+for _ in range(2):
+    loaded["lessons"] = g["_lessons"]()
+    loaded["ledger"] = g["_ledger"]()
+    loaded["view"] = g["_viewer"](neb)
+    loaded["judge"] = g["_judge"]()
+    loaded["judge_setup"] = g["_judge_setup"]()
+    with contextlib.redirect_stdout(io.StringIO()):
+        g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
+import dream_signals, judge, lessons
+running = sys.modules["quasar"]
+print(json.dumps({
+    "registered": running.__dict__ is g,
+    "lessons": lessons.quasar is running,
+    "dream_signals": dream_signals.quasar is running,
+    "one_error": lessons.quasar.QuasarError is dream_signals.QuasarError is g["QuasarError"],
+    "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"]
+                      and running.sections is g["sections"],
+    "copies": sorted(n for n, m in sys.modules.items()
+                     if getattr(m, "__file__", None) == path and n != "__main__"),
+    "same_modules": all(loaded[n] is sys.modules[n] for n in loaded),
+    "path_entries": sys.path.count(str(__import__("pathlib").Path(path).parent)),
+}))
+"""
+
+
+class AuditLearningLoaderTests(Fixture):
+    def test_audit_learning_loaders_share_the_running_module(self):
+        script = Path(self.tmp.name) / "loaders.py"
+        script.write_text(LOADERS_SCRIPT)
+        path = str(ROOT / "scripts" / "quasar.py")
+        proc = subprocess.run([sys.executable, str(script), path], cwd=self.repo, capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout), {
+            "registered": True, "lessons": True, "dream_signals": True, "one_error": True,
+            "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
+        source = (ROOT / "scripts" / "quasar.py").read_text()
+        self.assertEqual(source.count("sys.path.insert("), 1)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 6)
+
+
 class FrontmatterTests(unittest.TestCase):
     def test_scalars_lists_and_quotes(self):
         meta, body = quasar.parse_frontmatter(textwrap.dedent("""\

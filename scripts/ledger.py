@@ -53,9 +53,12 @@ def config_hash(root: Path = PLUGIN_ROOT) -> str:
 
 def guidance_hash(worktree: Path) -> str:
     """First 12 hex characters of a sha256 of the repository's agent guidance files
-    as git tracks them in `worktree`."""
-    out = subprocess.run(["git", "ls-files", "-s", "--", *GUIDANCE_PATHS], cwd=worktree,
-                         stdin=subprocess.DEVNULL, capture_output=True).stdout
+    as git tracks them in `worktree`, or "" when git can't be run there."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-s", "--", *GUIDANCE_PATHS], cwd=worktree,
+                             stdin=subprocess.DEVNULL, capture_output=True).stdout
+    except OSError:
+        return ""
     return hashlib.sha256(out).hexdigest()[:12]
 
 
@@ -64,13 +67,18 @@ def claude_config_dir() -> Path:
 
 
 def find_transcript(agent_id: str) -> Path | None:
-    """The newest transcript Claude Code wrote for the subagent `agent_id`, if any."""
-    name = f"agent-{agent_id}.jsonl"
-    projects = claude_config_dir() / "projects"
-    if not projects.is_dir():
+    """The newest transcript Claude Code wrote for the subagent `agent_id`, if any.
+    None too for an id with glob characters, and when the folders can't be read."""
+    if any(c in agent_id for c in "*?[]"):
         return None
-    found = [p for p in projects.glob("*/*/subagents/agent-*.jsonl") if p.name == name]
-    return max(found, key=lambda p: p.stat().st_mtime, default=None)
+    try:
+        projects = claude_config_dir() / "projects"
+        if not projects.is_dir():
+            return None
+        found = projects.glob(f"*/*/subagents/agent-{agent_id}.jsonl")
+        return max(found, key=lambda p: p.stat().st_mtime, default=None)
+    except OSError:
+        return None
 
 
 def record(neb_dir: Path, event: dict) -> None:

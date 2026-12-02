@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
 import ledger
+import lessons
 import quasar
 from quasar import COUNTS, ROUND_FILE, Nebula, QuasarError, git
 
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
-QUOTE_RE = re.compile(r"(?<![\w-])([a-z0-9][a-z0-9-]*) ([a-z0-9][a-z0-9-]*) round (\d+)(?!\d)")
+QUOTE_RE = re.compile(r"(?<![\w-])([a-z0-9][a-z0-9-]*)\s+([a-z0-9][a-z0-9-]*)\s+round\s+(\d+)(?!\d)")
 FOLLOW_UP_DAYS = 30
 FOLLOW_UP_MAX = 5
 
@@ -185,6 +187,18 @@ def changed_files(repo: Path, shas: list[str]) -> set[str]:
     return {f for f in files if f}
 
 
+def merged_by(repo: Path, commit: str, base_ref: str, later: list[dict]) -> str | None:
+    """The merge commit that brought `commit` into the base: the earliest commit on the
+    base's first-parent history that descends from it, when that is a merge whose first
+    parent isn't `commit` itself (a fast-forward has no such merge)."""
+    descendants = set(_lines(repo, "rev-list", "--ancestry-path", f"{commit}..{base_ref}"))
+    chain = set(_lines(repo, "rev-list", "--first-parent", f"{commit}..{base_ref}"))
+    first = next((c for c in later if c["sha"] in chain and c["sha"] in descendants), None)
+    if first is None or not first["merge"] or first["parents"][0] == commit:
+        return None
+    return first["sha"]
+
+
 def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
             own_range: list[str], all_ranges: set[str]) -> dict:
     out = {"merged": None, "reverts": [], "follow_ups": []}
@@ -204,12 +218,13 @@ def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
     later = []
     for record in log.split("\x02")[:-1]:
         sha, at, date, parents, subject, message = record.lstrip("\n").split("\x01", 5)
-        later.append({"sha": sha, "at": int(at), "date": date, "merge": len(parents.split()) > 1,
-                      "subject": subject, "message": message})
+        later.append({"sha": sha, "at": int(at), "date": date, "parents": parents.split(),
+                      "merge": len(parents.split()) > 1, "subject": subject, "message": message})
+    targets = own_range + [m for m in [merged_by(repo, commit, base_ref, later)] if m]
     reverted = set()
     for c in later:
         for m in re.finditer(r"This reverts commit ([0-9a-f]{7,40})", c["message"]):
-            if any(s.startswith(m.group(1)) for s in own_range):
+            if any(s.startswith(m.group(1)) for s in targets):
                 reverted.add(c["sha"])
     out["reverts"] = [{"sha": c["sha"][:10], "subject": c["subject"]} for c in later if c["sha"] in reverted]
     nebula_branch = f"quasar/{neb_name}"
@@ -234,11 +249,42 @@ def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
 # Gathering
 # --------------------------------------------------------------------------
 
+def _skipped(neb_name: str, pid: str, field: str, value) -> None:
+    print(f"warning: signals: {neb_name} {pid}: state.json's {field} {json.dumps(value)[:80]} "
+          "is not valid; skipped", file=sys.stderr)
+
+
+def _checked_phase(neb_name: str, pid: str, st: dict) -> dict:
+    """A phase's state without the fields whose values have the wrong type, warning for each."""
+    st = dict(st)
+    index = st.get("merge_index")
+    if index is not None and (isinstance(index, bool) or not isinstance(index, int)):
+        _skipped(neb_name, pid, "merge_index", index)
+        del st["merge_index"]
+    counts = st.get("counts")
+    if counts is not None and not isinstance(counts, dict):
+        _skipped(neb_name, pid, "counts", counts)
+        del st["counts"]
+    elif counts:
+        good = dict(counts)
+        for k in COUNTS:
+            try:
+                int(counts.get(k) or 0)
+            except (TypeError, ValueError, OverflowError):
+                _skipped(neb_name, pid, f"counts.{k}", counts[k])
+                del good[k]
+        st["counts"] = good
+    return st
+
+
 def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
     meta, body = _spec(neb)
     state = _read_json(neb.state_path, {})
     states = state.get("phases") if isinstance(state.get("phases"), dict) else {}
-    states = {k: v for k, v in states.items() if isinstance(v, dict)}
+    states = {k: _checked_phase(neb.name, k, v) for k, v in states.items() if isinstance(v, dict)}
+    if "approval" in state and not isinstance(state["approval"], dict):
+        _skipped(neb.name, "-", "approval", state["approval"])
+        state = {k: v for k, v in state.items() if k != "approval"}
     base = _text(state.get("base"), "") or _text(meta.get("base"), "main")
     events = ledger.read_ledger(neb.dir)
     files = _phase_files(neb)
@@ -288,8 +334,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
 
 def gather(repo: Path, names: list[str]) -> dict:
     """Signals for the named nebulas of `repo`, or for all of them, as one object."""
-    root = quasar.quasar_home() / quasar.repo_key(repo)
-    nebulas = {d.name for d in root.iterdir() if (d / "nebula.md").is_file()} if root.is_dir() else set()
+    nebulas = lessons.nebula_names(repo)
     if names:
         for name in names:
             Nebula(name, cwd=repo)   # a malformed name raises its own error

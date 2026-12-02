@@ -172,8 +172,9 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
      `--json` gives the same rounds, pass rounds included, for agents.
    - every run command (`start`, `check`, `review`, `land`, `set`) appends one
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
-     failed and how long it took, each review's round, how each land ended, and
-     which version of quasar's prompts was in use. The scheduler runs
+     failed and how long it took (its `seconds` field, rounded to 0.1 s), each
+     review's round, how each land ended, and which version of quasar's
+     prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
      the ledger also says which agent did the work and where its transcript is.
      A ledger write that fails prints a warning and changes nothing else.
@@ -499,7 +500,8 @@ Probing calls real models through `claude -p`, a few dollars per skill at most;
 `--samples 3` roughly triples that. Each call runs in an empty temporary
 directory with Claude Code's auto-memory off, so answers see only the prompt and
 the skill, never your project memory or repository. Every call is cached on
-disk, so re-running on unchanged files is free. `compare` exits 1 if the edited file stopped
+disk, so re-running on unchanged files is free; a malformed reply is not cached,
+so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
 of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and
