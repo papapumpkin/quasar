@@ -112,7 +112,8 @@ quasar.py render <name>                     # the same document as plain Markdow
    - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
      approved commit. Any other commit is refused. If another phase got there
      first, the coder rebases and checks again. The approval carries over only if the
-     phase's changes are identical; otherwise, a new reviewer checks them.
+     phase's changed lines are identical (unchanged lines around them, such as
+     another phase's edit nearby, don't count); otherwise, a new reviewer checks them.
    - the script counts checks, failed reviews, rebases and spec defects per phase;
      `quasar.py status` shows them.
 3. A coder that finds a criterion contradictory or impossible reports a

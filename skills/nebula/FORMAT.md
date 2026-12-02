@@ -55,8 +55,8 @@ followed by `  - item` lines. Every value fits on one line.
 
 Phases land one at a time, by fast-forward. If another phase landed first, the
 coder rebases and fixes any conflicts, then runs the checks again. If the phase's
-changes are identical to the approved ones, the approval carries over. Otherwise
-it needs a new review. Parallel phases may edit the same file, so you don't need to
+changed lines are identical to the approved ones, the approval carries over, even
+when another phase edited the lines next to them. Otherwise it needs a new review. Parallel phases may edit the same file, so you don't need to
 rehearse merges. If they'd edit the same lines, give each its own area or add a
 `depends_on`. Word criteria about what changed in terms of "this phase's diff",
 because after a rebase the file also contains other phases' work.

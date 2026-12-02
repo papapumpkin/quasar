@@ -691,14 +691,17 @@ def proof_for_pr(neb: Nebula, pid: str, ph: dict) -> str | None:
 
 
 def phase_changes(neb: Nebula, sha: str) -> bytes:
-    """The phase's whole diff, without what a clean rebase alters (blob ids and line
-    numbers). `git patch-id` isn't used because by default it ignores whitespace,
-    which can change what code does."""
+    """The phase's changed lines per file, without what a clean rebase alters (blob
+    ids, line numbers and the unchanged lines around each change), so a neighbouring
+    edit from another phase doesn't count. Only changed lines are compared: the same
+    change moved elsewhere in a file compares as equal. File names, added and removed
+    files, modes, whitespace and binary content stay exact. `git patch-id` isn't used
+    because by default it ignores whitespace, which can change what code does."""
     base = git("merge-base", neb.branch, sha, cwd=neb.repo)
     proc = subprocess.run(
         ["git", "diff", "--binary", "--full-index", "--no-renames", "--no-color",
          "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
-         "--diff-algorithm=myers", "--unified=3", "--inter-hunk-context=0",
+         "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
          "--src-prefix=a/", "--dst-prefix=b/", base, sha],
         cwd=neb.repo, capture_output=True)
     if proc.returncode != 0:

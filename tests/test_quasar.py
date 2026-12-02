@@ -741,6 +741,27 @@ class FlowTests(Fixture):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.branch_head("quasar/demo"), new)
 
+    def test_land_after_rebase_next_to_another_phases_edit_needs_no_review(self):
+        lines = [f"line {i}\n" for i in range(1, 8)]
+        self.commit_in(self.repo, "f.txt", "".join(lines))
+        self.write_nebula([phase("a"), phase("b")])
+        a = self.start("a")["worktree"]
+        wt = self.start("b")["worktree"]
+        mine, theirs = list(lines), list(lines)
+        mine[2], theirs[4] = "b's edit\n", "a's edit\n"  # one unchanged line between
+        sha = self.commit_in(wt, "f.txt", "".join(mine))
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "b", sha, "pass")[0], 0)
+        sha_a = self.commit_in(a, "f.txt", "".join(theirs))
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "a", sha_a, "pass")[0], 0)
+        self.assertEqual(self.run_cli("land", "demo", "a", sha_a)[0], 0)
+        sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
+        code, out = self.land_rebased(wt)
+        self.assertEqual(code, 0, out)
+        mine[4] = "a's edit\n"
+        self.assertEqual(self.out("git", "show", "quasar/demo:f.txt"), "".join(mine).rstrip("\n"))
+
     def test_land_after_rebase_with_other_changes_exits_4(self):
         changes = {
             "new file": ("c.py", "y = 1\n"),
