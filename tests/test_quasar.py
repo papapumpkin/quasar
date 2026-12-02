@@ -2393,11 +2393,12 @@ class JudgeVerdictQuestionTests(unittest.TestCase):
 class JudgeVerdictFactsTests(unittest.TestCase):
     def test_paths_by_kind_and_test_guess(self):
         changes = "A\0tests/test_new.py\0M\0scripts/quasar.py\0D\0old.txt\0T\0link\0"
-        facts = judge.phase_facts(changes, None, "s" * 40, None)
+        facts = judge.phase_facts(changes, None, "s" * 40, None, {})
         self.assertEqual(facts, {"added": ["tests/test_new.py"], "modified": ["scripts/quasar.py", "link"],
                                  "deleted": ["old.txt"], "tests_changed": True, "proof_captured": False,
-                                 "proof_sha": None, "proof_commands": 0, "is_checked_sha": False})
-        self.assertFalse(judge.phase_facts("M\0a.py\0D\0tests/test_a.py\0", None, "s", None)["tests_changed"])
+                                 "proof_sha": None, "proof_commands": 0, "is_checked_sha": False,
+                                 "done_when_omitted": 0})
+        self.assertFalse(judge.phase_facts("M\0a.py\0D\0tests/test_a.py\0", None, "s", None, {})["tests_changed"])
 
     def test_looks_like_test(self):
         for path in ["tests/x.py", "pkg/foo_test.go", "src/Foo.test.ts", "FooTest.java", "spec/a_spec.rb",
@@ -2408,7 +2409,7 @@ class JudgeVerdictFactsTests(unittest.TestCase):
 
     def test_proof_facts(self):
         text = proof_text(("ls", 0, ["a"]), ("echo hi", 0, ["hi"]), sha="b" * 40)
-        facts = judge.phase_facts("", text, "b" * 40, "b" * 40)
+        facts = judge.phase_facts("", text, "b" * 40, "b" * 40, {})
         self.assertEqual((facts["proof_captured"], facts["proof_sha"], facts["proof_commands"],
                           facts["is_checked_sha"]), (True, "b" * 40, 2, True))
 
@@ -2418,7 +2419,7 @@ class JudgeVerdictStateTests(unittest.TestCase):
     sha = "a" * 40
 
     def state(self, proof=None, diff="", notes="Handoff: done.", room=100000, spec=None):
-        facts = judge.phase_facts("", proof, self.sha, None)
+        facts = judge.phase_facts("", proof, self.sha, None, {})
         return judge.build_state(spec or self.spec, facts, proof, diff, notes, self.sha, room)
 
     def test_sections_in_order_with_the_report_last(self):
@@ -2496,6 +2497,12 @@ class JudgeVerdictStateTests(unittest.TestCase):
         self.assertIn("Handoff: done.", state)
 
 
+def sent_question_chars(body: dict) -> int:
+    """question_chars of the questions a request carried."""
+    return judge.question_chars([judge.Question(qid, q["type"], q["instructions"], q.get("criteria"))
+                                 for qid, q in body["questions"].items()])
+
+
 class JudgeVerdictCommandTests(Fixture):
     """`quasar.py judge`, run in this process with a clean judge environment."""
 
@@ -2549,9 +2556,9 @@ class JudgeVerdictCommandTests(Fixture):
         self.assertIn("proof-ran", state)
         self.assertIn("+FEATURE = 1", state)
         self.assertTrue(state.rstrip().endswith("Notes: none"))
-        self.assertEqual(list(body["questions"]), BASE_IDS + ["verdict"])
+        self.assertEqual(list(body["questions"]), BASE_IDS + ["done_1", "tests_run_in_proof", "verdict"])
         self.assertEqual(out.splitlines(), [f"judge: pass p(accept)=0.80 a {self.sha[:10]}"]
-                         + [f"  {qid} p(yes)=0.90" for qid in BASE_IDS]
+                         + [f"  {qid} p(yes)=0.90" for qid in BASE_IDS + ["done_1", "tests_run_in_proof"]]
                          + ["  verdict accept=0.80 redo=0.15 stop=0.05"])
         [record] = self.records()
         self.assertEqual(list(record), ["kind", "sha", "at", "model", "decision", "verdict_decision",
@@ -2564,14 +2571,14 @@ class JudgeVerdictCommandTests(Fixture):
                           "input_tokens": 5210, "error": None})
         self.assertRegex(record["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
         self.assertEqual(record["verdict"], {"accept": 0.8, "redo": 0.15, "stop": 0.05})
-        self.assertEqual(record["answers"], {qid: 0.9 for qid in BASE_IDS})
+        self.assertEqual(record["answers"], {qid: 0.9 for qid in BASE_IDS + ["done_1", "tests_run_in_proof"]})
         self.assertIsInstance(record["latency_ms"], int)
         self.assertEqual(record["facts"], {
             "added": ["feature.py", "tests/test_feature.py"], "modified": [], "deleted": [],
             "tests_changed": True, "proof_captured": True, "proof_sha": self.sha, "proof_commands": 1,
-            "is_checked_sha": True})
+            "is_checked_sha": True, "done_when_omitted": 0})
         self.assertIn(self.sha, state[state.index("## Facts"):state.index("## Proof")])
-        self.assertLessEqual(len(state) + judge.question_chars(judge.questions_for({}, {})), 18000)
+        self.assertLessEqual(len(state) + sent_question_chars(body), 18000)
 
     def test_veto_and_rename(self):
         sh("git", "mv", "README.md", "README2.md", cwd=self.worktree)
@@ -2620,8 +2627,9 @@ class JudgeVerdictCommandTests(Fixture):
         os.environ["QUASAR_JUDGE_MAX_CHARS"] = "6000"
         code, out = self.judge_cli(sha=sha)
         self.assertEqual(code, 0, out)
-        state = fake.requests[0]["body"]["state"]
-        self.assertLessEqual(len(state) + judge.question_chars(judge.questions_for({}, {})), 6000)
+        body = fake.requests[0]["body"]
+        state = body["state"]
+        self.assertLessEqual(len(state) + sent_question_chars(body), 6000)
         self.assertIn("diff --git a/tests/test_zz.py b/tests/test_zz.py", state)
         self.assertIn("+def test_zz():", state)
         self.assertTrue(self.records()[0]["trimmed"])
@@ -2720,6 +2728,168 @@ class JudgeVerdictCommandTests(Fixture):
         self.assertEqual([next(h for h in STATE_HEADINGS if line.startswith(h)) for line in headings],
                          STATE_HEADINGS)
 
+
+
+FOURTEEN_ITEMS = "\n".join(
+    ["- Item one is wrapped",
+     "  over two lines.",
+     "- Item two has a nested bullet:",
+     "  - the nested part.",
+     "- Item three is lazily",
+     "wrapped without indentation."]
+    + [f"- Item {n}." for n in range(4, 15)])
+
+
+def spec_phase(done="- It works.", lands=True) -> dict:
+    """A phase dict as `load_spec` builds it, for the fields `questions_for` reads."""
+    return {"id": "p", "lands": lands, "proof": ["ls"], "checks": [],
+            "body": f"\n## Goal\nDo p.\n\n## Done when\n{done}\n\n## Out of scope\nOther things.\n"}
+
+
+def name_status(*entries: tuple[str, str]) -> str:
+    return "".join(f"{status}\0{path}\0" for status, path in entries)
+
+
+class JudgePostconditionQuestionTests(unittest.TestCase):
+    def ids(self, phase, *changes):
+        facts = judge.phase_facts(name_status(*changes), None, "s" * 40, None, phase)
+        return [q.id for q in judge.questions_for(phase, facts)]
+
+    def test_landing_phase_without_test_or_doc_changes(self):
+        self.assertEqual(self.ids(spec_phase(), ("M", "scripts/tool.py"), ("A", "data.json")),
+                         BASE_IDS + ["done_1", "verdict"])
+
+    def test_throwaway_phase_skips_tests_added_and_no_scratch(self):
+        ids = self.ids(spec_phase(lands=False), ("A", "spike.py"))
+        self.assertEqual(ids, ["claims_backed", "proof_shows_goal", "proof_clean", "in_scope",
+                               "done_evidence", "done_1", "verdict"])
+
+    def test_fourteen_items_are_capped_at_twelve(self):
+        phase = spec_phase(FOURTEEN_ITEMS)
+        facts = judge.phase_facts(name_status(("M", "a.py")), None, "s" * 40, None, phase)
+        self.assertEqual(facts["done_when_omitted"], 2)
+        questions = judge.questions_for(phase, facts)
+        self.assertEqual([q.id for q in questions],
+                         BASE_IDS + [f"done_{n}" for n in range(1, 13)] + ["verdict"])
+        done = {q.id: q.instructions for q in questions if q.id.startswith("done_")}
+        self.assertIn('"Item one is wrapped over two lines."', done["done_1"])
+        self.assertIn('"Item two has a nested bullet: - the nested part."', done["done_2"])
+        self.assertIn('"Item three is lazily wrapped without indentation."', done["done_3"])
+        self.assertIn('"Item 12."', done["done_12"])
+        self.assertEqual(facts["done_when_omitted"], 2)   # questions_for leaves facts alone
+
+    def test_no_items_cut(self):
+        facts = judge.phase_facts("", None, "s" * 40, None, spec_phase("- One.\n- Two."))
+        self.assertEqual(facts["done_when_omitted"], 0)
+
+    def test_test_markdown_and_python_changes(self):
+        ids = self.ids(spec_phase(), ("A", "tests/test_tool.py"), ("M", "README.md"), ("M", "tool.py"))
+        self.assertEqual(ids, BASE_IDS + ["done_1", "tests_run_in_proof", "docs_match", "verdict"])
+
+    def test_markdown_only_diff(self):
+        self.assertEqual(self.ids(spec_phase(), ("M", "README.md"), ("A", "skills/x/SKILL.md")),
+                         BASE_IDS + ["done_1", "verdict"])
+
+    def test_deleting_a_test_file_only(self):
+        self.assertEqual(self.ids(spec_phase(), ("D", "tests/test_old.py")), BASE_IDS + ["done_1", "verdict"])
+
+    def test_deleted_markdown_does_not_ask_docs_match(self):
+        self.assertEqual(self.ids(spec_phase(), ("D", "OLD.md"), ("M", "tool.py")),
+                         BASE_IDS + ["done_1", "verdict"])
+
+    def test_every_new_question_is_a_yes_good_noul_after_the_preface(self):
+        phase = spec_phase(FOURTEEN_ITEMS)
+        facts = judge.phase_facts(name_status(("A", "tests/test_a.py"), ("M", "a.md"), ("M", "a.py")),
+                                  None, "s" * 40, None, phase)
+        new = [q for q in judge.questions_for(phase, facts) if q.id not in BASE_IDS + ["verdict"]]
+        self.assertEqual(len(new), 14)
+        for q in new:
+            with self.subTest(q.id):
+                self.assertEqual(q.type, "noul")
+                self.assertTrue(q.instructions.startswith(judge.PREFACE))
+                self.assertEqual(set(q.criteria), {"true", "false"})
+                self.assertTrue(q.instructions.endswith("?"))
+                self.assertNotRegex(q.instructions[len(judge.PREFACE):].split('"')[0],
+                                    r"\b(not|no|any|fail\w*|missing)\b")
+
+
+class JudgePostconditionDoneWhenTests(unittest.TestCase):
+    def test_items(self):
+        text = textwrap.dedent("""\
+            Intro text belongs to no item.
+            - First item
+              continues here.
+            - Second item:
+              - nested one;
+                still nested.
+              - nested two.
+
+              An indented paragraph still belongs to it.
+
+            A closing paragraph belongs to no item.
+            - Third.""")
+        self.assertEqual(judge.done_when_items(text), [
+            "First item continues here.",
+            "Second item: - nested one; still nested. - nested two. An indented paragraph still belongs to it.",
+            "Third."])
+
+    def test_phase_without_done_when(self):
+        self.assertEqual(judge.phase_done_when({}), [])
+
+
+class JudgePostconditionCommandTests(Fixture):
+    """`quasar.py judge` asks the post-condition questions and records their answers."""
+
+    def setUp(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("QUASAR_JUDGE_")}
+        patcher = unittest.mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.neb = self.write_nebula([phase("a", done=FOURTEEN_ITEMS)])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.worktree = Path(json.loads(out)["worktree"])
+        (self.worktree / "tests").mkdir()
+        self.commit_in(self.worktree, "tests/test_feature.py", "def test_feature():\n    pass\n")
+        self.commit_in(self.worktree, "NOTES.md", "Feature is 1.\n")
+        self.sha = self.commit_in(self.worktree, "feature.py", "FEATURE = 1\n")
+
+    def test_record_holds_every_question_and_the_cap(self):
+        fake = FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05}),
+                                  "done_3": noul(0.02)},
+                         defaults={"noul": noul(0.9)}).start()
+        self.addCleanup(fake.stop)
+        os.environ["QUASAR_JUDGE_URL"] = fake.url
+        code, out = self.run_cli("judge", "demo", "a", self.sha)
+        self.assertEqual(code, 0, out)
+        asked = BASE_IDS + [f"done_{n}" for n in range(1, 13)] + ["tests_run_in_proof", "docs_match"]
+        body = fake.requests[0]["body"]
+        self.assertEqual(list(body["questions"]), asked + ["verdict"])
+        self.assertLessEqual(len(body["state"]) + sent_question_chars(body), 18000)
+        self.assertIn("Done when items past the first 12, not asked about one by one: 2", body["state"])
+        [line] = (self.neb / "judgements" / "a.jsonl").read_text().splitlines()
+        record = json.loads(line)
+        self.assertEqual(list(record["answers"]), asked)
+        self.assertEqual(record["answers"]["done_3"], 0.02)
+        self.assertEqual((record["decision"], record["vetoed_by"]), ("fail", ["done_3"]))
+        self.assertEqual(record["facts"]["done_when_omitted"], 2)
+        self.assertEqual(list(record["facts"])[-1], "done_when_omitted")
+        self.assertIn("  done_12 p(yes)=0.90", out.splitlines())
+
+    def test_demo_questions(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo-questions"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        listed = re.findall(r"^  (\w+) \((?:noul|choice)\): ", run.stdout, re.M)
+        self.assertEqual(listed, BASE_IDS + ["done_1", "done_2", "done_3", "tests_run_in_proof",
+                                             "docs_match", "verdict"])
+        self.assertIn('done_3 (noul): Do the receipts show that this Done when item holds: '
+                      '"The README says how to run the greeting: - the command, `python3 greet.py`."?',
+                      run.stdout)
+        self.assertIn('"tests_run_in_proof": 0.9', run.stdout)
+        self.assertIn("done_when_omitted=0", run.stdout)
 
 if __name__ == "__main__":
     unittest.main()
