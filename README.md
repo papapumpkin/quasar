@@ -145,11 +145,13 @@ The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md)
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. It blocks common commands that push, open or merge pull requests,
-delete or move branches, rewrite refs or history, remove worktrees or skip git
-hooks. Only the scheduler pushes, and only `quasar/` branches, from your
-repository. Commands outside `QUASAR_HOME` are untouched, so the plugin doesn't
-change git in your other sessions.
+`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `gh pr create`,
+`gh pr merge`, `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
+`-M`, `--move`, `-f` or `--force`, `git worktree remove`, `prune` or `move`, and
+`--no-verify` on any git command. Text in quotes and heredoc bodies is ignored,
+so a commit message can mention these. Only the scheduler pushes, and only
+`quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
+untouched, so the plugin doesn't change git in your other sessions.
 
 The script records a hash of each phase's proof and refuses to approve it, merge
 it or put it in a pull request if the file was edited.
@@ -159,7 +161,10 @@ each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer rea
 gave an approval; the scheduler's instructions cover that.
 
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
-permissions. Scripts and git aliases can get around the hook, and an agent that
+permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
+at git options other than `-C` before the subcommand (`git -c k=v push`,
+`git --git-dir=... push`), or at bundled short flags (`git branch -Df x`).
+Scripts and git aliases can get around it too, and an agent that
 edits `state.json` can get around the script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
 so it must not contain secrets.
