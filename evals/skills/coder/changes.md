@@ -1,0 +1,14 @@
+# coder (`agents/coder.md`)
+
+- a19 (strict ineffective), "The loop" step 3, the proof standard: rewritten.
+  Baseline answers never said the coder must read the proof. The text now says
+  "You must read it yourself" and puts the rule in one sentence. Answers now
+  include reading the proof, but drop "it goes into the pull request" as mere
+  rationale, so a19 stays strict ineffective. A second wording that listed the
+  pull request as part of the standard scored the same, so the clearer first
+  wording stays.
+- a03 (redundant both modes), start every command with `cd <worktree> && `:
+  kept. It is a quasar-specific rule.
+- a26 (redundant both modes), a proof command that can't work is a spec defect:
+  kept. It is a quasar-specific contract.
+- No waivers.

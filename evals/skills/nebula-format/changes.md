@@ -1,0 +1,18 @@
+# nebula-format (`skills/nebula/FORMAT.md`)
+
+- a11 (redundant both modes), "How commands run": cut the line on
+  `set -o pipefail`. It is general bash knowledge, not a quasar rule.
+- a12 (strict ineffective), "How phases merge": rewritten. Answers dropped that
+  the checks rerun after a rebase. The text now says the checks always run again
+  and the approval carries over only for identical changed lines. Now strict novel.
+- a33 (strict ineffective), "What lands": rewritten. Two answers dropped that a
+  later file must come from a landing phase. The two sentences are now one. Now
+  strict novel.
+- a05 (strict ineffective), "Frontmatter" commands: left ineffective. The atom's
+  expected answer leaves out the quote-stripping exception on the next lines,
+  so the strict judge fails answers that state it. No wording can fix that.
+- a28 (redundant both modes), "Plain `go test ./...` proves nothing...": kept.
+  It is quasar's rule for what proof is.
+- a37 (redundant both modes), the `depends_on` rule: kept. It is quasar's
+  scheduling contract (independent phases run in parallel).
+- No waivers.

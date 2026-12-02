@@ -56,14 +56,14 @@ followed by `  - item` lines. Every value fits on one line.
   status: `tool bad-input; test $? -eq 2`. Also check its output, because other
   mistakes can give the same status (`python3 missing.py` also exits 2). In proof,
   print the status: `tool bad-input; echo "exit status $?"`.
-- A pipeline's status is its last command's, unless you add `set -o pipefail;`.
 
 ## How phases merge
 
 Phases land one at a time, by fast-forward. If another phase landed first, the
-coder rebases and fixes any conflicts, then runs the checks again. If the phase's
-changed lines are identical to the approved ones, the approval carries over, even
-when another phase edited the lines next to them. Otherwise it needs a new review. Parallel phases may edit the same file, so you don't need to
+coder rebases, fixes any conflicts and reruns the checks. The checks always run
+again; the approval carries over only if the phase's changed lines are identical
+to the approved ones, even when another phase edited the lines next to them.
+Otherwise it needs a new review. Parallel phases may edit the same file, so you don't need to
 rehearse merges. If they'd edit the same lines, give each its own area or add a
 `depends_on`. Word criteria about what changed in terms of "this phase's diff",
 because after a rebase the file also contains other phases' work.
@@ -200,8 +200,8 @@ system, a dry run, a benchmark run, an investigation.
   its own local branch, which is never pushed and is deleted by `clean --all`.
   Its proof is shown in the pull request of the phase it depends on.
 - A phase that depends on it starts once it has passed and gets its handoff
-  note, but none of its files. If a later phase needs a file, the phase that
-  writes the file must land.
+  note, but none of its files: any file a later phase needs must come from a
+  phase that lands.
 - It never rebases, so its proof describes the nebula branch as it was when the
   phase started. Make it depend on every phase whose work it exercises.
 - Tests and scripts the project will keep running (unit tests, a smoke test

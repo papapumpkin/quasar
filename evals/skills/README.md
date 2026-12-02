@@ -61,3 +61,30 @@ was discarded. A first attempt spent $13.42 before it was thrown away, because
 its calls also saw Claude Code's own context: the user's auto-memory, the
 working directory and its git status. That money is counted separately, and
 none of its files or cache entries are used here.
+
+## After trim-prompts
+
+Each prompt was edited by its baseline (see `<target>/changes.md`) and probed
+again against the same atoms into `<target>/results.json`, with
+`python3 scripts/skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3`.
+Words, samples, counts and cost are copied from each `results.json`. Counts are
+redundant / harmful / novel / ineffective. Cost is the last probe's cost only:
+a file that didn't change since its last probe was answered from the cache and
+shows $0.0000.
+
+| target | words | samples | strict | lenient | waivers | cost |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| nebula | 1529 | 3 | 0 / 0 / 27 / 0 | 5 / 0 / 22 / 0 | 0 | $0.4376 |
+| nebula-format | 1791 | 3 | 3 / 0 / 34 / 1 | 11 / 0 / 27 / 0 | 0 | $0.5924 |
+| run | 2126 | 3 | 1 / 0 / 40 / 0 | 3 / 0 / 38 / 0 | 0 | $0.0000 |
+| show | 867 | 3 | 1 / 0 / 25 / 0 | 3 / 0 / 23 / 0 | 0 | $0.0000 |
+| coder | 924 | 3 | 2 / 0 / 24 / 1 | 8 / 0 / 19 / 0 | 0 | $0.0000 |
+| reviewer | 965 | 3 | 5 / 0 / 22 / 0 | 8 / 0 / 19 / 0 | 0 | $0.4599 |
+| spec-reviewer | 659 | 3 | 1 / 0 / 24 / 0 | 11 / 0 / 14 / 0 | 0 | $0.0000 |
+| **total** | 8861 | | 13 / 0 / 196 / 2 | 49 / 0 / 162 / 0 | 0 | $1.4900 |
+
+All the probes in this phase cost $2.41: the four in the table plus $0.4587
+and $0.4590 for two wordings of the coder's proof rule. The first of those two
+is the one committed, so its last probe came from the cache. No regressions and
+no harmful atoms. Strict ineffective atoms fell from 5 to 2; `changes.md`
+explains the two that remain (nebula-format a05, coder a19).

@@ -106,8 +106,9 @@ the nebula, so rebuild your memory from the files first:
    context, split the phase, or change dependent phases that inherit the same
    mistake. Never weaken a criterion just to let the work pass; fix it to say
    what is actually needed.
-3. Append a Decisions entry: what was wrong, what changed, why.
-4. Run `quasar validate <name>`, then `quasar set <name> <phase> pending`. If you
+3. Append a Decisions entry to `nebula.md`: what was wrong, what changed, why.
+   Every fix gets one, before any command.
+4. Then run `quasar validate <name>` and `quasar set <name> <phase> pending`. If you
    changed anything in `nebula.md` besides Decisions, every other running phase
    must accept it too: run `quasar start <name> <phase>` for each, then tell its
    coder to re-read `nebula.md`, run check again and report.
