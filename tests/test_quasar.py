@@ -2056,6 +2056,66 @@ class GuardTests(unittest.TestCase):
         self.assert_allowed(["bash -c 'git push'", "eval git push",
                              "git -c k=v push", "git --git-dir=.git push", "git branch -Df x"])
 
+    BLOCKED = ["git push", "gh pr create --fill", "gh pr merge 1", "git branch -D x",
+               "git update-ref refs/heads/main HEAD", "git worktree remove x",
+               "git commit --no-verify -m x"]
+
+    def test_audit_guard_keywords_before_blocked_commands(self):
+        for prefix in ["do", "then", "else", "{", "!", "if", "elif", "while", "until"]:
+            self.assert_blocked([f"{prefix} {cmd}" for cmd in self.BLOCKED])
+        self.assert_blocked(["for b in a; do git push; done", "if true; then git push; fi",
+                             "if false; then :; else git push; fi", "{ git push; }",
+                             "! git push", "while true; do gh pr merge 1; done"])
+
+    def test_audit_guard_wrappers_before_blocked_commands(self):
+        prefixes = ["time", "time -p", "env", "env -i", "env -u X", "env A=b", "env -i A=b C=d",
+                    "/usr/bin/env -u X A=b", "timeout 10", "timeout -k 5 10", "timeout -s KILL 10",
+                    "timeout --kill-after=5 10", "nice", "nice -n 10", "nice -10", "nohup",
+                    "sudo", "sudo -u root", "sudo -E", "sudo -E -u root", "command", "exec",
+                    "xargs", "xargs -n1", "xargs -n 1", "xargs -I{}", "xargs -I {}",
+                    "nohup nice -n 5 timeout 10", "FOO=1 sudo -E env A=b"]
+        for prefix in prefixes:
+            self.assert_blocked([f"{prefix} {cmd}" for cmd in self.BLOCKED])
+        self.assert_blocked(["echo x | xargs -I{} git push origin {}", "cd x && timeout 10 git push",
+                             "git status; sudo -u root gh pr merge 1"])
+
+    def test_audit_guard_wrappers_still_allow_normal_work(self):
+        self.assert_allowed(["time git status", "env -i git log", "timeout 10 git commit -am msg",
+                             "xargs -n1 git add", "sudo -u root git branch", "nice -n 5 make",
+                             "env A=b python3 -m unittest", "command -v git"])
+
+    def test_audit_guard_heredoc_run_by_shell(self):
+        shells = ["bash", "sh", "zsh", "dash", "/bin/bash", "/usr/bin/env bash", "bash -s",
+                  "bash -e", "sh -e -s", "sudo bash"]
+        delims = [("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<EOF", "EOF"), ("<<-EOF", "\tEOF"),
+                  ("<< 'END'", "END")]
+        for shell in shells:
+            for start, end in delims:
+                self.assert_blocked([f"{shell} {start}\necho hi\n{cmd}\n{end}"
+                                     for cmd in self.BLOCKED])
+        self.assert_blocked(["cd x && bash <<'EOF'\ngit push\nEOF\ngit log",
+                             "git status\nbash <<EOF\ncd y; gh pr merge 1\nEOF",
+                             "bash <<'EOF'\ncat <<'IN'\nnote\nIN\ngit push\nEOF"])
+
+    def test_audit_guard_heredoc_data_still_passes(self):
+        for start, end in [("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<EOF", "EOF"),
+                           ("<<-EOF", "\tEOF")]:
+            for feeder in ["cat", "tee notes.txt", "git commit -F -", "cat > msg.txt"]:
+                self.assert_allowed([f"{feeder} {start}\n{cmd}\n{end}" for cmd in self.BLOCKED])
+        self.assert_allowed(["bash <<'EOF'\ncat <<'IN'\ngit push\nIN\nEOF",
+                             "git commit -F - <<'EOF'\nrun bash <<X to push\nEOF"])
+
+    def test_audit_guard_documented_gaps(self):
+        self.assert_allowed(["cat <<'EOF' | bash\ngit push\nEOF", "env -S 'git push'",
+                             "sudo --user root git push"])
+        doc = guard.__doc__
+        readme = (ROOT / "README.md").read_text()
+        safety = readme[readme.index("## Safety"):readme.index("## Evaluating skills")]
+        for text in (doc, safety):
+            for gap in ['bash -c "..."', "eval", "$(...)", "git -c k=v push", "git branch -Df x",
+                        "cat <<EOF | bash", "wrapper options"]:
+                self.assertIn(gap, " ".join(text.split()))
+
     def test_ignores_sessions_outside_quasar_home(self):
         self.assert_allowed(["git push origin main", "gh pr merge 1", "git branch -D x"],
                             cwd="/src/repo")

@@ -439,8 +439,11 @@ A `PreToolUse` hook guards every shell command that runs in, or points into,
 `QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `gh pr create`,
 `gh pr merge`, `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
 `-M`, `--move`, `-f` or `--force`, `git worktree remove`, `prune` or `move`, and
-`--no-verify` on any git command. Text in quotes and heredoc bodies is ignored,
-so a commit message can mention these. Only the scheduler pushes, and only
+`--no-verify` on any git command, also after a shell keyword or wrapper such as
+`do`, `then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `nice -n 10`,
+`sudo -u root` or `xargs -n1`. Text in quotes and heredoc bodies is ignored, so a
+commit message can mention these, except a heredoc run by a shell (`bash <<EOF`),
+whose lines are checked as commands. Only the scheduler pushes, and only
 `quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
 untouched, so the plugin doesn't change git in your other sessions.
 
@@ -454,9 +457,11 @@ gave an approval; the scheduler's instructions cover that.
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
 permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
 at git options other than `-C` before the subcommand (`git -c k=v push`,
-`git --git-dir=... push`), or at bundled short flags (`git branch -Df x`).
-Scripts and git aliases can get around it too, and an agent that
-edits `state.json` can get around the script's checks. Use a container or
+`git --git-dir=... push`), at bundled short flags (`git branch -Df x`), at a
+heredoc piped into a shell (`cat <<EOF | bash`), or past wrapper options other
+than those it knows (`sudo --user root git push`). Scripts and git aliases can
+get around it too, and an agent that edits `state.json` can get around the
+script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
 so it must not contain secrets.
 

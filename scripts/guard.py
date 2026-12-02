@@ -4,13 +4,18 @@
 For commands run in QUASAR_HOME (default ~/.quasar), or that mention it, this
 blocks git push, gh pr create/merge, git update-ref, git branch with -d, -D,
 --delete, -m, -M, --move, -f or --force, git worktree remove/prune/move, and
---no-verify on any git command. Other commands are never touched. Quoted text
-and heredoc bodies are data, so `git commit -m "do not push"` is allowed.
+--no-verify on any git command, also after shell keywords and wrappers (`do`,
+`then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `sudo -u root`, `xargs -n1`
+and the like). Other commands are never touched. Quoted text and heredoc
+bodies are data, so `git commit -m "do not push"` is allowed, except a heredoc
+run by a shell (`bash <<EOF`), whose lines are checked as commands.
 
 This catches mistakes; it is not a sandbox. Known gaps: commands inside
 `bash -c "..."`, `eval` or `$(...)`; git options other than -C before the
 subcommand (`git -c k=v push`, `git --git-dir=... push`); bundled short flags
-(`git branch -Df x`). Exit code 2 blocks the command and shows the reason.
+(`git branch -Df x`); a heredoc piped into a shell (`cat <<EOF | bash`);
+wrapper options not in WRAPPERS (such as `sudo --user root`, `env -S`).
+Exit code 2 blocks the command and shows the reason.
 """
 
 from __future__ import annotations
@@ -21,10 +26,25 @@ import re
 import sys
 from pathlib import Path
 
-HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(?:.*?\n)?[ \t]*\2[ \t]*(?=\n|$)", re.S)
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?\n)?[ \t]*\2[ \t]*(?=\n|$)", re.S)
 QUOTED = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'""", re.S)
 SEPARATORS = re.compile(r"[;&|()\n]+")
 BRANCH_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!"}
+# Wrappers that run the command after them: the options that take a separate
+# value, and how many positional words (timeout's duration) come before the command.
+WRAPPERS = {
+    "env": ({"-u", "--unset", "-C", "--chdir"}, 0),
+    "timeout": ({"-k", "--kill-after", "-s", "--signal"}, 1),
+    "nice": ({"-n", "--adjustment"}, 0),
+    "nohup": (set(), 0),
+    "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"}, 0),
+    "command": (set(), 0),
+    "exec": ({"-a"}, 0),
+    "xargs": ({"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"}, 0),
+    "time": (set(), 0),
+}
 
 
 def quasar_home() -> str:
@@ -72,14 +92,42 @@ def gh_violation(args: list[str]) -> str | None:
     return None
 
 
+def strip_prefixes(words: list[str]) -> list[str]:
+    """Drop assignments, shell keywords and wrappers with their options, up to the real command."""
+    while words:
+        name = os.path.basename(words[0])
+        if re.match(r"^\w+=", words[0]) or words[0] in KEYWORDS:   # FOO=bar git push, do git push
+            words = words[1:]
+        elif name in WRAPPERS:
+            takes_value, positional = WRAPPERS[name]
+            words = words[1:]
+            while words and words[0].startswith("-") and words[0] != "-":
+                done = words[0] == "--"
+                words = words[2:] if words[0] in takes_value else words[1:]
+                if done:
+                    break
+            words = words[positional:]
+        else:
+            break
+    return words
+
+
+def drop_heredocs(command: str) -> str:
+    """Remove heredoc bodies, which are data, except those fed to a shell, which run as commands."""
+    def replace(m: re.Match) -> str:
+        line = m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]
+        words = strip_prefixes(SEPARATORS.split(QUOTED.sub("''", line))[-1].split())
+        runs = bool(words) and os.path.basename(words[0]) in SHELLS
+        return m.group(3) + ("\n" + drop_heredocs(m.group(4) or "") if runs else "")
+    return HEREDOC.sub(replace, command)
+
+
 def command_violation(command: str) -> str | None:
     # Heredoc bodies and quoted text are data: drop them, then split into commands.
-    command = HEREDOC.sub(r"\3", command.replace("\\\n", " "))
+    command = drop_heredocs(command.replace("\\\n", " "))
     command = QUOTED.sub("''", command)
     for part in SEPARATORS.split(command):
-        words = part.split()
-        while words and re.match(r"^\w+=", words[0]):   # FOO=bar git push
-            words = words[1:]
+        words = strip_prefixes(part.split())
         name, args = (os.path.basename(words[0]), words[1:]) if words else ("", [])
         reason = git_violation(args) if name == "git" else gh_violation(args) if name == "gh" else None
         if reason:
