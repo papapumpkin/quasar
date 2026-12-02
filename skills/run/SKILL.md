@@ -26,6 +26,12 @@ check that cannot run on this machine).
 - If no nebula name was given, run `quasar list` and pick the only unfinished
   one, or ask which.
 - `quasar validate <name>` must pass. Then `quasar status <name>`.
+- Start the fast judge's setup: run
+  `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1` in the background (your
+  shell tool's background option). Never wait for it and never read its output
+  for any decision. It installs, starts and configures a local decision model,
+  which can take many minutes the first time; the run goes on without it, and
+  the judge's setup never delays or blocks the run, even if it fails.
 - **Resuming:** a phase already `running` from an earlier session has no live
   coder. Run `quasar start <name> <phase>` (it reuses the worktree and keeps its
   commits) and spawn a fresh coder as below, telling it to read `git log` and
@@ -154,7 +160,13 @@ secrets or personal data, stop and tell the user.
 
 Then run `quasar clean <name>`. It removes worktrees but keeps the phase branches.
 Don't use `--all` unless the user asks: it also deletes every local phase branch,
-including unfinished work. Finally, tell the user the PR links in stack order, the
+including unfinished work.
+
+After `quasar clean`, run `quasar judge-stop > /dev/null 2>&1 || true`. It unloads
+the judge's model and stops its server if setup started it. Run it too if the run
+stops early, for any reason, after `judge-setup` was started.
+
+Finally, tell the user the PR links in stack order, the
 phases, and any spec fixes made along the way. Name any phases that didn't land
 and the local branch each one's work is on (`quasar/<name>--<phase>`). For a stack, add that the PRs
 merge from the bottom up; when a merged PR's branch is deleted, GitHub moves the

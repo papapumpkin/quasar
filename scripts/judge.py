@@ -152,6 +152,12 @@ def _parse_env(key: str, raw: str, name: str):
     return raw
 
 
+def shown_url(url: str) -> str:
+    """The URL without any user:password part."""
+    parts = urllib.parse.urlsplit(url)
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+
+
 def load_config(home: Path, env: Mapping[str, str]) -> JudgeConfig | None:
     """The judge's configuration: judge.json in `home`, then QUASAR_JUDGE_*
     variables, then defaults. None when neither the file nor QUASAR_JUDGE_URL
