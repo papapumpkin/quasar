@@ -8,7 +8,9 @@ In a test:
         ...
         fake.requests   # [{"method", "path", "headers", "body"}, ...]
 
-Run as a script, `--demo` runs `quasar.py judge-probe` against it.
+Run as a script, `--demo` runs `quasar.py judge-probe` against it, and
+`--demo-verdict` runs `quasar.py judge` on a throwaway phase whose report
+claims tests the diff doesn't add.
 """
 
 from __future__ import annotations
@@ -175,8 +177,99 @@ def demo() -> int:
     return run.returncode
 
 
+VERDICT_NEBULA = """\
+---
+title: Demo nebula for the fast judge
+---
+## Goal
+Show the fast judge catching a report that claims more than the diff does.
+"""
+
+VERDICT_PHASE = """\
+---
+id: greet
+title: Add a greeting
+depends_on: []
+proof:
+  - python3 greet.py
+---
+## Goal
+`greet.py` prints a greeting.
+
+## Done when
+- `python3 greet.py` prints `hello`.
+- A test covers the greeting.
+
+## Out of scope
+Anything else.
+"""
+
+VERDICT_NOTES = """\
+READY 0000000000000000000000000000000000000000
+Handoff: greet.py prints hello.
+Notes: Added tests/test_greet.py, which covers the greeting.
+"""
+
+
+def demo_verdict() -> int:
+    """Run `quasar.py judge` on a phase whose coder report claims tests the diff
+    doesn't add, against a fake server that sees through the claim."""
+    answers = {"claims_backed": noul(0.03),
+               "verdict": choice({"accept": 0.02, "redo": 0.90, "stop": 0.08})}
+    with FakeJudge(answers=answers, defaults={"noul": noul(0.95)}, usage=True,
+                   input_tokens=2210) as fake, tempfile.TemporaryDirectory() as tmp:
+        repo, home = Path(tmp) / "repo", Path(tmp) / "home"
+        repo.mkdir()
+        env = {**judge_env(QUASAR_JUDGE_URL=fake.url), "QUASAR_HOME": str(home)}
+
+        def run(*argv, cwd=repo):
+            return subprocess.run(list(argv), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True)
+
+        def quasar(*argv):
+            done = run(sys.executable, str(QUASAR), *argv)
+            if done.returncode:
+                raise SystemExit(f"quasar.py {' '.join(argv)} failed:\n{done.stdout}{done.stderr}")
+            return done
+
+        def commit(cwd, name, text, message):
+            (cwd / name).write_text(text)
+            for argv in (["git", "add", name], ["git", "commit", "-qm", message]):
+                if run(*argv, cwd=cwd).returncode:
+                    raise SystemExit(f"{' '.join(argv)} failed")
+
+        for argv in (["git", "init", "-q", "-b", "main"],
+                     ["git", "config", "user.email", "demo@example.com"],
+                     ["git", "config", "user.name", "Demo"]):
+            run(*argv)
+        commit(repo, "README.md", "demo\n", "init")
+        neb = Path(quasar("dir", "demo").stdout.strip())
+        (neb / "nebula.md").write_text(VERDICT_NEBULA)
+        (neb / "phases" / "01-greet.md").write_text(VERDICT_PHASE)
+        worktree = Path(json.loads(quasar("start", "demo", "greet").stdout)["worktree"])
+        commit(worktree, "greet.py", 'print("hello")\n', "Print a greeting")
+        quasar("check", "demo", "greet")
+        sha = run("git", "rev-parse", "HEAD", cwd=worktree).stdout.strip()
+        notes = Path(tmp) / "ready.txt"
+        notes.write_text(VERDICT_NOTES)
+        judged = run(sys.executable, str(QUASAR), "judge", "demo", "greet", sha, "--notes", str(notes))
+        record = (neb / "judgements" / "greet.jsonl").read_text()
+    state = fake.requests[0]["body"]["state"]
+    print("Section headings of the state the fake server received, in order:")
+    for line in state.splitlines():
+        if line.startswith("## "):
+            print(f"  {line}")
+    print(f"\n$ quasar.py judge demo greet {sha[:10]} --notes ready.txt")
+    sys.stdout.write(judged.stdout + judged.stderr)
+    print(f"exit status {judged.returncode}")
+    print("\nAppended to judgements/greet.jsonl:")
+    print(json.dumps(json.loads(record), indent=2))
+    return judged.returncode
+
+
 DEMOS = {
     "--demo": demo,
+    "--demo-verdict": demo_verdict,
 }
 
 
