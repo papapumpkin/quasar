@@ -215,5 +215,11 @@ claude plugin validate .
 claude --plugin-dir .          # try the plugin from a checkout
 ```
 
+`tests/test_conventions.py` holds this repository's conventions as tests: scripts
+use the standard library only, the "never run a command that can wait forever"
+paragraph is the same in all four files that carry it, every subcommand is documented, and the
+plugin version is `MAJOR.MINOR.PATCH`. Each failure message says how to fix it. A new
+convention belongs there as a test, not in prose alone.
+
 The previous version of Quasar, a Go service that orchestrated agents itself, is
 in the git history before this rewrite.
