@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""A fake `claude -p --output-format json` for skilleval tests. Never calls a model.
+
+It reads its arguments and the prompt on stdin, and prints the JSON object the real
+CLI prints: {"type": "result", "result": str, "is_error": bool, "total_cost_usd": float}
+plus "structured_output" when --json-schema is given.
+
+What it answers is chosen by the top-level property of the --json-schema:
+
+- "atoms" (the atomizer). Schema:
+    {"atoms": [{"kind": "proposition" | "contract", "lines": [first, last],
+                "question": str, "answer": str}]}
+  The fake reads the numbered skill lines from the prompt ("   7 | text") and the
+  requested count ("about N atoms"), and makes one atom per content line, evenly
+  spread, in reverse file order. The first atom's question contains its answer, so
+  the leak check drops it. Two malformed atoms follow: one with an unknown kind and
+  one whose line range runs past the end of the file.
+- "leaks" (the leak check, one call per atom). Schema:
+    {"leaks": bool, "reason": str}
+  The prompt holds "Question: ..." and "Expected answer: ..." lines; the fake says
+  the question leaks when it contains the answer (case ignored).
+
+Later phases add their own schemas here by their top-level property.
+
+Environment:
+- FAKE_CLAUDE_LOG: a file to append one JSON line per invocation to
+  ({"argv": [...], "stdin": str}), so tests can count calls.
+- FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
+  "is_error" reports is_error: true, "no_structured" omits structured_output,
+  "sleep" sleeps 30 seconds before answering.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+
+COST = 0.0125
+
+
+def flag(argv: list[str], name: str) -> str | None:
+    return argv[argv.index(name) + 1] if name in argv else None
+
+
+def atomize(prompt: str) -> dict:
+    lines = [(int(n), text.strip()) for n, text in re.findall(r"^\s*(\d+) \| (.*)$", prompt, re.M)]
+    content = [(n, t) for n, t in lines if t and t != "---" and not t.startswith("#")]
+    m = re.search(r"about (\d+) atoms", prompt)
+    count = min(int(m.group(1)) if m else 25, len(content))
+    picked = [content[i * len(content) // count] for i in range(count)] if count else []
+    atoms = []
+    for i, (n, text) in enumerate(picked):
+        answer = text.lstrip("-0123456789. ").strip()
+        atoms.append({
+            "kind": "contract" if "`" in text else "proposition",
+            "lines": [n, n],
+            "question": f"Is it true that {answer}?" if i == 0 else f"What is the rule number {n}?",
+            "answer": answer,
+        })
+    atoms.reverse()
+    last = lines[-1][0] if lines else 1
+    atoms.append({"kind": "opinion", "lines": [1, 1], "question": "What is best?", "answer": "Tea."})
+    atoms.append({"kind": "proposition", "lines": [1, last + 5],
+                  "question": "What is outside the file?", "answer": "Nothing."})
+    return {"atoms": atoms}
+
+
+def leaks(prompt: str) -> dict:
+    q = re.search(r"^Question: (.*)$", prompt, re.M)
+    a = re.search(r"^Expected answer: (.*)$", prompt, re.M)
+    leak = bool(q and a and a.group(1).strip().lower() in q.group(1).lower())
+    return {"leaks": leak, "reason": "the question contains the answer" if leak else "it does not"}
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    prompt = sys.stdin.read()
+    log = os.environ.get("FAKE_CLAUDE_LOG")
+    if log:
+        with open(log, "a") as f:
+            f.write(json.dumps({"argv": argv, "stdin": prompt}) + "\n")
+    mode = os.environ.get("FAKE_CLAUDE_MODE", "")
+    if mode == "exit":
+        print("fake failure", file=sys.stderr)
+        return 3
+    if mode == "garbage":
+        print("this is not json")
+        return 0
+    if mode == "sleep":
+        time.sleep(30)
+    out = {"type": "result", "result": "", "is_error": mode == "is_error", "total_cost_usd": COST}
+    raw = flag(argv, "--json-schema")
+    if raw is not None and mode != "no_structured":
+        props = json.loads(raw).get("properties", {})
+        if "atoms" in props:
+            data = atomize(prompt)
+        elif "leaks" in props:
+            data = leaks(prompt)
+        else:
+            data = {}
+        out["structured_output"] = data
+        out["result"] = json.dumps(data)
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

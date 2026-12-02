@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Skill evaluation: measure what a skill teaches a model, atom by atom.
+
+A skill file is split into atoms (one idea each, as a question and the answer
+the skill implies). Later stages ask a small model each question without and
+with the skill in context and judge both answers, so every atom is classified
+as redundant, harmful, novel or ineffective.
+
+Models are called through the Claude Code CLI in print mode (`claude -p`), and
+every call is cached on disk. Only the Python standard library is used. Run
+`skilleval.py --help` for commands.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+OUTCOMES = ("redundant", "harmful", "novel", "ineffective")
+KINDS = ("proposition", "contract")
+ATOMS_VERSION = 1
+ATOMS_KEYS = ("version", "skill", "skill_sha256", "model", "draw", "cost_usd",
+              "dropped_leaks", "dropped_invalid", "atoms")
+ATOM_FIELDS = ("id", "kind", "lines", "question", "answer")
+DEFAULT_TIMEOUT = 300    # seconds allowed for each model call
+DEFAULT_JOBS = 4
+
+ATOMIZE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "atoms": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": list(KINDS)},
+                    "lines": {"type": "array", "items": {"type": "integer"},
+                              "minItems": 2, "maxItems": 2},
+                    "question": {"type": "string"},
+                    "answer": {"type": "string"},
+                },
+                "required": ["kind", "lines", "question", "answer"],
+            },
+        },
+    },
+    "required": ["atoms"],
+}
+
+LEAK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "leaks": {"type": "boolean"},
+        "reason": {"type": "string"},
+    },
+    "required": ["leaks", "reason"],
+}
+
+ATOMIZE_SYSTEM = """\
+You split a skill (instructions written for an AI agent) into atoms for an evaluation.
+An atom is one idea from the skill, written as a question and the answer the skill implies.
+There are two kinds:
+- proposition: a general idea or fact the skill states.
+- contract: a definite expected action or exact detail: a command, flag, exit code,
+  file path, name, value or ordering rule.
+Rules for every atom:
+- The question stands alone: someone who has never seen the skill, but knows the
+  subject, could answer it. Don't refer to "the skill", "the document" or "the text".
+- The question must not quote or give away its answer.
+- The answer is short and exact, as the skill states or implies it.
+- lines is the 1-based inclusive range [first, last] of the skill lines the atom comes from.
+Cover the whole file, and mix both kinds, with contracts wherever the skill gives exact details."""
+
+LEAK_SYSTEM = """\
+You check questions written for a knowledge test. A question leaks when it reveals
+its expected answer: it quotes the answer, states it, or narrows the choice so far
+that the answer is obvious without knowing the subject. A question that only names
+the topic does not leak."""
+
+
+class ModelError(Exception):
+    """A model call failed: the executable is missing, failed, timed out or printed bad output."""
+
+
+def default_cache_dir() -> Path:
+    env = os.environ.get("QUASAR_SKILLEVAL_CACHE")
+    return Path(env) if env else Path.home() / ".cache" / "quasar-skilleval"
+
+
+def call_timeout() -> float:
+    raw = os.environ.get("QUASAR_SKILLEVAL_TIMEOUT")
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        return float(raw)
+    except ValueError:
+        raise ModelError(f"QUASAR_SKILLEVAL_TIMEOUT is {raw!r}, not a number of seconds") from None
+
+
+def cache_key(model: str, system: str, prompt: str, schema: dict | None, sample: int) -> str:
+    blob = json.dumps({"model": model, "system": system, "prompt": prompt,
+                       "schema": schema, "sample": sample}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write text to path through a temp file and a rename, so readers never see a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def run_claude(model: str, system: str, prompt: str, schema: dict | None) -> dict:
+    exe = os.environ.get("QUASAR_SKILLEVAL_CLAUDE") or "claude"
+    cmd = [exe, "-p", "--model", model, "--output-format", "json",
+           "--system-prompt", system, "--tools", "", "--setting-sources", "",
+           "--strict-mcp-config", "--no-session-persistence"]
+    if schema is not None:
+        cmd += ["--json-schema", json.dumps(schema)]
+    timeout = call_timeout()
+    try:
+        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise ModelError(f"can't run '{exe}': not found (set QUASAR_SKILLEVAL_CLAUDE to the claude "
+                         "executable)") from None
+    except PermissionError:
+        raise ModelError(f"can't run '{exe}': not executable") from None
+    except subprocess.TimeoutExpired:
+        raise ModelError(f"'{exe}' took longer than {timeout:g}s (QUASAR_SKILLEVAL_TIMEOUT)") from None
+    if proc.returncode != 0:
+        tail = (proc.stderr.strip() or proc.stdout.strip())[-500:]
+        raise ModelError(f"'{exe}' exited {proc.returncode}: {tail}")
+    try:
+        out = json.loads(proc.stdout)
+    except ValueError:
+        raise ModelError(f"'{exe}' printed output that isn't JSON: {proc.stdout.strip()[:200]!r}") from None
+    if not isinstance(out, dict):
+        raise ModelError(f"'{exe}' printed JSON that isn't an object: {proc.stdout.strip()[:200]!r}")
+    if out.get("is_error"):
+        raise ModelError(f"'{exe}' reported an error: {str(out.get('result', ''))[:500]}")
+    data = None
+    if schema is not None:
+        data = out.get("structured_output")
+        if not isinstance(data, dict):
+            raise ModelError(f"'{exe}' returned no structured_output for the requested schema")
+    cost = out.get("total_cost_usd") or 0.0
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool):
+        raise ModelError(f"'{exe}' printed a total_cost_usd that isn't a number: {cost!r}")
+    return {"text": str(out.get("result") or ""), "data": data, "cost_usd": float(cost)}
+
+
+def call_model(model: str, system: str, prompt: str, schema: dict | None = None, *,
+               cache_dir: Path | None = None, sample: int = 0) -> dict:
+    """Ask a model once, through the cache when cache_dir is given.
+
+    Returns {"text", "data", "cost_usd", "cached"}; data is the structured output when
+    schema is given, else None. A cached call costs 0.0. Raises ModelError on failure.
+    """
+    path = None
+    if cache_dir is not None:
+        key = cache_key(model, system, prompt, schema, sample)
+        path = Path(cache_dir) / key[:2] / f"{key}.json"
+        try:
+            stored = json.loads(path.read_text())
+        except (OSError, ValueError):
+            stored = None
+        if isinstance(stored, dict) and "text" in stored:
+            return {"text": stored["text"], "data": stored.get("data"), "cost_usd": 0.0, "cached": True}
+    result = run_claude(model, system, prompt, schema)
+    if path is not None:
+        write_atomic(path, json.dumps(result))
+    return {**result, "cached": False}
+
+
+def sha256_file(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def outcome(without_pass: bool, with_pass: bool) -> str:
+    """The atom's outcome from whether each arm passes (see OUTCOMES)."""
+    if without_pass:
+        return "redundant" if with_pass else "harmful"
+    return "novel" if with_pass else "ineffective"
+
+
+def arm_passes(verdicts: list[bool]) -> bool:
+    """An arm passes when a strict majority of its samples pass."""
+    return sum(1 for v in verdicts if v) * 2 > len(verdicts)
+
+
+def atom_problem(atom, line_count: int | None = None, *, need_id: bool = True) -> str | None:
+    """What is wrong with one atom, or None. line_count, when given, bounds its line range."""
+    if not isinstance(atom, dict):
+        return "is not an object"
+    fields = ATOM_FIELDS if need_id else ATOM_FIELDS[1:]
+    missing = [f for f in fields if f not in atom]
+    if missing:
+        return f"is missing {', '.join(missing)}"
+    if need_id and (not isinstance(atom["id"], str) or not atom["id"]):
+        return "has an id that isn't a non-empty string"
+    if atom["kind"] not in KINDS:
+        return f"has kind {atom['kind']!r}, not one of {', '.join(KINDS)}"
+    lines = atom["lines"]
+    if (not isinstance(lines, list) or len(lines) != 2
+            or not all(isinstance(n, int) and not isinstance(n, bool) for n in lines)):
+        return f"has lines {lines!r}, not two integers"
+    if not 1 <= lines[0] <= lines[1]:
+        return f"has lines {lines!r}, not 1 <= first <= last"
+    if line_count is not None and lines[1] > line_count:
+        return f"has lines {lines!r}, past the file's last line {line_count}"
+    for f in ("question", "answer"):
+        if not isinstance(atom[f], str) or not atom[f].strip():
+            return f"has a {f} that isn't a non-empty string"
+    return None
+
+
+def load_atoms(path) -> dict:
+    """Read and validate an atoms file; raises ValueError saying what is malformed."""
+    path = Path(path)
+    try:
+        doc = json.loads(path.read_text())
+    except ValueError as e:
+        raise ValueError(f"{path}: not valid JSON ({e})") from None
+    if not isinstance(doc, dict):
+        raise ValueError(f"{path}: the top level is not an object")
+    missing = [k for k in ATOMS_KEYS if k not in doc]
+    if missing:
+        raise ValueError(f"{path}: missing top-level key(s) {', '.join(missing)}")
+    if doc["version"] != ATOMS_VERSION:
+        raise ValueError(f"{path}: version is {doc['version']!r}, expected {ATOMS_VERSION}")
+    if not isinstance(doc["atoms"], list):
+        raise ValueError(f"{path}: 'atoms' is not a list")
+    seen = set()
+    for i, atom in enumerate(doc["atoms"]):
+        problem = atom_problem(atom)
+        if problem:
+            raise ValueError(f"{path}: atom {i + 1} {problem}")
+        if atom["id"] in seen:
+            raise ValueError(f"{path}: atom id {atom['id']!r} is used more than once")
+        seen.add(atom["id"])
+    return doc
+
+
+def numbered(text: str) -> str:
+    return "\n".join(f"{i:4d} | {line}" for i, line in enumerate(text.splitlines(), 1))
+
+
+def atomize_prompt(skill_text: str, count: int) -> str:
+    return (f"Write about {count} atoms for the skill below. Each line starts with its "
+            f"line number and ' | '.\n\n<skill>\n{numbered(skill_text)}\n</skill>\n")
+
+
+def leak_prompt(atom: dict) -> str:
+    return (f"Question: {atom['question']}\n"
+            f"Expected answer: {atom['answer']}\n\n"
+            "Does the question reveal its expected answer?\n")
+
+
+def parallel(func, items: list, jobs: int) -> list:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        return list(pool.map(func, items))
+
+
+def atomize(skill: Path, *, count: int, model: str, draw: int, cache_dir: Path | None,
+            jobs: int) -> dict:
+    """Split a skill file into atoms and drop the malformed and leaking ones; the atoms document."""
+    text = skill.read_text()
+    line_count = len(text.splitlines())
+    first = call_model(model, ATOMIZE_SYSTEM, atomize_prompt(text, count), ATOMIZE_SCHEMA,
+                       cache_dir=cache_dir, sample=draw)
+    cost = first["cost_usd"]
+    raw = first["data"].get("atoms")
+    if not isinstance(raw, list):
+        raise ModelError("the atomizer's structured output has no 'atoms' list")
+    valid = [a for a in raw if atom_problem(a, line_count, need_id=False) is None]
+    dropped_invalid = len(raw) - len(valid)
+
+    def check(atom):
+        return call_model(model, LEAK_SYSTEM, leak_prompt(atom), LEAK_SCHEMA,
+                          cache_dir=cache_dir, sample=draw)
+
+    checks = parallel(check, valid, jobs)
+    cost += sum(c["cost_usd"] for c in checks)
+    kept = [a for a, c in zip(valid, checks) if c["data"].get("leaks") is not True]
+    kept.sort(key=lambda a: a["lines"][0])
+    width = max(2, len(str(len(kept))))
+    atoms = [{"id": f"a{i:0{width}d}", "kind": a["kind"], "lines": list(a["lines"]),
+              "question": a["question"].strip(), "answer": a["answer"].strip()}
+             for i, a in enumerate(kept, 1)]
+    return {
+        "version": ATOMS_VERSION,
+        "skill": str(skill),
+        "skill_sha256": sha256_file(skill),
+        "model": model,
+        "draw": draw,
+        "cost_usd": round(cost, 6),
+        "dropped_leaks": len(valid) - len(kept),
+        "dropped_invalid": dropped_invalid,
+        "atoms": atoms,
+    }
+
+
+def cmd_atomize(args) -> int:
+    skill = Path(args.skill)
+    if not skill.is_file():
+        print(f"error: {skill}: no such file", file=sys.stderr)
+        return 1
+    doc = atomize(skill, count=args.count, model=args.model, draw=args.draw,
+                  cache_dir=Path(args.cache), jobs=args.jobs)
+    out = Path(args.out)
+    write_atomic(out / "atoms.json", json.dumps(doc, indent=2) + "\n")
+    print(f"atoms: {len(doc['atoms'])} kept, {doc['dropped_leaks']} leaks dropped, "
+          f"{doc['dropped_invalid']} invalid dropped, cost ${doc['cost_usd']:.4f}")
+    return 0
+
+
+def positive_int(raw: str) -> int:
+    n = int(raw)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
+def non_negative_int(raw: str) -> int:
+    n = int(raw)
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or more, got {n}")
+    return n
+
+
+def add_model_options(sp: argparse.ArgumentParser) -> None:
+    """The options every model-calling command takes."""
+    sp.add_argument("--cache", default=str(default_cache_dir()), metavar="DIR",
+                    help="model-call cache (default: $QUASAR_SKILLEVAL_CACHE or ~/.cache/quasar-skilleval)")
+    sp.add_argument("--jobs", type=positive_int, default=DEFAULT_JOBS, metavar="N",
+                    help=f"model calls to run in parallel (default {DEFAULT_JOBS})")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="skilleval.py", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sp = sub.add_parser("atomize", help="split a skill file into atoms (question and answer pairs)")
+    sp.description = ("Split a skill file into atoms: one call to the atomizer model, then a leak "
+                      "check per atom with the same model. Malformed and leaking atoms are dropped "
+                      "and counted. Writes DIR/atoms.json.")
+    sp.add_argument("skill", metavar="SKILL", help="the skill or prompt file to split")
+    sp.add_argument("--out", required=True, metavar="DIR", help="directory to write atoms.json in")
+    sp.add_argument("--count", type=positive_int, default=25, help="about how many atoms to ask for (default 25)")
+    sp.add_argument("--model", default="sonnet", help="atomizer and leak-check model (default sonnet)")
+    sp.add_argument("--draw", type=non_negative_int, default=0, metavar="N",
+                    help="draw number: a different N gives a fresh, separately cached set of atoms (default 0)")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_atomize)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except (ModelError, ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
