@@ -72,12 +72,14 @@ used to open the pull request when it's available.
 /quasar:nebula make the loop package testable without a real terminal
 /quasar:show loop-testability
 /quasar:run loop-testability
+/quasar:dream
 ```
 
 `/quasar:nebula` studies the code, writes the nebula, has spec reviewers read
 each phase cold, and fixes what they couldn't work out. `/quasar:run` executes it
 without stopping for approval and opens the pull request. Run it again to resume
-an interrupted nebula.
+an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
+[Dreaming](#dreaming)); ask it to show the lessons and it only prints them.
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
 you first. It opens on an overview: what the nebula is for, a status chip for each
@@ -184,6 +186,38 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
 
 The run starts `quasar.py judge-setup` in the background at the start and runs
 `quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other.
+
+## Dreaming
+
+Quasar learns from its own runs. Memory comes from three kinds of evidence: what
+you corrected by hand (your comments, spec changes after approval, spec
+defects), outcomes (whether merged work was later reverted or patched), and
+silence (phases that passed first time show what to keep doing). The
+**dreamer** agent ([`agents/dreamer.md`](agents/dreamer.md)) reads it all with
+`quasar.py signals`, keeps the repository's [lessons file](#where-things-live)
+short and checked, and sends each correction that recurs to the cheapest place
+that will stop it:
+
+- a **check** or API change in the repository, when a test, lint rule or type
+  check can catch the mistake;
+- a **guidance** change to the agents' instructions, when only judgment can;
+- a planner **lesson**, when the planner should write nebulas here differently.
+
+The evidence rule keeps memory small: a lesson needs evidence from two different
+nebulas, and an observation from one waits on the watch list. Checks and guidance
+changes are proposed only for corrections that came back, with a reviewer's
+`Catch:` saying how they could be caught. The planner reads the lessons before
+planning, records each one it applied in Decisions (`Applied lesson L2: ...`), and
+gives the file to the spec reviewers, so later dreams can see whether a lesson
+helped.
+
+`/quasar:dream` runs the dreamer on demand. Outcomes reflect your local base
+branch, so pull before dreaming to see merges and reverts.
+
+Nothing here needs Claude. Signals and lessons are plain script output and a
+plain file: another coding agent can run `quasar.py signals` and
+`quasar.py lessons`, follow `agents/dreamer.md` given the repository path and the
+path to `quasar.py`, and check its rewrite with `quasar.py lessons --check`.
 
 ## Fast judge (shadow mode)
 
@@ -409,9 +443,11 @@ so it must not contain secrets.
 | `skills/nebula` | Planner: plans a nebula, runs the spec review, fixes spec defects |
 | `skills/run` | Scheduler: runs the quasar loops, final review and pull request |
 | `skills/show` | Opens a nebula as a page to read and comment on, and applies the comments |
+| `skills/dream` | Runs the dreamer on demand, or shows the lessons |
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
+| `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
@@ -431,7 +467,7 @@ claude --plugin-dir .          # try the plugin from a checkout
 
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
 use the standard library only, the "never run a command that can wait forever"
-paragraph is the same in all four files that carry it, every subcommand is documented, and the
+paragraph is the same in every agent and command file that carries it, every subcommand is documented, and the
 plugin version is `MAJOR.MINOR.PATCH`. Each failure message says how to fix it. A new
 convention belongs there as a test, not in prose alone.
 

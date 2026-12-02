@@ -57,6 +57,15 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    doesn't track, such as installed dependencies, and test them in one.
    Work out how each phase's result can be shown running: that becomes its proof.
    Don't prototype the phases or rehearse their merges: that's the coders' job.
+   Then learn from past runs: `quasar lessons` prints what planning here has
+   taught, and `quasar findings` what reviewers kept rejecting. Plan with them:
+   turn a past correction that applies into a `checks:` command or a criterion up
+   front, rather than waiting for a reviewer to make it again. For each lesson
+   that shaped the spec, add a Decisions entry starting `Applied lesson L<n>:`
+   that says how. If you deliberately go against a lesson, add a Decisions entry
+   saying why. If `quasar lessons` reports errors, tell the user, plan without
+   lessons and suggest `/quasar:dream` to repair the file. Never edit the lessons
+   file yourself.
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
 4. **Write `nebula.md`**, then the phase files in `phases/`.
 5. **Validate:** `quasar validate <name>`. Fix every error.
@@ -64,7 +73,9 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    that reviews every phase and the whole nebula; with more, spawn one per phase plus
    one for the whole nebula, all in parallel in one message. Give each only the
    repository path and the absolute paths to `nebula.md` and its phase file (or the
-   `phases/` folder). Pass no summary of this conversation: the files must stand alone.
+   `phases/` folder), and the path of the lessons file when it exists (the path
+   `quasar lessons --path` prints). Pass no summary of this conversation: the files
+   must stand alone.
    Record each one in the nebula's ledger:
    `quasar agent <name> <phase> spec-reviewer <agent-id>`, with `-` as the phase for
    a reviewer of the whole nebula or of every phase.

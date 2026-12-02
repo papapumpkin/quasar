@@ -28,6 +28,7 @@ PARAGRAPH_FILES = [
     "agents/coder.md",
     "agents/reviewer.md",
     "agents/spec-reviewer.md",
+    "agents/dreamer.md",
     "skills/nebula/COMMANDS.md",
 ]
 
@@ -109,9 +110,9 @@ class ConventionTests(unittest.TestCase):
                     f"from {PARAGRAPH_REFERENCE}, the reference, at its line {n + 1}:\n"
                     f"  {rel}: {mine.strip()}\n"
                     f"  {PARAGRAPH_REFERENCE}: {ref.strip()}\n"
-                    f"Fix: the paragraph must be identical in all four files "
+                    f"Fix: the paragraph must be identical in all {len(PARAGRAPH_FILES)} files "
                     f"({', '.join(PARAGRAPH_FILES)}). Whichever one moved, make the same "
-                    "change in all four together, or undo it.")
+                    "change in all of them together, or undo it.")
 
     def test_every_subcommand_is_documented(self):
         parser = quasar.build_parser()
