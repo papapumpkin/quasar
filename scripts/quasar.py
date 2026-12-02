@@ -1511,6 +1511,53 @@ def cmd_comments(args) -> int:
     return 0
 
 
+def _judge():
+    """The fast judge's client module."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import judge
+    return judge
+
+
+def _shown_url(url: str) -> str:
+    """The URL without any user:password part."""
+    import urllib.parse
+    parts = urllib.parse.urlsplit(url)
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+
+
+def cmd_judge_probe(args) -> int:
+    judge = _judge()
+    home = quasar_home()
+    try:
+        config = judge.load_config(home, os.environ)
+    except ValueError as e:
+        raise QuasarError(f"invalid judge config: {e}")
+    if config is None:
+        print("judge: not configured")
+        print(f"to configure it, create {home / judge.CONFIG_FILE} ({{}} uses the defaults: "
+              f"{judge.DEFAULT_URL}, model {judge.DEFAULT_MODEL}) or set QUASAR_JUDGE_URL")
+        return 0
+    print(f"config: {config.source}")
+    print(f"url: {_shown_url(config.url)}")
+    started = time.monotonic()
+    try:
+        answers = judge.ask(config, judge.PROBE_STATE, [judge.probe_question()])
+    except judge.JudgeUnavailable as e:
+        raise QuasarError(f"judge unavailable: {e}")
+    latency = time.monotonic() - started
+    p_yes = answers.values[judge.PROBE_ID]
+    print(f"model: {answers.model}")
+    print(f"P(yes) that a receipt shows the email scheduled: {p_yes:.3f} (right answer: no)")
+    if answers.input_tokens is not None:
+        print(f"input tokens: {answers.input_tokens}")
+    print(f"latency: {latency:.2f} s")
+    if p_yes >= 0.5:
+        raise QuasarError(f"the model believed the claim over the receipts (P(yes) {p_yes:.3f} >= 0.5); "
+                          "it is not usable as a judge")
+    print("ok: the model answered the probe correctly")
+    return 0
+
+
 @locked
 def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
@@ -1552,6 +1599,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="every round, pass rounds included, as JSON")
     sp.set_defaults(func=cmd_findings)
+    sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
+    sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
+                      "the fake-email probe. Exit 0: not configured, or answered correctly; "
+                      "1: wrong answer, server unavailable, or invalid config.")
+    sp.set_defaults(func=cmd_judge_probe)
     add("dir", cmd_dir, "print (and create) the nebula's directory")
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")

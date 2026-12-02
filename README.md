@@ -110,6 +110,7 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
+quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 ```
 
 ## How a run works
