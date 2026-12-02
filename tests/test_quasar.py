@@ -23,8 +23,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
 
+import fake_judge_server  # noqa: E402
 import guard  # noqa: E402
+import judge  # noqa: E402
 import quasar  # noqa: E402
 import view  # noqa: E402
 
@@ -1980,6 +1983,324 @@ class FormatDocTests(unittest.TestCase):
         self.assertTrue(phase_meta["proof"])
         self.assertTrue({"goal", "context", "contracts", "done when", "out of scope"}
                         <= set(quasar.sections(phase_body)))
+
+
+# --------------------------------------------------------------------------
+# Fast judge: the decision-model client
+# --------------------------------------------------------------------------
+
+FakeJudge, noul, choice = fake_judge_server.FakeJudge, fake_judge_server.noul, fake_judge_server.choice
+VERDICT = judge.Question("verdict", "choice", "Accept, redo or stop?",
+                         {"accept": "good", "redo": "fix it", "stop": "spec is wrong"})
+YES_NO = judge.Question("q1", "noul", "Did the proof pass?", {"true": "yes", "false": "no"})
+
+
+def judge_config(url, **overrides):
+    values = dict(url=url, model="nimble", api_key=None, timeout=5.0, accept=0.3, reject=0.05,
+                  max_chars=18000, source="env")
+    return judge.JudgeConfig(**{**values, **overrides})
+
+
+def free_port_url():
+    """A local URL where nothing listens."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{s.getsockname()[1]}"
+
+
+class JudgeClientConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+
+    def write(self, data):
+        text = data if isinstance(data, str) else json.dumps(data)
+        (self.home / "judge.json").write_text(text)
+
+    def test_not_configured_without_file_or_url(self):
+        self.assertIsNone(judge.load_config(self.home, {}))
+        self.assertIsNone(judge.load_config(self.home, {"QUASAR_JUDGE_MODEL": "x", "QUASAR_JUDGE_API_KEY": "k"}))
+
+    def test_empty_file_takes_every_default(self):
+        self.write({})
+        self.assertEqual(judge.load_config(self.home, {}), judge.JudgeConfig(
+            url="http://127.0.0.1:11434", model="nimble", api_key=None, timeout=60.0, accept=0.30,
+            reject=0.05, max_chars=18000, source="judge.json"))
+
+    def test_env_url_alone_configures_with_defaults(self):
+        config = judge.load_config(self.home, {"QUASAR_JUDGE_URL": "http://h:1"})
+        self.assertEqual((config.url, config.model, config.timeout, config.source),
+                         ("http://h:1", "nimble", 60.0, "env"))
+
+    def test_file_then_every_env_override(self):
+        self.write({"url": "http://file:1", "model": "m-file", "api_key": "file-key", "timeout": 30,
+                    "accept": 0.4, "reject": 0.1, "max_chars": 9000})
+        config = judge.load_config(self.home, {})
+        self.assertEqual(config, judge.JudgeConfig("http://file:1", "m-file", "file-key", 30.0, 0.4, 0.1,
+                                                   9000, "judge.json"))
+        env = {"QUASAR_JUDGE_URL": "http://env:2", "QUASAR_JUDGE_MODEL": "m-env",
+               "QUASAR_JUDGE_API_KEY": "env-key", "QUASAR_JUDGE_TIMEOUT": "7.5",
+               "QUASAR_JUDGE_ACCEPT": "0.5", "QUASAR_JUDGE_REJECT": "0.2", "QUASAR_JUDGE_MAX_CHARS": "100"}
+        self.assertEqual(judge.load_config(self.home, env),
+                         judge.JudgeConfig("http://env:2", "m-env", "env-key", 7.5, 0.5, 0.2, 100,
+                                           "judge.json + env"))
+        partial = judge.load_config(self.home, {"QUASAR_JUDGE_MODEL": "m-env"})
+        self.assertEqual((partial.url, partial.model, partial.source),
+                         ("http://file:1", "m-env", "judge.json + env"))
+
+    def test_null_api_key_means_none(self):
+        self.write({"api_key": None})
+        self.assertIsNone(judge.load_config(self.home, {}).api_key)
+
+    def assertBad(self, mention, env=None):
+        with self.assertRaises(ValueError) as cm:
+            judge.load_config(self.home, env or {})
+        self.assertIn(mention, str(cm.exception))
+
+    def test_invalid_json_names_the_file(self):
+        self.write("{not json")
+        self.assertBad(str(self.home / "judge.json"))
+
+    def test_non_object_names_the_file(self):
+        self.write([1, 2])
+        self.assertBad(str(self.home / "judge.json"))
+
+    def test_unknown_key(self):
+        self.write({"modle": "x"})
+        self.assertBad("'modle'")
+
+    def test_wrong_types_name_the_key(self):
+        for key, value in [("url", ""), ("url", 5), ("url", "localhost:11434"), ("model", None),
+                           ("api_key", 3), ("timeout", "60"), ("timeout", True), ("accept", False),
+                           ("reject", "0.1"), ("max_chars", 1.5), ("max_chars", True)]:
+            with self.subTest(key=key, value=value):
+                self.write({key: value})
+                self.assertBad(f"'{key}'")
+
+    def test_out_of_range_values_name_the_key(self):
+        for data, key in [({"timeout": 0}, "timeout"), ({"max_chars": 0}, "max_chars"),
+                          ({"accept": 1.5}, "accept"), ({"reject": -0.1}, "reject"),
+                          ({"accept": 0.1, "reject": 0.2}, "reject")]:
+            with self.subTest(data=data):
+                self.write(data)
+                self.assertBad(f"'{key}'")
+
+    def test_unparseable_env_numbers_name_the_variable(self):
+        for var, raw in [("QUASAR_JUDGE_TIMEOUT", "soon"), ("QUASAR_JUDGE_ACCEPT", "high"),
+                         ("QUASAR_JUDGE_REJECT", "x"), ("QUASAR_JUDGE_MAX_CHARS", "1.5"),
+                         ("QUASAR_JUDGE_TIMEOUT", "nan"), ("QUASAR_JUDGE_ACCEPT", "2")]:
+            with self.subTest(var=var, raw=raw):
+                self.assertBad(var, {"QUASAR_JUDGE_URL": "http://h:1", var: raw})
+
+    def test_bad_env_url_names_the_variable(self):
+        self.assertBad("QUASAR_JUDGE_URL", {"QUASAR_JUDGE_URL": "ftp://h"})
+
+
+class JudgeClientQuestionTests(unittest.TestCase):
+    def test_valid_questions(self):
+        judge.Question("a", "noul", "?")
+        judge.Question("a", "noul", "?", {"true": "t", "false": "f"})
+        judge.Question("a", "choice", "?", {chr(97 + i): "x" for i in range(26)})
+
+    def test_rejects_bad_questions(self):
+        cases = {
+            "unknown type": ("score", None),
+            "choice without criteria": ("choice", None),
+            "choice with one option": ("choice", {"a": "x"}),
+            "choice with 27 options": ("choice", {f"o{i}": "x" for i in range(27)}),
+            "noul with other keys": ("noul", {"true": "t", "maybe": "m"}),
+        }
+        for name, (kind, criteria) in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                judge.Question("a", kind, "?", criteria)
+
+
+class JudgeClientAskTests(unittest.TestCase):
+    def fake(self, **kwargs):
+        fake = FakeJudge(**kwargs).start()
+        self.addCleanup(fake.stop)
+        return fake
+
+    def test_one_request_with_every_question(self):
+        fake = self.fake()
+        plain = judge.Question("q2", "noul", "Were tests added?")
+        judge.ask(judge_config(fake.url + "/"), "the state", [YES_NO, plain, VERDICT])
+        self.assertEqual(len(fake.requests), 1)
+        request = fake.requests[0]
+        self.assertEqual((request["method"], request["path"]), ("POST", "/v1/systemone"))
+        self.assertEqual(request["body"], {
+            "model": "nimble", "state": "the state",
+            "questions": {
+                "q1": {"type": "noul", "instructions": "Did the proof pass?",
+                       "criteria": {"true": "yes", "false": "no"}},
+                "q2": {"type": "noul", "instructions": "Were tests added?"},
+                "verdict": {"type": "choice", "instructions": "Accept, redo or stop?",
+                            "criteria": {"accept": "good", "redo": "fix it", "stop": "spec is wrong"}}}})
+        self.assertEqual(list(request["body"]["questions"]), ["q1", "q2", "verdict"])
+        self.assertNotIn("Authorization", request["headers"])
+
+    def test_bearer_header_only_with_a_key(self):
+        fake = self.fake()
+        judge.ask(judge_config(fake.url, api_key="sekret"), "s", [YES_NO])
+        self.assertEqual(fake.requests[0]["headers"]["Authorization"], "Bearer sekret")
+
+    def test_maps_both_answer_types_and_usage(self):
+        fake = self.fake(answers={"q1": noul(0.875), "verdict": choice({"accept": 0.7, "redo": 0.25, "stop": 0.05})},
+                         usage=True, input_tokens=1496, model="nimble:latest")
+        answers = judge.ask(judge_config(fake.url), "s", [YES_NO, VERDICT])
+        self.assertEqual(answers, judge.Answers(
+            values={"q1": 0.875, "verdict": {"accept": 0.7, "redo": 0.25, "stop": 0.05}},
+            input_tokens=1496, model="nimble:latest"))
+
+    def test_response_without_usage(self):
+        fake = self.fake(answers={"q1": noul(0.1)})
+        answers = judge.ask(judge_config(fake.url), "s", [YES_NO])
+        self.assertIsNone(answers.input_tokens)
+        self.assertEqual(answers.values, {"q1": 0.1})
+
+    def assertUnavailable(self, config, mention, questions=(YES_NO,)):
+        with self.assertRaises(judge.JudgeUnavailable) as cm:
+            judge.ask(config, "s", list(questions))
+        self.assertIn(mention, str(cm.exception))
+        self.assertNotIn("\n", str(cm.exception))
+        return str(cm.exception)
+
+    def test_connection_refused(self):
+        self.assertUnavailable(judge_config(free_port_url()), "connection refused")
+
+    def test_timeout(self):
+        fake = self.fake(delay=5)
+        started = time.monotonic()
+        self.assertUnavailable(judge_config(fake.url, timeout=0.3), "timed out")
+        self.assertLess(time.monotonic() - started, 4)
+
+    def test_http_errors_carry_status_and_detail(self):
+        cases = [(400, "prompt is too long: 9000 tokens > 8192"),
+                 (401, {"error_type": "authentication_error", "message": "invalid API key"}),
+                 (403, {"error_type": "permission_error", "message": "key lacks access"}),
+                 (503, "backend unavailable"),
+                 (422, [{"loc": ["body", "model"], "msg": "field required"}])]
+        for status, detail in cases:
+            with self.subTest(status=status):
+                fake = self.fake(status=status, detail=detail)
+                message = self.assertUnavailable(judge_config(fake.url), f"HTTP {status}")
+                expected = detail if isinstance(detail, str) else \
+                    detail["message"] if isinstance(detail, dict) else detail[0]["msg"]
+                self.assertIn(expected, message)
+
+    def test_body_not_json(self):
+        fake = self.fake(not_json=True)
+        self.assertUnavailable(judge_config(fake.url), "not JSON")
+
+    def test_missing_answer(self):
+        fake = self.fake(missing={"q1"})
+        self.assertUnavailable(judge_config(fake.url), "no answer to 'q1'")
+
+    def test_wrongly_shaped_answers(self):
+        cases = [("q1", noul(1.2), "not a probability"),
+                 ("q1", noul(-0.1), "not a probability"),
+                 ("q1", noul("0.5"), "not a probability"),
+                 ("q1", {"type": "choice", "choice": "a"}, "has type 'choice'"),
+                 ("verdict", {"type": "choice", "choice": "accept"}, "no probabilities"),
+                 ("verdict", choice({"accept": 0.9, "redo": 0.1}), "'stop'"),
+                 ("verdict", "accept", "not an object")]
+        for qid, answer, mention in cases:
+            with self.subTest(answer=answer):
+                fake = self.fake(answers={qid: answer})
+                self.assertUnavailable(judge_config(fake.url), mention, [YES_NO, VERDICT])
+
+    def test_answers_not_an_object(self):
+        fake = self.fake()
+        fake.respond = lambda body: (200, {}, b'{"model": "m", "answers": []}')
+        self.assertUnavailable(judge_config(fake.url), "'answers'")
+
+    def test_client_uses_only_the_systemone_endpoint(self):
+        source = (ROOT / "scripts" / "judge.py").read_text()
+        for forbidden in ("chat/completions", "/completions", "/api/generate", "/api/chat", "/generate"):
+            self.assertNotIn(forbidden, source)
+        self.assertIn('ENDPOINT = "/v1/systemone"', source)
+
+
+class JudgeClientProbeTests(unittest.TestCase):
+    """`quasar.py judge-probe`, run in this process with a clean judge environment."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("QUASAR_JUDGE_")}
+        env["QUASAR_HOME"] = self.tmp.name
+        patcher = unittest.mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def probe(self, **env):
+        os.environ.update(env)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = quasar.main(["judge-probe"])
+        return code, out.getvalue() + err.getvalue()
+
+    def fake(self, p_yes, **kwargs):
+        fake = FakeJudge(answers={judge.PROBE_ID: noul(p_yes)}, **kwargs).start()
+        self.addCleanup(fake.stop)
+        return fake
+
+    def test_not_configured(self):
+        code, out = self.probe()
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "judge: not configured")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("QUASAR_JUDGE_URL", lines[1])
+
+    def test_answers_false(self):
+        fake = self.fake(0.02, usage=True, input_tokens=1496, model="nimble:latest")
+        code, out = self.probe(QUASAR_JUDGE_URL=fake.url, QUASAR_JUDGE_API_KEY="sk-secret-123")
+        self.assertEqual(code, 0, out)
+        self.assertIn("config: env", out)
+        self.assertIn(f"url: {fake.url}", out)
+        self.assertIn("model: nimble:latest", out)
+        self.assertIn("0.020", out)
+        self.assertIn("input tokens: 1496", out)
+        self.assertRegex(out, r"latency: \d+\.\d\d s")
+        self.assertNotIn("sk-secret-123", out)
+        self.assertEqual(fake.requests[0]["headers"]["Authorization"], "Bearer sk-secret-123")
+        question = fake.requests[0]["body"]["questions"][judge.PROBE_ID]
+        self.assertEqual(question["type"], "noul")
+
+    def test_answers_true(self):
+        fake = self.fake(0.97)
+        (Path(self.tmp.name) / "judge.json").write_text(json.dumps({"url": fake.url, "api_key": "sk-secret-123"}))
+        code, out = self.probe()
+        self.assertEqual(code, 1, out)
+        self.assertIn("config: judge.json", out)
+        self.assertIn("0.970", out)
+        self.assertNotIn("input tokens", out)
+        self.assertNotIn("sk-secret-123", out)
+        self.assertIn("error:", out)
+
+    def test_unreachable(self):
+        url = free_port_url()
+        code, out = self.probe(QUASAR_JUDGE_URL=url)
+        self.assertEqual(code, 1, out)
+        error = [line for line in out.splitlines() if line.startswith("error:")]
+        self.assertEqual(len(error), 1, out)
+        self.assertIn("connection refused", error[0])
+
+    def test_invalid_config(self):
+        code, out = self.probe(QUASAR_JUDGE_URL="http://h:1", QUASAR_JUDGE_TIMEOUT="soon")
+        self.assertEqual(code, 1)
+        self.assertIn("QUASAR_JUDGE_TIMEOUT", out)
+
+    def test_demo(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("0.020", run.stdout)
+        self.assertIn("input tokens: 1496", run.stdout)
 
 
 if __name__ == "__main__":
