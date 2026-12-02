@@ -12,6 +12,7 @@ A nebula is a folder outside the repository, at
     02-<id>.md
   state.json         written by quasar.py only; never edit it by hand
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
+  reviews/<id>.md    each phase's latest reviewer report, written by quasar.py review
   comments.json      review comments, written by quasar.py view and comments
   worktrees/         one git worktree per running phase, managed by quasar.py
   checkouts/         temporary clean checkouts used by quasar.py check
@@ -55,8 +56,8 @@ followed by `  - item` lines. Every value fits on one line.
 
 Phases land one at a time, by fast-forward. If another phase landed first, the
 coder rebases and fixes any conflicts, then runs the checks again. If the phase's
-changes are identical to the approved ones, the approval carries over. Otherwise
-it needs a new review. Parallel phases may edit the same file, so you don't need to
+changed lines are identical to the approved ones, the approval carries over, even
+when another phase edited the lines next to them. Otherwise it needs a new review. Parallel phases may edit the same file, so you don't need to
 rehearse merges. If they'd edit the same lines, give each its own area or add a
 `depends_on`. Word criteria about what changed in terms of "this phase's diff",
 because after a rebase the file also contains other phases' work.

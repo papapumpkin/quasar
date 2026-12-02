@@ -117,17 +117,36 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     return data, "\n".join(lines[end + 1:])
 
 
-def sections(body: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    current = None
+def code_marked(body: str):
+    """Yield each line of `body` with whether it is fenced code (fences included)."""
+    fence = None
     for line in body.splitlines():
-        m = re.match(r"^##\s+(.+?)\s*$", line)
+        m = re.match(r"^\s{0,3}(`{3,}(?=[^`]*$)|~{3,})", line)   # ```` `x` ```` is not a fence
+        if fence is None and m:
+            fence = m.group(1)
+        elif fence is None:
+            yield line, False
+            continue
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+            fence = None
+        yield line, True
+
+
+def section_list(body: str) -> list[tuple[str, str]]:
+    """The body's `## ` sections in order, as (heading, text). Text before the first
+    heading comes first, under the heading "". Headings in fenced code don't count."""
+    out: list[tuple[str, list[str]]] = [("", [])]
+    for line, code in code_marked(body):
+        m = None if code else re.match(r"^##\s+(.+?)\s*$", line)
         if m:
-            current = m.group(1).strip().lower()
-            out[current] = ""
-        elif current is not None:
-            out[current] += line + "\n"
-    return {k: v.strip() for k, v in out.items()}
+            out.append((m.group(1).strip(), []))
+        else:
+            out[-1][1].append(line)
+    return [(h, "\n".join(t).strip()) for h, t in out if h or "".join(t).strip()]
+
+
+def sections(body: str) -> dict[str, str]:
+    return {h.lower(): text for h, text in section_list(body) if h}
 
 
 def as_list(value) -> list[str]:
@@ -190,6 +209,7 @@ class Nebula:
         self.worktrees_dir = self.dir / "worktrees"
         self.state_path = self.dir / "state.json"
         self.proofs_dir = self.dir / "proofs"
+        self.reviews_dir = self.dir / "reviews"
         self.checkouts_dir = self.dir / "checkouts"
         self.branch = f"quasar/{name}"
 
@@ -215,7 +235,7 @@ class Nebula:
             except QuasarError as e:
                 errors.append(f"nebula.md: {e}")
         phases: dict[str, dict] = {}
-        files = sorted(self.phases_dir.glob("*.md")) if self.phases_dir.exists() else []
+        files = self.phase_files()
         if not files:
             errors.append(f"no phase files in {self.phases_dir}")
         for path in files:
@@ -255,6 +275,7 @@ class Nebula:
                 "proof": as_list(fm.get("proof")),
                 "lands": lands != "false",
                 "hash": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "body": body,
             }
         for p in phases.values():
             for dep in p["depends_on"]:
@@ -266,6 +287,18 @@ class Nebula:
         if cycle:
             errors.append("dependency cycle: " + " -> ".join(cycle))
         return meta, phases, errors, warnings
+
+    def phase_files(self) -> list[Path]:
+        return sorted(self.phases_dir.glob("*.md")) if self.phases_dir.exists() else []
+
+    def fingerprint(self) -> str:
+        """Hash of the whole spec as a person read it: every byte of nebula.md
+        (Decisions included) and of each phase file, each taken with its name."""
+        h = hashlib.sha256()
+        for path in [self.dir / "nebula.md"] + self.phase_files():
+            data = path.read_bytes() if path.exists() else b""
+            h.update(f"{path.name}\0{hashlib.sha256(data).hexdigest()}\n".encode())
+        return h.hexdigest()
 
     def nebula_hash(self) -> str:
         """Hash of everything in nebula.md that is fixed while a phase runs. The
@@ -347,6 +380,28 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
+def approve_nebula(neb: Nebula) -> dict:
+    """Record that a person approved the nebula as it is now. Only the review page
+    calls this; no command approves."""
+    with neb.lock():
+        _, phases, errors, _ = neb.load_spec()
+        if errors:
+            raise QuasarError("nebula is invalid; run `validate` for details:\n  " + "\n  ".join(errors))
+        state = neb.synced_state(phases)
+        state["approval"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                             "fingerprint": neb.fingerprint()}
+        neb.save_state(state)
+        return state["approval"]
+
+
+def approval_status(neb: Nebula, state: dict) -> str:
+    """none, current (approved as the spec is now) or changed (edited since)."""
+    approval = state.get("approval")
+    if not approval:
+        return "none"
+    return "current" if approval.get("fingerprint") == neb.fingerprint() else "changed"
+
+
 def ready_phases(phases: dict[str, dict], state: dict) -> list[str]:
     st = state["phases"]
     return [pid for pid in sorted(phases, key=lambda p: phases[p]["file"])
@@ -422,6 +477,9 @@ def cmd_status(args) -> int:
         return 0
     ready = set(ready_phases(phases, state)) if not errors else set()
     print(f"nebula {neb.name}  branch {neb.branch}  dir {neb.dir}")
+    at = (state.get("approval") or {}).get("at")
+    print("approval: " + {"none": "none", "current": f"current ({at})",
+                          "changed": f"changed since {at}"}[approval_status(neb, state)])
     for pid in sorted(state["phases"], key=lambda p: phases.get(p, {}).get("file", p)):
         ph = state["phases"][pid]
         status = ph["status"] + (" (ready)" if pid in ready else "")
@@ -691,14 +749,17 @@ def proof_for_pr(neb: Nebula, pid: str, ph: dict) -> str | None:
 
 
 def phase_changes(neb: Nebula, sha: str) -> bytes:
-    """The phase's whole diff, without what a clean rebase alters (blob ids and line
-    numbers). `git patch-id` isn't used because by default it ignores whitespace,
-    which can change what code does."""
+    """The phase's changed lines per file, without what a clean rebase alters (blob
+    ids, line numbers and the unchanged lines around each change), so a neighbouring
+    edit from another phase doesn't count. Only changed lines are compared: the same
+    change moved elsewhere in a file compares as equal. File names, added and removed
+    files, modes, whitespace and binary content stay exact. `git patch-id` isn't used
+    because by default it ignores whitespace, which can change what code does."""
     base = git("merge-base", neb.branch, sha, cwd=neb.repo)
     proc = subprocess.run(
         ["git", "diff", "--binary", "--full-index", "--no-renames", "--no-color",
          "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
-         "--diff-algorithm=myers", "--unified=3", "--inter-hunk-context=0",
+         "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
          "--src-prefix=a/", "--dst-prefix=b/", base, sha],
         cwd=neb.repo, capture_output=True)
     if proc.returncode != 0:
@@ -716,6 +777,12 @@ def resolve_on_branch(neb: Nebula, ph: dict, ref: str) -> str:
 
 @locked
 def cmd_review(args) -> int:
+    report = None
+    if args.report is not None:
+        try:
+            report = Path(args.report).read_text()
+        except (OSError, UnicodeDecodeError) as e:
+            raise QuasarError(f"cannot read the review report {args.report}: {e}")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = resolve_on_branch(neb, ph, args.sha)
@@ -724,12 +791,18 @@ def cmd_review(args) -> int:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
         verified_proof(neb, args.phase, ph, sha)
         ph["approved_sha"] = sha
-        neb.save_state(state)
+    else:
+        count(ph, "failed_reviews")
+        ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
+    neb.save_state(state)
+    if report is not None:
+        neb.reviews_dir.mkdir(parents=True, exist_ok=True)
+        (neb.reviews_dir / f"{args.phase}.md").write_text(
+            f"Verdict: {args.verdict} at {sha}\n\n{report}")
+    if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
-    count(ph, "failed_reviews")
-    fails = ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
-    neb.save_state(state)
+    fails = ph["fails_since_start"]
     if fails >= REVIEW_CAP:
         print(f"cap: {args.phase} has failed review {fails} times under this spec. Decide whether "
               "the spec is at fault before reviewing it again.")
@@ -952,46 +1025,63 @@ STATUS_LABELS = {"pending": "Pending", "running": "Running", "spec-defect": "Spe
 
 def _demote_headings(body: str) -> str:
     """Push every heading one level down, leaving fenced code alone."""
-    out, fence = [], None
-    for line in body.splitlines():
-        m = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
-        if m and fence is None:
-            fence = m.group(1)
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
-            fence = None
-        elif fence is None and re.match(r"^#{1,5}\s", line):
-            line = "#" + line
-        out.append(line)
-    return "\n".join(out).strip()
+    return "\n".join("#" + line if not code and re.match(r"^#{1,5}\s", line) else line
+                     for line, code in code_marked(body)).strip()
+
+
+def _fenced(lines: list[str], lang: str = "") -> str:
+    fence = "```"
+    while any(line.lstrip().startswith(fence) for line in lines):
+        fence += "`"
+    return f"{fence}{lang}\n" + "\n".join(lines) + f"\n{fence}"
 
 
 def _command_block(label: str, commands: list[str]) -> str:
-    if not commands:
-        return ""
-    fence = "```"
-    while any(fence in c for c in commands):
-        fence += "`"
-    return f"**{label}**\n\n{fence}bash\n" + "\n".join(commands) + f"\n{fence}\n"
+    return f"**{label}**\n\n{_fenced(commands, 'bash')}\n" if commands else ""
+
+
+def _code_span(text: str) -> str:
+    ticks = "`" * (1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+    return f"{ticks} {text} {ticks}" if "`" in text else f"`{text}`"
 
 
 def _cell(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def nebula_document(neb: Nebula) -> tuple[str, str]:
-    """The whole nebula as one markdown document for a person to read and review.
-    Returns (title, markdown)."""
+def load_nebula(neb: Nebula) -> dict:
+    """Everything `render` and the review page show, read and parsed once: the
+    spec (each phase dict also has its `body`, `status` and run state `run`), the
+    nebula.md body, phases in file order, state, errors and warnings."""
     nebula_md = neb.dir / "nebula.md"
     if not nebula_md.exists():
         raise QuasarError(f"missing {nebula_md}")
     meta, phases, errors, warnings = neb.load_spec()
     state = neb.synced_state(phases)
+    text = nebula_md.read_text()
     try:
-        body = parse_frontmatter(nebula_md.read_text())[1]
+        body = parse_frontmatter(text)[1]
     except QuasarError:
-        body = nebula_md.read_text()
+        body = text
     order = sorted(phases, key=lambda p: phases[p]["file"])
-    status = {pid: state["phases"].get(pid, {}).get("status", "pending") for pid in order}
+    for pid in order:
+        phases[pid]["run"] = state["phases"].get(pid, {})
+        phases[pid]["status"] = phases[pid]["run"].get("status", "pending")
+    return {"meta": meta, "body": body, "phases": phases, "order": order, "state": state,
+            "errors": errors, "warnings": warnings, "title": meta.get("title", neb.name)}
+
+
+def _deps(ph: dict) -> str:
+    return ", ".join(f"`{d}`" for d in ph["depends_on"]) or "none"
+
+
+def nebula_document(neb: Nebula) -> tuple[str, str]:
+    """The whole nebula as one markdown document for agents and terminals.
+    Returns (title, markdown)."""
+    nb = load_nebula(neb)
+    meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
+    errors, warnings = nb["errors"], nb["warnings"]
+    status = {pid: phases[pid]["status"] for pid in order}
     counts = [f"{sum(1 for s in status.values() if s == key)} {STATUS_LABELS[key].lower()}"
               for key in STATUSES if key in status.values()]
     facts = [f"`{neb.name}`", f"{len(order)} phase{'' if len(order) == 1 else 's'}"
@@ -1001,7 +1091,7 @@ def nebula_document(neb: Nebula) -> tuple[str, str]:
         facts.append(f"base `{base}`")
     facts.append(f"pull requests: {meta.get('pr', 'stacked')}")
 
-    title = meta.get("title", neb.name)
+    title = nb["title"]
     out = [f"# {title}", "", " · ".join(facts), ""]
     if errors or warnings:
         out += ["> **The spec has errors.** Run `validate` after fixing them." if errors else
@@ -1012,40 +1102,212 @@ def nebula_document(neb: Nebula) -> tuple[str, str]:
     if order:
         out += ["## Phases", "", "| # | Phase | Depends on | Status |", "| --- | --- | --- | --- |"]
         for i, pid in enumerate(order, 1):
-            deps = ", ".join(f"`{d}`" for d in phases[pid]["depends_on"]) or "none"
             label = STATUS_LABELS[status[pid]] + ("" if phases[pid]["lands"] else ", does not land")
-            out.append(f"| {i} | {_cell(phases[pid]['title'])} (`{pid}`) | {deps} | {label} |")
+            out.append(f"| {i} | {_cell(phases[pid]['title'])} (`{pid}`) | {_deps(phases[pid])} | {label} |")
         out.append("")
 
-    out += [body.strip(), ""]
-    run = "".join(block + "\n" for block in (
-        _command_block("Setup, run in each clean checkout", as_list(meta.get("setup"))),
-        _command_block("Checks, run after every phase", as_list(meta.get("checks")))) if block)
+    out += [nb["body"].strip(), ""]
+    run = _nebula_commands(meta)
     if run:
-        out += ["## Commands", "", run.strip(), ""]
-    if meta.get("timeout"):
-        out += [f"Each command may take up to {meta['timeout']} seconds.", ""]
+        out += ["## Commands", "", run, ""]
 
     for i, pid in enumerate(order, 1):
-        ph, st = phases[pid], state["phases"].get(pid, {})
-        deps = ", ".join(f"`{d}`" for d in ph["depends_on"]) or "none"
-        line = f"`{pid}` · {STATUS_LABELS[status[pid]]} · depends on {deps}"
+        ph, st = phases[pid], phases[pid]["run"]
+        line = f"`{pid}` · {STATUS_LABELS[status[pid]]} · depends on {_deps(ph)}"
         if not ph["lands"]:
             line += " · does not land (throwaway work, kept out of the pull requests)"
         if st.get("commit"):
             line += f" · commit `{st['commit'][:10]}`"
         out += ["---", "", f"## Phase {i}: {ph['title']}", "", line, ""]
-        try:
-            phase_body = parse_frontmatter(Path(ph["path"]).read_text())[1]
-        except QuasarError:
-            phase_body = ""
-        out += [_demote_headings(phase_body), ""]
+        out += [_demote_headings(ph["body"]), ""]
         for block in (_command_block("Checks", ph["checks"]), _command_block("Proof", ph["proof"])):
             if block:
                 out += [block]
         if st.get("note"):
             out += [f"**{'Handoff' if status[pid] == 'passed' else 'Note'}:** {st['note']}", ""]
     return title, "\n".join(out).rstrip() + "\n"
+
+
+def _nebula_commands(meta: dict) -> str:
+    """The nebula's setup, checks and timeout as markdown, or "" if it has none."""
+    run = "".join(block + "\n" for block in (
+        _command_block("Setup, run in each clean checkout", as_list(meta.get("setup"))),
+        _command_block("Checks, run after every phase", as_list(meta.get("checks")))) if block)
+    if meta.get("timeout"):
+        run += f"Each command may take up to {meta['timeout']} seconds.\n"
+    return run.strip()
+
+
+# --------------------------------------------------------------------------
+# Review page: the human layer first, agent detail collapsed
+# --------------------------------------------------------------------------
+
+HUMAN_NEBULA = ("goal", "constraints", "out of scope", "decisions")
+HUMAN_PHASE = ("goal", "done when", "out of scope")
+MARKS = {"pass": "✓", "fail": "✗"}
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _review_parts(text: str) -> list:
+    """Markdown parts for a stored review: its verdict, the reviewer's criteria and
+    Proof line with pass/fail marks, and the rest of the report collapsed."""
+    first, _, report = text.partition("\n")
+    m = re.match(r"Verdict: (pass|fail) at (\S+)", first)
+    if not m:
+        return ["### Review", text]
+    parts = ["### Review", f"{MARKS[m.group(1)]} **{'Passed' if m.group(1) == 'pass' else 'Failed'}** "
+                           f"at `{m.group(2)[:10]}`"]
+    criteria, proof, rest, listing = [], "", [], False
+    for line in report.splitlines():
+        item = re.match(r"^\s*-\s*\[(PASS|FAIL)\]\s*(.*)$", line, re.I)
+        proof_line = re.match(r"^Proof:\s*(PASS|FAIL)\b[:\s]*(.*)$", line, re.I)
+        if re.match(r"^VERDICT:", line, re.I):
+            continue
+        if line.strip() == "Criteria:":
+            listing = True
+        elif listing and item:
+            criteria.append(f"- {MARKS[item.group(1).lower()]} **{item.group(1).capitalize()}:** "
+                            f"{item.group(2)}")
+        elif listing and criteria and line[:1].isspace() and line.strip():
+            criteria[-1] += " " + line.strip()
+        elif proof_line and not proof:
+            proof = f"**Proof:** {MARKS[proof_line.group(1).lower()]} {proof_line.group(2)}"
+            listing = False
+        else:
+            listing = listing and not line.strip()
+            rest.append(line)
+    parts += ["\n".join(criteria), proof]
+    if "".join(rest).strip():
+        parts.append({"summary": "Rest of the report", "body": "\n".join(rest).strip()})
+    return [p for p in parts if p]
+
+
+PROOF_COMMAND = re.compile(r"(?ms)^## `([^\n]*)`\n\nexit (\S+)\n\n(`{4,})text\n(.*?)\n?\3$")
+
+
+def _proof_parts(text: str) -> list:
+    """Markdown parts for captured proof: each command's exit code, its output collapsed."""
+    commit = re.search(r"^Commit: `?([0-9a-f]+)", text, re.M)
+    parts: list = ["### Proof"] + ([f"Captured at `{commit.group(1)[:10]}`."] if commit else [])
+    for command, code, _, output in PROOF_COMMAND.findall(text):
+        parts.append({"summary": f"{MARKS['pass' if code == '0' else 'fail']} exit {code}: "
+                                 f"{_code_span(command)}",
+                      "body": _fenced(output.splitlines(), "text")})
+    return parts
+
+
+def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
+    """The review page as a flat list of sections in page order. Each has a stable
+    `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
+    section's id or None, the comment `path` ("Phase 2: Title › Done when"), a
+    short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
+    collapsed, or {"chips": [{status, label, text}]}."""
+    nb = load_nebula(neb)
+    meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
+    approval = {"status": approval_status(neb, state), "at": (state.get("approval") or {}).get("at")}
+    out: list[dict] = []
+
+    def add(sid: str, kind: str, path: str, parts: list, parent: str | None = None,
+            label: str = "") -> None:
+        taken = {s["id"] for s in out}
+        unique, n = sid, 2
+        while unique in taken:
+            unique, n = f"{sid}-{n}", n + 1
+        out.append({"id": unique, "kind": kind, "parent": parent, "path": path,
+                    "label": label or path.split(" › ")[-1].lower(),
+                    "parts": [p for p in parts if p]})
+
+    def slug(text: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+
+    def chip(pid: str, text: str) -> dict:
+        status = phases[pid]["status"]
+        return {"status": status, "label": STATUS_LABELS[status], "text": text}
+
+    names = {pid: f"Phase {i}: {phases[pid]['title']}" for i, pid in enumerate(order, 1)}
+    nebula_secs = section_list(nb["body"])
+    facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
+    add("overview", "human", "Overview", [
+        f"# {nb['title']}\n\n{facts}",
+        next((text for heading, text in nebula_secs if not heading), ""),
+        {"chips": [chip(pid, f"{names[pid]} (`{pid}`) · depends on {_deps(phases[pid])}"
+                              + ("" if phases[pid]["lands"] else " · does not land"))
+                   for pid in order]}])
+
+    needs = []
+    if approval["status"] == "none":
+        needs.append("- **Approve the nebula.** Nobody has approved it yet; read it, then use "
+                     "the Approve nebula button.")
+    elif approval["status"] == "changed":
+        needs.append(f"- **Approve it again.** The spec changed since you approved it at "
+                     f"{approval['at']}.")
+    if nb["errors"]:
+        needs.append("- **`validate` found errors** to fix before it can run:\n"
+                     + "\n".join(f"  - {e}" for e in nb["errors"]))
+    if open_comments:
+        needs.append(f"- **{_plural(open_comments, 'open comment')}.** Ask your agent to "
+                     "address them.")
+    for pid in order:
+        if phases[pid]["status"] == "spec-defect":
+            needs.append(f"- **{names[pid]} is a spec defect.** "
+                         + (phases[pid]["run"].get("note") or "No note was left."))
+    add("needs-you", "human", "Needs you",
+        ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
+
+    for heading, text in sorted((s for s in nebula_secs if s[0]),
+                                key=lambda s: s[0].lower() not in HUMAN_NEBULA):
+        kind = "human" if heading.lower() in HUMAN_NEBULA else "agent"
+        add(slug(heading), kind, heading, [f"## {heading}", text])
+    commands = _nebula_commands(meta)
+    if commands:
+        label = ", ".join(filter(None, [
+            as_list(meta.get("setup")) and _plural(len(as_list(meta.get("setup"))), "setup command"),
+            as_list(meta.get("checks")) and _plural(len(as_list(meta.get("checks"))), "check"),
+            meta.get("timeout") and "timeout"]))
+        add("commands", "agent", "Commands", ["## Commands", commands], label=label)
+    if nb["warnings"]:
+        add("warnings", "agent", "Validation warnings",
+            ["## Validation warnings", "\n".join(f"- {w}" for w in nb["warnings"])],
+            label=_plural(len(nb["warnings"]), "validation warning"))
+
+    for pid in order:
+        ph, run, card = phases[pid], phases[pid]["run"], f"phase-{pid}"
+        secs = section_list(ph["body"])
+        facts = [f"`{pid}`", f"depends on {_deps(ph)}"]
+        if not ph["lands"]:
+            facts.append("does not land (throwaway work, kept out of the pull requests)")
+        if run.get("commit"):
+            facts.append(f"commit `{run['commit'][:10]}`")
+        counts = run.get("counts") or {}
+        kind = {"passed": "Handoff", "spec-defect": "Spec defect"}.get(ph["status"], "Note")
+        note = run.get("note") and f"**{kind}:** {run['note']}"
+        add(card, "human", names[pid], [
+            f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
+            next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
+            any(counts.values()) and "So far: " + ", ".join(
+                _plural(counts.get(k, 0), k.replace("_", " ").rstrip("s")) for k in COUNTS)])
+        humans = [s for s in secs if s[0].lower() in HUMAN_PHASE]
+        for heading, text in humans:
+            add(f"{card}-{slug(heading)}", "human", f"{names[pid]} › {heading}",
+                [f"### {heading}", _demote_headings(text)], card)
+        for name, reader in (("review", _review_parts), ("proof", _proof_parts)):
+            path = (neb.reviews_dir if name == "review" else neb.proofs_dir) / f"{pid}.md"
+            if path.exists():
+                add(f"{card}-{name}", "human", f"{names[pid]} › {name.capitalize()}",
+                    reader(path.read_text()), card)
+        for heading, text in secs:
+            if heading and (heading, text) not in humans:
+                add(f"{card}-{slug(heading)}", "agent", f"{names[pid]} › {heading}",
+                    [f"### {heading}", _demote_headings(text)], card)
+        for key, title, word in (("checks", "Checks", "check"),
+                                 ("proof", "Proof commands", "proof command")):
+            if ph[key]:
+                add(f"{card}-{slug(title)}", "agent", f"{names[pid]} › {title}",
+                    [f"### {title}", _fenced(ph[key], "bash")], card, _plural(len(ph[key]), word))
+    return {"name": neb.name, "title": nb["title"], "approval": approval, "sections": out}
 
 
 def cmd_render(args) -> int:
@@ -1073,6 +1335,17 @@ def _viewer(neb: Nebula):
     return view
 
 
+def viewer_hooks(neb: Nebula, view) -> tuple:
+    """What the review page's server calls: the page builder, given the number of
+    open comments, and the Approve button's action."""
+    def approve() -> dict:
+        try:
+            return approve_nebula(neb)
+        except QuasarError as e:
+            raise view.ViewError(str(e)) from None
+    return (lambda open_comments: nebula_page(neb, open_comments)), approve
+
+
 def cmd_view(args) -> int:
     neb = Nebula(args.nebula)
     view = _viewer(neb)
@@ -1083,7 +1356,7 @@ def cmd_view(args) -> int:
         print("ok: viewer stopped" if live else "ok: viewer was not running")
         return 0
     if args.foreground:
-        view.serve(neb, lambda: nebula_document(neb), port=args.port)
+        view.serve(neb, *viewer_hooks(neb, view), port=args.port)
         return 0
     if not live:
         # A short-lived helper starts the server, so it outlives this command
@@ -1175,6 +1448,9 @@ def build_parser() -> argparse.ArgumentParser:
              phase=True)
     sp.add_argument("sha")
     sp.add_argument("verdict", choices=["pass", "fail"])
+    sp.add_argument("--report", metavar="FILE",
+                    help="the reviewer's full report; saved as reviews/<phase>.md once the "
+                         "verdict is recorded")
     sp.description = ("Record a reviewer's verdict. pass needs checks and proof passed at the sha "
                       f"and approves it. Exit 0; exit {EXIT_CAP} on a fail once the phase has "
                       f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors.")

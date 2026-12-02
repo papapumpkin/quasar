@@ -69,9 +69,11 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    dependency edges. Where you disagree with a finding, add a line to Decisions
    saying why. Re-validate, and re-review any phase you changed substantially.
 8. **Hand off.** Tell the user the nebula's name, its phases and their
-   dependency order in a few lines. If they asked you to build the work, not just
-   plan it, continue straight into the `quasar:run` skill; otherwise offer
-   `/quasar:run <name>`.
+   dependency order in a few lines. Tell them to read the nebula on its page with
+   `/quasar:show <name>`, comment on anything, and approve it there when satisfied;
+   `/quasar:run` doesn't wait for that approval. If they asked you to build the
+   work, not just plan it, continue straight into the `quasar:run` skill; otherwise
+   offer `/quasar:run <name>`.
 
 ## Fixing a spec defect
 

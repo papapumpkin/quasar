@@ -79,11 +79,27 @@ each phase cold, and fixes what they couldn't work out. `/quasar:run` executes i
 without stopping for approval and opens the pull request. Run it again to resume
 an interrupted nebula.
 
-`/quasar:show` is optional. It opens the whole nebula in your browser as one
-page, with a table of the phases and what each depends on. Select any text to
-comment on it, the way you would in a shared document; reply to a thread or
-resolve it on the page. Ask your agent to address the comments and it fixes the
-spec and answers each thread; the page updates by itself.
+`/quasar:show` opens the whole nebula in your browser as one page, written for
+you first. It opens on an overview: what the nebula is for, a status chip for each
+phase with what it depends on, and a "Needs you" list that shows only what needs
+you (approving, `validate` errors, open comments, spec defects). Each phase is a
+card with its goal, its Done when items, its latest review with pass and fail
+marks, and its proof results. Everything written for the agents (background,
+context, contracts, hints, commands) stays on the page, collapsed under "Agent
+details".
+
+Select any text to comment on it, the way you would in a shared document; reply
+to a thread or resolve it on the page. Ask your agent to address the comments and
+it fixes the spec and answers each thread; the page updates by itself. When you
+are happy with the spec, press **Approve nebula**. Approval covers the whole
+nebula, and the page tells you if the spec changes after you approved it. Only
+you approve: agents never do, and no command does. `/quasar:run` never waits for
+approval.
+
+The page follows your system's dark mode. Click highlighted text to jump to its
+comment, or a comment's quote to jump to the text. Sections that changed since
+you last looked carry a "changed" badge until you press **Mark all seen**, so
+you can catch up between visits.
 
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:
@@ -92,7 +108,7 @@ and works with any agent, or none:
 quasar.py view <name>                       # open the page (stops itself when idle)
 quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
-quasar.py render <name>                     # the same document as plain Markdown
+quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 ```
 
 ## How a run works
@@ -112,7 +128,8 @@ quasar.py render <name>                     # the same document as plain Markdow
    - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
      approved commit. Any other commit is refused. If another phase got there
      first, the coder rebases and checks again. The approval carries over only if the
-     phase's changes are identical; otherwise, a new reviewer checks them.
+     phase's changed lines are identical (unchanged lines around them, such as
+     another phase's edit nearby, don't count); otherwise, a new reviewer checks them.
    - the script counts checks, failed reviews, rebases and spec defects per phase;
      `quasar.py status` shows them.
 3. A coder that finds a criterion contradictory or impossible reports a
@@ -141,6 +158,7 @@ nebula.md        goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
+reviews/*.md     each phase's latest reviewer report, with its verdict
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
