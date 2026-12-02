@@ -3174,6 +3174,172 @@ class JudgeShadowEmptyReportTests(JudgeShadowEnv, Fixture):
 
 
 # --------------------------------------------------------------------------
+# Fast judge: the shadow verdict on the review page
+# --------------------------------------------------------------------------
+
+class JudgePageTests(JudgeShadowEnv, Fixture):
+    """Each phase card shows its latest judge line, compared with the review paired with it."""
+
+    SHA, OTHER = "a" * 40, "b" * 40
+
+    def setUp(self):
+        super().setUp()
+        self.neb = quasar.Nebula("demo")
+        self.write_nebula([phase("a"), phase("b", deps=("a",))])
+
+    def write(self, *records, pid="a"):
+        self.neb.judgements_dir.mkdir(exist_ok=True)
+        (self.neb.judgements_dir / f"{pid}.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in records))
+
+    def sections(self):
+        return quasar.nebula_page(self.neb)["sections"]
+
+    def judge_section(self, pid="a"):
+        found = [s for s in self.sections() if s["id"] == f"phase-{pid}-judge"]
+        return found[0] if found else None
+
+    def summary(self, *records):
+        self.write(*records)
+        return self.judge_section()["parts"][1]["summary"]
+
+    def test_section_shape(self):
+        self.write(judge_line(self.SHA, 0.91), review_line(self.SHA, "pass"))
+        section = self.judge_section()
+        self.assertEqual({k: section[k] for k in ("kind", "parent", "path")},
+                         {"kind": "human", "parent": "phase-a", "path": "Phase 1: Phase a › Fast judge"})
+        self.assertEqual(section["parts"], [
+            "### Fast judge (shadow)",
+            {"summary": "pass · p(accept)=0.91 · `nimble` · agrees with the reviewer (pass)",
+             "body": 'No question was answered "no".'}])
+        self.assertIsNone(self.judge_section("b"))
+
+    def test_placed_after_the_review(self):
+        self.write(judge_line(self.SHA, 0.91))
+        self.neb.proofs_dir.mkdir()
+        (self.neb.proofs_dir / "a.md").write_text("# Proof: Phase a\n\nCommit: `" + self.SHA + "`\n")
+        ids = [s["id"] for s in self.sections() if s["parent"] == "phase-a"]
+        # no review yet: the judge takes the review's place, after the human sections
+        self.assertEqual(ids[ids.index("phase-a-judge") - 1:ids.index("phase-a-judge") + 2],
+                         ["phase-a-out-of-scope", "phase-a-judge", "phase-a-proof"])
+        self.neb.reviews_dir.mkdir()
+        (self.neb.reviews_dir / "a.md").write_text(f"Verdict: pass at {self.SHA}\n\nVERDICT: PASS\n")
+        ids = [s["id"] for s in self.sections() if s["parent"] == "phase-a"]
+        self.assertEqual(ids[ids.index("phase-a-review"):ids.index("phase-a-review") + 3],
+                         ["phase-a-review", "phase-a-judge", "phase-a-proof"])
+
+    def test_comparisons(self):
+        cases = {
+            "agrees on fail": ((judge_line(self.SHA, 0.01), review_line(self.SHA, "fail")),
+                               "fail · p(accept)=0.01 · `nimble` · agrees with the reviewer (fail)"),
+            "disagrees": ((judge_line(self.SHA, 0.91), review_line(self.SHA, "fail")),
+                          "pass · p(accept)=0.91 · `nimble` · disagrees: reviewer fail"),
+            "unsure": ((judge_line(self.SHA, 0.2), review_line(self.SHA, "pass")),
+                       "unsure · p(accept)=0.20 · `nimble` · unsure, no comparison"),
+            "no review line": ((judge_line(self.SHA, 0.91),),
+                               "pass · p(accept)=0.91 · `nimble` · not reviewed yet"),
+            "review of another sha": ((judge_line(self.SHA, 0.91), review_line(self.OTHER, "fail")),
+                                      "pass · p(accept)=0.91 · `nimble` · not reviewed yet"),
+            "review before the judge line": ((review_line(self.SHA, "fail"), judge_line(self.SHA, 0.91)),
+                                             "pass · p(accept)=0.91 · `nimble` · not reviewed yet"),
+            "first review after it": ((judge_line(self.SHA, 0.91), review_line(self.SHA, "fail"),
+                                       review_line(self.SHA, "pass")),
+                                      "pass · p(accept)=0.91 · `nimble` · disagrees: reviewer fail"),
+            "latest judge line": ((judge_line(self.OTHER, 0.01), review_line(self.OTHER, "fail"),
+                                   judge_line(self.SHA, 0.91)),
+                                  "pass · p(accept)=0.91 · `nimble` · not reviewed yet"),
+        }
+        for name, (records, summary) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.summary(*records), summary)
+
+    def test_review_file_is_not_used(self):
+        self.neb.reviews_dir.mkdir()
+        (self.neb.reviews_dir / "a.md").write_text(f"Verdict: fail at {self.SHA}\n\nVERDICT: FAIL\n")
+        self.assertEqual(self.summary(judge_line(self.SHA, 0.91)),
+                         "pass · p(accept)=0.91 · `nimble` · not reviewed yet")
+
+    def test_low_answers_listed(self):
+        self.write(judge_line(self.SHA, 0.62, {"tests_added": 0.02, "done_evidence": 0.49, "in_scope": 0.5}))
+        part = self.judge_section()["parts"][1]
+        self.assertTrue(part["summary"].startswith("fail · p(accept)=0.62"), part["summary"])
+        self.assertEqual(part["body"], "- `tests_added` p(yes)=0.02\n- `done_evidence` p(yes)=0.49")
+
+    def test_error(self):
+        error = "connection refused: http://127.0.0.1:11434/v1/systemone (is the server running?)"
+        self.write(judge_line(self.SHA, 0.9), review_line(self.SHA, "pass"),
+                   judge_line(self.OTHER, 0.0, error=error))
+        part = self.judge_section()["parts"][1]
+        self.assertEqual(part["summary"], f"judge unavailable: {error}")
+        self.assertNotIn("p(yes)", part["body"])
+
+    def test_no_judge_line_no_section(self):
+        self.assertIsNone(self.judge_section())
+        self.write(review_line(self.SHA, "pass"))
+        self.assertIsNone(self.judge_section())
+        self.write()
+        self.assertIsNone(self.judge_section())
+
+    def test_rendered_on_the_served_page(self):
+        self.write(judge_line(self.SHA, 0.91), review_line(self.SHA, "pass"))
+        doc = view.build_doc(lambda n: quasar.nebula_page(self.neb, n), [])
+        [section] = [s for s in doc["sections"] if s["id"] == "phase-a-judge"]
+        self.assertIn("<summary>pass · p(accept)=0.91 · <code>nimble</code> · agrees with the reviewer "
+                      "(pass)</summary>", section["html"])
+
+    def test_demo_page(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo-page"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn('"id": "phase-greet-judge"', run.stdout)
+        self.assertIn("agrees with the reviewer (pass)", run.stdout)
+        self.assertIn("disagrees: reviewer pass", run.stdout)
+
+
+class JudgePageDocsTests(unittest.TestCase):
+    """README's fast judge section names what the code has, with the code's defaults."""
+
+    def setUp(self):
+        text = (ROOT / "README.md").read_text()
+        self.section = re.search(r"(?ms)^## Fast judge \(shadow mode\)\n(.*?)^## ", text).group(1)
+
+    def test_every_config_key_with_its_default(self):
+        import judge_setup
+        defaults = {"url": f"`{judge.DEFAULT_URL}`", "model": f"`{judge.DEFAULT_MODEL}`", "api_key": "none",
+                    "timeout": f"`{judge.DEFAULT_TIMEOUT:g}`", "accept": f"`{judge.DEFAULT_ACCEPT:.2f}`",
+                    "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`"}
+        self.assertEqual(set(defaults), set(judge.KEYS))
+        for key, (var, _) in judge.KEYS.items():
+            with self.subTest(key):
+                self.assertRegex(self.section, rf"\| `{key}` \| `{var}` \| {re.escape(defaults[key])} \|")
+        self.assertIn(f"`QUASAR_JUDGE_SETUP_WAIT` (default `{judge_setup.SERVER_WAIT_SECONDS}`", self.section)
+        self.assertIn("Ollama " + ".".join(map(str, judge_setup.MIN_VERSION)) + " or later", self.section)
+        code = "\n".join(p.read_text() for p in (ROOT / "scripts").glob("*.py"))
+        for var in set(re.findall(r"QUASAR_JUDGE_[A-Z_]+", self.section)):
+            with self.subTest(var):
+                self.assertIn(f'"{var}"', code)
+
+    def test_every_question_id(self):
+        ids = [q.id for q in judge.BASE_QUESTIONS] + ["done_1", judge.TESTS_RUN_IN_PROOF.id,
+                                                      judge.DOCS_MATCH.id, judge.VERDICT_QUESTION.id]
+        listed = re.findall(r"(?m)^- `(\w+)`", self.section)
+        self.assertEqual(listed, ids)
+        self.assertIn(f"up to {judge.DONE_WHEN_CAP}", self.section)
+
+    def test_commands_and_options_exist(self):
+        parser = quasar.build_parser()
+        subparsers = next(a for a in parser._actions if isinstance(a, quasar.argparse._SubParsersAction))
+        text = (ROOT / "README.md").read_text()
+        for command, options in (("judge-setup", ["--dry-run"]), ("judge-stop", []), ("judge-probe", []),
+                                 ("judge", ["--notes"]), ("judge-report", ["--all", "--json"])):
+            with self.subTest(command):
+                self.assertRegex(text, rf"quasar\.py {command}(?![\w-])")
+                known = {o for a in subparsers.choices[command]._actions for o in a.option_strings}
+                self.assertLessEqual(set(options), known)
+
+
+# --------------------------------------------------------------------------
 # Fast judge: judge-setup and judge-stop on fake machines
 # --------------------------------------------------------------------------
 
