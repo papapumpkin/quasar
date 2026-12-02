@@ -1,9 +1,11 @@
 """Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
 
 import contextlib
+import html
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -1231,14 +1233,11 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("snake_case_name and 2 * 3 * 4 stay plain", out)
 
 
-class ViewTests(Fixture):
-    def setUp(self):
-        super().setUp()
-        self.write_nebula([phase("a"), phase("b", deps=("a",))])
-        self.neb = quasar.Nebula("demo")
+class ServerFixture(Fixture):
+    """Serves the review page for `self.neb` from a thread."""
 
     def serve(self):
-        server = view.make_server(self.neb, lambda: quasar.nebula_document(self.neb))
+        server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
@@ -1255,6 +1254,13 @@ class ViewTests(Fixture):
             with e:
                 return e.code, e.read().decode()
 
+
+class ViewTests(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.write_nebula([phase("a"), phase("b", deps=("a",))])
+        self.neb = quasar.Nebula("demo")
+
     def test_page_and_document(self):
         base = self.serve()
         code, page = self.call(base + "/")
@@ -1262,16 +1268,64 @@ class ViewTests(Fixture):
         self.assertIn("<title>demo</title>", page)
         code, body = self.call(base + "/api/doc")
         doc = json.loads(body)
-        self.assertEqual(doc["title"], "Demo nebula")
-        self.assertIn("<h2>Phase 2: Phase b</h2>", doc["html"])
-        self.assertIn("<td>Phase b (<code>b</code>)</td><td><code>a</code></td><td>Pending</td>", doc["html"])
-        self.assertIn("<p>Demonstrate the scheduler.</p>", doc["html"])
-        # the page picks up spec edits
+        self.assertEqual((doc["name"], doc["title"]), ("demo", "Demo nebula"))
+        self.assertEqual(doc["approval"], {"status": "none", "at": None})
+        by_id = {s["id"]: s for s in doc["sections"]}
+        self.assertEqual([s["id"] for s in doc["sections"]][:4], ["overview", "needs-you", "goal", "decisions"])
+        self.assertIn('<span class="chip" data-status="pending">Pending</span> Phase 2: Phase b '
+                      '(<code>b</code>) · depends on <code>a</code>', by_id["overview"]["html"])
+        self.assertIn("<p>Demonstrate the scheduler.</p>", by_id["goal"]["html"])
+        self.assertEqual(by_id["phase-b"]["path"], "Phase 2: Phase b")
+        self.assertEqual({k: by_id["phase-b-done-when"][k] for k in ("kind", "parent", "path")},
+                         {"kind": "human", "parent": "phase-b", "path": "Phase 2: Phase b › Done when"})
+        self.assertEqual({k: by_id["phase-b-context"][k] for k in ("kind", "label")},
+                         {"kind": "agent", "label": "context"})
+        self.assertEqual(by_id["phase-b-proof-commands"]["label"], "1 proof command")
+        self.assertEqual((by_id["commands"]["kind"], by_id["commands"]["label"]), ("agent", "1 check"))
+        # the page picks up spec edits, and only the edited section's hash changes
         before = json.loads(self.call(base + "/api/state")[1])["hash"]
         self.assertEqual(before, doc["hash"])
         path = self.neb.dir / "nebula.md"
         path.write_text(path.read_text().replace("Demonstrate", "Show"))
+        after = json.loads(self.call(base + "/api/doc")[1])
         self.assertNotEqual(json.loads(self.call(base + "/api/state")[1])["hash"], before)
+        changed = [s["id"] for s, t in zip(doc["sections"], after["sections"]) if s["hash"] != t["hash"]]
+        self.assertEqual(changed, ["goal"])
+        # comments, approval, status, reviews and proofs all change the hash
+        hashes = [after["hash"]]
+        for change in (lambda: view.add_comment(self.neb, "why?", "Show", "Goal"),
+                       lambda: quasar.approve_nebula(self.neb),
+                       lambda: self.run_cli("set", "demo", "b", "spec-defect", "--note", "unclear"),
+                       lambda: (self.neb.reviews_dir.mkdir(), (self.neb.reviews_dir / "a.md").write_text(
+                           "Verdict: fail at " + "0" * 40 + "\n\nVERDICT: FAIL\n")),
+                       lambda: (self.neb.proofs_dir.mkdir(), (self.neb.proofs_dir / "a.md").write_text(
+                           "# Proof: Phase a\n\nCommit: `" + "0" * 40 + "`\n"))):
+            change()
+            hashes.append(json.loads(self.call(base + "/api/state")[1])["hash"])
+        self.assertEqual(len(set(hashes)), len(hashes))
+
+    def test_approve_route(self):
+        base = self.serve()
+        code, body = self.call(base + "/api/approve", {})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(quasar.Nebula("demo").load_state()["approval"], json.loads(body))
+        doc = json.loads(self.call(base + "/api/doc")[1])
+        self.assertEqual(doc["approval"], {"status": "current", "at": json.loads(body)["at"]})
+        self.assertIn("Nothing needs you right now.", doc["sections"][1]["html"])
+        (self.neb.dir / "phases" / "02-b.md").write_text(phase("b", deps=("a",), done="- more"))
+        doc = json.loads(self.call(base + "/api/doc")[1])
+        self.assertEqual(doc["approval"]["status"], "changed")
+        self.assertIn("The spec changed since you approved it", doc["sections"][1]["html"])
+        # another site can't approve, and an invalid spec can't be approved
+        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.neb.load_state()["approval"]["at"], json.loads(body)["at"])
+        (self.neb.dir / "phases" / "02-b.md").write_text(phase("b", deps=("missing",)))
+        code, body = self.call(base + "/api/approve", {})
+        self.assertEqual(code, 400)
+        self.assertIn("depends_on unknown phase 'missing'", json.loads(body)["error"])
+        doc = json.loads(self.call(base + "/api/doc")[1])
+        self.assertIn("found errors", doc["sections"][1]["html"])
 
     def test_comment_round_trip_between_page_and_cli(self):
         base = self.serve()
@@ -1333,6 +1387,199 @@ class ViewTests(Fixture):
             time.sleep(0.1)
         self.assertFalse((self.neb.dir / "view.json").exists())
         self.assertIsNone(view.running(self.neb))
+
+
+def find_chrome():
+    """Chrome for the page tests: $QUASAR_CHROME, then one on PATH, then the macOS app."""
+    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    candidates = [os.environ.get("QUASAR_CHROME")] + [shutil.which(name) for name in (
+        "google-chrome", "chromium", "chromium-browser")] + [mac]
+    return next((c for c in candidates if c and os.access(c, os.X_OK)), None)
+
+
+CHROME = find_chrome()
+
+REVIEW = """\
+VERDICT: PASS
+Criteria:
+- [PASS] Status shows the approval: status prints 'approval: current'
+  on its second line.
+- [FAIL] Report saved on exit 1: nothing is saved, as asked.
+Proof: PASS: the output shows the report file and its verdict line.
+Blocking issues:
+- none
+Suggestions:
+- Mention the report in the README.
+"""
+
+PROOF = """\
+# Proof: Phase a
+
+Commit: `{sha}`
+
+## `python3 -m unittest -v tests 2>&1`
+
+exit 0
+
+````text
+test_one ... ok
+Ran 1 test
+````
+
+## `grep -c x notes.txt`
+
+exit 0
+
+````text
+3
+````
+"""
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class BrowserTests(ServerFixture):
+    """The real page in headless Chrome. --dump-dom prints the DOM once the page's
+    scripts have run; it can't click, so state changes go through the API or files."""
+
+    def setUp(self):
+        super().setUp()
+        a = phase("a", checks=("test -f README.md",), proof=("python3 -m unittest -v tests 2>&1",
+                                                             "grep -c x notes.txt"))
+        b = phase("b", deps=("a",), proof=("echo 'b & c' > /dev/null",)).replace(
+            "## Out of scope", "## Rollout notes\nShip on a Tuesday.\n\n## Out of scope")
+        c = phase("c", deps=("a", "b"), lands="false", done="- it is tried\n- it is measured")
+        self.d = self.write_nebula([a, b, c])
+        self.neb = quasar.Nebula("demo")
+        state = self.neb.synced_state(self.neb.load_spec()[1])
+        state["phases"]["a"].update(status="passed", commit="1234567890" * 4, note="a.py exists now.",
+                                    counts={"checks": 3, "failed_reviews": 1, "rebases": 0,
+                                            "spec_defects": 0})
+        self.neb.save_state(state)
+        self.assertEqual(self.run_cli("set", "demo", "b", "spec-defect", "--note",
+                                      "Done when asks for two things that conflict.")[0], 0)
+        self.neb.reviews_dir.mkdir()
+        (self.neb.reviews_dir / "a.md").write_text(f"Verdict: pass at {'1234567890' * 4}\n\n{REVIEW}")
+        self.neb.proofs_dir.mkdir()
+        (self.neb.proofs_dir / "a.md").write_text(PROOF.format(sha="1234567890" * 4))
+        view.add_comment(self.neb, "Is this enough?", "Do a.", "Phase 1: Phase a › Goal")
+
+    def load(self):
+        """The page's DOM after its scripts ran, and its text without tags."""
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            proc = subprocess.run(
+                [CHROME, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}",
+                 "--virtual-time-budget=4000", "--dump-dom", base + "/"],
+                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertIn('id="overview"', proc.stdout, proc.stderr[-2000:])
+        body = re.sub(r"(?s)<(script|style)\b.*?</\1>", "", proc.stdout)
+        text = html.unescape(re.sub(r"<[^>]+>", " ", body))
+        return proc.stdout, re.sub(r"\s+", " ", text)
+
+    def section(self, dom, sid):
+        """The HTML of the element with this id, up to the next section at any depth."""
+        start = dom.index(f'id="{sid}"')
+        return dom[start:dom.find("<section", start + 1) % (len(dom) + 1)]
+
+    def test_page_opens_on_the_overview_and_what_needs_you(self):
+        dom, text = self.load()
+        self.assertLess(dom.index('id="overview"'), dom.index('id="needs-you"'))
+        self.assertLess(dom.index('id="needs-you"'), dom.index('id="phase-a"'))
+        overview = self.section(dom, "overview")
+        self.assertIn("<h1>Demo nebula</h1>", overview)
+        for chip in ('data-status="passed">Passed</span> Phase 1: Phase a (<code>a</code>) · depends on none',
+                     'data-status="spec-defect">Spec defect</span> Phase 2: Phase b (<code>b</code>) · '
+                     'depends on <code>a</code>',
+                     'data-status="pending">Pending</span> Phase 3: Phase c (<code>c</code>) · depends on '
+                     '<code>a</code>, <code>b</code> · does not land'):
+            self.assertIn(chip, overview)
+        self.assertIn("Demonstrate the scheduler.", self.section(dom, "goal"))
+        needs = re.sub(r"<[^>]+>", "", self.section(dom, "needs-you"))
+        self.assertIn("Approve the nebula.", needs)
+        self.assertIn("1 open comment.", needs)
+        self.assertIn("Phase 2: Phase b is a spec defect. Done when asks for two things that conflict.", needs)
+        self.assertNotIn("Nothing needs you", needs)
+        # the open comment's card is in the rail
+        self.assertIn("Comments (1)", text)
+        self.assertIn("Phase 1: Phase a › Goal", text)
+
+    def test_nothing_is_missing_and_agent_detail_is_collapsed(self):
+        dom, text = self.load()
+        files = [self.d / "nebula.md"] + sorted((self.d / "phases").glob("*.md"))
+        headings = [h for f in files for h in re.findall(r"(?m)^## (.+)$", f.read_text())]
+        self.assertIn("Rollout notes", headings)
+        for heading in headings:
+            self.assertRegex(dom, rf"<h[23]>{re.escape(heading)}</h[23]>")
+        _, phases, _, _ = self.neb.load_spec()
+        for command in ["test -f README.md"] + [c for p in phases.values() for c in p["checks"] + p["proof"]]:
+            self.assertIn(command, text)
+        self.assertIn("Ship on a Tuesday.", text)
+        boxes = re.findall(r"<details[^>]*>\s*<summary>(.*?)</summary>", dom)
+        agent = re.findall(r'<details class="agent"[^>]*>', dom)
+        self.assertEqual(len(agent), 4)              # the nebula's and each phase's
+        self.assertTrue(all(" open" not in tag for tag in re.findall(r"<details[^>]*>", dom)))
+        self.assertIn("Agent details: 1 check", boxes)
+        self.assertIn("Agent details: context, contracts, 1 check, 2 proof commands", boxes)
+        self.assertIn("Agent details: context, contracts, rollout notes, 1 proof command", boxes)
+        # the unknown section and the commands are inside the phase's agent details
+        card = dom[dom.index('id="phase-b"'):dom.index('id="phase-c"')]
+        detail = card[card.index('<details class="agent"'):]
+        self.assertIn('id="phase-b-rollout-notes"', detail)
+        self.assertIn('id="phase-b-proof-commands"', detail)
+        self.assertNotIn('id="phase-b-done-when"', detail)
+        # human-layer sections are open, under their phase card
+        self.assertIn('<section id="phase-c-done-when" class="human"', card + dom[dom.index('id="phase-c"'):])
+        self.assertIn("does not land", self.section(dom, "phase-c"))
+
+    def test_review_and_proof_results(self):
+        dom, text = self.load()
+        self.assertIn("Handoff: a.py exists now.", text)
+        self.assertIn("So far: 3 checks, 1 failed review, 0 rebases, 0 spec defects", text)
+        review = self.section(dom, "phase-a-review")
+        self.assertIn("✓ <strong>Passed</strong> at <code>1234567890</code>", review)
+        self.assertIn("✓ <strong>Pass:</strong> Status shows the approval: status prints "
+                      "'approval: current' on its second line.", review)
+        self.assertIn("✗ <strong>Fail:</strong> Report saved on exit 1: nothing is saved, as asked.", review)
+        self.assertIn("<strong>Proof:</strong> ✓ the output shows the report file and its verdict line.",
+                      review)
+        rest = review[review.index("<details"):]
+        self.assertIn("<summary>Rest of the report</summary>", rest)
+        self.assertIn("Mention the report in the README.", rest)
+        self.assertNotIn("VERDICT", review)
+        proof = self.section(dom, "phase-a-proof")
+        self.assertIn("Captured at <code>1234567890</code>", proof)
+        self.assertIn("<summary>✓ exit 0: <code>python3 -m unittest -v tests 2&gt;&amp;1</code></summary>", proof)
+        self.assertIn("<summary>✓ exit 0: <code>grep -c x notes.txt</code></summary>", proof)
+        self.assertIn("test_one ... ok\nRan 1 test", proof)
+        self.assertNotIn('id="phase-b-review"', dom)    # no review or proof yet: none shown
+        self.assertNotIn('id="phase-b-proof"', dom)
+
+    def test_approve_button_approved_and_changed(self):
+        dom, text = self.load()
+        self.assertIn(">Approve nebula</button>", self.section(dom, "overview"))
+        approval = json.loads(self.call(self.serve() + "/api/approve", {})[1])
+        dom, text = self.load()
+        overview = self.section(dom, "overview")
+        self.assertNotIn("<button", overview)
+        self.assertIn("✓ Approved", overview)
+        self.assertIn(f'<time datetime="{approval["at"]}">', overview)
+        self.assertNotIn("Approve the nebula", self.section(dom, "needs-you"))
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+        dom, text = self.load()
+        overview = self.section(dom, "overview")
+        self.assertIn(">Approve nebula</button>", overview)
+        self.assertIn("The spec changed since you approved it", overview)
+        self.assertIn("changed since you approved", self.section(dom, "needs-you"))
+
+    def test_nothing_needs_you(self):
+        self.run_cli("set", "demo", "b", "pending")
+        view.set_resolved(self.neb, "c1", True)
+        quasar.approve_nebula(self.neb)
+        dom, text = self.load()
+        self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
+        self.assertIn("Comments", text)
+        self.assertNotIn("Comments (", text)
 
 
 class GuardTests(unittest.TestCase):

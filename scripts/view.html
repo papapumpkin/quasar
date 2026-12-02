@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}</title>
 <style>
-/* Layout: the document in a reading column, comments in a rail beside it. */
+/* Layout: the nebula in a reading column, comments in a rail beside it. */
 :root {
   --bg: #fbfbfd; --surface: #ffffff; --fg: #1d1c26; --muted: #686679; --line: #e2e1ea;
   --accent: #4b3fb5; --accent-fg: #ffffff; --code-bg: #f2f1f7;
-  --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00;
+  --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00; --ok: #1d7a46; --bad: #b3261e;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -22,6 +22,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--
 #doc { min-width: 0; overflow-wrap: break-word; }
 #doc h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .6rem; text-wrap: balance; letter-spacing: -.01em; }
 #doc h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.2rem 0 .6rem; text-wrap: balance; }
+#doc .card > h2:first-child { margin-top: 0; }
 #doc h3 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
           margin: 1.8rem 0 .4rem; }
 #doc p, #doc ul, #doc ol, #doc pre, #doc blockquote, #doc .table { margin: .7rem 0; }
@@ -35,6 +36,24 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--
 #doc table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 #doc th, #doc td { text-align: left; padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 ::highlight(comment) { background-color: var(--mark); }
+
+/* Human layer open; agent detail and proof output collapsed in <details>. */
+#doc .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+             padding: 1.2rem 1.4rem; margin: 2rem 0; }
+#doc details { margin: .7rem 0; }
+#doc details > summary { cursor: pointer; color: var(--muted); }
+#doc details.agent { border-top: 1px solid var(--line); padding-top: .6rem; }
+#doc details.agent > summary { font-size: .85rem; font-weight: 600; }
+#doc .chips { list-style: none; padding: 0; }
+#doc .chips li { margin: .3rem 0; }
+.chip { display: inline-block; min-width: 6.5rem; text-align: center; font-size: .75rem; font-weight: 600;
+        border-radius: 999px; padding: .05rem .6rem; margin-right: .4rem; background: var(--code-bg); color: var(--muted); }
+.chip[data-status="running"] { background: var(--accent); color: var(--accent-fg); }
+.chip[data-status="passed"] { background: var(--ok); color: #fff; }
+.chip[data-status="spec-defect"] { background: var(--bad); color: #fff; }
+#needs-you { border-left: 3px solid var(--mark-edge); padding-left: 1rem; }
+.approval { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; color: var(--muted); }
+.approval.ok { color: var(--ok); }
 
 /* Comments */
 aside { min-width: 0; font-size: .9rem; }
@@ -76,7 +95,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 "use strict";
 const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add");
-let docHtml = "", docHash = "", comments = [], commentsKey = "", positions = {};
+let page = {sections: []}, docHash = "", comments = [], commentsKey = "", positions = {};
 let pending = null, selected = null;
 const drafts = {}, marks = window.Highlight ? new Highlight() : new Set();   // older browsers: no highlights
 if (window.Highlight) CSS.highlights.set("comment", marks);
@@ -114,17 +133,10 @@ function textMap() {
   return {text, map};
 }
 
-// "Phase 2: Title › Done when" for the block that holds this node.
+// "Phase 2: Title › Done when": the path of the section that holds this node.
 function sectionOf(node) {
-  let block = node.nodeType === 1 ? node : node.parentElement;
-  while (block && block.parentElement !== doc) block = block.parentElement;
-  const path = [];
-  let limit = 7;
-  for (; block && limit > 2; block = block.previousElementSibling) {
-    const m = /^H([2-6])$/.exec(block.tagName);
-    if (m && +m[1] < limit) { path.unshift(squash(block.textContent)); limit = +m[1]; }
-  }
-  return path.join(" › ");
+  const section = (node.nodeType === 1 ? node : node.parentElement).closest("[data-path]");
+  return section ? section.dataset.path : "";
 }
 
 function findQuote(comment) {
@@ -229,9 +241,50 @@ function drawCards() {
   }
 }
 
+const when = at => new Date(at).toLocaleString();
+
+// One button approves the whole nebula; the server records the spec's fingerprint.
+function approvalBox() {
+  const {status, at} = page.approval;
+  if (status === "current")
+    return el("p", {className: "approval ok"}, "✓ Approved ", el("time", {dateTime: at, textContent: when(at)}),
+      ". Runs go ahead without asking you.");
+  return el("div", {className: "approval"},
+    el("button", {className: "primary", textContent: "Approve nebula",
+                  onclick: () => act(() => api("/api/approve", {}))}),
+    el("span", {textContent: status === "changed"
+      ? `The spec changed since you approved it on ${when(at)}.`
+      : "Approve the whole nebula once you are happy with it. Runs never stop to ask."}));
+}
+
+// Sections nest under their phase; agent sections go in one collapsed <details> per group.
 function draw() {
   const y = window.scrollY;
-  doc.innerHTML = docHtml;
+  const open = new Set([...doc.querySelectorAll("details[open]")].map(d => d.dataset.key));
+  const parents = new Set(page.sections.map(s => s.parent)), nodes = new Map(), groups = new Map();
+  doc.textContent = "";
+  for (const s of page.sections) {
+    const node = el("section", {id: s.id, className: s.kind + (parents.has(s.id) ? " card" : "")});
+    node.dataset.path = s.path;
+    node.innerHTML = s.html;
+    let into = s.parent ? nodes.get(s.parent) : doc;
+    if (s.kind === "agent") {
+      const key = s.parent || "nebula";
+      if (!groups.has(key)) {
+        const labels = page.sections.filter(x => x.kind === "agent" && (x.parent || "nebula") === key);
+        const box = el("details", {className: "agent"},
+          el("summary", {textContent: "Agent details: " + labels.map(x => x.label).join(", ")}));
+        box.dataset.key = "agent-" + key;
+        into.append(box);
+        groups.set(key, box);
+      }
+      into = groups.get(key);
+    }
+    into.append(node);
+    nodes.set(s.id, node);
+  }
+  if (nodes.has("overview")) nodes.get("overview").append(approvalBox());
+  for (const box of doc.querySelectorAll("details")) if (open.has(box.dataset.key)) box.open = true;
   positions = {};
   marks.clear();
   for (const comment of comments)
@@ -245,7 +298,7 @@ async function refresh(force) {
   let changed = force === true;
   if (state.hash !== docHash) {
     const fresh = await api("/api/doc");
-    docHtml = fresh.html; docHash = fresh.hash; document.title = fresh.title; changed = true;
+    page = fresh; docHash = fresh.hash; document.title = fresh.title; changed = true;
   }
   const key = JSON.stringify(state.comments);
   if (key !== commentsKey) { comments = state.comments; commentsKey = key; changed = true; }

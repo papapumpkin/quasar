@@ -31,7 +31,7 @@ class ViewError(Exception):
 # Markdown to HTML (the subset nebulas use; raw HTML is always escaped)
 # --------------------------------------------------------------------------
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)")
+FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})\s*([^`\s]*)")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 RULE = re.compile(r"^ {0,3}([-*_])( *\1){2,} *$")
 ITEM = re.compile(r"^( {0,3})([-*+]|\d{1,9}[.)])( +|$)(.*)$")
@@ -195,11 +195,34 @@ def md_to_html(text: str) -> str:
     return _blocks(text.expandtabs(4).splitlines())
 
 
-def build_doc(document) -> dict:
-    """`document()` returns (title, markdown)."""
-    title, markdown = document()
-    body = md_to_html(markdown)
-    return {"title": title, "html": body, "hash": hashlib.sha256(body.encode()).hexdigest()[:16]}
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _part(part, key: str) -> str:
+    """HTML for one part of a section: markdown, a collapsed {summary, body} or chips."""
+    if isinstance(part, str):
+        return md_to_html(part)
+    if "chips" in part:
+        return '<ul class="chips">\n' + "\n".join(
+            f'<li><span class="chip" data-status="{html.escape(c["status"])}">'
+            f'{html.escape(c["label"])}</span> {inline(c["text"])}</li>' for c in part["chips"]) + "\n</ul>"
+    return (f'<details data-key="{html.escape(key)}"><summary>{inline(part["summary"])}</summary>\n'
+            f'{md_to_html(part["body"])}\n</details>')
+
+
+def build_doc(page, comments: list[dict]) -> dict:
+    """The page as JSON. `page(open_comments)` returns {name, title, approval,
+    sections}; each section's parts become `html`, with a `hash` of its own."""
+    data = page(sum(1 for c in comments if not c["resolved"]))
+    sections = []
+    for s in data["sections"]:
+        body = "\n".join(_part(p, f"{s['id']}-{i}") for i, p in enumerate(s["parts"]))
+        sections.append({**{k: s[k] for k in ("id", "kind", "parent", "path", "label")},
+                         "html": body, "hash": _digest(body)})
+    doc = {"name": data["name"], "title": data["title"], "approval": data["approval"],
+           "sections": sections}
+    return {**doc, "hash": _digest(json.dumps(doc, sort_keys=True))}
 
 
 # --------------------------------------------------------------------------
@@ -296,8 +319,9 @@ def format_comments(comments: list[dict]) -> str:
 # Server
 # --------------------------------------------------------------------------
 
-def make_server(neb, document, port: int = 0) -> ThreadingHTTPServer:
-    """A server on 127.0.0.1 for one nebula. `server.last_request` is the time
+def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
+    """A server on 127.0.0.1 for one nebula: `page` builds the page (see build_doc)
+    and `approve()` records a person's approval. `server.last_request` is the time
     of the latest request."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -344,14 +368,14 @@ def make_server(neb, document, port: int = 0) -> ThreadingHTTPServer:
         def get(self) -> None:
             path = self.path.split("?", 1)[0]
             if path == "/":
-                page = PAGE.read_text().replace("{{name}}", html.escape(neb.name))
-                self.send(200, page, "text/html")
+                self.send(200, PAGE.read_text().replace("{{name}}", html.escape(neb.name)), "text/html")
             elif path == "/api/ping":
                 self.send(200, {"nebula": neb.name, "dir": str(neb.dir)})
             elif path == "/api/doc":
-                self.send(200, build_doc(document))
+                self.send(200, build_doc(page, load_comments(neb)))
             elif path == "/api/state":
-                self.send(200, {"hash": build_doc(document)["hash"], "comments": load_comments(neb)})
+                comments = load_comments(neb)
+                self.send(200, {"hash": build_doc(page, comments)["hash"], "comments": comments})
             else:
                 self.send(404, {"error": "not found"})
 
@@ -368,7 +392,9 @@ def make_server(neb, document, port: int = 0) -> ThreadingHTTPServer:
             if not isinstance(data, dict):
                 raise ViewError("send a JSON object")
             parts = self.path.strip("/").split("/")
-            if parts == ["api", "comments"]:
+            if parts == ["api", "approve"]:
+                self.send(200, approve())
+            elif parts == ["api", "comments"]:
                 self.send(200, add_comment(neb, data.get("body"), data.get("quote", ""),
                                            data.get("section", "")))
             elif len(parts) == 4 and parts[:2] == ["api", "comments"] and parts[3] == "reply":
@@ -400,9 +426,9 @@ def running(neb) -> dict | None:
         return None
 
 
-def serve(neb, document, port: int = 0, idle: float = IDLE_SECONDS) -> None:
+def serve(neb, page, approve, port: int = 0, idle: float = IDLE_SECONDS) -> None:
     """Serve until nothing has asked for `idle` seconds, or the process is stopped."""
-    server = make_server(neb, document, port)
+    server = make_server(neb, page, approve, port)
     record = neb.dir / "view.json"
     record.write_text(json.dumps({"pid": os.getpid(), "port": server.server_port}) + "\n")
 

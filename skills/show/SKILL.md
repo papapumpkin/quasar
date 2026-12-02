@@ -7,11 +7,30 @@ argument-hint: "[nebula-name]"
 # Show a nebula for review
 
 A nebula lives in a folder outside the repository, which is awkward to read.
-`quasar view` serves the whole thing from this machine as one page: goal,
-background, the phase table with each phase's dependencies, and every phase. The user
-selects text on the page to comment on it, the way they would in a shared
-document. The comments are saved in the nebula's folder, and you read and answer
-them with `quasar comments`, then fix the spec as the planner.
+`quasar view` serves the whole thing from this machine as one page, written for a
+person first:
+
+- **Overview:** the title, a status chip for each phase with its dependencies,
+  and an **Approve nebula** button.
+- **Needs you:** only what needs the user: approving the nebula (or approving it
+  again after the spec changed), `validate` errors, open comments and phases
+  marked spec defect. Otherwise it says nothing needs them.
+- The nebula's Goal, Constraints, Out of scope and Decisions, then a card for
+  each phase with its status, Goal, Done when, Out of scope, handoff or defect
+  note, counts, the latest review with its pass and fail marks, and its proof
+  results.
+- Everything written for agents (Background, commands, and each phase's
+  Context, Contracts, Hints, checks and proof commands) is on the same page,
+  collapsed under "Agent details".
+
+The user selects text on the page to comment on it, the way they would in a
+shared document. The comments are saved in the nebula's folder, and you read and
+answer them with `quasar comments`, then fix the spec as the planner.
+
+Approval is the user's alone: they approve the whole nebula with the button on
+the page, and the page says when the spec changed after they approved it. You
+never approve a nebula, and no command does. `/quasar:run` doesn't wait for
+approval or ask about it.
 
 `quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
 `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
@@ -26,6 +45,8 @@ them with `quasar comments`, then fix the spec as the planner.
    `--foreground`, which doesn't return.
 3. Tell the user the address in a line or two, and how review works: select text
    to comment on it, then come back here and ask you to address the comments.
+   When they are happy with the spec, they approve it with the Approve nebula
+   button.
 
 The page reloads by itself when the nebula files or the comments change. The
 server stops after 30 minutes with the page closed; `quasar view <name> --stop`
