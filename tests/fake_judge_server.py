@@ -10,8 +10,9 @@ In a test:
 
 Run as a script, `--demo` runs `quasar.py judge-probe` against it, and
 `--demo-verdict` runs `quasar.py judge` on a throwaway phase whose report
-claims tests the diff doesn't add, and `--demo-questions` shows the questions
-`judge` asks about a phase whose diff changes a test file.
+claims tests the diff doesn't add, `--demo-questions` shows the questions
+`judge` asks about a phase whose diff changes a test file, and `--demo-report`
+runs `quasar.py judge-report` on records written for a throwaway nebula.
 """
 
 from __future__ import annotations
@@ -345,10 +346,101 @@ def demo_questions() -> int:
     return judged.returncode
 
 
+def judge_line(sha: str, accept: float, answers: dict[str, float] | None = None,
+               latency_ms: int = 100, input_tokens: int | None = 2000, error: str | None = None) -> dict:
+    """A `"kind": "judge"` record as `quasar.py judge` appends it, decided with the
+    default thresholds. `accept` is p(accept); redo takes the rest. With `error`,
+    the record of a judge that could not answer."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import judge
+    config = judge.JudgeConfig(url=judge.DEFAULT_URL, model=judge.DEFAULT_MODEL, api_key=None,
+                               timeout=judge.DEFAULT_TIMEOUT, accept=judge.DEFAULT_ACCEPT,
+                               reject=judge.DEFAULT_REJECT, max_chars=judge.DEFAULT_MAX_CHARS,
+                               source="defaults")
+    record = {"kind": "judge", "sha": sha, "at": "2026-12-02T10:00:00+00:00", "model": "nimble",
+              "decision": "unsure", "verdict_decision": "unsure", "vetoed_by": [], "verdict": {},
+              "answers": {}, "facts": {}, "trimmed": False, "input_tokens": None,
+              "latency_ms": latency_ms, "error": error}
+    if error is None:
+        answers = {q.id: 0.9 for q in judge.BASE_QUESTIONS} | (answers or {})
+        verdict = {"accept": accept, "redo": round(1 - accept, 4), "stop": 0.0}
+        record.update(decision=judge.decide(verdict, answers, config),
+                      verdict_decision=judge.verdict_decision(verdict, config),
+                      vetoed_by=judge.vetoes(answers, config), verdict=verdict, answers=answers,
+                      input_tokens=input_tokens)
+    return record
+
+
+def review_line(sha: str, verdict: str) -> dict:
+    """A `"kind": "review"` record as `quasar.py review` appends it."""
+    return {"kind": "review", "sha": sha, "at": "2026-12-02T10:05:00Z", "verdict": verdict}
+
+
+def demo_report() -> int:
+    """Write judge and review records for a throwaway nebula of two phases, then run
+    `quasar.py judge-report` on it."""
+    records = {
+        "greet": [
+            judge_line("a1" * 20, 0.92, {"done_evidence": 0.35}, latency_ms=90),
+            review_line("a1" * 20, "fail"),
+            judge_line("a2" * 20, 0.85, {"claims_backed": 0.97}, latency_ms=110),
+            review_line("a2" * 20, "pass"),
+        ],
+        "farewell": [
+            judge_line("b1" * 20, 0.62, {"tests_added": 0.02}, latency_ms=130),
+            review_line("b1" * 20, "fail"),
+            judge_line("b2" * 20, 0.15, {"proof_shows_goal": 0.3}, latency_ms=150, input_tokens=5210),
+            review_line("b2" * 20, "pass"),
+            review_line("b3" * 20, "pass"),
+            judge_line("b3" * 20, 0.95, latency_ms=95),   # after its review: not paired
+            judge_line("b4" * 20, 0.0, latency_ms=60000, error="connection refused: "
+                       "http://127.0.0.1:11434/v1/systemone (is the server running?)"),
+            review_line("b4" * 20, "pass"),
+        ],
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, home = Path(tmp) / "repo", Path(tmp) / "home"
+        repo.mkdir()
+        env = {**judge_env(), "QUASAR_HOME": str(home)}
+
+        def run(*argv):
+            done = subprocess.run(list(argv), cwd=repo, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True)
+            if done.returncode:
+                raise SystemExit(f"{' '.join(argv)} failed:\n{done.stdout}{done.stderr}")
+            return done
+
+        run("git", "init", "-q", "-b", "main")
+        neb = Path(run(sys.executable, str(QUASAR), "dir", "demo").stdout.strip())
+        (neb / "judgements").mkdir()
+        (neb / "reviews").mkdir()
+        (neb / "reviews" / "greet.md").write_text(f"Verdict: fail at {'a1' * 20}\n\nVERDICT: FAIL\n")
+        for phase, lines in records.items():
+            with open(neb / "judgements" / f"{phase}.jsonl", "w") as f:
+                f.writelines(json.dumps(line) + "\n" for line in lines)
+        print("Records written to judgements/ (kind, sha, fast decision, p(accept); "
+              "or the reviewer's verdict):")
+        for phase, lines in records.items():
+            for line in lines:
+                if line["kind"] == "judge":
+                    what = (f"error: {line['error']}" if line["error"] else
+                            f"{line['decision']} p(accept)={line['verdict']['accept']:.2f}")
+                else:
+                    what = line["verdict"]
+                print(f"  {phase + '.jsonl':<15} {line['kind']:<6} {line['sha'][:10]}  {what}")
+        report = subprocess.run([sys.executable, str(QUASAR), "judge-report", "demo"], cwd=repo,
+                                env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    print("\n$ quasar.py judge-report demo")
+    sys.stdout.write(report.stdout + report.stderr)
+    print(f"exit status {report.returncode}")
+    return report.returncode
+
+
 DEMOS = {
     "--demo": demo,
     "--demo-verdict": demo_verdict,
     "--demo-questions": demo_questions,
+    "--demo-report": demo_report,
 }
 
 

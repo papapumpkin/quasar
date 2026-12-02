@@ -2699,7 +2699,7 @@ class JudgeVerdictCommandTests(Fixture):
             code, out = self.judge_cli()
             self.assertEqual(code, 0, out)
         self.assertEqual(self.snapshot(), before)
-        self.assertEqual(len(self.records()), 2)
+        self.assertEqual([r["kind"] for r in self.records()], ["review", "judge", "judge"])
 
     def test_phase_landed_while_asking_records_nothing(self):
         fake = self.fake()
@@ -2890,6 +2890,288 @@ class JudgePostconditionCommandTests(Fixture):
                       run.stdout)
         self.assertIn('"tests_run_in_proof": 0.9', run.stdout)
         self.assertIn("done_when_omitted=0", run.stdout)
+
+judge_line, review_line = fake_judge_server.judge_line, fake_judge_server.review_line
+REVIEW_KEYS = ["kind", "sha", "at", "verdict"]
+
+
+class JudgeShadowEnv:
+    """Runs commands with no QUASAR_JUDGE_* variable from the user's environment."""
+
+    def setUp(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("QUASAR_JUDGE_")}
+        patcher = unittest.mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+
+class JudgeShadowReviewTests(JudgeShadowEnv, Fixture):
+    """`review` appends a review line to judgements/<phase>.jsonl whenever it records a verdict."""
+
+    def setUp(self):
+        super().setUp()
+        self.neb = self.write_nebula([phase("a")])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.worktree = Path(json.loads(out)["worktree"])
+        self.sha = self.commit_in(self.worktree, "a.txt")
+        self.path = self.neb / "judgements" / "a.jsonl"
+
+    def lines(self):
+        return [json.loads(l) for l in self.path.read_text().splitlines()] if self.path.exists() else []
+
+    def assert_review_line(self, line, verdict):
+        self.assertEqual(list(line), REVIEW_KEYS)
+        self.assertEqual(line["kind"], "review")
+        self.assertEqual(line["sha"], self.sha)
+        self.assertEqual(line["verdict"], verdict)
+        self.assertRegex(line["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_pass(self):
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("review", "demo", "a", self.sha[:10], "pass")
+        self.assertEqual((code, out), (0, f"ok: a approved at {self.sha[:10]}\n"))
+        [line] = self.lines()
+        self.assert_review_line(line, "pass")
+
+    def test_fail(self):
+        code, out = self.run_cli("review", "demo", "a", self.sha, "fail")
+        self.assertEqual((code, out), (0, "ok: failed review 1 of 5 recorded for a\n"))
+        [line] = self.lines()
+        self.assert_review_line(line, "fail")
+
+    def test_fail_at_the_cap(self):
+        for n in range(1, 5):
+            self.assertEqual(self.run_cli("review", "demo", "a", self.sha, "fail")[0], 0)
+        code, out = self.run_cli("review", "demo", "a", self.sha, "fail")
+        self.assertEqual(code, quasar.EXIT_CAP, out)
+        self.assertTrue(out.startswith("cap: a has failed review 5 times"), out)
+        lines = self.lines()
+        self.assertEqual(len(lines), 5)
+        for line in lines:
+            self.assert_review_line(line, "fail")
+
+    def test_exit_1_appends_nothing(self):
+        cases = {"pass before check": (self.sha, "pass"),
+                 "unknown sha": ("0" * 40, "fail")}
+        for name, (sha, verdict) in cases.items():
+            with self.subTest(name):
+                code, out = self.run_cli("review", "demo", "a", sha, verdict)
+                self.assertEqual(code, 1, out)
+                self.assertFalse(self.path.exists())
+                self.assertFalse((self.neb / "judgements").exists())
+
+    def test_judge_then_review_pair_up(self):
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        fake = FakeJudge(answers={"verdict": choice({"accept": 0.9, "redo": 0.08, "stop": 0.02})},
+                         defaults={"noul": noul(0.9)}, usage=True).start()
+        self.addCleanup(fake.stop)
+        os.environ["QUASAR_JUDGE_URL"] = fake.url
+        self.assertEqual(self.run_cli("judge", "demo", "a", self.sha)[0], 0)
+        code, out = self.run_cli("review", "demo", "a", self.sha, "pass")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([l["kind"] for l in self.lines()], ["judge", "review"])
+        code, out = self.run_cli("judge-report", "demo", "--json")
+        self.assertEqual(code, 0, out)
+        data = json.loads(out)
+        self.assertEqual(data["counts"], {"reviews": 1, "judged": 1, "unavailable": 0, "not_judged": 0})
+        self.assertEqual(data["matrix"]["decision"]["table"]["pass"], {"pass": 1, "fail": 0})
+
+
+class JudgeShadowPairingTests(unittest.TestCase):
+    """Each review pairs with the last judge line for its sha before it, in file order."""
+
+    def paired(self, records):
+        return [(r["sha"][:2], r["verdict"], j and j["verdict"].get("accept"))
+                for r, j in judge.pair_reviews(records)]
+
+    def test_latest_judge_line_before_the_review(self):
+        records = [judge_line("x" * 40, 0.2), judge_line("x" * 40, 0.9), review_line("x" * 40, "pass")]
+        self.assertEqual(self.paired(records), [("xx", "pass", 0.9)])
+
+    def test_judge_line_after_its_review_is_not_paired(self):
+        records = [review_line("x" * 40, "pass"), judge_line("x" * 40, 0.9)]
+        self.assertEqual(self.paired(records), [("xx", "pass", None)])
+
+    def test_judge_line_for_another_sha_is_not_paired(self):
+        records = [judge_line("y" * 40, 0.9), review_line("x" * 40, "pass")]
+        self.assertEqual(self.paired(records), [("xx", "pass", None)])
+
+    def test_order_decides_not_at(self):
+        late, early = judge_line("x" * 40, 0.2), judge_line("x" * 40, 0.9)
+        late["at"], early["at"] = "2026-12-03T00:00:00+00:00", "2026-12-01T00:00:00+00:00"
+        self.assertEqual(self.paired([late, early, review_line("x" * 40, "pass")]), [("xx", "pass", 0.9)])
+
+    def test_phase_judged_and_reviewed_twice(self):
+        x, y = "x" * 40, "y" * 40
+        records = [judge_line(x, 0.2), review_line(x, "fail"),          # first round
+                   judge_line(y, 0.9), review_line(y, "pass")]          # after the fix
+        self.assertEqual(self.paired(records), [("xx", "fail", 0.2), ("yy", "pass", 0.9)])
+        records = [judge_line(x, 0.2), review_line(x, "fail"),          # the same sha twice
+                   judge_line(x, 0.9), review_line(x, "pass")]
+        self.assertEqual(self.paired(records), [("xx", "fail", 0.2), ("xx", "pass", 0.9)])
+
+    def test_counts_not_judged_and_unavailable(self):
+        records = [review_line("a" * 40, "pass"),                                  # not judged
+                   judge_line("b" * 40, 0.0, error="connection refused"), review_line("b" * 40, "fail"),
+                   judge_line("c" * 40, 0.1), review_line("c" * 40, "fail")]         # judged: unsure
+        data = judge.report_data([("demo", "a", records, None)])
+        self.assertEqual(data["counts"], {"reviews": 3, "judged": 1, "unavailable": 1, "not_judged": 1})
+        self.assertEqual(data["matrix"]["decision"]["table"]["unsure"], {"pass": 0, "fail": 1})
+        self.assertEqual(sum(b["pairs"] for b in data["calibration"]), 1)
+
+    def test_bands(self):
+        cases = {1.0: "[0.9, 1]", 0.9: "[0.9, 1]", 0.89: "[0.7, 0.9)", 0.7: "[0.7, 0.9)",
+                 0.3: "[0.3, 0.7)", 0.29: "(0.05, 0.3)", 0.051: "(0.05, 0.3)", 0.05: "[0, 0.05]",
+                 0.0: "[0, 0.05]"}
+        for p, label in cases.items():
+            with self.subTest(p=p):
+                self.assertEqual(judge.band(p), label)
+
+
+S = {n: f"{n:x}" * 40 for n in range(1, 8)}   # seven distinct full shas
+
+
+class JudgeShadowReportTests(JudgeShadowEnv, Fixture):
+    """`judge-report` over known records in two phases of `demo` and one of `other`."""
+
+    def setUp(self):
+        super().setUp()
+        self.demo = self.write_nebula([phase("a"), phase("b")])
+        self.other = self.write_nebula([phase("c")], name="other")
+        self.write(self.demo, "a", [
+            judge_line(S[1], 0.95, latency_ms=100), review_line(S[1], "pass"),          # agree
+            judge_line(S[2], 0.80, {"tests_added": 0.02}, latency_ms=200),             # vetoed
+            review_line(S[2], "fail")])
+        self.write(self.demo, "b", [
+            review_line(S[3], "pass"),                                                  # not judged
+            judge_line(S[4], 0.0, latency_ms=9999, error="timed out"), review_line(S[4], "fail"),
+            judge_line(S[5], 0.50, {"claims_backed": 0.30}, latency_ms=300, input_tokens=7000),
+            review_line(S[5], "fail")])                                                 # disagree
+        (self.demo / "reviews").mkdir()
+        (self.demo / "reviews" / "b.md").write_text("Verdict: fail\n")
+        self.write(self.other, "c", [
+            judge_line(S[6], 0.20, latency_ms=400), review_line(S[6], "pass"),          # unsure
+            judge_line(S[7], 0.01, {"extra_q": 0.4}, latency_ms=500),                  # disagree
+            review_line(S[7], "pass")])
+
+    def write(self, neb, pid, records):
+        (neb / "judgements").mkdir(exist_ok=True)
+        (neb / "judgements" / f"{pid}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+
+    def report(self, *extra):
+        code, out = self.run_cli("judge-report", "demo", *extra)
+        self.assertEqual(code, 0, out)
+        return json.loads(out) if "--json" in extra else out
+
+    def test_json_for_one_nebula(self):
+        data = self.report("--json")
+        self.assertEqual(list(data), ["counts", "matrix", "calibration", "questions", "latency",
+                                      "disagreements"])
+        self.assertEqual(data["counts"], {"reviews": 5, "judged": 3, "unavailable": 1, "not_judged": 1})
+        self.assertEqual(list(data["matrix"]), ["decision", "verdict_decision"])
+        decision, verdict_only = data["matrix"]["decision"], data["matrix"]["verdict_decision"]
+        self.assertEqual(decision["table"], {"pass": {"pass": 1, "fail": 1}, "fail": {"pass": 0, "fail": 1},
+                                             "unsure": {"pass": 0, "fail": 0}})
+        self.assertEqual((decision["agreed"], decision["confident"], decision["agreement"]), (2, 3, 0.6667))
+        self.assertEqual(verdict_only["table"], {"pass": {"pass": 1, "fail": 2}, "fail": {"pass": 0, "fail": 0},
+                                                 "unsure": {"pass": 0, "fail": 0}})
+        self.assertEqual((verdict_only["agreed"], verdict_only["confident"]), (1, 3))
+        self.assertEqual([(b["band"], b["pairs"], b["reviewer_passed"]) for b in data["calibration"]],
+                         [("[0.9, 1]", 1, 1), ("[0.7, 0.9)", 1, 0), ("[0.3, 0.7)", 1, 0),
+                          ("(0.05, 0.3)", 0, 0), ("[0, 0.05]", 0, 0)])
+        self.assertEqual(data["calibration"][3]["pass_share"], None)
+        self.assertEqual(list(data["questions"]), [q.id for q in judge.BASE_QUESTIONS])
+        self.assertEqual(data["questions"]["claims_backed"],
+                         {"passed_mean": 0.9, "passed_pairs": 1, "failed_mean": 0.6, "failed_pairs": 2,
+                          "vetoes": 0})
+        self.assertEqual(data["questions"]["tests_added"]["failed_mean"], 0.46)
+        self.assertEqual(data["questions"]["tests_added"]["vetoes"], 1)
+        self.assertEqual(data["latency"], {"median_ms": 200, "judge_calls": 3, "max_input_tokens": 7000})
+        self.assertEqual(data["disagreements"], [{
+            "nebula": "demo", "phase": "b", "sha": S[5], "decision": "pass", "review_verdict": "fail",
+            "p_accept": 0.5, "low": {"claims_backed": 0.3},
+            "review_file": str(self.demo / "reviews" / "b.md")}])
+
+    def test_all_covers_every_nebula_of_the_repository(self):
+        data = self.report("--all", "--json")
+        self.assertEqual(data["counts"], {"reviews": 7, "judged": 5, "unavailable": 1, "not_judged": 1})
+        decision = data["matrix"]["decision"]
+        self.assertEqual(decision["table"], {"pass": {"pass": 1, "fail": 1}, "fail": {"pass": 1, "fail": 1},
+                                             "unsure": {"pass": 1, "fail": 0}})
+        self.assertEqual((decision["agreed"], decision["confident"]), (2, 4))
+        self.assertEqual([b["pairs"] for b in data["calibration"]], [1, 1, 1, 1, 1])
+        self.assertEqual(list(data["questions"])[-1], "extra_q")       # any id, not only the base seven
+        self.assertEqual(data["questions"]["extra_q"],
+                         {"passed_mean": 0.4, "passed_pairs": 1, "failed_mean": None, "failed_pairs": 0,
+                          "vetoes": 0})
+        self.assertEqual(data["latency"]["median_ms"], 300)
+        self.assertEqual([(d["nebula"], d["phase"], d["decision"], d["review_file"])
+                          for d in data["disagreements"]],
+                         [("demo", "b", "pass", str(self.demo / "reviews" / "b.md")),
+                          ("other", "c", "fail", None)])
+        self.assertEqual(data["disagreements"][1]["low"], {"extra_q": 0.4})
+
+    def test_text_has_the_six_parts_in_order(self):
+        out = self.report("--all")
+        heads = [l for l in out.splitlines() if re.match(r"^\d\. ", l)]
+        self.assertEqual([h[:2] for h in heads], ["1.", "2.", "3.", "4.", "5.", "6."])
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "1. Reviews: 7 (judged 5, judge unavailable 1, not judged 1)")
+        self.assertIn("    agreement on pass/fail: 2 of 4 (50%)", lines)
+        self.assertIn("  vetoes by question: tests_added 1", lines)
+        self.assertIn("  [0.9, 1]           1             100%", lines)
+        self.assertIn("  [0.7, 0.9)         1               0%", lines)
+        self.assertIn("  claims_backed           0.90 (3)      0.60 (2)", lines)
+        self.assertIn("  extra_q                 0.40 (1)         - (0)", lines)
+        self.assertIn("5. Latency: median 300 ms over 5 answered judge calls; largest input_tokens 7000",
+                      lines)
+        tail = lines[lines.index("6. Disagreements: 2"):]
+        self.assertEqual(tail, [
+            "6. Disagreements: 2",
+            f"  demo b {S[5][:10]} p(accept)=0.50: fast pass, reviewer fail",
+            "    p(yes) < 0.5: claims_backed 0.30",
+            f"    review: {self.demo / 'reviews' / 'b.md'}",
+            f"  other c {S[7][:10]} p(accept)=0.01: fast fail, reviewer pass",
+            "    p(yes) < 0.5: extra_q 0.40"])
+
+    def test_without_all_only_the_named_nebula(self):
+        out = self.report()
+        self.assertTrue(out.startswith("1. Reviews: 5 (judged 3, judge unavailable 1, not judged 1)\n"), out)
+        self.assertNotIn("other c", out)
+
+
+class JudgeShadowEmptyReportTests(JudgeShadowEnv, Fixture):
+    def test_no_pairs(self):
+        self.write_nebula([phase("a")])
+        code, out = self.run_cli("judge-report", "demo")
+        self.assertEqual((code, out), (0, "1. Reviews: 0 (judged 0, judge unavailable 0, not judged 0)\n"
+                                          "No judged reviews yet: nothing to compare.\n"))
+        code, out = self.run_cli("judge-report", "demo", "--json")
+        self.assertEqual(code, 0, out)
+        data = json.loads(out)
+        self.assertEqual(data["counts"], {"reviews": 0, "judged": 0, "unavailable": 0, "not_judged": 0})
+        self.assertEqual(data["matrix"]["decision"]["confident"], 0)
+        self.assertEqual([b["pairs"] for b in data["calibration"]], [0] * 5)
+        self.assertEqual((data["questions"], data["disagreements"]), ({}, []))
+        self.assertEqual(data["latency"], {"median_ms": None, "judge_calls": 0, "max_input_tokens": None})
+
+    def test_unknown_nebula_exits_1(self):
+        self.write_nebula([phase("a")])
+        code, out = self.run_cli("judge-report", "nosuch")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no nebula named nosuch", out)
+
+    def test_demo_report(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo-report"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("1. Reviews: 6 (judged 4, judge unavailable 1, not judged 1)", run.stdout)
+        self.assertIn("6. Disagreements: 1", run.stdout)
+        self.assertIn("exit status 0", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
