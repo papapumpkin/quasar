@@ -78,8 +78,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add");
 let docHtml = "", docHash = "", comments = [], commentsKey = "", positions = {};
 let pending = null, selected = null;
-const drafts = {}, marks = new Highlight();
-CSS.highlights.set("comment", marks);
+const drafts = {}, marks = window.Highlight ? new Highlight() : new Set();   // older browsers: no highlights
+if (window.Highlight) CSS.highlights.set("comment", marks);
 
 async function api(path, body) {
   const options = body === undefined ? {} :
