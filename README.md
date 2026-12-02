@@ -111,6 +111,8 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
+quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
+quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
 quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
@@ -330,6 +332,28 @@ started.
 
 The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md).
 
+Each repository also has one **lessons file**, `lessons.md`, beside its nebula
+folders. It is short on purpose. `## Lessons` holds what the planner should act
+on; each lesson needs evidence from two different nebulas. `## Watching` holds
+observations seen in one nebula so far, waiting for a second. Each entry is one
+line, or a few indented continuation lines, and ends with the nebulas that showed
+it:
+
+```
+## Lessons
+- [L1] Put each new command's tests in their own file. (seen: nebula-a, nebula-b)
+
+## Watching
+- [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
+```
+
+Ids are `L<number>` under Lessons and `W<number>` under Watching, unique in the
+file. Each list holds at most 15 entries of at most 60 words, and every name in a
+seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
+all of this and names the line, the entry and the fix for every error.
+`quasar.py lessons` prints the Lessons entries with their ids for an agent to
+read, and refuses an invalid file.
+
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
@@ -369,6 +393,7 @@ so it must not contain secrets.
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |

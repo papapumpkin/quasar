@@ -1678,6 +1678,35 @@ def cmd_judge_report(args) -> int:
     return 0
 
 
+def _lessons():
+    """The module that reads and checks the repository's lessons file."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lessons
+    return lessons
+
+
+def cmd_lessons(args) -> int:
+    lessons = _lessons()
+    repo = repo_root(".")
+    path = Path(args.check) if isinstance(args.check, str) else lessons.lessons_path(repo)
+    if args.path:
+        print(path)
+        return 0
+    if not path.is_file():
+        if args.check is None:
+            print("no lessons yet")
+            return 0
+        print(f"error: no lessons file at {path}")
+        return EXIT_FAIL
+    errors = lessons.check(path, lessons.nebula_names(repo))
+    for e in errors:
+        print(e)
+    if errors:
+        return EXIT_FAIL
+    print(lessons.summary(path) if args.check is not None else lessons.show(path, watching=args.all))
+    return 0
+
+
 def cmd_judge_setup(args) -> int:
     return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run)
 
@@ -1728,6 +1757,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="every round, pass rounds included, as JSON")
     sp.set_defaults(func=cmd_findings)
+    sp = sub.add_parser("lessons", help="print the repository's lessons for an agent, or check the file")
+    sp.description = ("Print the ## Lessons entries of the repository's lessons file (with --all, the "
+                      "## Watching entries too). --check [FILE] checks the file's format, evidence rule "
+                      "and caps; --path prints where the file lives. Exit 1 when the file is invalid, "
+                      "or missing under --check. Changes nothing.")
+    mode = sp.add_mutually_exclusive_group()
+    mode.add_argument("--check", nargs="?", const=True, metavar="FILE",
+                      help="check FILE (default: the repository's lessons file) and print every error")
+    mode.add_argument("--path", action="store_true", help="print the lessons file's path")
+    mode.add_argument("--all", action="store_true", help="also print the ## Watching entries")
+    sp.set_defaults(func=cmd_lessons)
     sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
     sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
                       "the fake-email probe. Exit 0: not configured, or answered correctly; "
