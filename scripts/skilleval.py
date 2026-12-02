@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
+import html
 import json
 import os
 import subprocess
@@ -419,9 +420,7 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
                           "lenient": [v["lenient"] for _, v in got],
                           "strict": [v["strict"] for _, v in got],
                           "reasons": [v["reason"] for _, v in got]}
-        entry["outcome"] = {mode: outcome(arm_passes(entry["without"][mode]),
-                                          arm_passes(entry["with"][mode]))
-                            for mode in ("lenient", "strict")}
+        entry["outcome"] = atom_outcomes(entry)
         entries.append(entry)
     return {
         "version": RESULTS_VERSION,
@@ -453,6 +452,376 @@ def cmd_probe(args) -> int:
           + ", ".join(f"{n} {o}" for o, n in counts.items())
           + f", cost ${doc['cost_usd']:.4f}")
     return 0
+
+
+class InputError(Exception):
+    """An input file is malformed, missing or stale; the command exits 2."""
+
+
+RESULTS_KEYS = ("version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
+                "answerer", "judge", "samples", "cost_usd", "atoms")
+ARM_LISTS = ("answers", "lenient", "strict", "reasons")
+URGENCY = ("harmful", "ineffective", "novel", "redundant")
+MARKERS = {"harmful": "H", "ineffective": "I", "novel": "N", "redundant": "R", None: "·"}
+
+
+def is_number(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def results_problem(doc) -> str | None:
+    """What is wrong with a results document, or None."""
+    if not isinstance(doc, dict):
+        return "the top level is not an object"
+    missing = [k for k in RESULTS_KEYS if k not in doc]
+    if missing:
+        return f"missing top-level key(s) {', '.join(missing)}"
+    if doc["version"] != RESULTS_VERSION:
+        return f"version is {doc['version']!r}, expected {RESULTS_VERSION}"
+    for k in ("skill", "skill_sha256", "atoms_file", "atoms_sha256", "answerer", "judge"):
+        if not isinstance(doc[k], str) or not doc[k]:
+            return f"'{k}' is not a non-empty string"
+    samples = doc["samples"]
+    if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
+        return f"'samples' is {samples!r}, not a positive integer"
+    if not isinstance(doc["skill_words"], int) or isinstance(doc["skill_words"], bool):
+        return "'skill_words' is not an integer"
+    if not is_number(doc["cost_usd"]):
+        return "'cost_usd' is not a number"
+    if not isinstance(doc["atoms"], list):
+        return "'atoms' is not a list"
+    seen = set()
+    for i, atom in enumerate(doc["atoms"], 1):
+        if not isinstance(atom, dict) or not isinstance(atom.get("id"), str) or not atom["id"]:
+            return f"atom {i} is not an object with a non-empty string id"
+        if atom["id"] in seen:
+            return f"atom id {atom['id']!r} is used more than once"
+        seen.add(atom["id"])
+        for arm in ARMS:
+            data = atom.get(arm)
+            if not isinstance(data, dict):
+                return f"atom {atom['id']} has no '{arm}' object"
+            for key in ARM_LISTS:
+                values = data.get(key)
+                if not isinstance(values, list) or len(values) != samples:
+                    return f"atom {atom['id']} '{arm}.{key}' is not a list of {samples}"
+                kind = str if key in ("answers", "reasons") else bool
+                if not all(isinstance(v, kind) for v in values):
+                    return f"atom {atom['id']} '{arm}.{key}' holds a value that isn't a {kind.__name__}"
+    return None
+
+
+def load_results(path) -> dict:
+    """Read and validate a results file; raises InputError saying what is wrong."""
+    path = Path(path)
+    try:
+        doc = json.loads(path.read_text())
+    except OSError as e:
+        raise InputError(f"{path}: can't read results ({e.strerror or e})") from None
+    except ValueError as e:
+        raise InputError(f"{path}: not valid JSON ({e})") from None
+    problem = results_problem(doc)
+    if problem:
+        raise InputError(f"{path}: malformed results: {problem}")
+    return doc
+
+
+def atoms_for(results: dict, results_path) -> dict:
+    """The atoms document a results file was probed with, checked against its stored hash.
+
+    Raises InputError when the atoms file is missing, stale or malformed, or doesn't hold
+    exactly the results' atoms.
+    """
+    path = Path(results["atoms_file"])
+    if not path.is_file():
+        raise InputError(f"atoms file {path} (named by {results_path}) is missing")
+    if sha256_file(path) != results["atoms_sha256"]:
+        raise InputError(f"atoms file {path} has changed since {results_path} was probed "
+                         "(its hash differs from atoms_sha256)")
+    try:
+        atoms = load_atoms(path)
+    except ValueError as e:
+        raise InputError(str(e)) from None
+    ids = [a["id"] for a in atoms["atoms"]]
+    if [a["id"] for a in results["atoms"]] != ids:
+        raise InputError(f"{results_path}: its atoms don't match the atoms in {path}")
+    return atoms
+
+
+def atom_outcomes(result_atom: dict) -> dict:
+    """{"lenient": outcome, "strict": outcome}, recomputed from the verdict lists."""
+    return {mode: outcome(arm_passes(result_atom["without"][mode]), arm_passes(result_atom["with"][mode]))
+            for mode in ("lenient", "strict")}
+
+
+def outcome_counts(results: dict) -> dict:
+    counts = {mode: dict.fromkeys(OUTCOMES, 0) for mode in ("lenient", "strict")}
+    for a in results["atoms"]:
+        for mode, o in atom_outcomes(a).items():
+            counts[mode][o] += 1
+    return counts
+
+
+def line_outcomes(atoms: list[dict], strict: dict, line_count: int) -> list[str | None]:
+    """The strict outcome of each line (index 0 is line 1), the most urgent covering atom winning.
+
+    None marks a line no atom covers.
+    """
+    lines: list[str | None] = [None] * line_count
+    for atom in atoms:
+        o = strict[atom["id"]]
+        first, last = atom["lines"]
+        for i in range(first - 1, min(last, line_count)):
+            if lines[i] is None or URGENCY.index(o) < URGENCY.index(lines[i]):
+                lines[i] = o
+    return lines
+
+
+def annotated_lines(atoms_doc: dict, skill: Path, strict: dict) -> tuple[list[str], list[str | None]] | str:
+    """The skill's lines and their outcomes, or a sentence saying why the per-line view is skipped."""
+    if not skill.is_file():
+        return f"The per-line view is skipped: {skill} does not exist."
+    if sha256_file(skill) != atoms_doc["skill_sha256"]:
+        return (f"The per-line view is skipped: {skill} has changed since atomizing "
+                "(its hash differs from the atoms file's skill_sha256), so the atoms' line numbers "
+                "no longer apply.")
+    text = skill.read_text().splitlines()
+    return text, line_outcomes(atoms_doc["atoms"], strict, len(text))
+
+
+def indented(text: str, prefix: str) -> str:
+    lines = text.strip().splitlines() or [""]
+    return lines[0] + "".join(f"\n{prefix}{line}" for line in lines[1:])
+
+
+def arm_markdown(label: str, arm: dict) -> list[str]:
+    out = [f"- {label}:"]
+    for i, (answer, ok) in enumerate(zip(arm["answers"], arm["strict"]), 1):
+        out.append(f"  {i}. strict {'pass' if ok else 'fail'}: {indented(answer, '     ')}")
+    return out
+
+
+def atom_markdown(atom: dict, result_atom: dict) -> list[str]:
+    o = atom_outcomes(result_atom)
+    first, last = atom["lines"]
+    span = f"line {first}" if first == last else f"lines {first}-{last}"
+    return [
+        f"### {atom['id']} ({atom['kind']}, {span})",
+        "",
+        f"- Outcome: lenient {o['lenient']}, strict {o['strict']}",
+        f"- Question: {indented(atom['question'], '  ')}",
+        f"- Expected answer: {indented(atom['answer'], '  ')}",
+        *arm_markdown("Without the skill", result_atom["without"]),
+        *arm_markdown("With the skill", result_atom["with"]),
+        "",
+    ]
+
+
+def fence_for(lines: list[str]) -> str:
+    """A code fence longer than any run of backticks in lines."""
+    ticks = 3
+    for line in lines:
+        run = 0
+        for ch in line:
+            run = run + 1 if ch == "`" else 0
+            ticks = max(ticks, run + 1)
+    return "`" * ticks
+
+
+def report_markdown(results: dict, atoms_doc: dict, view) -> str:
+    by_id = {a["id"]: a for a in atoms_doc["atoms"]}
+    outcomes = {a["id"]: atom_outcomes(a) for a in results["atoms"]}
+    counts = outcome_counts(results)
+    out = ["## Summary", "", f"- Skill probed: {results['skill']}"]
+    if atoms_doc["skill"] != results["skill"]:
+        out.append(f"- Skill atomized: {atoms_doc['skill']}")
+    out += [
+        f"- Atoms: {len(results['atoms'])} (from {results['atoms_file']})",
+        f"- Answerer: {results['answerer']}; judge: {results['judge']}; samples per arm: {results['samples']}",
+        f"- Cost: ${results['cost_usd']:.4f}",
+        f"- Words: {results['skill_words']}",
+        "",
+        "## Outcome counts",
+        "",
+        "| outcome | lenient | strict |",
+        "| --- | ---: | ---: |",
+    ]
+    out += [f"| {o} | {counts['lenient'][o]} | {counts['strict'][o]} |" for o in OUTCOMES]
+    harmful = [a for a in results["atoms"] if "harmful" in outcomes[a["id"]].values()]
+    ineffective = [a for a in results["atoms"]
+                   if outcomes[a["id"]]["strict"] == "ineffective" and a not in harmful]
+    for heading, chosen in (("## Harmful atoms", harmful), ("## Ineffective atoms", ineffective)):
+        out += ["", heading, ""]
+        if not chosen:
+            out.append("None.")
+        for a in chosen:
+            out += atom_markdown(by_id[a["id"]], a)
+        if chosen:
+            out.pop()
+    out += ["", "## Per-line view", ""]
+    if isinstance(view, str):
+        out.append(view)
+    else:
+        text, line_os = view
+        out.append("Markers by strict outcome: H harmful, I ineffective, N novel, R redundant, · uncovered.")
+        out.append("")
+        width = len(str(len(text)))
+        body = [f"{n:>{width}} {MARKERS[o]} {line}".rstrip() for n, (line, o) in enumerate(zip(text, line_os), 1)]
+        fence = fence_for(body)
+        out += [fence, *body, fence]
+    return "\n".join(out) + "\n"
+
+
+HTML_COLOURS = {"harmful": "#f8c4c4", "ineffective": "#f8e3b0", "novel": "#c8ecc8",
+                "redundant": "#dde3ea", None: "#ffffff"}
+
+
+def report_html(results: dict, atoms_doc: dict, view) -> str:
+    esc = html.escape
+    counts = outcome_counts(results)
+    css = "\n".join(
+        ["body{font-family:system-ui,sans-serif;margin:2em;color:#222}",
+         "table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.2em .6em;text-align:right}",
+         "th:first-child,td:first-child{text-align:left}",
+         ".skill{font-family:ui-monospace,monospace;font-size:13px;border:1px solid #bbb}",
+         ".l{white-space:pre-wrap;padding:0 .5em}.n{color:#777;display:inline-block;width:4em}",
+         ".m{display:inline-block;width:1.5em;font-weight:bold}",
+         ".legend span{display:inline-block;padding:.1em .6em;margin-right:.4em;border:1px solid #bbb}"]
+        + [f".{o or 'uncovered'}{{background:{c}}}" for o, c in HTML_COLOURS.items()])
+    parts = [
+        "<!DOCTYPE html>",
+        '<html lang="en"><head><meta charset="utf-8">',
+        f"<title>skilleval report: {esc(results['skill'])}</title>",
+        f"<style>\n{css}\n</style></head><body>",
+        f"<h1>skilleval report: {esc(results['skill'])}</h1>",
+        f"<p>{len(results['atoms'])} atoms; answerer {esc(results['answerer'])}, judge "
+        f"{esc(results['judge'])}, {results['samples']} sample(s) per arm; cost "
+        f"${results['cost_usd']:.4f}; {results['skill_words']} words.</p>",
+        "<h2>Outcome counts</h2>",
+        "<table><tr><th>outcome</th><th>lenient</th><th>strict</th></tr>",
+    ]
+    parts += [f'<tr class="{o}"><td>{o}</td><td>{counts["lenient"][o]}</td><td>{counts["strict"][o]}</td></tr>'
+              for o in OUTCOMES]
+    parts += ["</table>", "<h2>Per-line view</h2>"]
+    if isinstance(view, str):
+        parts.append(f"<p>{esc(view)}</p>")
+    else:
+        parts.append('<div class="legend">Strict outcome: '
+                     + "".join(f'<span class="{o or "uncovered"}">{MARKERS[o]} {o or "uncovered"}</span>'
+                               for o in (*URGENCY, None))
+                     + "</div>")
+        parts.append('<div class="skill">')
+        text, line_os = view
+        for n, (line, o) in enumerate(zip(text, line_os), 1):
+            parts.append(f'<div class="l {o or "uncovered"}"><span class="n">{n}</span>'
+                         f'<span class="m">{MARKERS[o]}</span><span class="t">{esc(line)}</span></div>')
+        parts.append("</div>")
+    parts.append("</body></html>")
+    return "\n".join(parts) + "\n"
+
+
+def cmd_report(args) -> int:
+    results = load_results(args.results)
+    atoms_doc = atoms_for(results, args.results)
+    strict = {a["id"]: atom_outcomes(a)["strict"] for a in results["atoms"]}
+    view = annotated_lines(atoms_doc, Path(args.skill or atoms_doc["skill"]), strict)
+    sys.stdout.write(report_markdown(results, atoms_doc, view))
+    if args.html:
+        write_atomic(Path(args.html), report_html(results, atoms_doc, view))
+    return 0
+
+
+def load_waivers(path: str | None, ids: set[str]) -> dict[str, str]:
+    """The waivers file as {atom id: reason}; a missing file means no waivers."""
+    if path is None or not Path(path).exists():
+        return {}
+    try:
+        doc = json.loads(Path(path).read_text())
+    except ValueError as e:
+        raise InputError(f"waivers file {path}: not valid JSON ({e})") from None
+    if not isinstance(doc, dict):
+        raise InputError(f"waivers file {path}: not a JSON object of atom id to reason")
+    for atom_id, reason in doc.items():
+        if not isinstance(reason, str) or not reason.strip():
+            raise InputError(f"waivers file {path}: the reason for {atom_id!r} isn't a non-empty string")
+        if atom_id not in ids:
+            raise InputError(f"waivers file {path}: {atom_id!r} is not an atom id in the atoms file")
+    return doc
+
+
+def cmd_compare(args) -> int:
+    base = load_results(args.base)
+    new = load_results(args.new)
+    if base["atoms_sha256"] != new["atoms_sha256"]:
+        raise InputError(f"{args.base} and {args.new} were probed with different atoms "
+                         "(their atoms_sha256 differ), so they can't be compared")
+    atoms_doc = atoms_for(new, args.new)
+    if [a["id"] for a in base["atoms"]] != [a["id"] for a in atoms_doc["atoms"]]:
+        raise InputError(f"{args.base}: its atoms don't match the atoms in {new['atoms_file']}")
+    if args.skill is not None:
+        if not Path(args.skill).is_file():
+            raise InputError(f"--skill {args.skill}: no such file")
+        if sha256_file(args.skill) != new["skill_sha256"]:
+            raise InputError(f"{args.new} is stale: {args.skill} has changed since it was probed "
+                             "(its hash differs from skill_sha256)")
+    by_id = {a["id"]: a for a in atoms_doc["atoms"]}
+    waivers = load_waivers(args.waivers, set(by_id))
+
+    base_by_id = {a["id"]: a for a in base["atoms"]}
+    regressions = [a for a in new["atoms"]
+                   if arm_passes(base_by_id[a["id"]]["with"]["strict"]) and not arm_passes(a["with"]["strict"])]
+    harmful = [a for a in new["atoms"] if "harmful" in atom_outcomes(a).values()]
+    base_counts, new_counts = outcome_counts(base), outcome_counts(new)
+
+    out = [f"# Compare {args.base} → {args.new}", "",
+           f"Words: {base['skill_words']} → {new['skill_words']}", "",
+           "## Outcome counts", "",
+           "| outcome | base lenient | base strict | new lenient | new strict |",
+           "| --- | ---: | ---: | ---: | ---: |"]
+    out += [f"| {o} | {base_counts['lenient'][o]} | {base_counts['strict'][o]} | "
+            f"{new_counts['lenient'][o]} | {new_counts['strict'][o]} |" for o in OUTCOMES]
+
+    unwaived_regressions = [a for a in regressions if a["id"] not in waivers]
+    out += ["", "## Regressions", "",
+            "Atoms whose with-skill arm passed strict in base and fails strict in new.", ""]
+    if not unwaived_regressions:
+        out.append("None.")
+    for a in unwaived_regressions:
+        atom = by_id[a["id"]]
+        out += [f"### {a['id']}", "",
+                f"- Question: {indented(atom['question'], '  ')}",
+                f"- Expected answer: {indented(atom['answer'], '  ')}",
+                *arm_markdown("New answers with the skill", a["with"]), ""]
+    if unwaived_regressions:
+        out.pop()
+
+    unwaived_harmful = [a for a in harmful if a["id"] not in waivers]
+    out += ["", "## Harmful atoms in new", ""]
+    if not unwaived_harmful:
+        out.append("None.")
+    for a in unwaived_harmful:
+        o = atom_outcomes(a)
+        out.append(f"- {a['id']}: lenient {o['lenient']}, strict {o['strict']}: "
+                   f"{indented(by_id[a['id']]['question'], '  ')}")
+
+    out += ["", "## Waived atoms", ""]
+    if not waivers:
+        out.append("None.")
+    for atom_id, reason in waivers.items():
+        notes = [label for label, chosen in (("regression", regressions), ("harmful", harmful))
+                 if any(a["id"] == atom_id for a in chosen)]
+        status = f" (waived {' and '.join(notes)})" if notes else " (nothing to waive in this run)"
+        out.append(f"- {atom_id}{status}: {indented(reason, '  ')}")
+
+    failures = []
+    if unwaived_regressions:
+        failures.append(f"{len(unwaived_regressions)} regression(s)")
+    if args.no_harmful and unwaived_harmful:
+        failures.append(f"{len(unwaived_harmful)} harmful atom(s) with --no-harmful")
+    out += ["", "## Result", "",
+            f"FAIL: {', '.join(failures)}." if failures else "PASS: nothing the base taught was lost."]
+    sys.stdout.write("\n".join(out) + "\n")
+    return 1 if failures else 0
 
 
 def positive_int(raw: str) -> int:
@@ -511,6 +880,33 @@ def build_parser() -> argparse.ArgumentParser:
                     help="answers per arm per atom; an arm passes by strict majority (default 1)")
     add_model_options(sp)
     sp.set_defaults(func=cmd_probe)
+
+    sp = sub.add_parser("report", help="show outcomes per atom and per skill line")
+    sp.description = ("Print a Markdown report of a probe's results: a summary, outcome counts, the "
+                      "harmful and ineffective atoms with their answers, and the skill's lines marked "
+                      "by strict outcome. Exits 2 if the results or their atoms file are malformed, "
+                      "missing or stale.")
+    sp.add_argument("results", metavar="RESULTS_JSON", help="results.json written by probe")
+    sp.add_argument("--skill", metavar="FILE",
+                    help="the file to annotate per line (default: the atoms file's skill)")
+    sp.add_argument("--html", metavar="OUT", help="also write a self-contained HTML report to OUT")
+    sp.set_defaults(func=cmd_report)
+
+    sp = sub.add_parser("compare", help="check that an edited skill still teaches what the base taught")
+    sp.description = ("Compare two probes of the same atoms. A regression is an atom whose "
+                      "with-skill arm passes strict in BASE and fails strict in NEW. Exits 1 on any "
+                      "unwaived regression (or, with --no-harmful, any unwaived harmful atom in NEW), "
+                      "2 on malformed, mismatched or stale inputs, else 0.")
+    sp.add_argument("base", metavar="BASE_JSON", help="results.json of the original skill")
+    sp.add_argument("new", metavar="NEW_JSON", help="results.json of the edited skill")
+    sp.add_argument("--skill", metavar="FILE",
+                    help="the edited skill; exit 2 if it changed since NEW was probed")
+    sp.add_argument("--no-harmful", action="store_true",
+                    help="also fail when NEW has an unwaived harmful atom (lenient or strict)")
+    sp.add_argument("--waivers", metavar="FILE",
+                    help="JSON object of atom id to reason; waived atoms don't fail the comparison "
+                         "(a missing file means no waivers)")
+    sp.set_defaults(func=cmd_compare)
     return p
 
 
@@ -518,6 +914,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
+    except InputError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     except (ModelError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,14 @@ FAKE = ROOT / "tests" / "fake_claude.py"
 SAMPLE = ROOT / "tests" / "fixtures" / "skilleval" / "sample-skill.md"
 ENV_KEYS = ("QUASAR_SKILLEVAL_CLAUDE", "QUASAR_SKILLEVAL_CACHE", "QUASAR_SKILLEVAL_TIMEOUT",
             "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE")
+
+
+def run_main(*argv) -> tuple[int, str, str]:
+    """Run skilleval's main in-process; (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = skilleval.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
 
 
 class FakeClaudeCase(unittest.TestCase):
@@ -53,11 +62,7 @@ class FakeClaudeCase(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def run_main(self, *argv) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = skilleval.main(list(argv))
-        return code, out.getvalue(), err.getvalue()
+    run_main = staticmethod(run_main)
 
 
 class CallModelTests(FakeClaudeCase):
@@ -358,6 +363,7 @@ class ProbeTests(FakeClaudeCase):
         self.assertEqual(code, 0, stderr)
         doc = json.loads(self.results.read_text())
         self.assertEqual(list(doc), RESULTS_KEYS)
+        self.assertIsNone(skilleval.results_problem(doc))
         self.assertEqual(doc["version"], 1)
         self.assertEqual(doc["skill"], str(SAMPLE))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
@@ -512,6 +518,328 @@ class ProbeTests(FakeClaudeCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertRegex(p.stdout, r"^probe: 5 atoms, strict: \d+ redundant, \d+ harmful, "
                                    r"\d+ novel, \d+ ineffective, cost \$\d+\.\d{4}\n$")
+
+
+FIXTURES = ROOT / "tests" / "fixtures" / "skilleval"
+BASE = "tests/fixtures/skilleval/results-base.json"
+REGRESSED = "tests/fixtures/skilleval/results-regressed.json"
+ATOMS_SAMPLE = "tests/fixtures/skilleval/atoms-sample.json"
+REPORT_HEADINGS = ["## Summary", "## Outcome counts", "## Harmful atoms", "## Ineffective atoms",
+                   "## Per-line view"]
+ARM_PASSES = {"redundant": (True, True), "harmful": (True, False),
+              "novel": (False, True), "ineffective": (False, False)}
+
+
+def arm(passes: bool, answer: str) -> dict:
+    return {"answers": [answer], "lenient": [passes], "strict": [passes], "reasons": ["r"]}
+
+
+class ReportCompareCase(unittest.TestCase):
+    """Runs from the repository root, as the fixtures' relative paths need."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        self.addCleanup(os.chdir, cwd)
+
+    run_main = staticmethod(run_main)
+
+    def make_case(self, skill_text: str, specs: list, name: str = "case") -> tuple[Path, Path, Path]:
+        """Write a skill, its atoms and one-sample results; specs are (id, [first, last], strict outcome).
+
+        Every atom's lenient outcome equals its strict one. Returns (skill, atoms, results) paths.
+        """
+        d = self.tmp / name
+        d.mkdir()
+        skill = d / "SKILL.md"
+        skill.write_text(skill_text)
+        atoms = d / "atoms.json"
+        atoms.write_text(json.dumps({
+            "version": 1, "skill": str(skill), "skill_sha256": skilleval.sha256_file(skill),
+            "model": "sonnet", "draw": 0, "cost_usd": 0.0, "dropped_leaks": 0, "dropped_invalid": 0,
+            "atoms": [{"id": i, "kind": "contract", "lines": lines, "question": f"question {i}?",
+                       "answer": f"answer {i}"} for i, lines, _ in specs],
+        }))
+        results = d / "results.json"
+        results.write_text(json.dumps(self.results_doc(skill, atoms, specs)))
+        return skill, atoms, results
+
+    @staticmethod
+    def results_doc(skill: Path, atoms: Path, specs: list) -> dict:
+        entries = []
+        for i, _, o in specs:
+            without, with_ = ARM_PASSES[o]
+            entries.append({"id": i, "without": arm(without, f"plain answer {i}"),
+                            "with": arm(with_, f"skilled answer {i}"),
+                            "outcome": {"lenient": o, "strict": o}})
+        return {"version": 1, "skill": str(skill), "skill_sha256": skilleval.sha256_file(skill),
+                "skill_words": len(skill.read_text().split()), "atoms_file": str(atoms),
+                "atoms_sha256": skilleval.sha256_file(atoms), "answerer": "haiku", "judge": "sonnet",
+                "samples": 1, "cost_usd": 0.5, "atoms": entries}
+
+    def section(self, text: str, heading: str) -> str:
+        start = text.index(heading + "\n")
+        rest = text[start + len(heading) + 1:]
+        nxt = rest.find("\n## ")
+        return rest if nxt < 0 else rest[:nxt]
+
+
+class FixtureTests(ReportCompareCase):
+
+    def test_fixture_hashes_match_the_files(self):
+        atoms = json.loads((FIXTURES / "atoms-sample.json").read_text())
+        self.assertEqual(atoms["skill_sha256"], skilleval.sha256_file(FIXTURES / "sample-skill.md"))
+        self.assertEqual(atoms["skill"], "tests/fixtures/skilleval/sample-skill.md")
+        skilleval.load_atoms(FIXTURES / "atoms-sample.json")
+        for name in ("results-base.json", "results-regressed.json"):
+            with self.subTest(fixture=name):
+                doc = skilleval.load_results(FIXTURES / name)
+                self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(FIXTURES / "sample-skill.md"))
+                self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(FIXTURES / "atoms-sample.json"))
+                self.assertEqual(doc["atoms_file"], ATOMS_SAMPLE)
+                for a in doc["atoms"]:
+                    self.assertEqual(a["outcome"], skilleval.atom_outcomes(a), a["id"])
+
+    def test_base_covers_every_strict_outcome_and_regressed_has_a_regression(self):
+        base = skilleval.load_results(FIXTURES / "results-base.json")
+        self.assertEqual({skilleval.atom_outcomes(a)["strict"] for a in base["atoms"]},
+                         set(skilleval.OUTCOMES))
+        regressed = skilleval.load_results(FIXTURES / "results-regressed.json")
+        lost = [n["id"] for b, n in zip(base["atoms"], regressed["atoms"])
+                if skilleval.arm_passes(b["with"]["strict"]) and not skilleval.arm_passes(n["with"]["strict"])]
+        self.assertTrue(lost)
+
+
+class ReportTests(ReportCompareCase):
+
+    def test_headings_in_order_with_their_contents(self):
+        code, out, err = self.run_main("report", BASE)
+        self.assertEqual(code, 0, err)
+        headings = [line for line in out.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings, REPORT_HEADINGS)
+        summary = self.section(out, "## Summary")
+        for text in ("tests/fixtures/skilleval/sample-skill.md", "haiku", "sonnet", "3", "$0.2874", "208"):
+            self.assertIn(text, summary)
+        self.assertNotIn("Skill atomized", summary)
+        counts = self.section(out, "## Outcome counts")
+        for row in ("| redundant | 5 | 3 |", "| harmful | 2 | 1 |", "| novel | 2 | 4 |",
+                    "| ineffective | 1 | 2 |"):
+            self.assertIn(row, counts)
+        harmful = self.section(out, "## Harmful atoms")
+        self.assertEqual(re.findall(r"^### (a\d+)", harmful, re.M), ["a06", "a10"])
+        for text in ("contract, lines 20-21", "Which teas get milk?", "Black tea only; never green tea.",
+                     "strict fail: Both, to taste.", "strict pass: Black tea, not green."):
+            self.assertIn(text, harmful)
+        ineffective = self.section(out, "## Ineffective atoms")
+        self.assertEqual(re.findall(r"^### (a\d+)", ineffective, re.M), ["a07"])
+        self.assertIn("https://example.com/kettle", ineffective)
+        lines = self.section(out, "## Per-line view")
+        self.assertIn(" 7 R Good tea depends", lines)
+        self.assertIn(" 1 · ---", lines)
+
+    def test_line_markers_follow_urgency(self):
+        text = "".join(f"line {n}\n" for n in range(1, 11))
+        specs = [("a1", [1, 6], "redundant"), ("a2", [2, 5], "novel"), ("a3", [3, 4], "ineffective"),
+                 ("a4", [4, 4], "harmful"), ("a5", [6, 8], "novel"), ("a6", [8, 9], "redundant")]
+        _, _, results = self.make_case(text, specs)
+        code, out, err = self.run_main("report", str(results))
+        self.assertEqual(code, 0, err)
+        markers = re.findall(r"^\s*(\d+) (\S) line \d+$", self.section(out, "## Per-line view"), re.M)
+        self.assertEqual("".join(m for _, m in markers), "RNIHNNNNR·")
+        self.assertEqual(skilleval.line_outcomes(
+            [{"id": "x", "lines": [2, 3]}, {"id": "y", "lines": [3, 3]}],
+            {"x": "harmful", "y": "redundant"}, 3), [None, "harmful", "harmful"])
+
+    def test_outcomes_are_recomputed_from_verdicts(self):
+        _, _, results = self.make_case("one\ntwo\n", [("a1", [1, 2], "harmful")])
+        doc = json.loads(results.read_text())
+        doc["atoms"][0]["outcome"] = {"lenient": "novel", "strict": "novel"}
+        results.write_text(json.dumps(doc))
+        code, out, _ = self.run_main("report", str(results))
+        self.assertEqual(code, 0)
+        self.assertIn("### a1", self.section(out, "## Harmful atoms"))
+        self.assertIn("1 H one", out)
+
+    def test_changed_skill_skips_only_the_per_line_view(self):
+        changed = self.tmp / "changed.md"
+        changed.write_text((FIXTURES / "sample-skill.md").read_text() + "- One more rule.\n")
+        code, out, err = self.run_main("report", BASE, "--skill", str(changed))
+        self.assertEqual(code, 0, err)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("## ")], REPORT_HEADINGS)
+        self.assertIn("| novel | 2 | 4 |", out)
+        self.assertIn("### a06", out)
+        lines = self.section(out, "## Per-line view")
+        self.assertIn("skipped", lines)
+        self.assertIn("changed since atomizing", lines)
+        self.assertNotIn("Good tea depends", lines)
+
+    def test_summary_names_the_atomized_skill_when_different(self):
+        skill, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        other = self.tmp / "edited.md"
+        other.write_text("one, edited\n")
+        doc = json.loads(results.read_text())
+        doc["skill"] = str(other)
+        results.write_text(json.dumps(doc))
+        code, out, _ = self.run_main("report", str(results))
+        self.assertEqual(code, 0)
+        summary = self.section(out, "## Summary")
+        self.assertIn(f"Skill probed: {other}", summary)
+        self.assertIn(f"Skill atomized: {skill}", summary)
+
+    def test_missing_or_stale_atoms_file_exits_2(self):
+        _, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        atoms.write_text(atoms.read_text() + "\n")
+        code, _, err = self.run_main("report", str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        self.assertIn("changed", err)
+        atoms.unlink()
+        code, _, err = self.run_main("report", str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        self.assertIn("missing", err)
+
+    def test_html_is_self_contained_and_escaped(self):
+        text = "# Title\nSee https://example.com/a?b=1&c=2 and <tag> here.\nplain\n"
+        _, _, results = self.make_case(text, [("a1", [2, 2], "harmful"), ("a2", [1, 3], "novel")])
+        out = self.tmp / "r.html"
+        code, _, err = self.run_main("report", str(results), "--html", str(out))
+        self.assertEqual(code, 0, err)
+        page = out.read_text()
+        self.assertNotIn("<script", page.lower())
+        self.assertNotRegex(page, r"(src=|href=|url\()\s*[\"']?https?:")
+        self.assertNotIn("<tag>", page)
+        self.assertIn("See https://example.com/a?b=1&amp;c=2 and &lt;tag&gt; here.", page)
+        self.assertRegex(page, r'class="l harmful"><span class="n">2</span>')
+        self.assertRegex(page, r'class="l novel"><span class="n">1</span>')
+        self.assertIn("legend", page)
+        self.assertIn("<style>", page)
+        for o in skilleval.OUTCOMES:
+            self.assertIn(f"<td>{o}</td>", page)
+
+
+class CompareTests(ReportCompareCase):
+
+    def test_same_results_exit_0(self):
+        code, out, err = self.run_main("compare", BASE, BASE)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Words: 208 → 208", out)
+        self.assertIn("PASS", out)
+
+    def test_regression_exits_1_and_is_shown(self):
+        code, out, _ = self.run_main("compare", BASE, REGRESSED)
+        self.assertEqual(code, 1)
+        regressions = self.section(out, "## Regressions")
+        self.assertEqual(re.findall(r"^### (a\d+)", regressions, re.M), ["a05"])
+        for text in ("How long does black tea steep", "4 minutes.", "strict fail: 3 minutes.",
+                     "strict fail: About 5 minutes."):
+            self.assertIn(text, regressions)
+        self.assertIn("| novel | 2 | 4 | 2 | 3 |", out)
+
+    def test_improvement_is_not_a_regression(self):
+        self.assertEqual(self.run_main("compare", REGRESSED, BASE)[0], 0)
+
+    def test_no_harmful(self):
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--no-harmful")[0], 1)
+        _, _, clean = self.make_case("one\ntwo\n", [("a1", [1, 1], "novel"), ("a2", [2, 2], "redundant")])
+        self.assertEqual(self.run_main("compare", str(clean), str(clean), "--no-harmful")[0], 0)
+
+    def test_waivers(self):
+        waivers = self.tmp / "waivers.json"
+        waivers.write_text(json.dumps({"a05": "noise flip: lines 16-17 unchanged"}))
+        code, out, err = self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))
+        self.assertEqual(code, 0, err)
+        self.assertIn("- a05 (waived regression): noise flip: lines 16-17 unchanged",
+                      self.section(out, "## Waived atoms"))
+        self.assertIn("None.", self.section(out, "## Regressions"))
+        waivers.write_text(json.dumps({"a06": "bad atom", "a10": "bad atom"}))
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--no-harmful", "--waivers", str(waivers))[0], 0)
+        missing = self.tmp / "none.json"
+        self.assertEqual(self.run_main("compare", BASE, REGRESSED, "--waivers", str(missing))[0], 1)
+        self.assertEqual(self.run_main("compare", BASE, BASE, "--waivers", str(missing))[0], 0)
+
+    def test_bad_waivers_exit_2(self):
+        waivers = self.tmp / "waivers.json"
+        for doc in ({"a99": "no such atom"}, {"a05": ""}, {"a05": 3}, ["a05"], "nope"):
+            with self.subTest(waivers=doc):
+                waivers.write_text(json.dumps(doc))
+                code, _, err = self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))
+                self.assertEqual(code, 2)
+                self.assertIn(str(waivers), err)
+        waivers.write_text("{not json")
+        self.assertEqual(self.run_main("compare", BASE, REGRESSED, "--waivers", str(waivers))[0], 2)
+
+    def test_stale_skill_exits_2(self):
+        code, _, err = self.run_main("compare", BASE, REGRESSED, "--skill", str(SAMPLE))
+        self.assertEqual(code, 1, err)
+        changed = self.tmp / "changed.md"
+        changed.write_text(SAMPLE.read_text() + "x\n")
+        code, _, err = self.run_main("compare", BASE, REGRESSED, "--skill", str(changed))
+        self.assertEqual(code, 2)
+        self.assertIn("stale", err)
+
+    def test_malformed_results_exit_2(self):
+        good = json.loads((FIXTURES / "results-base.json").read_text())
+
+        def edit(f):
+            doc = json.loads(json.dumps(good))
+            f(doc)
+            return doc
+
+        cases = {
+            "not json": "{",
+            "not an object": [],
+            "missing key": edit(lambda d: d.pop("judge")),
+            "wrong version": edit(lambda d: d.update(version=2)),
+            "short verdicts": edit(lambda d: d["atoms"][0]["with"]["strict"].pop()),
+            "non-bool verdict": edit(lambda d: d["atoms"][0]["without"]["lenient"].__setitem__(0, "yes")),
+            "missing arm": edit(lambda d: d["atoms"][0].pop("with")),
+            "unknown atom": edit(lambda d: d["atoms"][0].update(id="zz")),
+        }
+        bad = self.tmp / "bad.json"
+        for name, doc in cases.items():
+            with self.subTest(case=name):
+                bad.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+                for argv in (("compare", BASE, str(bad)), ("compare", str(bad), BASE), ("report", str(bad))):
+                    code, _, err = self.run_main(*argv)
+                    self.assertEqual(code, 2, argv)
+                    self.assertIn("error:", err)
+        self.assertEqual(self.run_main("compare", BASE, str(self.tmp / "absent.json"))[0], 2)
+
+    def test_different_atoms_exit_2(self):
+        _, _, other = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        code, _, err = self.run_main("compare", BASE, str(other))
+        self.assertEqual(code, 2)
+        self.assertIn("different atoms", err)
+
+    def test_missing_or_stale_new_atoms_file_exits_2(self):
+        _, atoms, results = self.make_case("one\n", [("a1", [1, 1], "novel")])
+        atoms.write_text(atoms.read_text() + " ")
+        code, _, err = self.run_main("compare", str(results), str(results))
+        self.assertEqual(code, 2)
+        self.assertIn(str(atoms), err)
+        atoms.unlink()
+        code, _, err = self.run_main("compare", str(results), str(results))
+        self.assertEqual(code, 2)
+        self.assertIn("missing", err)
+
+    def test_usage_error_is_told_apart(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            skilleval.main(["compare", BASE])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("usage:", err.getvalue())
+        _, _, err2 = self.run_main("compare", BASE, str(self.tmp / "absent.json"))
+        self.assertNotIn("usage:", err2)
+        self.assertIn("absent.json", err2)
+
+    def test_runs_as_a_script(self):
+        p = subprocess.run([str(ROOT / "scripts" / "skilleval.py"), "compare", BASE, REGRESSED],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, cwd=ROOT)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("FAIL: 1 regression(s).", p.stdout)
 
 
 if __name__ == "__main__":

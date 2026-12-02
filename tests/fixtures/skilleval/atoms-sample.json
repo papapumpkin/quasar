@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "skill": "tests/fixtures/skilleval/sample-skill.md",
+  "skill_sha256": "22e5641086b7910652192b04ef7eefd04d7914d93b84f7253a09774a8648f676",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.0412,
+  "dropped_leaks": 1,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        7,
+        7
+      ],
+      "question": "What matters more to a good pot of tea than the leaves themselves?",
+      "answer": "Water temperature and steeping time."
+    },
+    {
+      "id": "a02",
+      "kind": "proposition",
+      "lines": [
+        10,
+        10
+      ],
+      "question": "Why should tea water be fresh rather than reboiled?",
+      "answer": "Reboiled water tastes flat."
+    },
+    {
+      "id": "a03",
+      "kind": "contract",
+      "lines": [
+        11,
+        11
+      ],
+      "question": "What water temperature does green tea want?",
+      "answer": "80 °C."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        15,
+        16
+      ],
+      "question": "How many teaspoons of leaves go into a pot for four cups?",
+      "answer": "Five: one per cup plus one for the pot."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        16,
+        17
+      ],
+      "question": "How long does black tea steep before the infuser comes out?",
+      "answer": "4 minutes."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        20,
+        21
+      ],
+      "question": "Which teas get milk?",
+      "answer": "Black tea only; never green tea."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        21,
+        21
+      ],
+      "question": "What exit status does `kettle --descale` give when the kettle is empty?",
+      "answer": "2."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        22,
+        22
+      ],
+      "question": "Which file records every pot brewed, and with what fields?",
+      "answer": "tea/log.csv, with the date, the tea and the steep time."
+    },
+    {
+      "id": "a09",
+      "kind": "proposition",
+      "lines": [
+        24,
+        26
+      ],
+      "question": "What should you do when a pot comes out bitter or weak?",
+      "answer": "Brew again; bitter means too long or too hot, weak means add a teaspoon next time."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        25,
+        25
+      ],
+      "question": "What two things make tea bitter?",
+      "answer": "Steeping too long or water that is too hot."
+    }
+  ]
+}
