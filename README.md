@@ -149,7 +149,9 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
    - the coder implements, commits and runs the phase's checks until they pass;
    - the checks and then the phase's **proof** commands run in a clean checkout of
      that exact commit. The proof output is captured as evidence that the phase
-     works (not just that nothing broke);
+     works (not just that nothing broke). A proof command that prints more than
+     200 lines fails the check, so its result is never cut off: filter the output
+     in the command;
    - a new reviewer judges each "Done when" item and the proof against the code.
      Next to it, the [fast judge](#fast-judge-shadow-mode) records its own verdict
      on the same commit in shadow mode: nothing acts on it;
@@ -400,6 +402,8 @@ comments.json    review comments from `quasar.py view`
 seen.json        what the review page last showed you, for its "changed" marks
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
+scratch/         the run's own files (reports and notes it passes to quasar.py), private
+                 to you (mode 0700)
 ```
 
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
@@ -450,7 +454,10 @@ whose lines are checked as commands. Only the scheduler pushes, and only
 untouched, so the plugin doesn't change git in your other sessions.
 
 The script records a hash of each phase's proof and refuses to record a passing
-review, land the phase or put it in a pull request if the file was edited.
+review, land the phase or put it in a pull request if the file was edited. It
+also refuses a report given to `review --report`, `set --report` or
+`judge --notes` when the file itself is a symlink, so a link planted at that path
+can't become the evidence for a verdict.
 
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really

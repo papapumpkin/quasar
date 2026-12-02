@@ -4473,5 +4473,154 @@ def is_running(pid: int) -> bool:
     return bool(stat) and not stat.startswith("Z")
 
 
+
+class AuditRunRecordsTests(Fixture):
+    """What quasar.py records about a run is what happened: every review item is read, a
+    "none" is not a blocking issue, reports can't be planted through a symlink, a failed
+    defect-report write changes nothing, and a proof too long to keep fails the check."""
+
+    def findings(self, report):
+        found = quasar.review_findings(textwrap.dedent(report))
+        print(f"\n{self._testMethodName}: {json.dumps(found)}", end="")
+        return found
+
+    def write(self, name, text="VERDICT: FAIL\n"):
+        path = Path(self.tmp.name) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def link(self, name, target):
+        path = Path(self.tmp.name) / name
+        os.symlink(target, path)
+        return path
+
+    def snapshot(self, d):
+        return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*"))
+                if p.is_file() and "worktrees" not in p.parts}
+
+    def test_audit_run_records_indented_list_keeps_each_item(self):
+        found = self.findings("""\
+            VERDICT: FAIL
+            Criteria:
+              - [PASS] one: fine
+              - [FAIL] two: broken
+                continued deeper
+              - [FAIL] three: also broken
+            Proof: PASS
+            Blocking issues:
+              - first issue
+              - second issue
+                with its continuation
+            """)
+        self.assertEqual(found["failed_criteria"],
+                         ["[FAIL] two: broken continued deeper", "[FAIL] three: also broken"])
+        self.assertEqual(found["blocking"], ["first issue", "second issue with its continuation"])
+
+    def test_audit_run_records_unindented_list_keeps_each_item(self):
+        found = self.findings("""\
+            Criteria:
+            - [FAIL] one: broken
+              continued deeper
+            - [PASS] two: fine
+            - [FAIL] three: broken too
+            Blocking issues:
+            - first issue
+            - second issue
+            """)
+        self.assertEqual(found["failed_criteria"], ["[FAIL] one: broken continued deeper",
+                                                    "[FAIL] three: broken too"])
+        self.assertEqual(found["blocking"], ["first issue", "second issue"])
+
+    def test_audit_run_records_none_items_are_not_blocking_issues(self):
+        def blocking(item):
+            found = quasar.review_findings(f"Blocking issues:\n- {item}\n")["blocking"]
+            print(f"\n- {item}  ->  blocking: {found}", end="")
+            return found
+        for item in ("none Catch: judgment", "None. Catch: none needed", "None.", "none",
+                     "none (nothing blocks)", "NONE (x)"):
+            with self.subTest(item):
+                self.assertEqual(blocking(item), [])
+        for item in ("none of the new tests run", "nonexistent file read in x.py",
+                     "None of the docs mention the flag. Catch: a doc test"):
+            with self.subTest(item):
+                self.assertEqual(blocking(item), [item])
+
+    def test_audit_run_records_start_gives_a_private_scratch_dir(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        scratch = Path(info["scratch"])
+        print(f"\nscratch: <nebula dir>/{scratch.relative_to(d)}, "
+              f"mode {oct(scratch.stat().st_mode & 0o777)}", end="")
+        self.assertTrue(scratch.is_absolute())
+        self.assertEqual(scratch, d / "scratch")
+        self.assertTrue(scratch.is_dir())
+        self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+
+    def test_audit_run_records_symlinked_report_is_refused(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        planted = self.write("elsewhere/planted.md", "VERDICT: PASS\nBlocking issues:\n- none\n")
+        link = str(self.link("report.md", planted))
+        before = self.snapshot(d)
+        for argv in (["review", "demo", "a", sha, "fail", "--report", link],
+                     ["set", "demo", "a", "spec-defect", "--report", link],
+                     ["judge", "demo", "a", sha, "--notes", link]):
+            with self.subTest(argv[0]):
+                code, out = self.run_cli(*argv)
+                print(f"\n$ quasar.py {argv[0]} ... <symlink> -> exit {code}: "
+                      f"{out.strip().replace(str(self.tmp.name), '<tmp>')}", end="")
+                self.assertEqual(code, 1, out)
+                self.assertIn("is a symlink", out)
+        self.assertEqual(self.snapshot(d), before)
+
+    def test_audit_run_records_symlinked_directory_in_report_path_is_allowed(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.write("real/review.md", "VERDICT: FAIL\n")
+        self.write("real/defect.md", "SPEC-DEFECT\n")
+        via = self.link("linked-dir", Path(self.tmp.name) / "real")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", str(via / "review.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "reviews" / "a.md").read_text(), f"Verdict: fail at {sha}\n\nVERDICT: FAIL\n")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--report", str(via / "defect.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "defects" / "a" / "001.md").read_text(), "SPEC-DEFECT\n")
+
+    def test_audit_run_records_failed_defect_write_leaves_state_unchanged(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        (d / "defects").mkdir()
+        (d / "defects" / "a").write_text("a file where the folder should be\n")
+        before = (d / "state.json").read_bytes()
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "unclear",
+                                 "--report", str(self.write("defect.md", "SPEC-DEFECT\n")))
+        print(f"\n$ quasar.py set ... --report (defects/a is a file) -> exit {code}", end="")
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot keep the spec-defect report", out)
+        self.assertEqual((d / "state.json").read_bytes(), before)
+        self.assertEqual(self.phase_state(d, "a")["status"], "running")
+
+    def test_audit_run_records_proof_over_the_line_cap_fails_check(self):
+        cap = quasar.PROOF_KEEP_LINES
+        d = self.write_nebula([phase("a", proof=(f"seq 1 {cap + 1}",)),
+                               phase("b", proof=(f"seq 1 {cap}",))])
+        self.commit_in(self.start("a")["worktree"], "a.txt")
+        code, out = self.run_cli("check", "demo", "a")
+        print("\n$ quasar.py check demo a  (proof prints 201 lines)\n"
+              + "\n".join(line for line in out.splitlines() if "[proof]" in line), end="")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"FAIL [proof] seq 1 {cap + 1} printed {cap + 1} lines, more than the {cap}", out)
+        self.assertIn("filter the output in the proof command", out)
+        self.assertNotIn("checked_sha", self.phase_state(d, "a"))
+        self.assertFalse((d / "proofs" / "a.md").exists())
+        self.commit_in(self.start("b")["worktree"], "b.txt")
+        code, out = self.run_cli("check", "demo", "b")
+        self.assertEqual(code, 0, out)
+        proof = (d / "proofs" / "b.md").read_text()
+        self.assertIn(f"\n{cap}\n````", proof)
+        self.assertNotIn("more lines", proof)
+
+
 if __name__ == "__main__":
     unittest.main()

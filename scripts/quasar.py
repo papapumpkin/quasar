@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import functools
 import hashlib
@@ -40,7 +41,7 @@ REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
 COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
 ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md and defects/<phase>/<NNN>.md
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
-PROOF_KEEP_LINES = 200   # output lines kept per proof command
+PROOF_KEEP_LINES = 200   # most output lines a proof command may print
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
 VIEW_START_SECONDS = 60  # how long `view` waits for its server; slow machines need it
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -216,6 +217,7 @@ class Nebula:
         self.defects_dir = self.dir / "defects"
         self.judgements_dir = self.dir / "judgements"
         self.checkouts_dir = self.dir / "checkouts"
+        self.scratch_dir = self.dir / "scratch"
         self.branch = f"quasar/{name}"
 
     # -- spec ---------------------------------------------------------------
@@ -556,6 +558,7 @@ def cmd_start(args) -> int:
             ph.pop(key, None)
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
+    neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     neb.save_state(state)
     ledger = _ledger()
     ledger.record(neb.dir, {"event": "start", "phase": pid, "spec_hash": hashes["spec_hash"],
@@ -563,7 +566,8 @@ def cmd_start(args) -> int:
     print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
                       "nebula_branch": neb.branch, "spec": phases[pid]["path"],
                       "nebula_md": str(neb.dir / "nebula.md"), "lands": phases[pid]["lands"],
-                      "proof": str(neb.proofs_dir / f"{pid}.md")}, indent=2))
+                      "proof": str(neb.proofs_dir / f"{pid}.md"),
+                      "scratch": str(neb.scratch_dir)}, indent=2))
     return 0
 
 
@@ -715,22 +719,26 @@ def cmd_check(args) -> int:
 def run_proof(phase: dict, checkout: Path, head: str, timeout: int,
               tail: int) -> tuple[str | None, list[dict]]:
     """Run the phase's proof commands in a checkout of `head`. Returns the proof
-    document, or None if a command failed or changed the checked-out code, and
-    what failed as {"scope": "proof", "command"} entries."""
+    document, or None if a command failed, printed more than PROOF_KEEP_LINES lines
+    or changed the checked-out code, and what failed as {"scope": "proof", "command"}
+    entries."""
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
     failed = []
     for command in phase["proof"]:
         code, output = run_shell(command, checkout, timeout)
         lines = ANSI_RE.sub("", output).rstrip().splitlines()
-        kept = lines[:PROOF_KEEP_LINES]
-        if len(lines) > len(kept):
-            kept.append(f"... ({len(lines) - len(kept)} more lines)")
-        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *kept, "````", ""]
-        if code == 0:
+        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *lines, "````", ""]
+        too_long = len(lines) > PROOF_KEEP_LINES
+        if code == 0 and not too_long:
             print(f"proof [0] {command}")
-        else:
-            failed.append({"scope": "proof", "command": command})
+            continue
+        failed.append({"scope": "proof", "command": command})
+        if code != 0:
             print_failure("proof", command, code, lines, timeout, tail)
+        if too_long:
+            print(f"FAIL [proof] {command} printed {len(lines)} lines, more than the "
+                  f"{PROOF_KEEP_LINES} a proof keeps per command; filter the output in the "
+                  "proof command (for example with grep or tail) so its result is not cut off")
     changed = git("status", "--porcelain", "--untracked-files=no", cwd=checkout)
     if changed:
         failed.append({"scope": "proof", "command": "(changed tracked files)"})
@@ -825,8 +833,19 @@ def append_judgement(neb: Nebula, phase: str, record: dict) -> None:
 
 
 def read_report(path: str, what: str) -> str:
+    """The text of a report file the run wrote. A symlink as the last path component is
+    refused (O_NOFOLLOW, so checking and opening are one step): a link planted at the
+    report's path must not become the evidence for a verdict."""
     try:
-        return Path(path).read_text()
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise QuasarError(f"refusing the {what} {path}: it is a symlink; write the report "
+                              "itself to that path")
+        raise QuasarError(f"cannot read the {what} {path}: {e}")
+    try:
+        with open(fd, "rb") as f:
+            return f.read().decode()
     except (OSError, UnicodeDecodeError) as e:
         raise QuasarError(f"cannot read the {what} {path}: {e}")
 
@@ -968,11 +987,14 @@ def cmd_set(args) -> int:
     ph["status"] = args.status
     if args.note is not None:
         ph["note"] = args.note
-    neb.save_state(state)
     event = {"event": "set", "phase": args.phase, "status": args.status, "note": args.note}
     if report is not None:
-        round_ = keep_round(neb.defects_dir / args.phase, report)
+        try:
+            round_ = keep_round(neb.defects_dir / args.phase, report)
+        except OSError as e:
+            raise QuasarError(f"cannot keep the spec-defect report: {e}")
         event["report"] = f"defects/{args.phase}/{round_:03d}.md"
+    neb.save_state(state)
     _ledger().record(neb.dir, event)
     print(f"ok: {args.phase} -> {args.status}")
     return 0
@@ -1297,10 +1319,13 @@ REPORT_HEADER = re.compile(r"^(criteria|proof|blocking issues|suggestions):\s*(.
 PROOF_FAIL = re.compile(r"^proof:\s*fail(?:[:\- ]|$)\s*[:-]?\s*(.*)$", re.I)
 
 
+EMPTY_ITEM = re.compile(r"none[.,;:!]*(?:$|\s*\(|\s+catch:)", re.I)
+
+
 def _empty_item(text: str) -> bool:
-    """True for a "none" item: `none`, `None.`, `none (nothing blocks)`."""
-    t = text.strip().rstrip(".,;:!").strip().lower()
-    return t == "none" or t.startswith("none (")
+    """True for a "none" item: `none`, `None.`, `none (nothing blocks)`, `none Catch: ...`.
+    An item that only starts with the word, such as `none of the tests run`, is not empty."""
+    return EMPTY_ITEM.match(text.strip()) is not None
 
 
 def review_findings(report: str) -> dict:
@@ -1311,12 +1336,13 @@ def review_findings(report: str) -> dict:
     blocking: list[str] = []
     proof: list[str] | None = None
     section, current = None, None   # current: the list the last line was appended to
+    column = None                   # the column of the current section's list items
     for raw in report.splitlines():
         line = raw.replace("**", "")
         stripped = line.strip()
         header = REPORT_HEADER.match(stripped)
         if header:
-            section, current = header.group(1).lower(), None
+            section, current, column = header.group(1).lower(), None, None
             if section == "proof":
                 fail = PROOF_FAIL.match(stripped)
                 if fail and proof is None:
@@ -1327,13 +1353,15 @@ def review_findings(report: str) -> dict:
             continue
         if not stripped:
             continue
-        indented = line[:1].isspace()
+        indent = len(line) - len(line.lstrip())
         if section in ("criteria", "blocking issues") and (stripped == "-" or stripped.startswith("- ")) \
-                and (not indented or current is None):
+                and (current is None or column is None or indent <= column):
             target = criteria if section == "criteria" else blocking
             target.append(stripped[1:].strip())
             current = target
-        elif indented and current is not None:
+            if column is None or indent < column:
+                column = indent
+        elif current is not None and indent > (column or 0):
             current[-1] += " " + stripped
         else:
             current = None
@@ -1732,12 +1760,7 @@ def cmd_judge_probe(args) -> int:
 
 
 def cmd_judge(args) -> int:
-    notes = None
-    if args.notes is not None:
-        try:
-            notes = Path(args.notes).read_text()
-        except (OSError, UnicodeDecodeError) as e:
-            raise QuasarError(f"cannot read the coder's report {args.notes}: {e}")
+    notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
         _, phases, _, ph = _running_phase(neb, args.phase)
@@ -1982,7 +2005,7 @@ def build_parser() -> argparse.ArgumentParser:
                       "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "
                       "Exit 0 whatever the judge says or whether it is reachable; exit 1 only "
                       "when the phase is not running, the sha is not on the phase branch, or "
-                      "--notes can't be read.")
+                      "--notes can't be read or is a symlink.")
     sp = add("judge-report", cmd_judge_report, "compare the fast judge's shadow decisions with the reviewer's verdicts")
     sp.add_argument("--all", action="store_true", help="cover every nebula of the current repository")
     sp.add_argument("--json", action="store_true")
