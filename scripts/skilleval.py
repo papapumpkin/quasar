@@ -53,6 +53,16 @@ ATOMIZE_SCHEMA = {
     "required": ["atoms"],
 }
 
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "lenient": {"type": "boolean"},
+        "strict": {"type": "boolean"},
+        "reason": {"type": "string"},
+    },
+    "required": ["lenient", "strict", "reason"],
+}
+
 LEAK_SCHEMA = {
     "type": "object",
     "properties": {
@@ -82,6 +92,21 @@ You check questions written for a knowledge test. A question leaks when it revea
 its expected answer: it quotes the answer, states it, or narrows the choice so far
 that the answer is obvious without knowing the subject. A question that only names
 the topic does not leak."""
+
+ANSWER_SYSTEM = """\
+Answer the question concisely from your own knowledge. Give the specific answer:
+names, values, commands and steps where the question calls for them."""
+
+JUDGE_SYSTEM = """\
+You grade an answer to a knowledge question against the expected answer. Give two verdicts:
+- lenient: true when the answer gets the general idea of the expected answer right.
+- strict: true only when every concrete detail in the expected answer (names, values,
+  flags, commands, paths, steps and their order) is present and correct in the answer.
+Extra correct detail does not fail an answer; a wrong or missing detail fails strict.
+Give a one-sentence reason."""
+
+ARMS = ("without", "with")
+RESULTS_VERSION = 1
 
 
 class ModelError(Exception):
@@ -326,6 +351,110 @@ def cmd_atomize(args) -> int:
     return 0
 
 
+def arm_system(arm: str, skill_text: str) -> str:
+    """The answerer's system prompt: the two arms differ only by the skill text."""
+    if arm == "without":
+        return ANSWER_SYSTEM
+    return (f"{ANSWER_SYSTEM}\n\nUse the skill below, written for an AI agent, when it bears on "
+            f"the question.\n\n<skill>\n{skill_text}\n</skill>")
+
+
+def judge_prompt(atom: dict, answer: str) -> str:
+    return (f"Question: {atom['question']}\n"
+            f"Expected answer: {atom['answer']}\n"
+            f"Given answer: {answer}\n")
+
+
+def judge_verdict(data: dict) -> dict:
+    """The judge's structured reply, checked; raises ModelError when a field is missing or mistyped."""
+    for field, kind in (("lenient", bool), ("strict", bool), ("reason", str)):
+        if not isinstance(data.get(field), kind):
+            raise ModelError(f"the judge's reply has no {kind.__name__} '{field}': "
+                             f"{json.dumps(data)[:200]}")
+    return data
+
+
+def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: int,
+          cache_dir: Path | None, jobs: int) -> dict:
+    """Ask every atom in both arms, judge every answer, and classify each atom; the results document."""
+    doc = load_atoms(atoms_path)
+    text = skill.read_text()
+    atoms = doc["atoms"]
+    systems = {arm: arm_system(arm, text) for arm in ARMS}
+    asks = [(atom, arm, n) for atom in atoms for arm in ARMS for n in range(samples)]
+
+    def guarded(func):
+        def run(item):
+            try:
+                return func(item)
+            except ModelError as e:
+                raise ModelError(f"atom {item[0]['id']}: {e}") from None
+        return run
+
+    @guarded
+    def ask(item):
+        atom, arm, n = item
+        return call_model(answerer, systems[arm], atom["question"], cache_dir=cache_dir, sample=n)
+
+    answers = parallel(ask, asks, jobs)
+
+    @guarded
+    def grade(item):
+        atom, n, answer = item
+        r = call_model(judge, JUDGE_SYSTEM, judge_prompt(atom, answer), JUDGE_SCHEMA,
+                       cache_dir=cache_dir, sample=n)
+        return {**r, "data": judge_verdict(r["data"])}
+
+    grades = parallel(grade, [(a, n, r["text"]) for (a, _, n), r in zip(asks, answers)], jobs)
+    cost = sum(r["cost_usd"] for r in answers) + sum(g["cost_usd"] for g in grades)
+
+    by_key = {(a["id"], arm, n): (r["text"], g["data"])
+              for (a, arm, n), r, g in zip(asks, answers, grades)}
+    entries = []
+    for atom in atoms:
+        entry = {"id": atom["id"]}
+        for arm in ARMS:
+            got = [by_key[(atom["id"], arm, n)] for n in range(samples)]
+            entry[arm] = {"answers": [t for t, _ in got],
+                          "lenient": [v["lenient"] for _, v in got],
+                          "strict": [v["strict"] for _, v in got],
+                          "reasons": [v["reason"] for _, v in got]}
+        entry["outcome"] = {mode: outcome(arm_passes(entry["without"][mode]),
+                                          arm_passes(entry["with"][mode]))
+                            for mode in ("lenient", "strict")}
+        entries.append(entry)
+    return {
+        "version": RESULTS_VERSION,
+        "skill": str(skill),
+        "skill_sha256": sha256_file(skill),
+        "skill_words": len(text.split()),
+        "atoms_file": str(atoms_path),
+        "atoms_sha256": sha256_file(atoms_path),
+        "answerer": answerer,
+        "judge": judge,
+        "samples": samples,
+        "cost_usd": round(cost, 6),
+        "atoms": entries,
+    }
+
+
+def cmd_probe(args) -> int:
+    skill = Path(args.skill)
+    if not skill.is_file():
+        print(f"error: {skill}: no such file", file=sys.stderr)
+        return 1
+    doc = probe(skill, Path(args.atoms), answerer=args.answerer, judge=args.judge,
+                samples=args.samples, cache_dir=Path(args.cache), jobs=args.jobs)
+    write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
+    counts = {o: 0 for o in OUTCOMES}
+    for entry in doc["atoms"]:
+        counts[entry["outcome"]["strict"]] += 1
+    print(f"probe: {len(doc['atoms'])} atoms, strict: "
+          + ", ".join(f"{n} {o}" for o, n in counts.items())
+          + f", cost ${doc['cost_usd']:.4f}")
+    return 0
+
+
 def positive_int(raw: str) -> int:
     n = int(raw)
     if n < 1:
@@ -364,6 +493,24 @@ def build_parser() -> argparse.ArgumentParser:
                     help="draw number: a different N gives a fresh, separately cached set of atoms (default 0)")
     add_model_options(sp)
     sp.set_defaults(func=cmd_atomize)
+
+    sp = sub.add_parser("probe", help="ask each atom without and with the skill, judge, classify")
+    sp.description = ("Ask the answerer every atom's question in two arms, without and with the "
+                      "skill in its system prompt, --samples times each; the judge grades every "
+                      "answer leniently and strictly in one call. An arm passes an atom when a "
+                      "strict majority of its samples pass, and each atom gets an outcome per "
+                      "mode: redundant, harmful, novel or ineffective. Writes RESULTS_JSON only "
+                      "when every call succeeded.")
+    sp.add_argument("skill", metavar="SKILL",
+                    help="the skill file to probe (may be an edited version of the atomized one)")
+    sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
+    sp.add_argument("--out", required=True, metavar="RESULTS_JSON", help="the results file to write")
+    sp.add_argument("--answerer", default="haiku", help="model that answers the questions (default haiku)")
+    sp.add_argument("--judge", default="sonnet", help="model that grades the answers (default sonnet)")
+    sp.add_argument("--samples", type=positive_int, default=1, metavar="N",
+                    help="answers per arm per atom; an arm passes by strict majority (default 1)")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_probe)
     return p
 
 

@@ -20,6 +20,17 @@ What it answers is chosen by the top-level property of the --json-schema:
   The prompt holds "Question: ..." and "Expected answer: ..." lines; the fake says
   the question leaks when it contains the answer (case ignored).
 
+- "strict" (the probe's judge, one call per answer). Schema:
+    {"lenient": bool, "strict": bool, "reason": str}
+  The prompt holds "Question: ...", "Expected answer: ..." and "Given answer: ..."
+  lines. The verdicts are a fixed function of the question and of the arm the
+  given answer came from (see below), so different atoms get different outcomes
+  and lenient passes whenever strict does.
+
+With no --json-schema the call is the probe's answerer. It answers
+"[with skill] ..." when its --system-prompt holds a "<skill>" block, else
+"[without skill] ...", followed by the question from stdin.
+
 Later phases add their own schemas here by their top-level property.
 
 Environment:
@@ -27,11 +38,13 @@ Environment:
   ({"argv": [...], "stdin": str}), so tests can count calls.
 - FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
   "is_error" reports is_error: true, "no_structured" omits structured_output,
-  "sleep" sleeps 30 seconds before answering.
+  "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
+  {"lenient": "yes", "reason": ...} (a wrong type and no "strict").
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -75,6 +88,24 @@ def leaks(prompt: str) -> dict:
     return {"leaks": leak, "reason": "the question contains the answer" if leak else "it does not"}
 
 
+def answer(system: str, prompt: str) -> str:
+    arm = "with" if "<skill>" in system else "without"
+    return f"[{arm} skill] {prompt.strip()}"
+
+
+def judge(prompt: str, mode: str) -> dict:
+    if mode == "bad_judge":
+        return {"lenient": "yes", "reason": "malformed on purpose"}
+    q = re.search(r"^Question: (.*)$", prompt, re.M)
+    given = re.search(r"^Given answer: (.*)$", prompt, re.M)
+    with_skill = bool(given and given.group(1).startswith("[with skill]"))
+    h = hashlib.sha256((q.group(1) if q else "").encode()).digest()[0]
+    strict = bool(h >> (1 if with_skill else 0) & 1)
+    lenient = strict or bool(h >> 2 & 1)
+    return {"lenient": lenient, "strict": strict,
+            "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
+
+
 def main() -> int:
     argv = sys.argv[1:]
     prompt = sys.stdin.read()
@@ -99,10 +130,14 @@ def main() -> int:
             data = atomize(prompt)
         elif "leaks" in props:
             data = leaks(prompt)
+        elif "strict" in props:
+            data = judge(prompt, mode)
         else:
             data = {}
         out["structured_output"] = data
         out["result"] = json.dumps(data)
+    elif raw is None:
+        out["result"] = answer(flag(argv, "--system-prompt") or "", prompt)
     print(json.dumps(out))
     return 0
 

@@ -64,7 +64,8 @@ class CallModelTests(FakeClaudeCase):
 
     def test_plain_call_returns_text_and_cost(self):
         r = skilleval.call_model("haiku", "sys", "hello")
-        self.assertEqual(r, {"text": "", "data": None, "cost_usd": 0.0125, "cached": False})
+        self.assertEqual(r, {"text": "[without skill] hello", "data": None, "cost_usd": 0.0125,
+                             "cached": False})
         (call,) = self.calls()
         argv = call["argv"]
         self.assertEqual(argv[:6], ["-p", "--model", "haiku", "--output-format", "json", "--system-prompt"])
@@ -330,6 +331,187 @@ class AtomizeTests(FakeClaudeCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertRegex(p.stdout, r"^atoms: 5 kept, 1 leaks dropped, 2 invalid dropped, cost \$\d+\.\d{4}\n$")
         self.assertTrue(os.access(FAKE, os.X_OK), "tests/fake_claude.py must be executable")
+
+
+RESULTS_KEYS = ["version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
+                "answerer", "judge", "samples", "cost_usd", "atoms"]
+
+
+class ProbeTests(FakeClaudeCase):
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(self.tmp / "atoms"),
+                                        "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        self.atoms_file = self.tmp / "atoms" / "atoms.json"
+        self.atoms = skilleval.load_atoms(self.atoms_file)["atoms"]
+        self.log.unlink()
+        self.results = self.tmp / "results.json"
+
+    def probe(self, *extra, skill=SAMPLE):
+        return self.run_main("probe", str(skill), "--atoms", str(self.atoms_file),
+                             "--out", str(self.results), *extra)
+
+    def test_writes_results_in_the_contract_format(self):
+        code, stdout, stderr = self.probe("--samples", "3")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.results.read_text())
+        self.assertEqual(list(doc), RESULTS_KEYS)
+        self.assertEqual(doc["version"], 1)
+        self.assertEqual(doc["skill"], str(SAMPLE))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()))
+        self.assertEqual(doc["atoms_file"], str(self.atoms_file))
+        self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
+        self.assertEqual((doc["answerer"], doc["judge"], doc["samples"]), ("haiku", "sonnet", 3))
+        # 5 atoms x 2 arms x 3 samples, one answer and one judge call each
+        self.assertEqual(len(self.calls()), 60)
+        self.assertAlmostEqual(doc["cost_usd"], 60 * 0.0125)
+        self.assertEqual([e["id"] for e in doc["atoms"]], [a["id"] for a in self.atoms])
+        strict_outcomes = set()
+        for entry in doc["atoms"]:
+            with self.subTest(atom=entry["id"]):
+                self.assertEqual(list(entry), ["id", "without", "with", "outcome"])
+                for arm in ("without", "with"):
+                    self.assertEqual(list(entry[arm]), ["answers", "lenient", "strict", "reasons"])
+                    for field in entry[arm].values():
+                        self.assertEqual(len(field), 3)
+                    for a in entry[arm]["answers"]:
+                        self.assertTrue(a.startswith(f"[{arm} skill] "), a)
+                for mode in ("lenient", "strict"):
+                    expected = skilleval.outcome(skilleval.arm_passes(entry["without"][mode]),
+                                                 skilleval.arm_passes(entry["with"][mode]))
+                    self.assertEqual(entry["outcome"][mode], expected)
+                strict_outcomes.add(entry["outcome"]["strict"])
+        self.assertGreaterEqual(len(strict_outcomes), 2)
+        counts = {o: sum(e["outcome"]["strict"] == o for e in doc["atoms"]) for o in skilleval.OUTCOMES}
+        self.assertEqual(stdout.strip(), "probe: 5 atoms, strict: "
+                         + ", ".join(f"{n} {o}" for o, n in counts.items()) + ", cost $0.7500")
+
+    def test_arms_differ_only_by_the_skill_text(self):
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 0, stderr)
+        skill_text = SAMPLE.read_text()
+        questions = {a["question"] for a in self.atoms}
+        answers = [c for c in self.calls() if "--json-schema" not in c["argv"]]
+        judges = [c for c in self.calls() if "--json-schema" in c["argv"]]
+        self.assertEqual((len(answers), len(judges)), (10, 10))
+        systems = {"with": set(), "without": set()}
+        for c in answers:
+            argv = c["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "haiku")
+            self.assertIn(c["stdin"], questions)
+            system = argv[argv.index("--system-prompt") + 1]
+            systems["with" if skill_text in system else "without"].add(system)
+        self.assertEqual(len(systems["with"]), 1)
+        self.assertEqual(len(systems["without"]), 1)
+        (with_system,), (without_system,) = systems["with"], systems["without"]
+        self.assertTrue(with_system.startswith(without_system))
+        self.assertNotIn("Brewing tea", without_system)
+        for c in judges:
+            argv = c["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+            self.assertEqual(json.loads(argv[argv.index("--json-schema") + 1]), skilleval.JUDGE_SCHEMA)
+            self.assertRegex(c["stdin"], r"(?m)^Question: .+\nExpected answer: .+\nGiven answer: .+$")
+
+    def test_model_flags_are_used(self):
+        code, _, stderr = self.probe("--answerer", "small", "--judge", "big")
+        self.assertEqual(code, 0, stderr)
+        models = [c["argv"][c["argv"].index("--model") + 1] for c in self.calls()]
+        self.assertEqual(sorted(set(models)), ["big", "small"])
+        doc = json.loads(self.results.read_text())
+        self.assertEqual((doc["answerer"], doc["judge"]), ("small", "big"))
+
+    def test_rerun_makes_no_calls_and_costs_nothing(self):
+        self.probe("--samples", "3")
+        first = json.loads(self.results.read_text())
+        before = len(self.calls())
+        code, stdout, _ = self.probe("--samples", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), before, "a repeated probe must not call the executable")
+        self.assertTrue(stdout.strip().endswith("cost $0.0000"), stdout)
+        second = json.loads(self.results.read_text())
+        self.assertEqual(second["cost_usd"], 0.0)
+        self.assertEqual(second["atoms"], first["atoms"])
+
+    def test_more_samples_pay_only_for_new_ones(self):
+        self.probe("--samples", "1")
+        self.assertEqual(len(self.calls()), 20)
+        code, _, _ = self.probe("--samples", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), 60)
+        self.assertAlmostEqual(json.loads(self.results.read_text())["cost_usd"], 40 * 0.0125)
+
+    def test_an_edited_skill_is_probed_with_its_own_hash(self):
+        edited = self.tmp / "edited.md"
+        edited.write_text(SAMPLE.read_text().replace("80 °C", "75 °C") + "\nOne more line here.\n")
+        code, _, stderr = self.probe(skill=edited)
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.results.read_text())
+        self.assertEqual(doc["skill"], str(edited))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(edited))
+        self.assertNotEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()) + 4)
+        systems = [c["argv"][c["argv"].index("--system-prompt") + 1] for c in self.calls()
+                   if "--json-schema" not in c["argv"]]
+        with_systems = {s for s in systems if "<skill>" in s}
+        self.assertEqual(len(with_systems), 1)
+        self.assertIn(edited.read_text(), with_systems.pop())
+
+    def test_judge_verdict_rejects_missing_and_mistyped_fields(self):
+        good = {"lenient": True, "strict": False, "reason": "r"}
+        self.assertEqual(skilleval.judge_verdict(good), good)
+        for field, bad in (("lenient", None), ("strict", None), ("reason", None),
+                           ("lenient", "yes"), ("strict", 1), ("reason", 3)):
+            with self.subTest(field=field, bad=bad):
+                data = dict(good)
+                if bad is None:
+                    del data[field]
+                else:
+                    data[field] = bad
+                with self.assertRaisesRegex(skilleval.ModelError, f"no (bool|str) '{field}'"):
+                    skilleval.judge_verdict(data)
+
+    def test_model_failure_names_the_atom_and_leaves_out_alone(self):
+        for mode, message in (("bad_judge", "judge's reply has no bool 'lenient'"),
+                              ("exit", "exited 3")):
+            for existing in (True, False):
+                with self.subTest(mode=mode, existing=existing):
+                    if existing:
+                        self.results.write_text("previous results\n")
+                    else:
+                        self.results.unlink(missing_ok=True)
+                    os.environ["FAKE_CLAUDE_MODE"] = mode
+                    code, stdout, stderr = self.probe("--cache", str(self.tmp / f"cache-{mode}"))
+                    self.assertEqual(code, 1)
+                    self.assertEqual(stdout, "")
+                    self.assertRegex(stderr, r"^error: atom a\d\d: ")
+                    self.assertIn(message, stderr)
+                    if existing:
+                        self.assertEqual(self.results.read_text(), "previous results\n")
+                    else:
+                        self.assertFalse(self.results.exists())
+                    self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if p.name.startswith(".")), [])
+
+    def test_missing_skill_or_bad_atoms_is_an_error(self):
+        code, _, stderr = self.probe(skill=self.tmp / "nope.md")
+        self.assertEqual(code, 1)
+        self.assertIn("no such file", stderr)
+        self.atoms_file.write_text("{nope")
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 1)
+        self.assertIn("not valid JSON", stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.results.exists())
+
+    def test_runs_as_a_script(self):
+        p = subprocess.run([str(ROOT / "scripts" / "skilleval.py"), "probe", str(SAMPLE),
+                            "--atoms", str(self.atoms_file), "--out", str(self.results)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"^probe: 5 atoms, strict: \d+ redundant, \d+ harmful, "
+                                   r"\d+ novel, \d+ ineffective, cost \$\d+\.\d{4}\n$")
 
 
 if __name__ == "__main__":
