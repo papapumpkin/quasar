@@ -9,9 +9,17 @@
 :root {
   --bg: #fbfbfd; --surface: #ffffff; --fg: #1d1c26; --muted: #686679; --line: #e2e1ea;
   --accent: #4b3fb5; --accent-fg: #ffffff; --code-bg: #f2f1f7;
-  --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00; --ok: #1d7a46; --bad: #b3261e;
+  --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00; --ok: #1d7a46; --bad: #b3261e; --on-status: #ffffff;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15141c; --surface: #1e1d28; --fg: #e9e8f1; --muted: #9d9bb0; --line: #32303f;
+    --accent: #a99cff; --accent-fg: #15141c; --code-bg: #25243a;
+    --mark: #5c4a0c; --mark-edge: #8a6d0a; --warn: #f0b860; --ok: #6fd3a0; --bad: #ff8a80; --on-status: #15141c;
+    color-scheme: dark;
+  }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
@@ -36,6 +44,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--
 #doc table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 #doc th, #doc td { text-align: left; padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 ::highlight(comment) { background-color: var(--mark); }
+::highlight(comment-active) { background-color: var(--mark-edge); color: var(--fg); }
 
 /* Human layer open; agent detail and proof output collapsed in <details>. */
 #doc .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
@@ -49,8 +58,16 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--
 .chip { display: inline-block; min-width: 6.5rem; text-align: center; font-size: .75rem; font-weight: 600;
         border-radius: 999px; padding: .05rem .6rem; margin-right: .4rem; background: var(--code-bg); color: var(--muted); }
 .chip[data-status="running"] { background: var(--accent); color: var(--accent-fg); }
-.chip[data-status="passed"] { background: var(--ok); color: #fff; }
-.chip[data-status="spec-defect"] { background: var(--bad); color: #fff; }
+.chip[data-status="passed"] { background: var(--ok); color: var(--on-status); }
+.chip[data-status="spec-defect"] { background: var(--bad); color: var(--on-status); }
+/* "Changed since you last looked" */
+.changed-mark, .changed-note { display: inline-block; vertical-align: middle; margin-left: .5rem; font-size: .7rem; font-weight: 600;
+                letter-spacing: .04em; text-transform: uppercase; color: var(--warn); border: 1px solid var(--warn);
+                border-radius: 999px; padding: 0 .45rem; user-select: none; }
+#doc section.changed { box-shadow: -4px 0 0 var(--warn); }
+.seen { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+         margin: 0 0 1rem; padding: .5rem .8rem; background: var(--surface); border: 1px solid var(--warn);
+         border-radius: 8px; color: var(--warn); font-size: .9rem; }
 #needs-you { border-left: 3px solid var(--mark-edge); padding-left: 1rem; }
 .approval { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; color: var(--muted); }
 .approval.ok { color: var(--ok); }
@@ -62,9 +79,11 @@ aside { min-width: 0; font-size: .9rem; }
 #cards { display: flex; flex-direction: column; gap: .7rem; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .75rem .85rem;
         display: flex; flex-direction: column; gap: .5rem; }
+#cards .card.active { border-color: var(--mark-edge); box-shadow: 0 0 0 2px var(--mark-edge); }
 .where { font-size: .75rem; color: var(--muted); }
 .quote { border-left: 3px solid var(--mark-edge); padding-left: .6rem; color: var(--muted); font-size: .85rem;
          white-space: pre-wrap; max-height: 6.5rem; overflow: hidden; }
+.jump { cursor: pointer; }
 .lost { font-size: .75rem; color: var(--warn); }
 .entry-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { width: 100%; min-height: 2.4rem; resize: vertical; font: inherit; color: inherit; background: var(--bg);
@@ -73,10 +92,19 @@ textarea { width: 100%; min-height: 2.4rem; resize: vertical; font: inherit; col
 button { font: inherit; font-size: .82rem; color: var(--fg); background: transparent; border: 1px solid var(--line);
          border-radius: 6px; padding: .25rem .6rem; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+:is(button, summary, textarea, .jump):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #add { position: absolute; z-index: 5; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
 @media (max-width: 62rem) {
   .page { grid-template-columns: minmax(0, 46rem); gap: 1.5rem; }
   .rail { position: static; max-height: none; }
+}
+@media (max-width: 36rem) {
+  body { font-size: 15px; }
+  .page { padding: 1.25rem .75rem 4rem; }
+  #doc h1 { font-size: 1.5rem; }
+  #doc .card { padding: .9rem .9rem; margin: 1.4rem 0; }
+  .chip { min-width: 0; }
+  #doc th, #doc td { padding-right: .5rem; }
 }
 </style>
 </head>
@@ -96,9 +124,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add");
 let page = {sections: []}, docHash = "", comments = [], commentsKey = "", positions = {};
-let pending = null, selected = null;
+let pending = null, selected = null, active = null, ranges = {};
 const drafts = {}, marks = window.Highlight ? new Highlight() : new Set();   // older browsers: no highlights
-if (window.Highlight) CSS.highlights.set("comment", marks);
+const activeMark = window.Highlight ? new Highlight() : new Set();
+if (window.Highlight) { CSS.highlights.set("comment", marks); CSS.highlights.set("comment-active", activeMark); }
 
 async function api(path, body) {
   const options = body === undefined ? {} :
@@ -119,7 +148,8 @@ const squash = text => text.replace(/\s+/g, " ").trim();
 
 // The document's text with whitespace collapsed, and where each character lives.
 function textMap() {
-  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT, node =>
+    node.parentElement.closest(".changed-mark, .changed-note, .seen") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   const map = [];
   let text = "", space = true, node;
   while ((node = walker.nextNode())) {
@@ -163,7 +193,35 @@ function highlight(comment) {
   range.setStart(...hit.map[hit.start]);
   range.setEnd(last, offset + 1);
   marks.add(range);
+  ranges[comment.id] = range;
   return hit.start;
+}
+
+// A highlight and its card point at each other: the card is outlined and its text
+// marked more strongly; `toText` scrolls to the text, otherwise to the card.
+function activate(id, toText) {
+  active = id;
+  activeMark.clear();
+  if (ranges[id]) activeMark.add(ranges[id]);
+  for (const node of cards.querySelectorAll(".card[data-id]")) node.classList.toggle("active", node.dataset.id === id);
+  if (toText) {
+    const at = ranges[id] && ranges[id].startContainer.parentElement;
+    if (!at) return;
+    for (let box = at.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
+    at.scrollIntoView({block: "center", behavior: "smooth"});
+  } else {
+    const node = cards.querySelector(`.card[data-id="${id}"]`);
+    if (node) { node.focus({preventScroll: true}); node.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+  }
+}
+
+// The open comment whose highlighted text is under the point, if any.
+function commentAt(x, y) {
+  const caret = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) :
+    document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+  if (!caret) return null;
+  const node = caret.offsetNode || caret.startContainer, offset = caret.offset ?? caret.startOffset;
+  return Object.keys(ranges).find(id => ranges[id].isPointInRange(node, offset)) || null;
 }
 
 function draftBox(key, placeholder) {
@@ -202,9 +260,14 @@ function card(comment, position) {
     if (!body) return;
     act(async () => { await api(`/api/comments/${comment.id}/reply`, {body}); delete drafts[comment.id]; });
   };
-  const node = el("div", {className: "card"}, el("div", {className: "where", textContent: comment.section}));
+  const node = el("div", {className: "card" + (comment.id === active ? " active" : ""), tabIndex: -1},
+    el("div", {className: "where", textContent: comment.section}));
+  node.dataset.id = comment.id;
   if (comment.quote) {
-    node.append(el("div", {className: "quote", textContent: comment.quote}));
+    node.append(el("div", position == null ? {className: "quote", textContent: comment.quote} :
+      {className: "quote jump", textContent: comment.quote, tabIndex: 0, title: "Show this text",
+       onclick: () => activate(comment.id, true),
+       onkeydown: event => { if (event.key === "Enter") activate(comment.id, true); }}));
     if (position == null)
       node.append(el("div", {className: "lost", textContent: "This text is no longer in the document."}));
   }
@@ -285,12 +348,46 @@ function draw() {
   }
   if (nodes.has("overview")) nodes.get("overview").append(approvalBox());
   for (const box of doc.querySelectorAll("details")) if (open.has(box.dataset.key)) box.open = true;
-  positions = {};
-  marks.clear();
+  positions = {}; ranges = {};
+  marks.clear(); activeMark.clear();
   for (const comment of comments)
     if (comment.quote && !comment.resolved) positions[comment.id] = highlight(comment);
+  if (ranges[active]) activeMark.add(ranges[active]);
+  markChanges();
   drawCards();
   window.scrollTo(0, y);
+}
+
+// "Changed since you last looked": the section hashes the person has seen are kept in
+// localStorage under the nebula's name (the port changes on each start). A first visit
+// sees everything; after that, a new or changed section keeps its badge until "Mark all seen".
+const seenKey = () => "quasar-seen:" + page.name;
+const currentHashes = () => Object.fromEntries(page.sections.map(s => [s.id, s.hash]));
+
+function markAllSeen() {
+  localStorage.setItem(seenKey(), JSON.stringify(currentHashes()));
+  draw();
+}
+
+function markChanges() {
+  let seen = JSON.parse(localStorage.getItem(seenKey()) || "null");
+  if (!seen) { seen = currentHashes(); localStorage.setItem(seenKey(), JSON.stringify(seen)); }
+  const changed = page.sections.filter(s => seen[s.id] !== s.hash);
+  for (const s of changed) {
+    const node = document.getElementById(s.id);
+    const badge = el("span", {className: "changed-mark", textContent: "changed",
+                              title: "Changed since you last marked this page seen"});
+    const heading = node.querySelector(":scope > :is(h1, h2, h3)");
+    heading ? heading.append(badge) : node.prepend(badge);
+    node.classList.add("changed");
+    const box = node.closest("details.agent");
+    if (box && !box.querySelector(":scope > summary .changed-note"))
+      box.firstElementChild.append(el("span", {className: "changed-note", textContent: "changed inside"}));
+  }
+  if (changed.length) doc.prepend(el("div", {className: "seen"},
+    el("span", {textContent: changed.length === 1 ? "1 section changed since you last looked."
+                                                  : `${changed.length} sections changed since you last looked.`}),
+    el("button", {textContent: "Mark all seen", onclick: markAllSeen})));
 }
 
 async function refresh(force) {
@@ -329,6 +426,12 @@ addButton.addEventListener("click", () => {
   addButton.hidden = true;
   drawCards();
   $("textarea", cards).focus();
+});
+
+doc.addEventListener("click", event => {
+  if (!window.getSelection().isCollapsed) return;   // a selection opens the comment form instead
+  const id = commentAt(event.clientX, event.clientY);
+  if (id) activate(id, false);
 });
 
 refresh(true);

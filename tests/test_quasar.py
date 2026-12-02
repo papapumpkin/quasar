@@ -1266,6 +1266,7 @@ class ViewTests(ServerFixture):
         code, page = self.call(base + "/")
         self.assertEqual(code, 200)
         self.assertIn("<title>demo</title>", page)
+        self.assertIn("@media (prefers-color-scheme: dark)", page)
         code, body = self.call(base + "/api/doc")
         doc = json.loads(body)
         self.assertEqual((doc["name"], doc["title"]), ("demo", "Demo nebula"))
@@ -1463,18 +1464,22 @@ class BrowserTests(ServerFixture):
         (self.neb.proofs_dir / "a.md").write_text(PROOF.format(sha="1234567890" * 4))
         view.add_comment(self.neb, "Is this enough?", "Do a.", "Phase 1: Phase a › Goal")
 
-    def load(self):
-        """The page's DOM after its scripts ran, and its text without tags."""
-        base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
+    def load(self, base=None, profile=None):
+        """The page's DOM after its scripts ran, and its text without tags. Pass a
+        Chrome profile folder to keep localStorage between loads."""
+        base = base or self.serve()
+        with tempfile.TemporaryDirectory() as fresh:
             proc = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}",
-                 "--virtual-time-budget=4000", "--dump-dom", base + "/"],
+                [CHROME, "--headless=new", "--disable-gpu", "--no-first-run",
+                 f"--user-data-dir={profile or fresh}", "--virtual-time-budget=4000", "--dump-dom", base + "/"],
                 capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
         self.assertIn('id="overview"', proc.stdout, proc.stderr[-2000:])
-        body = re.sub(r"(?s)<(script|style)\b.*?</\1>", "", proc.stdout)
-        text = html.unescape(re.sub(r"<[^>]+>", " ", body))
+        text = html.unescape(re.sub(r"<[^>]+>", " ", self.body(proc.stdout)))
         return proc.stdout, re.sub(r"\s+", " ", text)
+
+    def body(self, dom):
+        """The DOM without the page's own scripts and styles."""
+        return re.sub(r"(?s)<(script|style)\b.*?</\1>", "", dom)
 
     def section(self, dom, sid):
         """The HTML of the element with this id, up to the next section at any depth."""
@@ -1580,6 +1585,27 @@ class BrowserTests(ServerFixture):
         self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
         self.assertIn("Comments", text)
         self.assertNotIn("Comments (", text)
+
+    def test_first_visit_shows_no_change_marks(self):
+        dom, text = self.load()
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertNotIn("Mark all seen", text)
+
+    def test_edited_section_is_marked_on_the_next_visit(self):
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            dom, _ = self.load(base, profile)
+            self.assertNotIn("changed-mark", self.body(dom))
+            path = self.d / "phases" / "03-c.md"
+            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+            dom, text = self.load(base, profile)
+        dom = self.body(dom)
+        marked = re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)
+        self.assertEqual(marked, ["phase-c-done-when"])
+        self.assertEqual(dom.count('class="changed-mark"'), 1)
+        self.assertIn('class="changed-mark"', self.section(dom, "phase-c-done-when"))
+        self.assertIn("1 section changed since you last looked. Mark all seen", text)
+        self.assertIn("it is measured twice", text)
 
 
 class GuardTests(unittest.TestCase):

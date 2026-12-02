@@ -96,6 +96,11 @@ nebula, and the page tells you if the spec changes after you approved it. Only
 you approve: agents never do, and no command does. `/quasar:run` never waits for
 approval.
 
+The page follows your system's dark mode. Click highlighted text to jump to its
+comment, or a comment's quote to jump to the text. Sections that changed since
+you last looked carry a "changed" badge until you press **Mark all seen**, so
+you can catch up between visits.
+
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:
 

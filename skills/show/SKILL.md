@@ -48,7 +48,10 @@ approval or ask about it.
    When they are happy with the spec, they approve it with the Approve nebula
    button.
 
-The page reloads by itself when the nebula files or the comments change. The
+The page reloads by itself when the nebula files or the comments change. It
+follows the system's dark mode, clicking highlighted text jumps to its comment
+(and a comment's quote back to the text), and sections changed since the user
+last looked are badged "changed" until they press Mark all seen. The
 server stops after 30 minutes with the page closed; `quasar view <name> --stop`
 stops it sooner. The page is only reachable from this machine.
 
