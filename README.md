@@ -109,6 +109,7 @@ quasar.py view <name>                       # open the page (stops itself when i
 quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
+quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 ```
 
 ## How a run works
@@ -132,6 +133,12 @@ quasar.py render <name>                     # the whole nebula as plain Markdown
      another phase's edit nearby, don't count); otherwise, a new reviewer checks them.
    - the script counts checks, failed reviews, rebases and spec defects per phase;
      `quasar.py status` shows them.
+   - every review round is kept. `quasar.py findings` lists what reviewers
+     rejected (failed criteria, a failed proof, blocking issues) in one nebula, or
+     in every nebula of the repository when you name none, and how many phases
+     passed their first review. That pass rate shows how well the loop works, and
+     corrections that keep coming back are the ones worth turning into checks.
+     `--json` gives the same rounds, pass rounds included, for agents.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -159,6 +166,7 @@ phases/*.md      one file per phase: goal, context, contracts, done when, out of
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
 reviews/*.md     each phase's latest reviewer report, with its verdict
+reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof

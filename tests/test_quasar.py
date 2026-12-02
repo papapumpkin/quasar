@@ -1129,6 +1129,272 @@ class FlowTests(Fixture):
         self.assertIn("usage:", self.out("bash", "-c", f'Q="{copy}"; "$Q" --help'))
 
 
+SHA1 = "0123456789abcdef0123456789abcdef01234567"
+SHA2 = "fedcba9876543210fedcba9876543210fedcba98"
+
+LITERAL_ROUND = """\
+Verdict: fail at 0123456789abcdef0123456789abcdef01234567
+
+VERDICT: FAIL
+Criteria:
+- [PASS] it works: tests pass
+- [FAIL] it is documented: README has no entry
+  for the new flag. Catch: a test that every flag appears in README
+Proof: FAIL: output shows only "ok"
+Blocking issues:
+- leftover debug print in x.py:3 Catch: lint rule banning print
+Suggestions:
+- none
+"""
+
+LITERAL_OUTPUT = """\
+demo a round 1 at 0123456789
+  [FAIL] it is documented: README has no entry for the new flag. Catch: a test that every flag appears in README
+  proof: output shows only "ok"
+  blocking: leftover debug print in x.py:3 Catch: lint rule banning print
+1 phases reviewed, 2 rounds, 1 failed; first review passed for 0 of 1 phases
+"""
+
+
+class FindingsFixture(Fixture):
+    def write_round(self, phase_id, n, text, name="demo"):
+        code, out = self.run_cli("dir", name)
+        self.assertEqual(code, 0, out)
+        path = Path(out.strip()) / "reviews" / phase_id / f"{n:03d}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def passing(self, sha=SHA2):
+        return f"Verdict: pass at {sha}\n\nVERDICT: PASS\nCriteria:\n- [PASS] it works: yes\n" \
+               "Proof: PASS: shows it\nBlocking issues:\n- none\nSuggestions:\n- none\n"
+
+    def findings_json(self, *names):
+        code, out = self.run_cli("findings", *names, "--json")
+        self.assertEqual(code, 0, out)
+        return json.loads(out)
+
+
+class FindingsLiteralTests(FindingsFixture):
+    def test_literal_example_text_and_json(self):
+        self.write_round("a", 1, LITERAL_ROUND)
+        self.write_round("a", 2, self.passing())
+        code, out = self.run_cli("findings", "demo")
+        print("\n$ quasar.py findings demo\n" + out, end="")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, LITERAL_OUTPUT)
+        data = self.findings_json("demo")
+        self.assertEqual(data["rounds"][0], {
+            "nebula": "demo", "phase": "a", "round": 1, "sha": SHA1, "verdict": "fail",
+            "failed_criteria": ["[FAIL] it is documented: README has no entry for the new flag. "
+                                "Catch: a test that every flag appears in README"],
+            "proof_failure": "output shows only \"ok\"",
+            "blocking": ["leftover debug print in x.py:3 Catch: lint rule banning print"]})
+
+
+class FindingsTests(FindingsFixture):
+    def start(self, pid):
+        code, out = self.run_cli("start", "demo", pid)
+        self.assertEqual(code, 0, out)
+        return json.loads(out)
+
+    def write_report(self, text):
+        path = Path(self.tmp.name) / "review.md"
+        path.write_text(text)
+        return str(path)
+
+    def test_every_review_round_is_kept_beside_the_latest_report(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", self.write_report("first\n"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("review", "demo", "a", sha, "pass", "--report", self.write_report("second\n"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "reviews" / "a.md").read_text(), f"Verdict: pass at {sha}\n\nsecond\n")
+        self.assertEqual((d / "reviews" / "a" / "001.md").read_text(), f"Verdict: fail at {sha}\n\nfirst\n")
+        self.assertEqual((d / "reviews" / "a" / "002.md").read_text(), f"Verdict: pass at {sha}\n\nsecond\n")
+        self.assertEqual(sorted(p.name for p in (d / "reviews" / "a").iterdir()), ["001.md", "002.md"])
+
+    def test_rounds_number_on_from_the_highest_and_survive_a_new_spec(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        rounds = d / "reviews" / "a"
+        rounds.mkdir(parents=True)
+        (rounds / "007.md").write_text("old\n")
+        (rounds / "notes.md").write_text("not a round\n")
+        self.run_cli("review", "demo", "a", sha, "fail", "--report", self.write_report("eighth\n"))
+        self.assertEqual((rounds / "008.md").read_text(), f"Verdict: fail at {sha}\n\neighth\n")
+        # a changed spec, accepted by start, keeps the rounds
+        (d / "phases" / "01-a.md").write_text(phase("a", done="- it works well"))
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in rounds.iterdir()), ["007.md", "008.md", "notes.md"])
+
+    def test_review_without_a_report_writes_no_round(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "fail")[0], 0)
+        self.assertFalse((d / "reviews").exists())
+        self.assertEqual(self.run_cli("findings", "demo"),
+                         (0, "0 phases reviewed, 0 rounds, 0 failed; first review passed for 0 of 0 phases\n"))
+
+    def test_text_leaves_out_pass_rounds_and_none_items_but_counts_them(self):
+        self.write_round("b", 1, self.passing())
+        self.write_round("a", 1, textwrap.dedent(f"""\
+            Verdict: fail at {SHA1}
+
+            VERDICT: FAIL
+            Criteria:
+            - [FAIL] first: wrong
+              and still
+              wrong
+            Proof: PASS: fine
+            Blocking issues:
+            - None.
+            - none (the criteria cover it)
+            - a real one
+              continued
+            Suggestions:
+            - [FAIL] not a criterion
+            - suggestion, not blocking
+            """))
+        self.write_round("a", 2, f"Verdict: fail at {SHA2}\n\nVERDICT: FAIL\nBlocking issues:\n- none\n")
+        self.write_round("a", 3, self.passing())
+        code, out = self.run_cli("findings", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, textwrap.dedent("""\
+            demo a round 1 at 0123456789
+              [FAIL] first: wrong and still wrong
+              blocking: a real one continued
+            demo a round 2 at fedcba9876
+            2 phases reviewed, 4 rounds, 2 failed; first review passed for 1 of 2 phases
+            """))
+
+    def test_no_names_covers_every_nebula_and_a_name_covers_only_that_one(self):
+        self.write_round("a", 1, LITERAL_ROUND, name="beta")
+        self.write_round("x", 1, f"Verdict: fail at {SHA2}\n\nBlocking issues:\n- alpha issue\n", name="alpha")
+        self.run_cli("dir", "gamma")   # no reviews folder: no rounds, not an error
+        code, out = self.run_cli("findings")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[0], "alpha x round 1 at fedcba9876")
+        self.assertIn("beta a round 1 at 0123456789", out)
+        self.assertTrue(out.endswith("2 phases reviewed, 2 rounds, 2 failed; first review passed for 0 of 2 phases\n"))
+        code, out = self.run_cli("findings", "beta")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("alpha", out)
+        self.assertIn("1 phases reviewed, 1 rounds, 1 failed", out)
+        self.assertEqual(self.run_cli("findings", "gamma")[0], 0)
+        self.assertEqual([r["nebula"] for r in self.findings_json("gamma", "alpha")["rounds"]], ["alpha"])
+
+    def test_an_unknown_name_exits_1(self):
+        self.write_round("a", 1, LITERAL_ROUND)
+        code, out = self.run_cli("findings", "demo", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("error: no nebula named nope", out)
+
+    def test_outside_a_git_repository_it_fails_like_list(self):
+        outside = Path(self.tmp.name) / "plain"
+        outside.mkdir()
+        os.chdir(outside)
+        code, out = self.run_cli("findings")
+        self.assertEqual((code, out), self.run_cli("list"))
+        self.assertEqual(code, 1)
+
+    def test_json_lists_every_round_with_the_schema(self):
+        self.write_round("a", 1, LITERAL_ROUND)
+        self.write_round("a", 2, self.passing())
+        self.write_round("b", 1, self.passing(SHA1))
+        data = self.findings_json()
+        self.assertEqual(set(data), {"rounds", "phases_reviewed", "rounds_total", "rounds_failed",
+                                     "first_review_passed"})
+        self.assertEqual((data["phases_reviewed"], data["rounds_total"], data["rounds_failed"],
+                          data["first_review_passed"]), (2, 3, 1, 1))
+        self.assertEqual([(r["phase"], r["round"], r["verdict"]) for r in data["rounds"]],
+                         [("a", 1, "fail"), ("a", 2, "pass"), ("b", 1, "pass")])
+        self.assertEqual(data["rounds"][1], {"nebula": "demo", "phase": "a", "round": 2, "sha": SHA2,
+                                             "verdict": "pass", "failed_criteria": [],
+                                             "proof_failure": None, "blocking": []})
+
+    def test_a_report_with_no_structure_still_counts(self):
+        self.write_round("a", 1, f"Verdict: fail at {SHA1}\n\nI did not like it.\n- [FAIL] stray\n\x00\n")
+        self.write_round("b", 1, f"Verdict: pass at {SHA2}\n\n")
+        self.write_round("c", 1, "")
+        code, out = self.run_cli("findings", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("demo a round 1 at 0123456789\n", out)
+        self.assertNotIn("stray", out)
+        self.assertTrue(out.endswith("3 phases reviewed, 3 rounds, 2 failed; first review passed for 1 of 3 phases\n"))
+        a = self.findings_json()["rounds"][0]
+        self.assertEqual((a["verdict"], a["failed_criteria"], a["proof_failure"], a["blocking"]),
+                         ("fail", [], None, []))
+
+    def test_tolerant_parsing_of_bold_preamble_and_stray_lines(self):
+        self.write_round("a", 1, textwrap.dedent(f"""\
+            Verdict: fail at {SHA1}
+
+            Here is my review.
+
+            **VERDICT: FAIL**
+
+            **Criteria:**
+
+            - [FAIL] one: bad
+            A stray line, not indented: ignored.
+              and this is not joined, the item above was closed
+            - [PASS] two: good
+            - [fail] three: lower case
+
+            **proof:** FAIL - a dash separator
+              continued on the next line
+            **BLOCKING ISSUES:**
+            - first issue
+            Not an item.
+            -
+            - NONE
+            SUGGESTIONS:
+            - not blocking
+            """))
+        r = self.findings_json()["rounds"][0]
+        self.assertEqual(r["failed_criteria"], ["[FAIL] one: bad", "[fail] three: lower case"])
+        self.assertEqual(r["proof_failure"], "a dash separator continued on the next line")
+        self.assertEqual(r["blocking"], ["first issue"])
+
+    def test_proof_line_separators(self):
+        cases = {"Proof: FAIL: colon": "colon", "Proof: FAIL space": "space", "PROOF: fail-dash": "dash",
+                 "**Proof: FAIL:** bold": "bold", "Proof: FAILED: no separator": None,
+                 "Proof: PASS: fine": None, "Proof: FAILURE": None}
+        for n, (line, expected) in enumerate(cases.items(), 1):
+            self.write_round("a", n, f"Verdict: fail at {SHA1}\n\nVERDICT: FAIL\n{line}\n")
+        got = [r["proof_failure"] for r in self.findings_json()["rounds"]]
+        self.assertEqual(got, list(cases.values()))
+
+    def test_only_three_digit_round_files_are_read(self):
+        rounds = self.write_round("a", 1, f"Verdict: fail at {SHA1}\n\nBlocking issues:\n- in 001.md\n").parent
+        for name in ("01.md", "0001.md", "002.txt", "abc.md", "003.md.bak", "1x3.md"):
+            (rounds / name).write_text(f"Verdict: fail at {SHA1}\n\nBlocking issues:\n- in {name}\n")
+        (rounds / "004.md").mkdir()
+        data = self.findings_json()
+        self.assertEqual([r["blocking"] for r in data["rounds"]], [["in 001.md"]])
+
+    def test_findings_changes_nothing(self):
+        path = self.write_round("a", 1, LITERAL_ROUND)
+        before = sorted(str(p) for p in self.home.rglob("*"))
+        self.run_cli("findings")
+        self.run_cli("findings", "demo", "--json")
+        self.assertEqual(sorted(str(p) for p in self.home.rglob("*")), before)
+        self.assertEqual(path.read_text(), LITERAL_ROUND)
+
+    def test_help_describes_the_command(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            quasar.main(["findings", "--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn("failed review findings", text)
+        self.assertIn("first-review pass rate", text)
+        self.assertIn("first-review pass rate", " ".join(quasar.build_parser().format_help().split()))
+
+
 class RenderTests(Fixture):
     def test_render_is_one_document_with_every_phase(self):
         self.write_nebula([phase("a", checks=("true",)), phase("b", deps=("a",))])
