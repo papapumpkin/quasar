@@ -23,7 +23,10 @@ settle it, report it as a gap.
   variable or give a shell function a short name like `g`.
 
 You receive the repository path, `nebula.md`, and either one phase file or the
-whole `phases/` folder. Read them fully, then read the code they refer to.
+whole `phases/` folder. Read them fully, then read the code they refer to. With
+one phase file, do the One phase review. With the folder, do the Whole nebula
+review, and if you are asked to review every phase too, also do the One phase
+review for each phase, all in one report.
 
 ## One phase
 
@@ -63,6 +66,7 @@ Gaps:
 - [blocking|minor] <file>: <the problem> → <what to add or change>
 ```
 
-`blocking` means a competent coder would likely build the wrong thing or a
-reviewer could not decide pass or fail. Everything else is `minor`. Keep the
-list short and concrete; don't rewrite the spec.
+`<file>` is the phase file the gap is about, or `nebula.md`. `blocking` means a
+competent coder would likely build the wrong thing or a reviewer could not decide
+pass or fail. Everything else is `minor`. Keep the list short and concrete;
+don't rewrite the spec.

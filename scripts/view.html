@@ -9,22 +9,11 @@
 :root {
   --bg: #fbfbfd; --surface: #ffffff; --fg: #1d1c26; --muted: #686679; --line: #e2e1ea;
   --accent: #4b3fb5; --accent-fg: #ffffff; --code-bg: #f2f1f7;
-  --mark: #ffe9a8; --mark-active: #ffc94d; --ok: #1f7a4d; --warn: #a15c00;
+  --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15141c; --surface: #1e1d28; --fg: #e9e8f1; --muted: #9d9bb0; --line: #32303f;
-    --accent: #a99cff; --accent-fg: #15141c; --code-bg: #25243a;
-    --mark: #5c4a0c; --mark-active: #8a6d0a; --ok: #6fd3a0; --warn: #f0b860;
-    color-scheme: dark;
-  }
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { scroll-padding-top: 1rem; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
 .page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; gap: 2.5rem;
         justify-content: center; padding: 2.5rem 1.25rem 6rem; }
@@ -32,69 +21,40 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--
 /* Document */
 #doc { min-width: 0; overflow-wrap: break-word; }
 #doc h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .6rem; text-wrap: balance; letter-spacing: -.01em; }
-#doc h1 + p { color: var(--muted); font-size: .9rem; margin-top: 0; }
 #doc h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.2rem 0 .6rem; text-wrap: balance; }
 #doc h3 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
           margin: 1.8rem 0 .4rem; }
-#doc h4, #doc h5, #doc h6 { font-size: 1rem; margin: 1.4rem 0 .3rem; }
-#doc p, #doc ul, #doc ol, #doc pre, #doc blockquote, #doc .table, #doc .graph { margin: .7rem 0; }
+#doc p, #doc ul, #doc ol, #doc pre, #doc blockquote, #doc .table { margin: .7rem 0; }
 #doc ul, #doc ol { padding-left: 1.4rem; }
-#doc li { margin: .25rem 0; }
-#doc li > ul, #doc li > ol { margin: .25rem 0; }
 #doc hr { border: 0; border-top: 1px solid var(--line); margin: 2.6rem 0 0; }
-#doc a { color: var(--accent); }
 #doc code { font: .86em var(--mono); background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
 #doc pre { background: var(--code-bg); padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; line-height: 1.5; }
 #doc pre code { background: none; padding: 0; font-size: .84rem; }
 #doc blockquote { border-left: 3px solid var(--line); margin-left: 0; padding: .1rem 0 .1rem 1rem; color: var(--muted); }
-#doc .table, #doc .graph { overflow-x: auto; }
+#doc .table { overflow-x: auto; }
 #doc table { border-collapse: collapse; width: 100%; font-size: .92rem; }
-#doc th { text-align: left; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-#doc th, #doc td { padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-#doc input[type=checkbox] { margin-right: .3rem; }
-.graph svg { display: block; max-width: none; }
-.graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.2; }
-.graph marker path { fill: var(--muted); }
-.graph rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
-.graph text { font: 12px var(--mono); fill: var(--fg); }
-.graph .passed rect { stroke: var(--ok); }
-.graph .running rect { stroke: var(--accent); }
-.graph .spec-defect rect { stroke: var(--warn); }
-mark { background: var(--mark); color: inherit; border-radius: 2px; cursor: pointer; }
-mark.active { background: var(--mark-active); }
+#doc th, #doc td { text-align: left; padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+::highlight(comment) { background-color: var(--mark); }
 
 /* Comments */
 aside { min-width: 0; font-size: .9rem; }
 .rail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding-bottom: 1rem; }
-.rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
-.rail-head h2 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.rail h2 { font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 0 0 .6rem; }
 #cards { display: flex; flex-direction: column; gap: .7rem; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .75rem .85rem;
         display: flex; flex-direction: column; gap: .5rem; }
-.card.active { border-color: var(--accent); }
-.card.resolved { opacity: .65; }
 .where { font-size: .75rem; color: var(--muted); }
-.quote { border-left: 3px solid var(--mark-active); padding-left: .6rem; color: var(--muted); font-size: .85rem;
-         display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
-         cursor: pointer; white-space: pre-wrap; }
+.quote { border-left: 3px solid var(--mark-edge); padding-left: .6rem; color: var(--muted); font-size: .85rem;
+         white-space: pre-wrap; max-height: 6.5rem; overflow: hidden; }
 .lost { font-size: .75rem; color: var(--warn); }
-.entry-head { font-size: .75rem; color: var(--muted); }
-.entry-head b { color: var(--fg); font-weight: 600; }
 .entry-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { width: 100%; min-height: 2.4rem; resize: vertical; font: inherit; color: inherit; background: var(--bg);
            border: 1px solid var(--line); border-radius: 6px; padding: .4rem .5rem; }
-textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 button { font: inherit; font-size: .82rem; color: var(--fg); background: transparent; border: 1px solid var(--line);
          border-radius: 6px; padding: .25rem .6rem; cursor: pointer; }
-button:hover { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-button.quiet { border-color: transparent; color: var(--muted); padding-inline: .3rem; }
-.empty { color: var(--muted); }
 #add { position: absolute; z-index: 5; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
-#offline { position: fixed; inset: auto 1rem 1rem; max-width: 30rem; margin-inline: auto; background: var(--surface);
-           border: 1px solid var(--warn); border-radius: 8px; padding: .6rem .9rem; font-size: .9rem; }
-#offline code { font: .86em var(--mono); }
 @media (max-width: 62rem) {
   .page { grid-template-columns: minmax(0, 46rem); gap: 1.5rem; }
   .rail { position: static; max-height: none; }
@@ -106,26 +66,20 @@ button.quiet { border-color: transparent; color: var(--muted); padding-inline: .
   <main id="doc"></main>
   <aside>
     <div class="rail">
-      <div class="rail-head">
-        <h2 id="count">Comments</h2>
-        <span class="actions">
-          <button id="toggle" class="quiet" hidden></button>
-          <button id="general">Add comment</button>
-        </span>
-      </div>
+      <h2 id="count">Comments</h2>
       <div id="cards"></div>
     </div>
   </aside>
 </div>
 <button id="add" class="primary" hidden>Comment</button>
-<div id="offline" hidden>The viewer has stopped. Start it again with <code>quasar.py view {{name}}</code>, then reload.</div>
 <script>
 "use strict";
 const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add");
-let docHtml = "", docHash = "", comments = [], commentsKey = "";
-let showResolved = false, pending = null, active = null, selected = null;
-const drafts = {};
+let docHtml = "", docHash = "", comments = [], commentsKey = "", positions = {};
+let pending = null, selected = null;
+const drafts = {}, marks = window.Highlight ? new Highlight() : new Set();   // older browsers: no highlights
+if (window.Highlight) CSS.highlights.set("comment", marks);
 
 async function api(path, body) {
   const options = body === undefined ? {} :
@@ -188,42 +142,22 @@ function findQuote(comment) {
   return null;
 }
 
+// Highlights the comment's quote without changing the document, and returns
+// where it starts, or null when the text is gone.
 function highlight(comment) {
   const hit = findQuote(comment);
   if (!hit) return null;
-  const [first, firstOffset] = hit.map[hit.start], [last, lastOffset] = hit.map[hit.end - 1];
-  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
-  walker.currentNode = first;
-  const nodes = [];
-  for (let node = first; node; node = walker.nextNode()) { nodes.push(node); if (node === last) break; }
-  for (const node of nodes) {
-    const from = node === first ? firstOffset : 0;
-    const to = node === last ? lastOffset + 1 : node.nodeValue.length;
-    if (!node.nodeValue.slice(from, to).trim()) continue;
-    let piece = node;
-    if (from) piece = piece.splitText(from);
-    if (to - from < piece.nodeValue.length) piece.splitText(to - from);
-    const mark = el("mark");
-    mark.dataset.c = comment.id;
-    piece.parentNode.insertBefore(mark, piece);
-    mark.append(piece);
-  }
+  const range = new Range(), [last, offset] = hit.map[hit.end - 1];
+  range.setStart(...hit.map[hit.start]);
+  range.setEnd(last, offset + 1);
+  marks.add(range);
   return hit.start;
 }
 
-function when(iso) {
-  const date = new Date(iso);
-  return isNaN(date) ? iso :
-    date.toLocaleString(undefined, {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-}
-
-function draftBox(key, placeholder, submit) {
+function draftBox(key, placeholder) {
   const box = el("textarea", {placeholder, value: drafts[key] || "", rows: 1});
   box.dataset.key = key;
   box.addEventListener("input", () => { drafts[key] = box.value; });
-  box.addEventListener("keydown", event => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
-  });
   return box;
 }
 
@@ -236,16 +170,15 @@ function composer() {
   const save = () => {
     const body = (drafts.new || "").trim();
     if (!body) return;
-    const draft = pending;
     act(async () => {
-      await api("/api/comments", {body, quote: draft.quote, section: draft.section});
+      await api("/api/comments", {...pending, body});
       pending = null; delete drafts.new;
     });
   };
-  return el("div", {className: "card active"},
-    pending.section ? el("div", {className: "where", textContent: pending.section}) : null,
-    pending.quote ? el("div", {className: "quote", textContent: pending.quote}) : null,
-    draftBox("new", pending.quote ? "Comment on this text" : "Comment on the whole nebula", save),
+  return el("div", {className: "card"},
+    el("div", {className: "where", textContent: pending.section}),
+    el("div", {className: "quote", textContent: pending.quote}),
+    draftBox("new", "Comment on this text"),
     el("div", {className: "actions"},
       el("button", {className: "primary", textContent: "Comment", onclick: save}),
       el("button", {textContent: "Cancel", onclick: () => { pending = null; delete drafts.new; drawCards(); }})));
@@ -257,53 +190,37 @@ function card(comment, position) {
     if (!body) return;
     act(async () => { await api(`/api/comments/${comment.id}/reply`, {body}); delete drafts[comment.id]; });
   };
-  const node = el("div", {className: "card" + (comment.resolved ? " resolved" : "") +
-                                     (comment.id === active ? " active" : "")});
-  node.dataset.c = comment.id;
-  node.append(el("div", {className: "where",
-    textContent: (comment.section || "Whole nebula") + (comment.resolved ? " · resolved" : "")}));
+  const node = el("div", {className: "card"}, el("div", {className: "where", textContent: comment.section}));
   if (comment.quote) {
-    node.append(el("div", {className: "quote", textContent: comment.quote, title: "Show in the document",
-      onclick: () => activate(comment.id, true)}));
-    if (position == null && !comment.resolved)
+    node.append(el("div", {className: "quote", textContent: comment.quote}));
+    if (position == null)
       node.append(el("div", {className: "lost", textContent: "This text is no longer in the document."}));
   }
   for (const entry of comment.thread) {
     node.append(el("div", null,
-      el("div", {className: "entry-head"},
+      el("div", {className: "where"},
         el("b", {textContent: entry.author === "you" ? "You" : entry.author === "agent" ? "Agent" : entry.author}),
-        " · " + when(entry.at)),
+        " · " + new Date(entry.at).toLocaleString()),
       el("div", {className: "entry-body", textContent: entry.body})));
   }
-  node.append(draftBox(comment.id, "Reply", reply));
+  node.append(draftBox(comment.id, "Reply"));
   node.append(el("div", {className: "actions"},
     el("button", {textContent: "Reply", onclick: reply}),
-    el("button", {textContent: comment.resolved ? "Reopen" : "Resolve", onclick: () => act(() =>
-      api(`/api/comments/${comment.id}/resolve`, {resolved: !comment.resolved}))}),
-    el("button", {className: "quiet", textContent: "Delete", onclick: () => {
-      if (window.confirm("Delete this comment and its replies?"))
-        act(() => api(`/api/comments/${comment.id}/delete`, {}));
-    }})));
+    el("button", {textContent: "Resolve", onclick: () => act(() =>
+      api(`/api/comments/${comment.id}/resolve`, {resolved: true}))})));
   return node;
 }
 
-let positions = {};
-
 function drawCards() {
-  const focused = document.activeElement && document.activeElement.dataset
-    ? document.activeElement.dataset.key : null;
-  const open = comments.filter(c => !c.resolved), resolved = comments.length - open.length;
-  $("#count").textContent = open.length ? `Comments (${open.length})` : "Comments";
-  const toggle = $("#toggle");
-  toggle.hidden = !resolved;
-  toggle.textContent = showResolved ? "Hide resolved" : `Show resolved (${resolved})`;
-  const order = c => !c.quote ? -1 : positions[c.id] == null ? Infinity : positions[c.id];
-  const shown = comments.filter(c => showResolved || !c.resolved).sort((a, b) => order(a) - order(b));
+  const focused = document.activeElement.dataset?.key;
+  const order = c => positions[c.id] == null ? Infinity : positions[c.id];
+  const shown = comments.filter(c => !c.resolved).sort((a, b) => order(a) - order(b));
+  $("#count").textContent = shown.length ? `Comments (${shown.length})` : "Comments";
   cards.textContent = "";
   if (pending) cards.append(composer());
   for (const comment of shown) cards.append(card(comment, positions[comment.id]));
   if (!pending && !shown.length)
-    cards.append(el("p", {className: "empty", textContent:
+    cards.append(el("p", {className: "where", textContent:
       "Select text in the document to comment on it. Comments are saved in the nebula's folder, " +
       "where your agent reads them."}));
   if (focused) {
@@ -316,30 +233,15 @@ function draw() {
   const y = window.scrollY;
   doc.innerHTML = docHtml;
   positions = {};
+  marks.clear();
   for (const comment of comments)
-    if (comment.quote && (showResolved || !comment.resolved)) positions[comment.id] = highlight(comment);
+    if (comment.quote && !comment.resolved) positions[comment.id] = highlight(comment);
   drawCards();
-  markActive();
   window.scrollTo(0, y);
 }
 
-function markActive() {
-  for (const node of document.querySelectorAll("mark[data-c], .card[data-c]"))
-    node.classList.toggle("active", node.dataset.c === active);
-}
-
-function activate(id, toDocument) {
-  active = id;
-  markActive();
-  const target = toDocument ? $(`mark[data-c="${id}"]`) : $(`.card[data-c="${id}"]`);
-  if (target) target.scrollIntoView({block: "center", behavior: "smooth"});
-}
-
 async function refresh(force) {
-  let state;
-  try { state = await api("/api/state"); }
-  catch (error) { $("#offline").hidden = false; return; }
-  $("#offline").hidden = true;
+  const state = await api("/api/state");
   let changed = force === true;
   if (state.hash !== docHash) {
     const fresh = await api("/api/doc");
@@ -373,18 +275,7 @@ addButton.addEventListener("click", () => {
   window.getSelection().removeAllRanges();
   addButton.hidden = true;
   drawCards();
-  const box = $("textarea", cards);
-  if (box) box.focus();
-});
-$("#general").addEventListener("click", () => {
-  pending = {quote: "", section: ""};
-  drawCards();
   $("textarea", cards).focus();
-});
-$("#toggle").addEventListener("click", () => { showResolved = !showResolved; draw(); });
-doc.addEventListener("click", event => {
-  const mark = event.target.closest("mark[data-c]");
-  if (mark && window.getSelection().isCollapsed) activate(mark.dataset.c, false);
 });
 
 refresh(true);

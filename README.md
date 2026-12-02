@@ -80,9 +80,10 @@ without stopping for approval and opens the pull request. Run it again to resume
 an interrupted nebula.
 
 `/quasar:show` is optional. It opens the whole nebula in your browser as one
-page, with the phase table and dependency graph. Select any text to comment on
-it, the way you would in a shared document. Ask your agent to address the comments
-and it fixes the spec and answers each thread; the page updates by itself.
+page, with a table of the phases and what each depends on. Select any text to
+comment on it, the way you would in a shared document; reply to a thread or
+resolve it on the page. Ask your agent to address the comments and it fixes the
+spec and answers each thread; the page updates by itself.
 
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:
@@ -104,11 +105,16 @@ quasar.py render <name>                     # the same document as plain Markdow
      that exact commit. The proof output is captured as evidence that the phase
      works (not just that nothing broke);
    - a new reviewer judges each "Done when" item and the proof against the code;
-   - a failing review goes back to the same coder, which keeps its context;
-   - once a review passes, the approved commit fast-forwards onto
-     `quasar/<nebula>`. Any other commit is refused. If another phase got there
+   - the scheduler records every verdict with `quasar.py review`. A failing review
+     goes back to the same coder, which keeps its context. After 5 failed reviews
+     the scheduler checks whether the spec is at fault, fixes it or marks the phase
+     a spec defect;
+   - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
+     approved commit. Any other commit is refused. If another phase got there
      first, the coder rebases and checks again. The approval carries over only if the
      phase's changes are identical; otherwise, a new reviewer checks them.
+   - the script counts checks, failed reviews, rebases and spec defects per phase;
+     `quasar.py status` shows them.
 3. A coder that finds a criterion contradictory or impossible reports a
    **spec defect** instead of working around it. The planner fixes the spec,
    records why, and the phase continues. Coders can't change their own criteria:
@@ -145,21 +151,26 @@ The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md)
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. It blocks common commands that push, open or merge pull requests,
-delete or move branches, rewrite refs or history, remove worktrees or skip git
-hooks. Only the scheduler pushes, and only `quasar/` branches, from your
-repository. Commands outside `QUASAR_HOME` are untouched, so the plugin doesn't
-change git in your other sessions.
+`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `gh pr create`,
+`gh pr merge`, `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
+`-M`, `--move`, `-f` or `--force`, `git worktree remove`, `prune` or `move`, and
+`--no-verify` on any git command. Text in quotes and heredoc bodies is ignored,
+so a commit message can mention these. Only the scheduler pushes, and only
+`quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
+untouched, so the plugin doesn't change git in your other sessions.
 
-The script records a hash of each phase's proof and refuses to approve it, merge
-it or put it in a pull request if the file was edited.
+The script records a hash of each phase's proof and refuses to record a passing
+review, land the phase or put it in a pull request if the file was edited.
 
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
 gave an approval; the scheduler's instructions cover that.
 
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
-permissions. Scripts and git aliases can get around the hook, and an agent that
+permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
+at git options other than `-C` before the subcommand (`git -c k=v push`,
+`git --git-dir=... push`), or at bundled short flags (`git branch -Df x`).
+Scripts and git aliases can get around it too, and an agent that
 edits `state.json` can get around the script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
 so it must not contain secrets.
@@ -174,7 +185,7 @@ so it must not contain secrets.
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
-| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, merges, the review page |
+| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
 

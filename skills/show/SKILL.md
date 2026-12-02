@@ -8,13 +8,13 @@ argument-hint: "[nebula-name]"
 
 A nebula lives in a folder outside the repository, which is awkward to read.
 `quasar view` serves the whole thing from this machine as one page: goal,
-background, the phase table, the dependency graph and every phase. The user
+background, the phase table with each phase's dependencies, and every phase. The user
 selects text on the page to comment on it, the way they would in a shared
 document. The comments are saved in the nebula's folder, and you read and answer
 them with `quasar comments`, then fix the spec as the planner.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
-directly from inside the repository, as one quoted path. Never run a bare `quasar`.
+`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
+`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
 
 ## 1. Open the page
 

@@ -12,12 +12,9 @@ in their own worktrees and keep their context for the whole phase. Reviewers
 only against the written criteria. When a spec needs fixing you briefly become
 the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
-directly from inside the repository, as one quoted path:
-`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
-variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
-variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
-it could be an older program. Run commands exactly; never edit `state.json` by hand.
+`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
+`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
+Run commands exactly; never edit `state.json` by hand.
 
 No human approval is needed at any step. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
@@ -59,29 +56,25 @@ captured the phase's proof.
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
    proof file path, and the coder's `Notes` section labelled as claims to verify. Nothing else, and
    never earlier reviews.
-2. Verdict `FAIL`: resume the same coder with SendMessage (its agent ID) and
-   send the reviewer's blocking findings verbatim. It will fix them and report
-   again. That is one turn of the loop.
-3. Verdict `PASS`: run `quasar approve <name> <phase> <sha>` with the sha that was
-   reviewed (its checks must have passed), then
-   `quasar merge <name> <phase> --note "<the coder's Handoff text>"`.
+2. Record its verdict: `quasar review <name> <phase> <sha> pass` or `... fail`,
+   with the sha that was reviewed.
+   - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
+     send the reviewer's blocking findings verbatim. It fixes them and reports again.
+   - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
+     as the planner. If a criterion is ambiguous or wrong, fix it (step 4). If the
+     spec is right, run `quasar set <name> <phase> spec-defect --note "<why>"` and
+     keep running the other phases. When nothing else can run, stop and tell the
+     user which phases are stuck and why.
+3. On `pass`, run `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>"`:
    - Exit 0: the phase passed. Go back to step 2, since new phases may be ready.
-     For a phase with `lands: false` the same command records the pass without
-     moving the nebula branch. Its work stays on its local branch, and it never
-     reports `behind`.
-   - Exit 3 (`behind`): another phase merged first. Resume the coder: "Rebase
-     onto `<nebula_branch>`, re-run check, report READY." If its next report says
-     it resolved real conflicts, review again with a new reviewer. Otherwise run
-     `quasar approve <name> <phase> <new sha> --rebased`, then merge. `--rebased`
-     carries the approval over only if the phase's changes are identical. If it
-     says the phase needs a new review, use a new reviewer. Never approve a new
-     commit without either `--rebased` or a review that passed it.
-   - `not the approved commit`: the coder committed after the review. Have it run
-     check and report READY again, then use a new reviewer. Never approve a commit
-     just to get past this error.
-   - `proof ... was edited`: resume the coder to run check again, then review again.
-   - Any other error: read it, fix the cause (usually checks not run on the
-     current commit) by resuming the coder, and try again.
+     For a `lands: false` phase this records the pass without moving the nebula branch.
+   - Exit 3: another phase landed first. Resume the coder: "Rebase onto
+     `<nebula_branch>`, run check, report READY." `land` that new sha with no
+     reviewer: the approval carries over if the phase's changes are identical.
+   - Exit 4: the sha needs a review. Spawn a new reviewer for it, then `review`
+     and `land` again as above.
+   - Exit 1: read the error. Usually the coder must run check on its current
+     commit: resume it, then retry. Never record a review that didn't happen.
 
 **`SPEC-DEFECT`**: the coder believes a criterion cannot be met as written.
 1. `quasar set <name> <phase> spec-defect --note "<one-line summary>"`.

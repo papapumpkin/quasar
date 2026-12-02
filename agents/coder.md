@@ -27,7 +27,7 @@ brief. Then read the code they point to.
 - **Don't push, delete or rename branches, skip git hooks, or open or merge pull
   requests.** Don't look for ways around the guard hook either. Only the
   scheduler integrates and opens pull requests.
-- **Don't run the scheduler's commands** (`approve`, `merge`, `set`, `start`,
+- **Don't run the scheduler's commands** (`review`, `land`, `set`, `start`,
   `clean`). The only `quasar` command you need is `check`.
 - **Never run a command that can wait forever.** No editors, pagers, prompts or
   watch modes. Add `< /dev/null` to anything that might read input (never a bare
@@ -61,7 +61,7 @@ brief. Then read the code they point to.
 4. Before reporting, re-read every Done when item and confirm you meet each one
    for real, not just that checks pass.
 5. End your turn with the report below. Don't commit after that unless you're
-   resumed: only the exact commit that was approved can merge.
+   resumed: only the exact commit that was approved can land.
 
 When resumed with **review findings**, address every blocking finding, then
 repeat steps 2–5. If you believe a finding is mistaken, fix what is genuinely

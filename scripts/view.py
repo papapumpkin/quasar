@@ -14,7 +14,6 @@ import tempfile
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,14 +57,8 @@ def inline(text: str) -> str:
                   lambda m: keep(f"<code>{html.escape(m.group(2).strip(), quote=False)}</code>"), text)
     text = html.escape(text, quote=False)
     text = re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", link, text)
-    text = re.sub(r"(?<![\w/:.\x00])https?://[^\s<]*[^\s<.,;:!?)\]]",
-                  lambda m: keep(f'<a href="{html.escape(html.unescape(m.group(0)))}" target="_blank" '
-                                 f'rel="noopener">{m.group(0)}</a>'), text)
     text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
-    text = re.sub(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![*\w])\*(?=\S)([^*\n]+?)(?<=\S)\*(?!\*)", r"<em>\1</em>", text)
-    text = re.sub(r"(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)", r"<em>\1</em>", text)
-    text = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<del>\1</del>", text)
     return re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)
 
 
@@ -90,6 +83,11 @@ def _cells(row: str) -> list[str]:
     row = row[1:] if row.startswith("|") else row
     row = row[:-1] if row.endswith("|") and not row.endswith("\\|") else row
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", row)]
+
+
+def _row(text: str, tag: str, width: int) -> str:
+    cells = (_cells(text) + [""] * width)[:width]
+    return "<tr>" + "".join(f"<{tag}>{inline(c)}</{tag}>" for c in cells) + "</tr>"
 
 
 def _list(lines: list[str], i: int) -> tuple[str, int]:
@@ -125,15 +123,10 @@ def _list(lines: list[str], i: int) -> tuple[str, int]:
     loose = any("" in body for body in items)
     out = []
     for body in items:
-        box = ""
-        task = re.match(r"^\[([ xX])\]\s+", body[0]) if body else None
-        if task:
-            body[0] = body[0][task.end():]
-            box = f'<input type="checkbox" disabled{" checked" if task.group(1) != " " else ""}> '
         inner = _blocks(body)
         if not loose:
             inner = re.sub(r"^<p>(.*?)</p>", r"\1", inner, count=1, flags=re.S)
-        out.append(f"<li>{box}{inner}</li>")
+        out.append(f"<li>{inner}</li>")
     start = first.group(2)[:-1]
     tag = "ol" if ordered else "ul"
     attr = f' start="{start}"' if ordered and start != "1" else ""
@@ -178,17 +171,12 @@ def _blocks(lines: list[str]) -> str:
             i = j
             continue
         if _is_table(lines, i):
-            head = _cells(line)
-            rows, j = [], i + 2
+            width, j = len(_cells(line)), i + 2
             while j < n and lines[j].strip() and "|" in lines[j]:
-                rows.append(_cells(lines[j]))
                 j += 1
-            table = ["<table>", "<thead><tr>"] + [f"<th>{inline(c)}</th>" for c in head] + \
-                    ["</tr></thead>", "<tbody>"]
-            for row in rows:
-                row = (row + [""] * len(head))[:len(head)]
-                table += ["<tr>"] + [f"<td>{inline(c)}</td>" for c in row] + ["</tr>"]
-            out.append('<div class="table">' + "\n".join(table + ["</tbody>", "</table>"]) + "</div>")
+            rows = [_row(text, "td", width) for text in lines[i + 2:j]]
+            out.append(f'<div class="table"><table>\n<thead>{_row(line, "th", width)}</thead>\n<tbody>\n'
+                       + "\n".join(rows) + "\n</tbody>\n</table></div>")
             i = j
             continue
         if ITEM.match(line):
@@ -207,65 +195,10 @@ def md_to_html(text: str) -> str:
     return _blocks(text.expandtabs(4).splitlines())
 
 
-# --------------------------------------------------------------------------
-# Dependency graph
-# --------------------------------------------------------------------------
-
-def graph_svg(graph: dict) -> str:
-    """Phases as boxes, left to right by dependency depth. `graph` has `order`
-    (phase ids), `deps` (id -> ids it depends on) and `status` (id -> status)."""
-    order, deps, status = graph["order"], graph["deps"], graph["status"]
-    depth: dict[str, int] = {}
-
-    def level(pid: str, seen: tuple = ()) -> int:
-        if pid not in depth:
-            if pid in seen:
-                return 0
-            depth[pid] = 1 + max((level(d, seen + (pid,)) for d in deps[pid] if d in deps), default=-1)
-        return depth[pid]
-
-    columns: dict[int, list[str]] = {}
-    for pid in order:
-        columns.setdefault(level(pid), []).append(pid)
-    longest = max(len(pid) for pid in order)
-    width, height, gap_x, gap_y = min(longest, 30) * 7.4 + 28, 34, 56, 12
-    total_h = max(len(col) for col in columns.values()) * (height + gap_y) - gap_y
-    total_w = len(columns) * (width + gap_x) - gap_x
-    place: dict[str, tuple[float, float]] = {}
-    for col, pids in columns.items():
-        top = (total_h - (len(pids) * (height + gap_y) - gap_y)) / 2
-        for row, pid in enumerate(pids):
-            place[pid] = (col * (width + gap_x), top + row * (height + gap_y))
-    parts = [f'<svg viewBox="-2 -2 {total_w + 4:.0f} {total_h + 4:.0f}" width="{total_w + 4:.0f}" '
-             f'height="{total_h + 4:.0f}" role="img" aria-label="Phase dependencies">',
-             '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" '
-             'markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>']
-    for pid in order:
-        x2, y2 = place[pid]
-        for dep in deps[pid]:
-            if dep in place:
-                x1, y1 = place[dep][0] + width, place[dep][1] + height / 2
-                bend = gap_x / 2
-                parts.append(f'<path class="edge" marker-end="url(#arrow)" d="M{x1:.1f} {y1:.1f} '
-                             f'C{x1 + bend:.1f} {y1:.1f} {x2 - bend:.1f} {y2 + height / 2:.1f} '
-                             f'{x2 - 1:.1f} {y2 + height / 2:.1f}"/>')
-    for pid in order:
-        x, y = place[pid]
-        label = pid if len(pid) <= 30 else pid[:29] + "…"
-        parts.append(f'<g class="node {html.escape(status.get(pid, "pending"))}">'
-                     f'<title>{html.escape(pid)}: {html.escape(status.get(pid, "pending"))}</title>'
-                     f'<rect x="{x:.1f}" y="{y:.1f}" width="{width:.1f}" height="{height}" rx="6"/>'
-                     f'<text x="{x + width / 2:.1f}" y="{y + height / 2 + 4:.1f}" '
-                     f'text-anchor="middle">{html.escape(label)}</text></g>')
-    return '<figure class="graph">' + "".join(parts) + "</svg></figure>"
-
-
 def build_doc(document) -> dict:
-    """`document()` returns (title, markdown, graph or None)."""
-    title, markdown, graph = document()
+    """`document()` returns (title, markdown)."""
+    title, markdown = document()
     body = md_to_html(markdown)
-    if graph:
-        body = body.replace("</table></div>", "</table></div>\n" + graph_svg(graph), 1)
     return {"title": title, "html": body, "hash": hashlib.sha256(body.encode()).hexdigest()[:16]}
 
 
@@ -274,7 +207,7 @@ def build_doc(document) -> dict:
 # --------------------------------------------------------------------------
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _read(neb) -> dict:
@@ -306,11 +239,16 @@ def _text(value, limit: int, what: str, required: bool = True) -> str:
     return value.strip()
 
 
-def _find(data: dict, cid: str) -> dict:
-    for c in data["comments"]:
-        if c["id"] == cid:
-            return c
-    raise ViewError(f"no comment {cid!r}")
+def _update(neb, cid: str, change) -> dict:
+    """Apply `change` to comment `cid` and save it."""
+    with neb.lock():
+        data = _read(neb)
+        comment = next((c for c in data["comments"] if c["id"] == cid), None)
+        if comment is None:
+            raise ViewError(f"no comment {cid!r}")
+        change(comment)
+        _write(neb, data)
+    return comment
 
 
 def load_comments(neb) -> list[dict]:
@@ -333,35 +271,17 @@ def add_comment(neb, body, quote="", section="", author="you") -> dict:
 
 def add_reply(neb, cid: str, body, author="you") -> dict:
     entry = {"author": author, "at": _now(), "body": _text(body, MAX_BODY, "a reply")}
-    with neb.lock():
-        data = _read(neb)
-        comment = _find(data, cid)
-        comment["thread"].append(entry)
-        _write(neb, data)
-    return comment
+    return _update(neb, cid, lambda comment: comment["thread"].append(entry))
 
 
 def set_resolved(neb, cid: str, resolved: bool) -> dict:
-    with neb.lock():
-        data = _read(neb)
-        comment = _find(data, cid)
-        comment["resolved"] = bool(resolved)
-        _write(neb, data)
-    return comment
-
-
-def delete_comment(neb, cid: str) -> None:
-    with neb.lock():
-        data = _read(neb)
-        data["comments"].remove(_find(data, cid))
-        _write(neb, data)
+    return _update(neb, cid, lambda comment: comment.update(resolved=bool(resolved)))
 
 
 def format_comments(comments: list[dict]) -> str:
     out = []
     for c in comments:
-        out.append(f"{c['id']}  {'resolved' if c['resolved'] else 'open'}  "
-                   f"{c['section'] or '(whole nebula)'}")
+        out.append(f"{c['id']}  {'resolved' if c['resolved'] else 'open'}  {c['section']}".rstrip())
         if c["quote"]:
             out += ["    > " + line for line in c["quote"].splitlines() if line.strip()]
         for entry in c["thread"]:
@@ -381,8 +301,6 @@ def make_server(neb, document, port: int = 0) -> ThreadingHTTPServer:
     of the latest request."""
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "quasar-view"
-
         def log_message(self, *args) -> None:
             pass
 
@@ -457,9 +375,6 @@ def make_server(neb, document, port: int = 0) -> ThreadingHTTPServer:
                 self.send(200, add_reply(neb, parts[2], data.get("body")))
             elif len(parts) == 4 and parts[:2] == ["api", "comments"] and parts[3] == "resolve":
                 self.send(200, set_resolved(neb, parts[2], data.get("resolved", True)))
-            elif len(parts) == 4 and parts[:2] == ["api", "comments"] and parts[3] == "delete":
-                delete_comment(neb, parts[2])
-                self.send(200, {})
             else:
                 self.send(404, {"error": "not found"})
 
@@ -502,10 +417,8 @@ def serve(neb, document, port: int = 0, idle: float = IDLE_SECONDS) -> None:
         server.serve_forever()
     finally:
         server.server_close()
-        with_pid = None
         try:
-            with_pid = json.loads(record.read_text()).get("pid")
+            if json.loads(record.read_text()).get("pid") == os.getpid():   # not a newer server's
+                record.unlink()
         except (OSError, ValueError):
             pass
-        if with_pid == os.getpid():
-            record.unlink(missing_ok=True)

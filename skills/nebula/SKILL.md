@@ -11,20 +11,9 @@ that start with no memory of this conversation and see only the nebula files and
 the code. Anything you know but do not write down is lost to them. Your job is to
 turn what you know into a spec they can execute without you.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Run it
-directly from inside the repository, as one quoted path:
-`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
-variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
-variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
-it could be an older program. The file format is in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/FORMAT.md`;
-read it before writing anything. It covers everything you need, so don't read
-`quasar.py`.
-
-- **Never run a command that can wait forever.** No editors, pagers, prompts or
-  watch modes. Add `< /dev/null` to anything that might read input (never a bare
-  `cat`), and use your shell tool's time limit. macOS has no `timeout` command. Your
-  shell may be zsh with the user's aliases, so don't keep a multi-word command in a
-  variable or give a shell function a short name like `g`.
+`quasar` below means `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Before running any
+command, read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md`, and before writing
+anything, the file format in `FORMAT.md` beside it, which is complete: don't read `quasar.py`.
 
 ## Principles
 
@@ -71,11 +60,11 @@ read it before writing anything. It covers everything you need, so don't read
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
 4. **Write `nebula.md`**, then the phase files in `phases/`.
 5. **Validate:** `quasar validate <name>`. Fix every error.
-6. **Spec review.** In one message, spawn one `quasar:spec-reviewer`
-   agent per phase plus one more for the whole nebula, all in parallel. Give each
-   only the absolute paths to `nebula.md` and its phase file (or the `phases/`
-   folder for the whole-nebula review) and the repository path. Pass no summary of
-   this conversation: the point is to see what the files alone convey.
+6. **Spec review.** With 3 phases or fewer in total, spawn one `quasar:spec-reviewer`
+   that reviews every phase and the whole nebula; with more, spawn one per phase plus
+   one for the whole nebula, all in parallel in one message. Give each only the
+   repository path and the absolute paths to `nebula.md` and its phase file (or the
+   `phases/` folder). Pass no summary of this conversation: the files must stand alone.
 7. **Fix the gaps they find.** Add missing context, sharpen criteria, add
    dependency edges. Where you disagree with a finding, add a line to Decisions
    saying why. Re-validate, and re-review any phase you changed substantially.

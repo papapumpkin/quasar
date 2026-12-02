@@ -32,6 +32,10 @@ PR_MODES = ("stacked", "single")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 EXIT_FAIL = 1      # checks failed / validation failed / generic error
 EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
+EXIT_REVIEW = 4    # the commit to land needs a new review
+EXIT_CAP = 5       # the phase has failed review REVIEW_CAP times
+REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
+COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # output lines kept per proof command
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
@@ -430,6 +434,10 @@ def cmd_status(args) -> int:
         print(line)
         if ph.get("note"):
             print(f"      note: {ph['note']}")
+        counts = ph.get("counts", {})
+        if any(counts.values()):
+            print("      counts: " + ", ".join(f"{k.replace('_', ' ')} {counts.get(k, 0)}"
+                                             for k in COUNTS))
     if errors:
         print("spec has errors; run `validate`")
     return 0
@@ -473,7 +481,7 @@ def cmd_start(args) -> int:
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
     if any(ph.get(k) != v for k, v in hashes.items()):
         # Results for the old spec say nothing about the new one.
-        for key in ("checked_sha", "proof_hash", "approved_sha"):
+        for key in ("checked_sha", "proof_hash", "approved_sha", "fails_since_start"):
             ph.pop(key, None)
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
@@ -501,6 +509,15 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
             "nebula.md changed after the phase started (only Decisions may). If this was a "
             "deliberate spec fix, run `start` again to accept it.")
     return meta, phases, state, ph
+
+
+def count(ph: dict, key: str) -> int:
+    """Add one to a phase's running count of `key` and return the new value."""
+    counts = ph.setdefault("counts", {})
+    for k in COUNTS:
+        counts.setdefault(k, 0)
+    counts[key] += 1
+    return counts[key]
 
 
 @contextlib.contextmanager
@@ -596,6 +613,7 @@ def cmd_check(args) -> int:
         _, _, state, ph = _running_phase(neb, args.phase)
         if any(ph.get(k) != started.get(k) for k in ("spec_hash", "nebula_hash")):
             raise QuasarError("the spec changed while checks were running; run `check` again")
+        count(ph, "checks")
         if proof is None:
             ph.pop("checked_sha", None)
             ph.pop("proof_hash", None)
@@ -689,51 +707,65 @@ def phase_changes(neb: Nebula, sha: str) -> bytes:
     return re.sub(rb"(?m)^@@ .*$", b"@@", re.sub(rb"(?m)^index .*\n", b"", proc.stdout))
 
 
-def require_unchanged_rebase(neb: Nebula, pid: str, ph: dict, sha: str) -> None:
-    old = ph.get("approved_sha")
-    if not old:
-        raise QuasarError(f"{pid} has no earlier approval to carry over; it needs a new review")
-    if phase_changes(neb, old) != phase_changes(neb, sha):
-        raise QuasarError(f"the changes at {sha[:10]} differ from those approved at "
-                          f"{old[:10]}, so {pid} needs a new review")
+def resolve_on_branch(neb: Nebula, ph: dict, ref: str) -> str:
+    sha = git("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=neb.repo)
+    if not is_ancestor(neb.repo, sha, ph["branch"]):
+        raise QuasarError(f"{ref} is not on {ph['branch']}")
+    return sha
 
 
 @locked
-def cmd_approve(args) -> int:
+def cmd_review(args) -> int:
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
-    sha = git("rev-parse", "--verify", f"{args.sha}^{{commit}}", cwd=neb.repo)
-    if not is_ancestor(neb.repo, sha, ph["branch"]):
-        raise QuasarError(f"{args.sha} is not on {ph['branch']}")
-    if ph.get("checked_sha") != sha:
-        raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
-    verified_proof(neb, args.phase, ph, sha)
-    if args.rebased:
-        require_unchanged_rebase(neb, args.phase, ph, sha)
-    ph["approved_sha"] = sha
+    sha = resolve_on_branch(neb, ph, args.sha)
+    if args.verdict == "pass":
+        if ph.get("checked_sha") != sha:
+            raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
+        verified_proof(neb, args.phase, ph, sha)
+        ph["approved_sha"] = sha
+        neb.save_state(state)
+        print(f"ok: {args.phase} approved at {sha[:10]}")
+        return 0
+    count(ph, "failed_reviews")
+    fails = ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
     neb.save_state(state)
-    print(f"ok: {args.phase} approved at {sha[:10]}")
+    if fails >= REVIEW_CAP:
+        print(f"cap: {args.phase} has failed review {fails} times under this spec. Decide whether "
+              "the spec is at fault before reviewing it again.")
+        return EXIT_CAP
+    print(f"ok: failed review {fails} of {REVIEW_CAP} recorded for {args.phase}")
     return 0
 
 
 @locked
-def cmd_merge(args) -> int:
+def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, state, ph = _running_phase(neb, args.phase)
     lands = phases[args.phase]["lands"]
     head = git("rev-parse", ph["branch"], cwd=neb.repo)
-    if not ph.get("approved_sha"):
-        raise QuasarError(f"phase {args.phase} has no reviewer approval")
+    sha = resolve_on_branch(neb, ph, args.sha)
+    if sha != head:
+        raise QuasarError(f"{sha[:10]} is not the head of {ph['branch']} ({head[:10]}); "
+                          "only the branch head can land")
     if lands and not is_ancestor(neb.repo, neb.branch, head):
+        count(ph, "rebases")
+        neb.save_state(state)
         print(f"behind: {ph['branch']} does not contain the latest {neb.branch}. "
-              f"Rebase it onto {neb.branch}, run `check` again, then merge.")
+              f"Rebase it onto {neb.branch}, run `check` again, then land the new commit.")
         return EXIT_BEHIND
     if ph.get("checked_sha") != head:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")
-    if ph["approved_sha"] != head:
-        raise QuasarError(f"{head[:10]} is not the approved commit "
-                          f"({ph['approved_sha'][:10]}); approve it before merging")
     verified_proof(neb, args.phase, ph, head)
+    approved = ph.get("approved_sha")
+    if approved != head:
+        # A clean rebase keeps an approval only when the phase's changes are identical.
+        if not approved or phase_changes(neb, approved) != phase_changes(neb, head):
+            print(f"review: {head[:10]} has not been approved"
+                  + (f" and its changes differ from those approved at {approved[:10]}"
+                     if approved else "") + ". Review it, then `review` and `land` again.")
+            return EXIT_REVIEW
+        ph["approved_sha"] = head
     if not lands:
         # Throwaway work: the phase passes on its proof, and its commits stay on
         # its own local branch, off the nebula branch and out of every pull request.
@@ -775,8 +807,10 @@ def cmd_set(args) -> int:
     if args.phase not in state["phases"]:
         raise QuasarError(f"unknown phase {args.phase!r}")
     if args.status == "passed":
-        raise QuasarError("use `merge` to mark a phase passed")
+        raise QuasarError("use `land` to mark a phase passed")
     ph = state["phases"][args.phase]
+    if args.status == "spec-defect" and ph["status"] != "spec-defect":
+        count(ph, "spec_defects")
     ph["status"] = args.status
     if args.note is not None:
         ph["note"] = args.note
@@ -944,10 +978,9 @@ def _cell(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict | None]:
+def nebula_document(neb: Nebula) -> tuple[str, str]:
     """The whole nebula as one markdown document for a person to read and review.
-    Returns (title, markdown, dependency graph or None). With `mermaid` the graph
-    is also drawn in the markdown."""
+    Returns (title, markdown)."""
     nebula_md = neb.dir / "nebula.md"
     if not nebula_md.exists():
         raise QuasarError(f"missing {nebula_md}")
@@ -969,7 +1002,6 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
     facts.append(f"pull requests: {meta.get('pr', 'stacked')}")
 
     title = meta.get("title", neb.name)
-    graph = None
     out = [f"# {title}", "", " · ".join(facts), ""]
     if errors or warnings:
         out += ["> **The spec has errors.** Run `validate` after fixing them." if errors else
@@ -984,19 +1016,6 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
             label = STATUS_LABELS[status[pid]] + ("" if phases[pid]["lands"] else ", does not land")
             out.append(f"| {i} | {_cell(phases[pid]['title'])} (`{pid}`) | {deps} | {label} |")
         out.append("")
-        if not errors and any(phases[pid]["depends_on"] for pid in order):
-            graph = {"order": order, "status": status,
-                     "deps": {pid: phases[pid]["depends_on"] for pid in order}}
-        if graph and mermaid:
-            node = {pid: f"p{i}" for i, pid in enumerate(order, 1)}
-            out += ["```mermaid", "graph LR"]
-            for pid in order:
-                mark = " ✓" if status[pid] == "passed" else ""
-                out.append(f'  {node[pid]}["{pid}{mark}"]')
-            for pid in order:
-                out += [f"  {node[dep]} --> {node[pid]}"
-                        for dep in phases[pid]["depends_on"] if dep in node]
-            out += ["```", ""]
 
     out += [body.strip(), ""]
     run = "".join(block + "\n" for block in (
@@ -1026,7 +1045,7 @@ def nebula_document(neb: Nebula, mermaid: bool = True) -> tuple[str, str, dict |
                 out += [block]
         if st.get("note"):
             out += [f"**{'Handoff' if status[pid] == 'passed' else 'Note'}:** {st['note']}", ""]
-    return title, "\n".join(out).rstrip() + "\n", graph
+    return title, "\n".join(out).rstrip() + "\n"
 
 
 def cmd_render(args) -> int:
@@ -1064,7 +1083,7 @@ def cmd_view(args) -> int:
         print("ok: viewer stopped" if live else "ok: viewer was not running")
         return 0
     if args.foreground:
-        view.serve(neb, lambda: nebula_document(neb, mermaid=False), port=args.port)
+        view.serve(neb, lambda: nebula_document(neb), port=args.port)
         return 0
     if not live:
         # A short-lived helper starts the server, so it outlives this command
@@ -1092,13 +1111,11 @@ def cmd_comments(args) -> int:
     neb = Nebula(args.nebula)
     view = _viewer(neb)
     try:
-        if args.add:
-            print(view.add_comment(neb, args.add, author="agent")["id"])
         if args.reply:
             view.add_reply(neb, args.reply[0], args.reply[1], author="agent")
         if args.resolve:
             view.set_resolved(neb, args.resolve, True)
-        if args.add or args.reply or args.resolve:
+        if args.reply or args.resolve:
             return 0
         comments = [c for c in view.load_comments(neb) if args.all or not c["resolved"]]
     except view.ViewError as e:
@@ -1154,13 +1171,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--base", help="base branch for the nebula branch (first start only)")
     sp = add("check", cmd_check, "run checks and capture proof in a clean checkout of the phase's commit", phase=True)
     sp.add_argument("--tail", type=int, default=60, help="lines of output to show per failing check")
-    sp = add("approve", cmd_approve, "record the reviewer's approval of a commit", phase=True)
+    sp = add("review", cmd_review, "record a reviewer's verdict on a commit (exit 5: review cap reached)",
+             phase=True)
     sp.add_argument("sha")
-    sp.add_argument("--rebased", action="store_true",
-                    help="carry the earlier approval over to a rebased commit, but only if "
-                         "its changes are identical")
-    sp = add("merge", cmd_merge, "fast-forward the nebula branch to a checked, approved phase", phase=True)
+    sp.add_argument("verdict", choices=["pass", "fail"])
+    sp.description = ("Record a reviewer's verdict. pass needs checks and proof passed at the sha "
+                      f"and approves it. Exit 0; exit {EXIT_CAP} on a fail once the phase has "
+                      f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors.")
+    sp = add("land", cmd_land, "pass the phase: fast-forward the nebula branch to its checked, "
+             "approved head (exit 3: rebase; exit 4: needs review)", phase=True)
+    sp.add_argument("sha", help="the phase branch's head")
     sp.add_argument("--note", help="handoff note for dependent phases")
+    sp.description = ("Pass the phase and fast-forward the nebula branch to it (or, for lands: "
+                      f"false, record the pass). Exit 0: passed; {EXIT_BEHIND}: rebase onto the "
+                      f"nebula branch, check, land again; {EXIT_REVIEW}: the sha needs a review; "
+                      "1: not running, spec changed, not the branch head, or not checked.")
     sp = add("set", cmd_set, "set a phase's status (pending, running, spec-defect)", phase=True)
     sp.add_argument("status", choices=[s for s in STATUSES if s != "passed"])
     sp.add_argument("--note")
@@ -1178,7 +1203,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--reply", nargs=2, metavar=("ID", "TEXT"), help="add a reply to a comment")
     sp.add_argument("--resolve", metavar="ID", help="mark a comment resolved")
-    sp.add_argument("--add", metavar="TEXT", help="add a comment on the whole nebula")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")
