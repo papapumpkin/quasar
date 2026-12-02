@@ -19,6 +19,7 @@ import hashlib
 import html
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,9 @@ ATOMS_KEYS = ("version", "skill", "skill_sha256", "model", "draw", "cost_usd",
               "dropped_leaks", "dropped_invalid", "atoms")
 ATOM_FIELDS = ("id", "kind", "lines", "question", "answer")
 DEFAULT_TIMEOUT = 300    # seconds allowed for each model call
+# How each call is isolated from the caller's context (see run_claude). Part of every cache
+# key, so a change to the isolation never reuses answers given under the old one.
+CONTEXT = "isolated-1"
 DEFAULT_JOBS = 4
 
 ATOMIZE_SCHEMA = {
@@ -130,7 +134,7 @@ def call_timeout() -> float:
 
 
 def cache_key(model: str, system: str, prompt: str, schema: dict | None, sample: int) -> str:
-    blob = json.dumps({"model": model, "system": system, "prompt": prompt,
+    blob = json.dumps({"context": CONTEXT, "model": model, "system": system, "prompt": prompt,
                        "schema": schema, "sample": sample}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -148,16 +152,36 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def run_claude(model: str, system: str, prompt: str, schema: dict | None) -> dict:
+def claude_executable() -> tuple[str, str]:
+    """The claude executable as configured and as an absolute path, which a call's cwd can't change."""
     exe = os.environ.get("QUASAR_SKILLEVAL_CLAUDE") or "claude"
-    cmd = [exe, "-p", "--model", model, "--output-format", "json",
+    if os.sep in exe or (os.altsep and os.altsep in exe):
+        return exe, os.path.abspath(exe)
+    found = shutil.which(exe)
+    if found is None:
+        raise ModelError(f"can't run '{exe}': not found (set QUASAR_SKILLEVAL_CLAUDE to the claude "
+                         "executable)")
+    return exe, found
+
+
+def run_claude(model: str, system: str, prompt: str, schema: dict | None) -> dict:
+    """Run one claude -p call that sees only system and prompt.
+
+    The call runs in a fresh empty temporary directory, outside any repository, with
+    auto-memory disabled, so Claude Code adds no project memory, path or git status.
+    """
+    exe, path = claude_executable()
+    cmd = [path, "-p", "--model", model, "--output-format", "json",
            "--system-prompt", system, "--tools", "", "--setting-sources", "",
            "--strict-mcp-config", "--no-session-persistence"]
     if schema is not None:
         cmd += ["--json-schema", json.dumps(schema)]
     timeout = call_timeout()
+    env = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    call_dir = tempfile.mkdtemp(prefix="skilleval-call-")
     try:
-        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
+                              cwd=call_dir, env=env)
     except FileNotFoundError:
         raise ModelError(f"can't run '{exe}': not found (set QUASAR_SKILLEVAL_CLAUDE to the claude "
                          "executable)") from None
@@ -165,6 +189,8 @@ def run_claude(model: str, system: str, prompt: str, schema: dict | None) -> dic
         raise ModelError(f"can't run '{exe}': not executable") from None
     except subprocess.TimeoutExpired:
         raise ModelError(f"'{exe}' took longer than {timeout:g}s (QUASAR_SKILLEVAL_TIMEOUT)") from None
+    finally:
+        shutil.rmtree(call_dir, ignore_errors=True)
     if proc.returncode != 0:
         tail = (proc.stderr.strip() or proc.stdout.strip())[-500:]
         raise ModelError(f"'{exe}' exited {proc.returncode}: {tail}")

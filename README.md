@@ -468,8 +468,10 @@ skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<t
 ```
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
-`--samples 3` roughly triples that. Every call is cached on disk, so re-running
-on unchanged files is free. `compare` exits 1 if the edited file stopped
+`--samples 3` roughly triples that. Each call runs in an empty temporary
+directory with Claude Code's auto-memory off, so answers see only the prompt and
+the skill, never your project memory or repository. Every call is cached on
+disk, so re-running on unchanged files is free. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
 of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and

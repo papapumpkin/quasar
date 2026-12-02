@@ -34,8 +34,12 @@ With no --json-schema the call is the probe's answerer. It answers
 Later phases add their own schemas here by their top-level property.
 
 Environment:
-- FAKE_CLAUDE_LOG: a file to append one JSON line per invocation to
-  ({"argv": [...], "stdin": str}), so tests can count calls.
+- FAKE_CLAUDE_LOG: a file to append one JSON line per invocation to, so tests can
+  count calls and check how they were run:
+  {"argv": [...], "stdin": str, "cwd_in_git": bool, "cwd_is_temp": bool,
+   "auto_memory_disabled": bool}. cwd_in_git: `git rev-parse --is-inside-work-tree`
+  succeeds in the cwd. cwd_is_temp: the cwd is under tempfile.gettempdir() or /tmp,
+  symlinks resolved. auto_memory_disabled: CLAUDE_CODE_DISABLE_AUTO_MEMORY is "1".
 - FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
   "is_error" reports is_error: true, "no_structured" omits structured_output,
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
@@ -48,7 +52,9 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 
 COST = 0.0125
@@ -106,13 +112,31 @@ def judge(prompt: str, mode: str) -> dict:
             "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
 
 
+def cwd_in_git() -> bool:
+    proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True,
+                          text=True, stdin=subprocess.DEVNULL)
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def cwd_is_temp() -> bool:
+    cwd = os.path.realpath(os.getcwd())
+    for root in (tempfile.gettempdir(), "/tmp"):
+        root = os.path.realpath(root)
+        if os.path.commonpath([cwd, root]) == root:
+            return True
+    return False
+
+
 def main() -> int:
     argv = sys.argv[1:]
     prompt = sys.stdin.read()
     log = os.environ.get("FAKE_CLAUDE_LOG")
     if log:
         with open(log, "a") as f:
-            f.write(json.dumps({"argv": argv, "stdin": prompt}) + "\n")
+            f.write(json.dumps({"argv": argv, "stdin": prompt, "cwd_in_git": cwd_in_git(),
+                                "cwd_is_temp": cwd_is_temp(),
+                                "auto_memory_disabled": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"})
+                    + "\n")
     mode = os.environ.get("FAKE_CLAUDE_MODE", "")
     if mode == "exit":
         print("fake failure", file=sys.stderr)

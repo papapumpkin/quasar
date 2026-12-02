@@ -4,6 +4,7 @@ Every model call goes to tests/fake_claude.py; no test calls the real claude.
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -23,7 +24,7 @@ import skilleval  # noqa: E402
 FAKE = ROOT / "tests" / "fake_claude.py"
 SAMPLE = ROOT / "tests" / "fixtures" / "skilleval" / "sample-skill.md"
 ENV_KEYS = ("QUASAR_SKILLEVAL_CLAUDE", "QUASAR_SKILLEVAL_CACHE", "QUASAR_SKILLEVAL_TIMEOUT",
-            "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE")
+            "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "PATH")
 
 
 def run_main(*argv) -> tuple[int, str, str]:
@@ -56,6 +57,12 @@ class FakeClaudeCase(unittest.TestCase):
         os.environ["FAKE_CLAUDE_LOG"] = str(self.log)
         os.environ.pop("FAKE_CLAUDE_MODE", None)
         os.environ.pop("QUASAR_SKILLEVAL_TIMEOUT", None)
+        os.environ.pop("CLAUDE_CODE_DISABLE_AUTO_MEMORY", None)
+
+    def chdir(self, path) -> None:
+        """Make path the working directory for the rest of the test."""
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(path)
 
     def calls(self) -> list[dict]:
         if not self.log.exists():
@@ -144,6 +151,93 @@ class CallModelTests(FakeClaudeCase):
         os.environ["QUASAR_SKILLEVAL_TIMEOUT"] = "0.5"
         with self.assertRaisesRegex(skilleval.ModelError, "longer than 0.5s"):
             skilleval.call_model("haiku", "s", "p")
+
+
+class IsolationTests(FakeClaudeCase):
+    """Every call runs in an empty temporary directory with auto-memory off."""
+
+    def test_atomize_and_probe_calls_are_isolated_from_the_repository(self):
+        in_git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(in_git.stdout.strip(), "true", "the tests run from a git work tree")
+        self.chdir(ROOT)
+        atoms = self.tmp / "atoms"
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(atoms), "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        code, _, stderr = self.run_main("probe", str(SAMPLE), "--atoms", str(atoms / "atoms.json"),
+                                        "--out", str(self.tmp / "results.json"))
+        self.assertEqual(code, 0, stderr)
+        calls = self.calls()
+        kinds = {"answer" if "--json-schema" not in c["argv"] else
+                 next(iter(json.loads(c["argv"][c["argv"].index("--json-schema") + 1])["properties"]))
+                 for c in calls}
+        self.assertEqual(kinds, {"atoms", "leaks", "answer", "lenient"})
+        for c in calls:
+            self.assertEqual({k: c[k] for k in ("cwd_in_git", "cwd_is_temp", "auto_memory_disabled")},
+                             {"cwd_in_git": False, "cwd_is_temp": True, "auto_memory_disabled": True})
+
+    def test_cache_entry_from_before_isolation_is_not_reused(self):
+        model, system, prompt, schema, sample = "haiku", "s", "p", None, 0
+        old_key = hashlib.sha256(json.dumps({"model": model, "system": system, "prompt": prompt,
+                                             "schema": schema, "sample": sample},
+                                            sort_keys=True).encode()).hexdigest()
+        self.assertNotEqual(old_key, skilleval.cache_key(model, system, prompt, schema, sample))
+        stale = self.cache / old_key[:2] / f"{old_key}.json"
+        stale.parent.mkdir(parents=True)
+        stale.write_text(json.dumps({"text": "Per your memory notes, ...", "data": None, "cost_usd": 0.5}))
+        r = skilleval.call_model(model, system, prompt, schema, cache_dir=self.cache, sample=sample)
+        self.assertEqual(r, {"text": "[without skill] p", "data": None, "cost_usd": 0.0125,
+                             "cached": False})
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_relative_executable_path_is_resolved_before_the_cwd_changes(self):
+        self.chdir(ROOT)
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "tests/fake_claude.py"
+        r = skilleval.call_model("haiku", "s", "p")
+        self.assertEqual(r["text"], "[without skill] p")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_bare_executable_name_is_looked_up_on_path(self):
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "fake-claude").symlink_to(FAKE)
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "fake-claude"
+        self.assertEqual(skilleval.call_model("haiku", "s", "p")["text"], "[without skill] p")
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = "no-such-claude-anywhere"
+        with self.assertRaisesRegex(skilleval.ModelError, "'no-such-claude-anywhere': not found"):
+            skilleval.call_model("haiku", "s", "p")
+
+    def test_call_directories_are_removed_on_success_and_failure(self):
+        temp_root = self.tmp / "temp-root"
+        temp_root.mkdir()
+        saved = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", saved)
+        tempfile.tempdir = str(temp_root)
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def recording_mkdtemp(*args, **kwargs):
+            path = real_mkdtemp(*args, **kwargs)
+            made.append(path)
+            return path
+        self.addCleanup(setattr, tempfile, "mkdtemp", real_mkdtemp)
+        tempfile.mkdtemp = recording_mkdtemp
+        os.environ["QUASAR_SKILLEVAL_TIMEOUT"] = "0.5"
+        for mode, message in (("", None), ("exit", "exited 3"), ("garbage", "isn't JSON"),
+                              ("sleep", "longer than 0.5s")):
+            with self.subTest(mode=mode or "success"):
+                made.clear()
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                if message is None:
+                    skilleval.call_model("haiku", "s", "p")
+                else:
+                    with self.assertRaisesRegex(skilleval.ModelError, message):
+                        skilleval.call_model("haiku", "s", "p")
+                self.assertEqual(len(made), 1)
+                self.assertEqual(Path(made[0]).parent, temp_root)
+                self.assertTrue(Path(made[0]).name.startswith("skilleval-call-"))
+                self.assertEqual(list(temp_root.iterdir()), [])
 
 
 class OutcomeTests(unittest.TestCase):
