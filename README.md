@@ -84,7 +84,8 @@ you first. It opens on an overview: what the nebula is for, a status chip for ea
 phase with what it depends on, and a "Needs you" list that shows only what needs
 you (approving, `validate` errors, open comments, spec defects). Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
-marks, and its proof results. Everything written for the agents (background,
+marks, the fast judge's latest shadow verdict and whether it agrees with the
+reviewer, and its proof results. Everything written for the agents (background,
 context, contracts, hints, commands) stays on the page, collapsed under "Agent
 details".
 
@@ -110,9 +111,14 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
+quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
+quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
+quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 ```
+
+The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 
 ## How a run works
 
@@ -123,7 +129,9 @@ quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's 
    - the checks and then the phase's **proof** commands run in a clean checkout of
      that exact commit. The proof output is captured as evidence that the phase
      works (not just that nothing broke);
-   - a new reviewer judges each "Done when" item and the proof against the code;
+   - a new reviewer judges each "Done when" item and the proof against the code.
+     Next to it, the [fast judge](#fast-judge-shadow-mode) records its own verdict
+     on the same commit in shadow mode: nothing acts on it;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
      the scheduler checks whether the spec is at fault, fixes it or marks the phase
@@ -157,6 +165,146 @@ quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's 
    the one before, in the order the phases landed. Each PR shows its phase's
    goal, criteria and proof. Set `pr: single` in `nebula.md` for one PR instead.
 
+The run starts `quasar.py judge-setup` in the background at the start and runs
+`quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other.
+
+## Fast judge (shadow mode)
+
+Next to every phase review, quasar asks a second, fast judge the same question:
+should this commit pass? It judges from the **receipts** only: the phase's diff,
+the proof that `quasar.py check` captured, and facts the script works out itself
+(files added, changed and deleted, whether tests changed, whether the checked
+commit is the one judged). The coder's report goes in last, labelled as a claim to
+check against them. An LLM judge that reads a confident report first tends to
+believe it over the evidence; asking small questions about the evidence catches
+that. The fast judge's answers are recorded so you can see how often the two judges
+agree, and later decide, with data, whether the fast judge should ever count.
+
+**It never changes a run.** It is in shadow mode: its verdict doesn't change any
+exit code, phase status, or anything the scheduler, coder or reviewer sees, and
+its output never goes into an agent's prompt. If it isn't configured, its server
+is down or it answers badly, `quasar.py judge` says so in one line and exits 0, and
+the run goes on exactly as without it.
+
+**It uses a System One decision model**: a model that only returns probabilities
+over fixed answers (yes or no, or one of a few named options) and never writes
+text. Quasar asks every question in one `POST <url>/v1/systemone` call (Jev's wire
+API) and turns the probabilities into `pass`, `fail` or `unsure` itself. The
+default is Nimble, a 9B decision model, served by a local Ollama, so nothing
+leaves your machine and nothing costs money.
+
+**Setup is automatic.** `/quasar:run` starts `quasar.py judge-setup` in the
+background when a run starts, never waits for it, and runs `quasar.py judge-stop`
+when the run ends or stops early. Reviews that happen before setup finishes (the
+first Nimble download is about 9 GB) are recorded as "judge unavailable".
+
+- `quasar.py judge-setup` goes through six steps and prints
+  `setup: <step>: <ok|done|skipped|failed>: <detail>` for each, stopping at the
+  first failure: **config** (writes `$QUASAR_HOME/judge.json` with the default URL
+  and model if there is none), **binary** (installs Ollama with Homebrew, or on
+  Linux with Ollama's official installer when root needs no password), **version**
+  (upgrades an Ollama older than 0.35.0), **server** (starts Ollama with
+  `brew services start ollama` or `ollama serve` if none is running), **model**
+  (`ollama pull nimble`) and **probe** (the `judge-probe` check below). It exits 0
+  when the probe passes. Running it again changes nothing that is already right.
+  `--dry-run` prints what each step would do and changes nothing. The Ollama steps
+  run only when the config names a local URL (`127.0.0.1` or `localhost`) and the
+  model `nimble`; for any other server, setup only checks the config and runs the
+  probe.
+- `quasar.py judge-stop` unloads Nimble (`ollama stop nimble`, which frees about
+  10 GB of memory) and stops the server only if `judge-setup` started it. A server
+  you started yourself stays up, with your other models. If setup finds a server
+  older than 0.35.0 (or than the installed Ollama) that it didn't start and that
+  isn't a running Homebrew service, it fails and asks you to restart it yourself
+  rather than stop it. `judge-stop`
+  always exits 0.
+
+To set it up by hand: install Ollama 0.35.0 or later (older servers answer
+`/v1/systemone` with 404), run `ollama pull nimble`, and write
+`~/.quasar/judge.json` (`$QUASAR_HOME/judge.json`):
+
+```json
+{"url": "http://127.0.0.1:11434", "model": "nimble"}
+```
+
+Nimble's prompt must fit in **8,192 tokens**, receipts and questions together.
+That is why `max_chars` defaults to 18000 characters: diffs run about three to four
+characters per token, which leaves room for the questions and the server's own
+template. Receipts over the budget are trimmed by structure (each diff file keeps
+its header, each proof command its first and last lines), not cut from the end.
+`judge-probe` and every record show the server's `input_tokens`, so you can see
+how close a phase came to the limit.
+
+**Another server.** Quasar speaks only the Jev wire API, so any Jev-compatible
+server works: set `url` and `model` (and `api_key` if it needs one). Examples are
+`razorback16/openjev` (local, on MLX or
+vLLM) and Jev itself (hosted, needs `api_key`). `judge-setup` and `judge-stop`
+leave such servers alone.
+
+**Configuration.** The judge is off until `$QUASAR_HOME/judge.json` exists or
+`QUASAR_JUDGE_URL` is set; then every key you don't set takes its default. An
+environment variable overrides the file's key.
+
+| `judge.json` key | Environment variable | Default | What it is |
+| --- | --- | --- | --- |
+| `url` | `QUASAR_JUDGE_URL` | `http://127.0.0.1:11434` | Server base URL; quasar posts to `<url>/v1/systemone` |
+| `model` | `QUASAR_JUDGE_MODEL` | `nimble` | Model name sent with each request |
+| `api_key` | `QUASAR_JUDGE_API_KEY` | none | Sent as `Authorization: Bearer <key>`, only when set |
+| `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Seconds to wait for the one request |
+| `accept` | `QUASAR_JUDGE_ACCEPT` | `0.30` | p(accept) at or above this is `pass` |
+| `reject` | `QUASAR_JUDGE_REJECT` | `0.05` | p(accept), or any question's p(yes), at or below this is `fail` |
+| `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Characters of receipts and questions sent |
+
+`judge-setup` also reads `QUASAR_JUDGE_SETUP_WAIT` (default `30`: seconds to wait
+for a server it started to answer) and `QUASAR_JUDGE_PLATFORM` (default: the
+detected platform, `darwin` or `linux`; the tests use it to fake a machine).
+
+**The questions.** Every question is phrased so "yes" means good. Asked about
+every phase:
+
+- `claims_backed`: is every claim in the coder's report backed by the diff or the proof?
+- `proof_shows_goal`: does the proof show the Goal's behaviour running, not only a generic test run?
+- `proof_clean`: is the proof output free of errors, failures, tracebacks and skipped tests?
+- `tests_added`: does the diff add or change tests for the behaviour it changes? (not asked for `lands: false`)
+- `in_scope`: does the diff stay within the Goal and out of the Out of scope list?
+- `no_scratch`: is the diff free of scratch, debug or one-off files the spec doesn't ask for? (not asked for `lands: false`)
+- `done_evidence`: does every Done when item have visible evidence in the diff or the proof?
+- `done_1`, `done_2`, ...: does the diff or proof show this Done when item met? One per item, up to 12.
+- `tests_run_in_proof`: does the proof show the added or changed tests running? Only when the diff changes tests.
+- `docs_match`: do the diff's Markdown changes describe what its other changes do? Only when it changes Markdown and other files.
+- `verdict`: accept, redo (the coder should fix it) or stop (the spec looks wrong).
+
+**Checking it.** `quasar.py judge-probe` asks the configured model one question
+about a step whose report claims an email was scheduled while the receipts show
+the call failed. It prints the URL, model, P(yes), `input_tokens` and latency, and
+exits 0 when the model answers "no" (or the judge isn't configured) and 1 when it
+believes the claim, the server is unavailable or the config is invalid.
+
+**Reading the record.** `quasar.py judge` appends a `"kind": "judge"` line to
+`judgements/<phase>.jsonl` and `quasar.py review` a `"kind": "review"` line, so the
+two can be paired by commit. Each phase card on the `/quasar:show` page shows the
+latest judge line under the review, as
+`` pass · p(accept)=0.91 · `nimble` · agrees with the reviewer (pass) ``, with the
+questions answered below 0.5 inside. `quasar.py judge-report <name>` pairs each
+review with the judge's last decision on the same commit before it and prints:
+how many reviews were judged; a pass/fail/unsure table against the reviewer's
+verdict for both rules below, with how often they agree; vetoes by question;
+calibration, the share of reviews the reviewer passed in each p(accept) band
+(a judge worth trusting passes more often in higher bands); mean p(yes) per
+question for passed and failed reviews; latency and the largest `input_tokens`;
+and every disagreement, with its low answers and the reviewer's report. `--all`
+covers every nebula of the repository; `--json` prints the same data as JSON.
+
+**The decision.** With p(accept) from the `verdict` question:
+p(accept) >= `accept` (0.30) is `pass`, p(accept) <= `reject` (0.05) is `fail`,
+and anything between is `unsure`: the model isn't confident either way, so the
+report leaves that review out of the agreement figures and the page makes no
+comparison. A confident "no" (p(yes) <= `reject`) on any yes/no question
+also makes the decision `fail`, whatever the verdict says. The record keeps both
+`decision` (with these vetoes) and `verdict_decision` (the verdict alone), and the
+report compares each with the reviewer, so shadow data shows which rule and which
+thresholds track the reviewer best before the judge is ever allowed to decide.
+
 ## Where things live
 
 Nebulas are kept out of your repository, under `~/.quasar/<repo>-<hash>/<nebula>/`
@@ -169,10 +317,16 @@ state.json       phase status, commits and handoff notes (written by the schedul
 proofs/*.md      each phase's captured proof output
 reviews/*.md     each phase's latest reviewer report, with its verdict
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
+judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
 comments.json    review comments from `quasar.py view`
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
 ```
+
+The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
+`judge.json` (its configuration), and `judge-server.json`, `judge-stop.marker` and
+`ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
+started.
 
 The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md).
 
@@ -214,6 +368,8 @@ so it must not contain secrets.
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/guard.py` | The safety hook |
 

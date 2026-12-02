@@ -1334,6 +1334,34 @@ def _proof_parts(text: str) -> list:
     return parts
 
 
+def _judge_parts(text: str) -> list | None:
+    """Parts for a phase's judgements/<phase>.jsonl: the latest shadow judgement,
+    compared with the review it was paired with; None when nothing was judged yet."""
+    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
+    if latest is None:
+        return None
+    if latest["error"] is not None:
+        return ["### Fast judge (shadow)", {"summary": f"judge unavailable: {latest['error']}",
+                                            "body": "The model gave no answers for this commit."}]
+    judge = _judge()
+    review = next((r for r, j in judge.pair_reviews(records) if j is latest), None)
+    decision = latest["decision"]
+    if review is None:
+        comparison = "not reviewed yet"
+    elif decision == "unsure":
+        comparison = "unsure, no comparison"
+    elif decision == review["verdict"]:
+        comparison = f"agrees with the reviewer ({review['verdict']})"
+    else:
+        comparison = f"disagrees: reviewer {review['verdict']}"
+    low = [f"- `{qid}` p(yes)={p:.2f}" for qid, p in latest["answers"].items() if p < judge.LOW_YES]
+    return ["### Fast judge (shadow)", {
+        "summary": f"{decision} · p(accept)={latest['verdict']['accept']:.2f} · "
+                   f"{_code_span(latest['model'])} · {comparison}",
+        "body": "\n".join(low) or 'No question was answered "no".'}]
+
+
 def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     """The review page as a flat list of sections in page order. Each has a stable
     `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
@@ -1428,11 +1456,14 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         for heading, text in humans:
             add(f"{card}-{slug(heading)}", "human", f"{names[pid]} › {heading}",
                 [f"### {heading}", _demote_headings(text)], card)
-        for name, reader in (("review", _review_parts), ("proof", _proof_parts)):
-            path = (neb.reviews_dir if name == "review" else neb.proofs_dir) / f"{pid}.md"
-            if path.exists():
-                add(f"{card}-{name}", "human", f"{names[pid]} › {name.capitalize()}",
-                    reader(path.read_text()), card)
+        for name, reader in (("review", _review_parts), ("judge", _judge_parts),
+                             ("proof", _proof_parts)):
+            path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
+                    "proof": neb.proofs_dir / f"{pid}.md"}[name]
+            parts = reader(path.read_text()) if path.exists() else None
+            if parts:
+                title = "Fast judge" if name == "judge" else name.capitalize()
+                add(f"{card}-{name}", "human", f"{names[pid]} › {title}", parts, card)
         for heading, text in secs:
             if heading and (heading, text) not in humans:
                 add(f"{card}-{slug(heading)}", "agent", f"{names[pid]} › {heading}",

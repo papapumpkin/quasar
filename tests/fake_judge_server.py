@@ -15,8 +15,9 @@ Run as a script, `--demo` runs `quasar.py judge-probe` against it,
 `--demo-verdict` runs `quasar.py judge` on a throwaway phase whose report
 claims tests the diff doesn't add, `--demo-questions` shows the questions
 `judge` asks about a phase whose diff changes a test file, `--demo-report`
-runs `quasar.py judge-report` on records written for a throwaway nebula, and
-`--demo-setup` runs `quasar.py judge-setup` and `judge-stop` on fake machines.
+runs `quasar.py judge-report` on records written for a throwaway nebula,
+`--demo-setup` runs `quasar.py judge-setup` and `judge-stop` on fake machines, and
+`--demo-page` prints the fast judge's sections of a throwaway nebula's review page.
 """
 
 from __future__ import annotations
@@ -689,12 +690,74 @@ def demo_setup() -> int:
     return 0 if ok else 1
 
 
+PAGE_NEBULA = """\
+---
+title: Demo nebula for the fast judge on the review page
+---
+## Goal
+Show each phase's shadow verdict next to the reviewer's.
+"""
+
+
+def page_phase(pid: str, title: str) -> str:
+    return (f"---\nid: {pid}\ntitle: {title}\ndepends_on: []\nproof:\n  - python3 {pid}.py\n---\n"
+            f"## Goal\n`{pid}.py` prints a line.\n\n## Done when\n- `python3 {pid}.py` prints it.\n")
+
+
+def demo_page() -> int:
+    """Write judge and review records for two phases of a throwaway nebula, one where
+    the two judges agree and one where they disagree, and print the fast judge's
+    sections of `nebula_page()`."""
+    records = {
+        "greet": [judge_line("a1" * 20, 0.91), review_line("a1" * 20, "pass")],
+        "farewell": [judge_line("b1" * 20, 0.62, {"tests_added": 0.02, "done_evidence": 0.41}),
+                     review_line("b1" * 20, "pass")],
+    }
+    sys.path.insert(0, str(ROOT / "scripts"))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, home = Path(tmp) / "repo", Path(tmp) / "home"
+        repo.mkdir()
+        env = {**judge_env(), "QUASAR_HOME": str(home)}
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, env=env, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+        saved_env, saved_cwd = dict(os.environ), os.getcwd()
+        os.environ.clear()
+        os.environ.update(env)
+        os.chdir(repo)
+        try:
+            import quasar
+            neb = quasar.Nebula("demo")
+            neb.dir.mkdir(parents=True)
+            (neb.dir / "nebula.md").write_text(PAGE_NEBULA)
+            (neb.dir / "phases").mkdir()
+            neb.judgements_dir.mkdir()
+            for n, (pid, title) in enumerate((("greet", "Add a greeting"), ("farewell", "Add a farewell")), 1):
+                (neb.dir / "phases" / f"{n:02d}-{pid}.md").write_text(page_phase(pid, title))
+                with open(neb.judgements_dir / f"{pid}.jsonl", "w") as f:
+                    f.writelines(json.dumps(line) + "\n" for line in records[pid])
+            sections = [s for s in quasar.nebula_page(neb)["sections"] if s["id"].endswith("-judge")]
+        finally:
+            os.chdir(saved_cwd)
+            os.environ.clear()
+            os.environ.update(saved_env)
+    print("Records written to judgements/:")
+    for pid, lines in records.items():
+        for line in lines:
+            what = (f"{line['decision']} p(accept)={line['verdict']['accept']:.2f}"
+                    if line["kind"] == "judge" else line["verdict"])
+            print(f"  {pid + '.jsonl':<15} {line['kind']:<6} {line['sha'][:10]}  {what}")
+    print("\nThe fast judge's sections of nebula_page():")
+    print(json.dumps(sections, indent=2, ensure_ascii=False))
+    return 0 if len(sections) == len(records) else 1
+
+
 DEMOS = {
     "--demo": demo,
     "--demo-verdict": demo_verdict,
     "--demo-questions": demo_questions,
     "--demo-report": demo_report,
     "--demo-setup": demo_setup,
+    "--demo-page": demo_page,
 }
 
 

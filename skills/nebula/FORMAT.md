@@ -14,6 +14,9 @@ A nebula is a folder outside the repository, at
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
   reviews/<id>.md    each phase's latest reviewer report, written by quasar.py review
   reviews/<id>/      every review round of the phase (001.md, 002.md, ...), read by quasar.py findings
+  judgements/<phase>.jsonl
+                     the fast judge's shadow verdicts and the reviewer's verdicts, one JSON
+                     line each, written by quasar.py judge and review
   comments.json      review comments, written by quasar.py view and comments
   worktrees/         one git worktree per running phase, managed by quasar.py
   checkouts/         temporary clean checkouts used by quasar.py check
