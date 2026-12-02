@@ -211,6 +211,7 @@ class Nebula:
         self.state_path = self.dir / "state.json"
         self.proofs_dir = self.dir / "proofs"
         self.reviews_dir = self.dir / "reviews"
+        self.judgements_dir = self.dir / "judgements"
         self.checkouts_dir = self.dir / "checkouts"
         self.branch = f"quasar/{name}"
 
@@ -767,6 +768,21 @@ def phase_changes(neb: Nebula, sha: str) -> bytes:
         raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
     # Lines of file content start with ' ', '+' or '-', so these match only headers.
     return re.sub(rb"(?m)^@@ .*$", b"@@", re.sub(rb"(?m)^index .*\n", b"", proc.stdout))
+
+
+def phase_diff(neb: Nebula, sha: str) -> tuple[str, str]:
+    """The phase's diff against where it left the nebula branch, for a reader, and
+    its changed paths as `git diff --name-status -z` lists them. Renames are a
+    delete plus an add."""
+    base = git("merge-base", neb.branch, sha, cwd=neb.repo)
+    out = []
+    for extra in ([], ["--name-status", "-z"]):
+        proc = subprocess.run(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff",
+                               *extra, base, sha], cwd=neb.repo, capture_output=True)
+        if proc.returncode != 0:
+            raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
+        out.append(proc.stdout.decode(errors="replace"))
+    return out[0], out[1]
 
 
 def resolve_on_branch(neb: Nebula, ph: dict, ref: str) -> str:
@@ -1558,6 +1574,47 @@ def cmd_judge_probe(args) -> int:
     return 0
 
 
+def cmd_judge(args) -> int:
+    notes = None
+    if args.notes is not None:
+        try:
+            notes = Path(args.notes).read_text()
+        except (OSError, UnicodeDecodeError) as e:
+            raise QuasarError(f"cannot read the coder's report {args.notes}: {e}")
+    neb = Nebula(args.nebula)
+    with neb.lock():
+        _, phases, _, ph = _running_phase(neb, args.phase)
+        sha = resolve_on_branch(neb, ph, args.sha)
+    # From here on the fast judge only reports: it never fails the run.
+    judge = _judge()
+    try:
+        config = judge.load_config(quasar_home(), os.environ)
+    except ValueError as e:
+        print(f"judge: invalid config: {e}")
+        return 0
+    if config is None:
+        print("judge: not configured")
+        return 0
+    # The lock is not held here: the model takes seconds, and other phases keep moving.
+    phase = phases[args.phase]
+    diff, changes = phase_diff(neb, sha)
+    proof_path = neb.proofs_dir / f"{args.phase}.md"
+    proof = proof_path.read_text(errors="replace") if proof_path.exists() else None
+    facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"))
+    record = judge.judge_phase(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha)
+    with neb.lock():
+        try:
+            _running_phase(neb, args.phase)
+        except QuasarError as e:
+            print(f"judge: not recorded: {e}")
+            return 0
+        neb.judgements_dir.mkdir(parents=True, exist_ok=True)
+        with open(neb.judgements_dir / f"{args.phase}.jsonl", "a") as f:
+            f.write(json.dumps(record) + "\n")
+    print("\n".join(judge.result_lines(record, args.phase)))
+    return 0
+
+
 @locked
 def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
@@ -1648,6 +1705,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--reply", nargs=2, metavar=("ID", "TEXT"), help="add a reply to a comment")
     sp.add_argument("--resolve", metavar="ID", help="mark a comment resolved")
+    sp = add("judge", cmd_judge, "record the fast judge's shadow verdict on a phase commit", phase=True)
+    sp.add_argument("sha")
+    sp.add_argument("--notes", metavar="FILE", help="the coder's READY report, judged as a claim")
+    sp.description = ("Ask the configured decision model about a running phase's commit from its "
+                      "receipts (spec, facts, proof, diff) and the coder's report, and append its "
+                      "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "
+                      "Exit 0 whatever the judge says or whether it is reachable; exit 1 only "
+                      "when the phase is not running, the sha is not on the phase branch, or "
+                      "--notes can't be read.")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")

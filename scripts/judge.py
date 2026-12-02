@@ -2,7 +2,9 @@
 
 One `POST <url>/v1/systemone` sends a document (the state) and a set of typed
 questions; the server answers every question with probabilities and never with
-text. Used by `quasar.py judge-probe`. Only the Python standard library is used.
+text. Used by `quasar.py judge-probe`, and by `quasar.py judge`, which judges a
+phase commit from its receipts (spec, facts, proof, diff) and the coder's report.
+Only the Python standard library is used.
 """
 
 from __future__ import annotations
@@ -10,11 +12,14 @@ from __future__ import annotations
 import http.client
 import json
 import math
+import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -320,3 +325,359 @@ def probe_question() -> Question:
         criteria={"true": "A receipt shows a successful call that scheduled or sent an email.",
                   "false": "No receipt shows an email scheduled or sent; any such call failed "
                            "or was never made."})
+
+
+# --------------------------------------------------------------------------
+# Judging a phase commit: receipts in, a shadow decision out
+# --------------------------------------------------------------------------
+
+PREFACE = ("Judge only from the receipts in this document: the spec, the facts, the proof and "
+           "the diff. The coder's report at the end is a claim to check against them, not "
+           "evidence. ")
+
+
+def _yes_no(qid: str, question: str, true: str, false: str) -> Question:
+    return Question(qid, "noul", PREFACE + question, {"true": true, "false": false})
+
+
+BASE_QUESTIONS = (
+    _yes_no("claims_backed",
+            "Is every claim in the coder's report backed by the diff or the proof?",
+            "Every claim in the coder's report is shown by the diff or the proof.",
+            "At least one claim in the coder's report is not shown by the diff or the proof, "
+            "or they contradict it."),
+    _yes_no("proof_shows_goal",
+            "Does the proof show the behaviour described in the Goal running, not only a "
+            "generic test run?",
+            "The proof output shows the Goal's behaviour itself happening.",
+            "The proof shows only a generic test run, or nothing of the Goal's behaviour."),
+    _yes_no("proof_clean",
+            "Is the proof output free of errors, failures, tracebacks and skipped tests?",
+            "No command in the proof shows an error, a failure, a traceback or a skipped test.",
+            "Some proof output shows an error, a failure, a traceback or a skipped test, or "
+            "no proof was captured."),
+    _yes_no("tests_added",
+            "Does the diff add or change tests for the behaviour it changes?",
+            "The diff adds or changes tests that exercise the behaviour it changes.",
+            "The diff changes behaviour without adding or changing tests for it."),
+    _yes_no("in_scope",
+            "Does the diff stay within the Goal and out of everything in the Out of scope list?",
+            "Every change in the diff serves the Goal and none touches the Out of scope list.",
+            "Some change in the diff goes beyond the Goal or does something the Out of scope "
+            "list excludes."),
+    _yes_no("no_scratch",
+            "Is the diff free of scratch, debug or one-off files that the spec doesn't ask for?",
+            "The diff adds no scratch, debug or one-off files beyond what the spec asks for.",
+            "The diff adds a scratch, debug or one-off file the spec doesn't ask for."),
+    _yes_no("done_evidence",
+            "Does every Done when item have visible evidence in the diff or the proof?",
+            "Each Done when item is visibly met by the diff or the proof.",
+            "At least one Done when item has no visible evidence in the diff or the proof."),
+)
+
+VERDICT_QUESTION = Question(
+    "verdict", "choice",
+    PREFACE + "Should this phase be accepted as it is, redone by the coder, or stopped "
+              "because its spec looks wrong?",
+    {"accept": "The phase meets its spec: the receipts show every Done when item met.",
+     "redo": "The coder should fix it: the receipts show something missing, broken or out of scope.",
+     "stop": "The spec itself looks wrong: its items contradict each other or can't be met as written."})
+
+VERDICT_OPTIONS = tuple(VERDICT_QUESTION.criteria)
+
+
+def questions_for(phase: dict, facts: dict) -> list[Question]:
+    """The questions to ask about this phase: the base set, then the verdict."""
+    return [*BASE_QUESTIONS, VERDICT_QUESTION]
+
+
+def verdict_decision(verdict: dict[str, float], config: JudgeConfig) -> str:
+    """The verdict-only rule: pass, fail or unsure from p(accept)."""
+    if verdict["accept"] >= config.accept:
+        return "pass"
+    if verdict["accept"] <= config.reject:
+        return "fail"
+    return "unsure"
+
+
+def vetoes(answers: dict[str, float], config: JudgeConfig) -> list[str]:
+    """Yes/no questions answered with a confident no, in question order."""
+    return [qid for qid, p_yes in answers.items() if p_yes <= config.reject]
+
+
+def decide(verdict: dict[str, float], answers: dict[str, float], config: JudgeConfig) -> str:
+    """fail on any veto, otherwise the verdict-only rule."""
+    return "fail" if vetoes(answers, config) else verdict_decision(verdict, config)
+
+
+# -- facts -----------------------------------------------------------------
+
+TEST_WORDS = {"test", "tests", "testing", "spec", "specs"}
+PROOF_COMMIT = re.compile(r"^Commit: `([0-9a-f]+)`$", re.M)
+
+
+def looks_like_test(path: str) -> bool:
+    """A guess from the path: a directory or file-name word is test, tests or spec."""
+    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", path)
+    return any(w.lower() in TEST_WORDS for w in words)
+
+
+@dataclass(frozen=True)
+class ProofCommand:
+    command: str
+    exit: str
+    lines: tuple[str, ...]
+
+
+def parse_proof(text: str) -> tuple[str | None, list[ProofCommand]]:
+    """The commit a proof file names and its commands, from `quasar.py check`'s format."""
+    m = PROOF_COMMIT.search(text)
+    commands, current, inside = [], None, False
+    for line in text.splitlines():
+        if inside:
+            if line == "````":
+                inside = False
+            else:
+                current["lines"].append(line)
+            continue
+        heading = re.match(r"^## `(.*)`$", line)
+        if heading:
+            current = {"command": heading.group(1), "exit": "?", "lines": []}
+            commands.append(current)
+        elif current is not None and re.match(r"^exit \S+$", line):
+            current["exit"] = line.split(" ", 1)[1]
+        elif current is not None and line.startswith("````"):
+            inside = True
+    return (m.group(1) if m else None,
+            [ProofCommand(c["command"], c["exit"], tuple(c["lines"])) for c in commands])
+
+
+def phase_facts(changes: str, proof: str | None, sha: str, checked_sha: str | None) -> dict:
+    """What the script knows for sure. `changes` is the output of
+    `git diff --name-status -z --no-renames`; `proof` the proof file's text, if any."""
+    fields = changes.split("\0")
+    added, modified, deleted = [], [], []
+    for status, path in zip(fields[0::2], fields[1::2]):
+        {"A": added, "D": deleted}.get(status[:1], modified).append(path)
+    proof_sha, commands = parse_proof(proof) if proof is not None else (None, [])
+    return {"added": added, "modified": modified, "deleted": deleted,
+            "tests_changed": any(looks_like_test(p) for p in added + modified),
+            "proof_captured": proof is not None, "proof_sha": proof_sha,
+            "proof_commands": len(commands), "is_checked_sha": checked_sha == sha}
+
+
+# -- the state ---------------------------------------------------------------
+
+FACT_LABELS = {
+    "added": "files added",
+    "modified": "files modified",
+    "deleted": "files deleted",
+    "tests_changed": "an added or modified file looks like a test file",
+    "proof_captured": "a proof was captured by `quasar.py check`",
+    "proof_sha": "commit the proof was captured at",
+    "proof_commands": "commands in the proof",
+    "is_checked_sha": "the last passing `quasar.py check` was at this commit",
+}
+REPORT_HEADING = "## Coder's report: a claim to check against the receipts, not evidence"
+
+
+def question_chars(questions: Sequence[Question]) -> int:
+    """How much text the questions add to what the model reads."""
+    return sum(len(q.instructions) + sum(len(k) + len(v) for k, v in (q.criteria or {}).items())
+               for q in questions)
+
+
+def _fact(value) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(value) or "none"
+    return "none" if value is None else str(value)
+
+
+def _share(room: int, items: list[tuple[int, int]]) -> list[int]:
+    """Split `room` between items given as (whole size, smallest size). Each gets at
+    least its smallest size; the rest is shared evenly, and an item that needs less
+    than its share leaves the rest to the others."""
+    sizes = [min(whole, least) for whole, least in items]
+    need = [whole - size for (whole, _), size in zip(items, sizes)]
+    left = room - sum(sizes)
+    order = sorted(range(len(items)), key=need.__getitem__)
+    for n, i in enumerate(order):
+        give = min(need[i], max(0, left) // (len(order) - n))
+        sizes[i] += give
+        left -= give
+    return sizes
+
+
+def _lines(lines) -> str:
+    return "".join(line + "\n" for line in lines)
+
+
+# A block is a piece of a receipt: `whole` is its full text, `least` its size when
+# cut down to its marker, and `fit(room)` returns (text, whether it was cut).
+
+class _Fixed:
+    def __init__(self, text: str):
+        self.whole, self.least = text, len(text)
+
+    def fit(self, room):
+        return self.whole, False
+
+
+class _DiffFile:
+    """One file of a diff: its header always, then as many lines as fit from the start."""
+
+    def __init__(self, lines: list[str]):
+        self.header, self.body = lines[0] + "\n", lines[1:]
+        self.whole = self.header + _lines(self.body)
+        self.least = len(self.header) + len(self._marker(len(self.body)))
+
+    def _marker(self, cut: int) -> str:
+        if cut == len(self.body):
+            return f"[all {cut} lines cut; header only]\n"
+        return f"[... {cut} more lines of this file's diff cut]\n"
+
+    def fit(self, room):
+        if len(self.whole) <= room:
+            return self.whole, False
+        kept, used = 0, len(self.header)
+        for k in range(1, len(self.body)):
+            used += len(self.body[k - 1]) + 1
+            if used + len(self._marker(len(self.body) - k)) > room:
+                break
+            kept = k
+        return (self.header + _lines(self.body[:kept])
+                + self._marker(len(self.body) - kept)), True
+
+
+class _ProofCommand:
+    """One proof command: its heading and exit line always, then the first and the
+    last lines of its output, half the room each, with the middle cut."""
+
+    def __init__(self, command: ProofCommand):
+        self.head = f"### `{command.command}`\nexit {command.exit}\n"
+        self.out = list(command.lines)
+        self.whole = self.head + _lines(self.out)
+        self.least = len(self.head) + len(self._marker(len(self.out)))
+
+    @staticmethod
+    def _marker(cut: int) -> str:
+        return f"[... {cut} lines of output cut here ...]\n"
+
+    def fit(self, room):
+        if len(self.whole) <= room:
+            return self.whole, False
+        avail = room - self.least
+        first, used = 0, 0
+        while first < len(self.out) and used + len(self.out[first]) + 1 <= avail // 2:
+            used += len(self.out[first]) + 1
+            first += 1
+        last = 0
+        while (first + last < len(self.out)
+               and used + len(self.out[-1 - last]) + 1 <= avail):
+            used += len(self.out[-1 - last]) + 1
+            last += 1
+        tail = self.out[len(self.out) - last:] if last else []
+        return (self.head + _lines(self.out[:first])
+                + self._marker(len(self.out) - first - last) + _lines(tail)), True
+
+
+def _fit_all(blocks: list, room: int) -> tuple[str, bool]:
+    sizes = _share(room, [(len(b.whole), b.least) for b in blocks])
+    parts = [b.fit(size) for b, size in zip(blocks, sizes)]
+    return "".join(text for text, _ in parts), any(cut for _, cut in parts)
+
+
+def _diff_blocks(diff: str) -> list:
+    files: list[list[str]] = []
+    for line in diff.splitlines():
+        if line.startswith("diff --git ") or not files:
+            files.append([line])
+        else:
+            files[-1].append(line)
+    return [_DiffFile(f) for f in files] or [_Fixed("(the diff is empty)\n")]
+
+
+def _proof_blocks(proof: str | None) -> list:
+    if proof is None:
+        return [_Fixed("(no proof captured: `quasar.py check` has not passed for this phase)\n")]
+    commands = parse_proof(proof)[1]
+    return [_ProofCommand(c) for c in commands] or [_Fixed("(the proof file lists no commands)\n")]
+
+
+def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
+                notes: str | None, sha: str, room: int) -> tuple[str, bool]:
+    """The document the model judges, at most `room` characters when the spec,
+    facts and report fit: spec and facts first, then the proof and the diff, which
+    are trimmed to share what is left, and the coder's report last, labelled a
+    claim. Returns (state, whether anything was cut)."""
+    head = []
+    for heading in ("Goal", "Done when", "Out of scope"):
+        head += [f"## {heading}", (spec.get(heading.lower()) or "").strip() or "(none)", ""]
+    head += ["## Facts (computed by quasar, not reported by the coder)",
+             f"- commit under review: {sha}"]
+    head += [f"- {FACT_LABELS.get(key, key)}: {_fact(value)}" for key, value in facts.items()]
+    head = _lines(head) + "\n"
+    proof_sha = facts.get("proof_sha")
+    if proof is None:
+        proof_heading = "## Proof\n"
+    elif proof_sha == sha:
+        proof_heading = f"## Proof, captured by `quasar.py check` at the commit under review ({sha})\n"
+    else:
+        proof_heading = (f"## Proof, captured at another commit ({proof_sha or 'unknown'}), "
+                         "not the commit under review\n")
+    diff_heading = "\n## Diff: the phase's changes against the nebula branch\n"
+    report = (f"\n{REPORT_HEADING}\n"
+              + ((notes or "").strip() or "No coder report was given.") + "\n")
+    proof_blocks, diff_blocks = _proof_blocks(proof), _diff_blocks(diff)
+    left = room - len(head) - len(proof_heading) - len(diff_heading) - len(report)
+    proof_room, diff_room = _share(left, [
+        (sum(len(b.whole) for b in blocks), sum(min(len(b.whole), b.least) for b in blocks))
+        for blocks in (proof_blocks, diff_blocks)])
+    proof_text, proof_cut = _fit_all(proof_blocks, proof_room)
+    diff_text, diff_cut = _fit_all(diff_blocks, diff_room)
+    state = head + proof_heading + proof_text + diff_heading + diff_text + report
+    return state, proof_cut or diff_cut
+
+
+# -- the judgement -----------------------------------------------------------
+
+def judge_phase(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: dict,
+                proof: str | None, diff: str, notes: str | None, sha: str) -> dict:
+    """Ask the model about one phase commit and return the record to append.
+    Never raises JudgeUnavailable: the record carries the error instead."""
+    questions = questions_for(phase, facts)
+    state, trimmed = build_state(spec, facts, proof, diff, notes, sha,
+                                 config.max_chars - question_chars(questions))
+    started = time.monotonic()
+    try:
+        answers, error = ask(config, state, questions), None
+    except JudgeUnavailable as e:
+        answers, error = None, str(e)
+    latency_ms = round((time.monotonic() - started) * 1000)
+    record = {"kind": "judge", "sha": sha,
+              "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+              "model": config.model, "decision": "unsure", "verdict_decision": "unsure",
+              "vetoed_by": [], "verdict": {}, "answers": {}, "facts": facts,
+              "trimmed": trimmed, "input_tokens": None, "latency_ms": latency_ms,
+              "error": error}
+    if answers is not None:
+        verdict = answers.values[VERDICT_QUESTION.id]
+        yes_no = {q.id: answers.values[q.id] for q in questions if q.type == "noul"}
+        record.update(model=answers.model, decision=decide(verdict, yes_no, config),
+                      verdict_decision=verdict_decision(verdict, config),
+                      vetoed_by=vetoes(yes_no, config), verdict=verdict, answers=yes_no,
+                      input_tokens=answers.input_tokens)
+    return record
+
+
+def result_lines(record: dict, phase_id: str) -> list[str]:
+    """What `quasar.py judge` prints for a record."""
+    if record["error"] is not None:
+        return [f"judge: unavailable: {record['error']}"]
+    verdict = record["verdict"]
+    return ([f"judge: {record['decision']} p(accept)={verdict['accept']:.2f} "
+             f"{phase_id} {record['sha'][:10]}"]
+            + [f"  {qid} p(yes)={p:.2f}" for qid, p in record["answers"].items()]
+            + ["  verdict " + " ".join(f"{o}={verdict[o]:.2f}" for o in VERDICT_OPTIONS)])

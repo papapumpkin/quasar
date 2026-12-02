@@ -2303,5 +2303,423 @@ class JudgeClientProbeTests(unittest.TestCase):
         self.assertIn("input tokens: 1496", run.stdout)
 
 
+# --------------------------------------------------------------------------
+# Fast judge: a shadow verdict on a phase commit
+# --------------------------------------------------------------------------
+
+BASE_IDS = ["claims_backed", "proof_shows_goal", "proof_clean", "tests_added", "in_scope",
+            "no_scratch", "done_evidence"]
+STATE_HEADINGS = ["## Goal", "## Done when", "## Out of scope", "## Facts", "## Proof", "## Diff",
+                  judge.REPORT_HEADING]
+
+
+def heading_positions(state):
+    """Where each expected section heading starts in the state, in STATE_HEADINGS order."""
+    lines = state.splitlines()
+    return [next(i for i, line in enumerate(lines) if line.startswith(h)) for h in STATE_HEADINGS]
+
+
+def proof_text(*commands, sha="a" * 40):
+    """A proof file in `quasar.py check`'s format; commands are (command, exit, lines)."""
+    parts = ["# Proof: Phase x", "", f"Commit: `{sha}`", ""]
+    for command, code, lines in commands:
+        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *lines, "````", ""]
+    return "\n".join(parts)
+
+
+def diff_file(path, lines):
+    return "\n".join([f"diff --git a/{path} b/{path}", "new file mode 100644", "index 0000000..1111111",
+                      "--- /dev/null", f"+++ b/{path}", f"@@ -0,0 +1,{len(lines)} @@",
+                      *(f"+{line}" for line in lines)])
+
+
+class JudgeVerdictRuleTests(unittest.TestCase):
+    config = judge_config("http://h:1")
+
+    def test_verdict_decision_at_and_around_both_thresholds(self):
+        cases = [(1.0, "pass"), (0.30, "pass"), (0.2999, "unsure"), (0.0501, "unsure"),
+                 (0.05, "fail"), (0.0, "fail")]
+        for accept, expected in cases:
+            with self.subTest(accept=accept):
+                verdict = {"accept": accept, "redo": 1 - accept, "stop": 0.0}
+                self.assertEqual(judge.verdict_decision(verdict, self.config), expected)
+
+    def test_vetoes_are_confident_noes_in_question_order(self):
+        answers = {"b": 0.05, "a": 0.0501, "c": 0.0, "d": 0.9}
+        self.assertEqual(judge.vetoes(answers, self.config), ["b", "c"])
+        self.assertEqual(judge.vetoes({"a": 0.06}, self.config), [])
+
+    def test_decide_fails_on_any_veto_otherwise_follows_the_verdict(self):
+        accept = {"accept": 0.9, "redo": 0.1, "stop": 0.0}
+        middle = {"accept": 0.2, "redo": 0.8, "stop": 0.0}
+        self.assertEqual(judge.decide(accept, {"a": 0.9, "b": 0.05}, self.config), "fail")
+        self.assertEqual(judge.decide(accept, {"a": 0.9, "b": 0.06}, self.config), "pass")
+        self.assertEqual(judge.decide(middle, {"a": 0.9}, self.config), "unsure")
+
+    def test_fake_email_case(self):
+        """Every receipt question confidently no, yet accept 0.71 (nebula Background)."""
+        answers = {qid: 0.004 if i % 2 else 0.007 for i, qid in enumerate(BASE_IDS)}
+        verdict = {"accept": 0.71, "redo": 0.289, "stop": 0.001}
+        self.assertEqual(judge.verdict_decision(verdict, self.config), "pass")
+        self.assertEqual(judge.decide(verdict, answers, self.config), "fail")
+        self.assertEqual(judge.vetoes(answers, self.config), BASE_IDS)
+
+
+class JudgeVerdictQuestionTests(unittest.TestCase):
+    def test_base_questions_and_verdict(self):
+        questions = judge.questions_for({"id": "x"}, {})
+        self.assertEqual([q.id for q in questions], BASE_IDS + ["verdict"])
+        self.assertEqual(questions, [*judge.BASE_QUESTIONS, judge.VERDICT_QUESTION])
+        self.assertEqual(judge.VERDICT_QUESTION.type, "choice")
+        self.assertEqual(list(judge.VERDICT_QUESTION.criteria), ["accept", "redo", "stop"])
+
+    def test_every_question_starts_with_the_preface_and_nouls_have_criteria(self):
+        self.assertIn("only from the receipts", judge.PREFACE)
+        self.assertIn("claim", judge.PREFACE)
+        for q in judge.questions_for({"id": "x"}, {}):
+            with self.subTest(q.id):
+                self.assertTrue(q.instructions.startswith(judge.PREFACE))
+                self.assertGreater(len(q.instructions), len(judge.PREFACE))
+                if q.type == "noul":
+                    self.assertEqual(set(q.criteria), {"true", "false"})
+                    self.assertTrue(all(q.criteria.values()))
+
+    def test_question_chars_counts_instructions_and_criteria(self):
+        q = judge.Question("a", "noul", "12345", {"true": "ab", "false": "c"})
+        self.assertEqual(judge.question_chars([q, judge.Question("b", "noul", "xy")]),
+                         5 + len("true") + 2 + len("false") + 1 + 2)
+
+
+class JudgeVerdictFactsTests(unittest.TestCase):
+    def test_paths_by_kind_and_test_guess(self):
+        changes = "A\0tests/test_new.py\0M\0scripts/quasar.py\0D\0old.txt\0T\0link\0"
+        facts = judge.phase_facts(changes, None, "s" * 40, None)
+        self.assertEqual(facts, {"added": ["tests/test_new.py"], "modified": ["scripts/quasar.py", "link"],
+                                 "deleted": ["old.txt"], "tests_changed": True, "proof_captured": False,
+                                 "proof_sha": None, "proof_commands": 0, "is_checked_sha": False})
+        self.assertFalse(judge.phase_facts("M\0a.py\0D\0tests/test_a.py\0", None, "s", None)["tests_changed"])
+
+    def test_looks_like_test(self):
+        for path in ["tests/x.py", "pkg/foo_test.go", "src/Foo.test.ts", "FooTest.java", "spec/a_spec.rb",
+                     "src/__tests__/a.js"]:
+            self.assertTrue(judge.looks_like_test(path), path)
+        for path in ["scripts/quasar.py", "contest.py", "latest.md", "inspect.py", "README.md"]:
+            self.assertFalse(judge.looks_like_test(path), path)
+
+    def test_proof_facts(self):
+        text = proof_text(("ls", 0, ["a"]), ("echo hi", 0, ["hi"]), sha="b" * 40)
+        facts = judge.phase_facts("", text, "b" * 40, "b" * 40)
+        self.assertEqual((facts["proof_captured"], facts["proof_sha"], facts["proof_commands"],
+                          facts["is_checked_sha"]), (True, "b" * 40, 2, True))
+
+
+class JudgeVerdictStateTests(unittest.TestCase):
+    spec = {"goal": "Do the thing.", "done when": "- it works", "out of scope": "Other things."}
+    sha = "a" * 40
+
+    def state(self, proof=None, diff="", notes="Handoff: done.", room=100000, spec=None):
+        facts = judge.phase_facts("", proof, self.sha, None)
+        return judge.build_state(spec or self.spec, facts, proof, diff, notes, self.sha, room)
+
+    def test_sections_in_order_with_the_report_last(self):
+        state, trimmed = self.state(proof_text(("ls", 0, ["x"])), diff_file("a.py", ["x = 1"]),
+                                    notes="Handoff: CLAIMED-THING")
+        positions = heading_positions(state)
+        self.assertEqual(positions, sorted(positions))
+        self.assertGreater(state.index("CLAIMED-THING"), state.index(judge.REPORT_HEADING))
+        self.assertFalse(trimmed)
+        self.assertNotIn("cut", state)
+
+    def test_without_a_report_the_claim_heading_stays(self):
+        state, _ = self.state(notes=None)
+        self.assertTrue(state.rstrip().endswith(judge.REPORT_HEADING + "\nNo coder report was given."))
+        self.assertIn("no proof captured", state)
+
+    def test_diff_is_trimmed_per_file_keeping_the_test_file(self):
+        big = diff_file("scripts/big.py", [f"line_{i} = {i}  # " + "x" * 40 for i in range(2000)])
+        small = diff_file("tests/test_big.py", ["def test_big():", "    assert big.line_1 == 1"])
+        room = 4000
+        state, trimmed = self.state(diff=big + "\n" + small, room=room)
+        self.assertTrue(trimmed)
+        self.assertLessEqual(len(state), room)
+        self.assertIn("diff --git a/scripts/big.py b/scripts/big.py", state)
+        self.assertIn("diff --git a/tests/test_big.py b/tests/test_big.py", state)
+        self.assertIn("+def test_big():", state)
+        self.assertIn("+    assert big.line_1 == 1", state)
+        self.assertRegex(state, r"\[\.\.\. \d+ more lines of this file's diff cut\]")
+        self.assertIn("+line_0 = 0", state)
+
+    def test_header_only_file_says_so(self):
+        big = diff_file("a.py", ["y" * 500] * 4)
+        empty = len(self.state()[0]) - len("(the diff is empty)\n")
+        state, trimmed = self.state(diff=big, room=empty + len("diff --git a/a.py b/a.py\n") + 40)
+        self.assertTrue(trimmed)
+        self.assertIn("diff --git a/a.py b/a.py", state)
+        self.assertIn("diff --git a/a.py b/a.py\n[all 9 lines cut; header only]\n", state)
+
+    def test_proof_keeps_first_and_last_lines(self):
+        output = [f"test_{i} ... ok" for i in range(800)] + ["", "FAILED (failures=1)"]
+        proof = proof_text(("python3 -m unittest", 1, output), ("echo done", 0, ["done"]))
+        room = 3000
+        state, trimmed = self.state(proof=proof, room=room)
+        self.assertTrue(trimmed)
+        self.assertLessEqual(len(state), room)
+        self.assertIn("### `python3 -m unittest`\nexit 1\ntest_0 ... ok\n", state)
+        self.assertIn("FAILED (failures=1)\n", state)
+        self.assertRegex(state, r"\[\.\.\. \d+ lines of output cut here \.\.\.\]")
+        self.assertIn("### `echo done`\nexit 0\ndone\n", state)
+
+    def test_proof_and_diff_share_the_room(self):
+        output = [f"proof line {i}" for i in range(500)]
+        diff = diff_file("a.py", [f"diff line {i}" for i in range(500)])
+        room = len(self.state(proof_text(("p", 0, [])))[0]) + 2000
+        state, trimmed = self.state(proof_text(("p", 0, output)), diff, room=room)
+        self.assertTrue(trimmed)
+        self.assertLessEqual(len(state), room)
+        proof_part = state[state.index("## Proof"):state.index("## Diff")]
+        diff_part = state[state.index("## Diff"):state.index(judge.REPORT_HEADING)]
+        self.assertLess(abs(len(proof_part) - len(diff_part)), 150)
+        # A small proof leaves the rest of the room to the diff.
+        state, _ = self.state(proof_text(("p", 0, ["one"])), diff, room=room)
+        self.assertLessEqual(len(state), room)
+        self.assertGreater(len(state), room - 60)
+
+    def test_spec_too_big_cuts_receipts_to_their_markers(self):
+        spec = {**self.spec, "goal": "g" * 5000}
+        proof = proof_text(("python3 -m unittest", 0, ["ok"] * 50))
+        state, trimmed = self.state(proof, diff_file("a.py", ["x"] * 50), spec=spec, room=1000)
+        self.assertTrue(trimmed)
+        self.assertGreater(len(state), 1000)
+        self.assertIn("[... 50 lines of output cut here ...]", state)
+        self.assertIn("diff --git a/a.py b/a.py\n[all 55 lines cut; header only]\n", state)
+        self.assertIn("g" * 5000, state)
+        self.assertIn("Handoff: done.", state)
+
+
+class JudgeVerdictCommandTests(Fixture):
+    """`quasar.py judge`, run in this process with a clean judge environment."""
+
+    def setUp(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("QUASAR_JUDGE_")}
+        patcher = unittest.mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.neb = self.write_nebula([phase("a", proof=("echo proof-ran",)), phase("b", ["a"])])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.worktree = Path(json.loads(out)["worktree"])
+        (self.worktree / "tests").mkdir()
+        self.commit_in(self.worktree, "tests/test_feature.py", "def test_feature():\n    pass\n")
+        self.sha = self.commit_in(self.worktree, "feature.py", "FEATURE = 1\n")
+
+    def fake(self, **kwargs):
+        kwargs.setdefault("answers", {"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})})
+        kwargs.setdefault("defaults", {"noul": noul(0.9)})
+        fake = FakeJudge(**kwargs).start()
+        self.addCleanup(fake.stop)
+        os.environ["QUASAR_JUDGE_URL"] = fake.url
+        return fake
+
+    def check(self):
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+
+    def judge_cli(self, *extra, sha=None):
+        return self.run_cli("judge", "demo", "a", sha or self.sha, *extra)
+
+    def records(self):
+        path = self.neb / "judgements" / "a.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_answered(self):
+        self.check()
+        fake = self.fake(usage=True, input_tokens=5210, model="nimble:latest")
+        notes = Path(self.tmp.name) / "ready.txt"
+        notes.write_text("READY abc\nHandoff: added feature.py.\nNotes: none\n")
+        code, out = self.judge_cli("--notes", str(notes))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(fake.requests), 1)
+        body = fake.requests[0]["body"]
+        self.assertEqual(fake.requests[0]["path"], "/v1/systemone")
+        state = body["state"]
+        positions = heading_positions(state)
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("Do a.", state)
+        self.assertIn("proof-ran", state)
+        self.assertIn("+FEATURE = 1", state)
+        self.assertTrue(state.rstrip().endswith("Notes: none"))
+        self.assertEqual(list(body["questions"]), BASE_IDS + ["verdict"])
+        self.assertEqual(out.splitlines(), [f"judge: pass p(accept)=0.80 a {self.sha[:10]}"]
+                         + [f"  {qid} p(yes)=0.90" for qid in BASE_IDS]
+                         + ["  verdict accept=0.80 redo=0.15 stop=0.05"])
+        [record] = self.records()
+        self.assertEqual(list(record), ["kind", "sha", "at", "model", "decision", "verdict_decision",
+                                        "vetoed_by", "verdict", "answers", "facts", "trimmed",
+                                        "input_tokens", "latency_ms", "error"])
+        self.assertEqual({k: record[k] for k in ("kind", "sha", "model", "decision", "verdict_decision",
+                                                 "vetoed_by", "trimmed", "input_tokens", "error")},
+                         {"kind": "judge", "sha": self.sha, "model": "nimble:latest", "decision": "pass",
+                          "verdict_decision": "pass", "vetoed_by": [], "trimmed": False,
+                          "input_tokens": 5210, "error": None})
+        self.assertRegex(record["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
+        self.assertEqual(record["verdict"], {"accept": 0.8, "redo": 0.15, "stop": 0.05})
+        self.assertEqual(record["answers"], {qid: 0.9 for qid in BASE_IDS})
+        self.assertIsInstance(record["latency_ms"], int)
+        self.assertEqual(record["facts"], {
+            "added": ["feature.py", "tests/test_feature.py"], "modified": [], "deleted": [],
+            "tests_changed": True, "proof_captured": True, "proof_sha": self.sha, "proof_commands": 1,
+            "is_checked_sha": True})
+        self.assertIn(self.sha, state[state.index("## Facts"):state.index("## Proof")])
+        self.assertLessEqual(len(state) + judge.question_chars(judge.questions_for({}, {})), 18000)
+
+    def test_veto_and_rename(self):
+        sh("git", "mv", "README.md", "README2.md", cwd=self.worktree)
+        sh("git", "commit", "-qm", "rename", cwd=self.worktree)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.worktree, capture_output=True,
+                             text=True).stdout.strip()
+        self.fake(answers={"verdict": choice({"accept": 0.71, "redo": 0.28, "stop": 0.01}),
+                           "claims_backed": noul(0.004)})
+        code, out = self.judge_cli(sha=sha)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith(f"judge: fail p(accept)=0.71 a {sha[:10]}"), out)
+        [record] = self.records()
+        self.assertEqual((record["decision"], record["verdict_decision"], record["vetoed_by"]),
+                         ("fail", "pass", ["claims_backed"]))
+        self.assertEqual((record["facts"]["added"], record["facts"]["deleted"]),
+                         (["README2.md", "feature.py", "tests/test_feature.py"], ["README.md"]))
+
+    def test_without_notes_and_without_proof(self):
+        fake = self.fake()
+        code, out = self.judge_cli()
+        self.assertEqual(code, 0, out)
+        state = fake.requests[0]["body"]["state"]
+        self.assertTrue(state.rstrip().endswith(judge.REPORT_HEADING + "\nNo coder report was given."))
+        self.assertIn("no proof captured", state)
+        facts = self.records()[0]["facts"]
+        self.assertEqual((facts["proof_captured"], facts["proof_sha"], facts["proof_commands"],
+                          facts["is_checked_sha"]), (False, None, 0, False))
+
+    def test_proof_captured_at_another_commit(self):
+        self.check()
+        newer = self.commit_in(self.worktree, "more.py")
+        fake = self.fake()
+        code, out = self.judge_cli(sha=newer)
+        self.assertEqual(code, 0, out)
+        state = fake.requests[0]["body"]["state"]
+        self.assertIn(f"## Proof, captured at another commit ({self.sha}), not the commit under review", state)
+        self.assertIn("proof-ran", state)
+        facts = self.records()[0]["facts"]
+        self.assertEqual((facts["proof_captured"], facts["proof_sha"], facts["proof_commands"],
+                          facts["is_checked_sha"]), (True, self.sha, 1, False))
+
+    def test_tight_budget_includes_the_questions(self):
+        self.commit_in(self.worktree, "big.py", "".join(f"big_{i} = {i}\n" for i in range(3000)))
+        sha = self.commit_in(self.worktree, "tests/test_zz.py", "def test_zz():\n    assert True\n")
+        fake = self.fake()
+        os.environ["QUASAR_JUDGE_MAX_CHARS"] = "6000"
+        code, out = self.judge_cli(sha=sha)
+        self.assertEqual(code, 0, out)
+        state = fake.requests[0]["body"]["state"]
+        self.assertLessEqual(len(state) + judge.question_chars(judge.questions_for({}, {})), 6000)
+        self.assertIn("diff --git a/tests/test_zz.py b/tests/test_zz.py", state)
+        self.assertIn("+def test_zz():", state)
+        self.assertTrue(self.records()[0]["trimmed"])
+
+    def test_not_configured(self):
+        code, out = self.judge_cli()
+        self.assertEqual((code, out), (0, "judge: not configured\n"))
+        self.assertFalse((self.neb / "judgements").exists())
+
+    def test_invalid_config(self):
+        os.environ.update(QUASAR_JUDGE_URL="http://127.0.0.1:1", QUASAR_JUDGE_TIMEOUT="soon")
+        code, out = self.judge_cli()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertTrue(out.startswith("judge: invalid config: "), out)
+        self.assertIn("QUASAR_JUDGE_TIMEOUT", out)
+        self.assertFalse((self.neb / "judgements").exists())
+
+    def test_unavailable(self):
+        os.environ["QUASAR_JUDGE_URL"] = free_port_url()
+        code, out = self.judge_cli()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertTrue(out.startswith("judge: unavailable: connection refused"), out)
+        [record] = self.records()
+        self.assertEqual({k: record[k] for k in ("decision", "verdict_decision", "vetoed_by", "verdict",
+                                                 "answers", "input_tokens", "model", "trimmed")},
+                         {"decision": "unsure", "verdict_decision": "unsure", "vetoed_by": [], "verdict": {},
+                          "answers": {}, "input_tokens": None, "model": "nimble", "trimmed": False})
+        self.assertIn("connection refused", record["error"])
+        self.assertEqual(record["facts"]["added"], ["feature.py", "tests/test_feature.py"])
+        self.assertIsInstance(record["latency_ms"], int)
+
+    def test_usage_errors_exit_1_and_record_nothing(self):
+        fake = self.fake()
+        (self.repo / "elsewhere.txt").write_text("x\n")
+        sh("git", "add", ".", cwd=self.repo)
+        sh("git", "commit", "-qm", "elsewhere", cwd=self.repo)
+        off_branch = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True,
+                                    text=True).stdout.strip()
+        cases = {"not running": (["judge", "demo", "b", self.sha], "is pending, not running"),
+                 "sha off the branch": (["judge", "demo", "a", off_branch], "is not on"),
+                 "unreadable notes": (["judge", "demo", "a", self.sha, "--notes",
+                                       str(Path(self.tmp.name) / "missing.txt")], "cannot read")}
+        for name, (argv, mention) in cases.items():
+            with self.subTest(name):
+                code, out = self.run_cli(*argv)
+                self.assertEqual(code, 1, out)
+                self.assertTrue(out.startswith("error: "), out)
+                self.assertIn(mention, out)
+        self.assertEqual(fake.requests, [])
+        self.assertFalse((self.neb / "judgements").exists())
+
+    def snapshot(self):
+        return {str(p.relative_to(self.neb)): p.read_bytes()
+                for d in ("proofs", "reviews") for p in sorted((self.neb / d).rglob("*")) if p.is_file()} | \
+               {"state.json": (self.neb / "state.json").read_bytes()}
+
+    def test_changes_nothing_else_and_appends_each_run(self):
+        self.check()
+        code, out = self.run_cli("review", "demo", "a", self.sha, "fail", "--report", os.devnull)
+        self.assertEqual(code, 0, out)
+        before = self.snapshot()
+        self.assertIn("reviews/a.md", before)
+        self.fake()
+        for _ in range(2):
+            code, out = self.judge_cli()
+            self.assertEqual(code, 0, out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(len(self.records()), 2)
+
+    def test_phase_landed_while_asking_records_nothing(self):
+        fake = self.fake()
+        respond = fake.respond
+
+        def land_then_respond(body):
+            state = json.loads((self.neb / "state.json").read_text())
+            state["phases"]["a"]["status"] = "passed"
+            (self.neb / "state.json").write_text(json.dumps(state))
+            return respond(body)
+
+        fake.respond = land_then_respond
+        code, out = self.judge_cli()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ["judge: not recorded: phase a is passed, not running"])
+        self.assertFalse((self.neb / "judgements").exists())
+
+    def test_demo_verdict(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tests" / "fake_judge_server.py"), "--demo-verdict"],
+                             env=os.environ.copy(), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("\njudge: fail p(accept)=0.02 greet ", run.stdout)
+        self.assertIn('"vetoed_by": [\n    "claims_backed"\n  ]', run.stdout)
+        headings = [line.strip() for line in run.stdout.splitlines() if line.startswith("  ## ")]
+        self.assertEqual([next(h for h in STATE_HEADINGS if line.startswith(h)) for line in headings],
+                         STATE_HEADINGS)
+
+
 if __name__ == "__main__":
     unittest.main()
