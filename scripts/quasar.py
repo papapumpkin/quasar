@@ -24,6 +24,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from pathlib import Path
 
@@ -36,7 +37,7 @@ EXIT_REVIEW = 4    # the commit to land needs a new review
 EXIT_CAP = 5       # the phase has failed review REVIEW_CAP times
 REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
 COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
-ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md: one file per review round
+ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md and defects/<phase>/<NNN>.md
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # output lines kept per proof command
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
@@ -211,6 +212,7 @@ class Nebula:
         self.state_path = self.dir / "state.json"
         self.proofs_dir = self.dir / "proofs"
         self.reviews_dir = self.dir / "reviews"
+        self.defects_dir = self.dir / "defects"
         self.judgements_dir = self.dir / "judgements"
         self.checkouts_dir = self.dir / "checkouts"
         self.branch = f"quasar/{name}"
@@ -813,14 +815,31 @@ def append_judgement(neb: Nebula, phase: str, record: dict) -> None:
         f.write(json.dumps(record) + "\n")
 
 
+def read_report(path: str, what: str) -> str:
+    try:
+        return Path(path).read_text()
+    except (OSError, UnicodeDecodeError) as e:
+        raise QuasarError(f"cannot read the {what} {path}: {e}")
+
+
+def round_files(folder: Path) -> list[Path]:
+    """The numbered rounds kept in `folder` (001.md, 002.md, ...), in order."""
+    if not folder.is_dir():
+        return []
+    return sorted(f for f in folder.iterdir() if f.is_file() and ROUND_FILE.match(f.name))
+
+
+def keep_round(folder: Path, text: str) -> int:
+    """Write `text` as the next numbered round in `folder` and return its number."""
+    folder.mkdir(parents=True, exist_ok=True)
+    round_ = 1 + max((int(f.name[:3]) for f in round_files(folder)), default=0)
+    (folder / f"{round_:03d}.md").write_text(text)
+    return round_
+
+
 @locked
 def cmd_review(args) -> int:
-    report = None
-    if args.report is not None:
-        try:
-            report = Path(args.report).read_text()
-        except (OSError, UnicodeDecodeError) as e:
-            raise QuasarError(f"cannot read the review report {args.report}: {e}")
+    report = None if args.report is None else read_report(args.report, "review report")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = resolve_on_branch(neb, ph, args.sha)
@@ -839,12 +858,8 @@ def cmd_review(args) -> int:
     round_ = None
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
-        rounds = neb.reviews_dir / args.phase
-        rounds.mkdir(parents=True, exist_ok=True)
+        round_ = keep_round(neb.reviews_dir / args.phase, saved)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
-        last = max((int(f.name[:3]) for f in rounds.iterdir() if ROUND_FILE.match(f.name)), default=0)
-        round_ = last + 1
-        (rounds / f"{round_:03d}.md").write_text(saved)
     _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
                                "verdict": args.verdict, "round": round_})
     if args.verdict == "pass":
@@ -928,6 +943,9 @@ def cmd_land(args) -> int:
 
 @locked
 def cmd_set(args) -> int:
+    if args.report is not None and args.status != "spec-defect":
+        raise QuasarError("--report is only for the spec-defect status")
+    report = None if args.report is None else read_report(args.report, "spec-defect report")
     neb = Nebula(args.nebula)
     _, phases, errors, _ = neb.load_spec()
     state = neb.synced_state(phases)
@@ -942,8 +960,11 @@ def cmd_set(args) -> int:
     if args.note is not None:
         ph["note"] = args.note
     neb.save_state(state)
-    _ledger().record(neb.dir, {"event": "set", "phase": args.phase, "status": args.status,
-                               "note": args.note})
+    event = {"event": "set", "phase": args.phase, "status": args.status, "note": args.note}
+    if report is not None:
+        round_ = keep_round(neb.defects_dir / args.phase, report)
+        event["report"] = f"defects/{args.phase}/{round_:03d}.md"
+    _ledger().record(neb.dir, event)
     print(f"ok: {args.phase} -> {args.status}")
     return 0
 
@@ -1343,8 +1364,7 @@ def cmd_findings(args) -> int:
         if not reviews.is_dir():
             continue
         for phase_dir in sorted(p for p in reviews.iterdir() if p.is_dir()):
-            files = sorted(f for f in phase_dir.iterdir() if f.is_file() and ROUND_FILE.match(f.name))
-            rounds += [review_round(name, phase_dir.name, f) for f in files]
+            rounds += [review_round(name, phase_dir.name, f) for f in round_files(phase_dir)]
     firsts: dict[tuple, dict] = {}
     for r in rounds:
         firsts.setdefault((r["nebula"], r["phase"]), r)
@@ -1442,10 +1462,12 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
 
     names = {pid: f"Phase {i}: {phases[pid]['title']}" for i, pid in enumerate(order, 1)}
     nebula_secs = section_list(nb["body"])
+    request = next((text for heading, text in nebula_secs if heading.lower() == "request"), "")
     facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
     add("overview", "human", "Overview", [
         f"# {nb['title']}\n\n{facts}",
         next((text for heading, text in nebula_secs if not heading), ""),
+        request and f"## Request\n\n{request}",
         {"chips": [chip(pid, f"{names[pid]} (`{pid}`) · depends on {_deps(phases[pid])}"
                               + ("" if phases[pid]["lands"] else " · does not land"))
                    for pid in order]}])
@@ -1465,12 +1487,18 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                      "address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
-            needs.append(f"- **{names[pid]} is a spec defect.** "
-                         + (phases[pid]["run"].get("note") or "No note was left."))
+            reports = round_files(neb.defects_dir / pid)
+            if reports:
+                report = reports[-1].read_text(errors="replace").strip()
+                needs.append(f"- **{names[pid]} is a spec defect.** The coder reported:\n\n"
+                             + textwrap.indent(report, "  "))
+            else:
+                needs.append(f"- **{names[pid]} is a spec defect.** "
+                             + (phases[pid]["run"].get("note") or "No note was left."))
     add("needs-you", "human", "Needs you",
         ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
 
-    for heading, text in sorted((s for s in nebula_secs if s[0]),
+    for heading, text in sorted((s for s in nebula_secs if s[0] and s[0].lower() != "request"),
                                 key=lambda s: s[0].lower() not in HUMAN_NEBULA):
         kind = "human" if heading.lower() in HUMAN_NEBULA else "agent"
         add(slug(heading), kind, heading, [f"## {heading}", text])
@@ -1891,7 +1919,10 @@ def build_parser() -> argparse.ArgumentParser:
                       "1: not running, spec changed, not the branch head, or not checked.")
     sp = add("set", cmd_set, "set a phase's status (pending, running, spec-defect)", phase=True)
     sp.add_argument("status", choices=[s for s in STATUSES if s != "passed"])
-    sp.add_argument("--note")
+    sp.add_argument("--note", help="a one-line summary, shown by status")
+    sp.add_argument("--report", metavar="FILE",
+                    help="spec-defect only: the coder's full SPEC-DEFECT report, kept unchanged as "
+                         "defects/<phase>/<NNN>.md")
     sp = add("agent", cmd_agent, "record which agent works on a phase, and where its transcript is",
              phase=True)
     sp.add_argument("role", help=", ".join(AGENT_ROLES))

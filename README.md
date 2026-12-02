@@ -46,15 +46,22 @@ There are four roles:
   may change the spec. Its memory lives in the nebula files, so any later session
   can pick it up again.
 - **Spec reviewer:** reads each phase cold, before any code is written, and
-  reports what a coder couldn't work out from the files alone.
+  reports what a coder couldn't work out from the files alone, and where the
+  spec and the Request don't match.
 - **Coder:** implements one phase. It keeps its context for the whole phase,
-  through every review round.
+  through every review round. It reads the Request as intent; the phase's
+  criteria still decide.
 - **Reviewer:** judges a phase against its criteria. A new one is used for every
   review, seeing only the spec and the diff, so it never anchors on earlier
-  rounds.
+  rounds. It never judges a phase by the Request; the final review of the whole
+  nebula checks the work does what was asked.
 
 Everyone except the planner starts with no memory of the planning conversation.
-If the spec isn't enough for them, the spec is what gets fixed.
+If the spec isn't enough for them, the spec is what gets fixed. What was asked
+reaches them unchanged: `nebula.md` can start with a `## Request` section that
+quotes the words that asked for the work, from you or whoever else asked, each
+with its date and source, and Decisions says how the planner read any ambiguous
+part. The Request stays out of pull requests, proofs and the fast judge.
 
 ## Install
 
@@ -82,9 +89,11 @@ an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
 [Dreaming](#dreaming)); ask it to show the lessons and it only prints them.
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
-you first. It opens on an overview: what the nebula is for, a status chip for each
-phase with what it depends on, and a "Needs you" list that shows only what needs
-you (approving, `validate` errors, open comments, spec defects). Each phase is a
+you first. It opens on an overview: what the nebula is for, what was asked (its
+Request, when it has one), a status chip for each phase with what it depends on,
+and a "Needs you" list that shows only what needs you (approving, `validate`
+errors, open comments, spec defects, with the coder's full report when one was
+kept). Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
 marks, the fast judge's latest shadow verdict and whether it agrees with the
 reviewer, and its proof results. Everything written for the agents (background,
@@ -169,8 +178,11 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
      the ledger also says which agent did the work and where its transcript is.
      A ledger write that fails prints a warning and changes nothing else.
 3. A coder that finds a criterion contradictory or impossible reports a
-   **spec defect** instead of working around it. The planner fixes the spec,
-   records why, and the phase continues. Coders can't change their own criteria:
+   **spec defect** instead of working around it. The scheduler keeps the coder's
+   full report with `quasar.py set <name> <phase> spec-defect --note "<summary>"
+   --report FILE`, as `defects/<phase>/001.md`, `002.md`, ...; the note stays the
+   one-line summary in `status`. The planner reads the latest report, fixes the
+   spec, records why, and the phase continues. Coders can't change their own criteria:
    the scheduler refuses to run checks after the phase file, or anything in
    `nebula.md` except its decision log, changes underneath it.
 4. When every phase has passed, one more reviewer checks the whole change
@@ -373,12 +385,13 @@ Nebulas are kept out of your repository, under `~/.quasar/<repo>-<hash>/<nebula>
 (set `QUASAR_HOME` to move it):
 
 ```
-nebula.md        goal, background, constraints, checks, decision log
+nebula.md        request, goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
 reviews/*.md     each phase's latest reviewer report, with its verdict
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
+defects/<phase>/ every spec-defect report a coder made for the phase, kept as 001.md, 002.md, ...
 judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
 ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
                  changes and agents with their transcript paths

@@ -17,6 +17,11 @@ path to `quasar.py`, and handoff notes from the phases you depend on.
 Start by reading `nebula.md` and your phase file in full. They are your whole
 brief. Then read the code they point to.
 
+If `nebula.md` has a `## Request`, it quotes what was asked, word for word. Read
+it as intent, together with the Decisions entries that say how it was read; the
+phase's criteria still decide. Keep its words out of proofs and commits, which
+go into pull requests.
+
 ## Rules
 
 - **Work only in your worktree.** Your shell does not stay in a directory
@@ -96,6 +101,10 @@ Suggested fix: <how the spec should change>
 
 A proof command that cannot work as written (it calls something no phase
 creates, or must change tracked files) is a spec defect too.
+
+A criterion that contradicts the Request on a point no Decisions entry settles is
+a spec defect too: report it rather than choosing one side. A vague or loosely
+worded Request is not.
 
 Use SPEC-DEFECT only when a criterion truly cannot be met as written. Not
 because it is hard or slow, and not to get out of a review finding.

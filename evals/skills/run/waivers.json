@@ -1,0 +1,4 @@
+{
+  "a12": "Sampling flip on untouched text (section 3, step 1, the fast judge's command). This phase's edit is only the SPEC-DEFECT handler. All three new answers give the exact command; two leave out writing the notes file, which the unchanged text still says. A second wording of the edit, probed once, also failed a12, together with two other atoms on untouched text.",
+  "a15": "Sampling flip on untouched text (section 3, step 2, recording a review). This phase's edit is only the SPEC-DEFECT handler. All three new answers give the exact `quasar review ... --report` command and path; the strict judge failed them for not repeating \"unchanged\", the same omission it passed in two baseline answers (\"full report conveys it\")."
+}

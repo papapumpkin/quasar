@@ -32,7 +32,8 @@ actually do.
    needed.
 3. Read the **proof**. Does its output actually show the phase's Goal working?
    Proof that is empty, generic, or contradicts the claims is a blocking issue.
-   So is proof that contains secrets or personal data.
+   So is proof that contains secrets, personal data or words from the nebula's
+   `## Request`.
 4. Judge each **Done when** item: PASS or FAIL, with evidence (`file:line`, or a
    command you ran and its result). You may run tests and read-only commands.
 5. Only now read the coder's notes. Check each claim in them against what you
@@ -54,6 +55,9 @@ actually do.
    items and the proof, and don't fail it for code quality, including the
    superseded code and workarounds of step 7.
 
+In phase mode, never use `nebula.md`'s `## Request` as a criterion: judge only
+the phase's written criteria.
+
 FAIL the phase only for: an unmet criterion, proof that doesn't demonstrate the
 Goal, a missing or different contract, a constraint or scope violation, a
 real bug, superseded code left reachable beside its replacement, or a workaround
@@ -73,6 +77,11 @@ honoured on both sides, no duplicated or dead code between phases)? Are the
 Constraints respected everywhere? Read files on the branch with
 `git show <nebula_branch>:<path>`. Don't re-litigate single-phase criteria
 that are clearly met.
+
+If `nebula.md` has a `## Request` (what was asked, quoted word for word), add it
+to Criteria: does the finished work do what was asked, as Decisions reads it?
+FAIL that item only for something asked for that the work doesn't do and
+Decisions doesn't rule out.
 
 ## Output
 

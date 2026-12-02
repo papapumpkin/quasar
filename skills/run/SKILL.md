@@ -105,7 +105,10 @@ captured the phase's proof.
      commit: resume it, then retry. Never record a review that didn't happen.
 
 **`SPEC-DEFECT`**: the coder believes a criterion cannot be met as written.
-1. `quasar set <name> <phase> spec-defect --note "<one-line summary>"`.
+1. Write the coder's full report, unchanged, to `/tmp/quasar-<name>-<phase>-defect.md`
+   (never inside a worktree), then run
+   `quasar set <name> <phase> spec-defect --note "<one-line summary>" --report /tmp/quasar-<name>-<phase>-defect.md`.
+   The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.
 2. Fix the spec as the planner (section 4).
 3. `quasar start <name> <phase>` to accept the new spec, then resume the same
    coder: "The phase file was updated; re-read it and continue."

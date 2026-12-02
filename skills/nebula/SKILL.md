@@ -71,7 +71,12 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    lessons and suggest `/quasar:dream` to repair the file. Never edit the lessons
    file yourself.
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
-4. **Write `nebula.md`**, then the phase files in `phases/`.
+4. **Write `nebula.md`**, then the phase files in `phases/`. Start `nebula.md`
+   with `## Request`: the words that asked for the work, each quoted exactly in a
+   blockquote with its date and source, plus any later message that changed the
+   request (see "Request" in FORMAT.md). Never paraphrase or tidy them. For every
+   part that could be read more than one way, add a Decisions entry saying how
+   you read it and why.
 5. **Validate:** `quasar validate <name>`. Fix every error.
 6. **Spec review.** With 3 phases or fewer in total, spawn one `quasar:spec-reviewer`
    that reviews every phase and the whole nebula; with more, spawn one per phase plus
@@ -100,8 +105,10 @@ A coder reports a spec defect when a criterion is contradictory, impossible or
 wrong for the code as it really is. You are probably not the session that wrote
 the nebula, so rebuild your memory from the files first:
 
-1. Read `nebula.md` (especially Decisions), the phase file, the defect report,
-   `quasar status <name>` and the code on the `quasar/<name>` branch.
+1. Read `nebula.md` (especially Decisions), the phase file, the coder's latest
+   defect report (the highest-numbered file in `defects/<phase>/` in the nebula
+   folder; when there is none, the note in `quasar status <name>`), `quasar status
+   <name>` and the code on the `quasar/<name>` branch.
 2. Decide the smallest correct fix: adjust a criterion or contract, add missing
    context, split the phase, or change dependent phases that inherit the same
    mistake. Never weaken a criterion just to let the work pass; fix it to say
@@ -141,6 +148,9 @@ nebula, plus these rules:
   rejected commit's code when it is still reachable), with its message, and
   passing on the current code. For a guidance change, the proof shows the changed
   text.
+- **Quote the Harden items as the Request.** `## Request` quotes each dreamer
+  `Harden:` item the nebula was planned from, exactly, with the source
+  `dreamer Harden item`: `> (2026-12-02, dreamer Harden item) <the item>`.
 - **Quote the findings, briefly.** Each phase's Context names the findings it
   addresses as `<nebula> <phase> round <N>`, the form `quasar signals` reads back
   as quotes, so later dreams skip them and can see whether the mistake came back.
