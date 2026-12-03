@@ -384,16 +384,24 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
-def approve_nebula(neb: Nebula) -> dict:
-    """Record that a person approved the nebula as it is now. Only the review page
-    calls this; no command approves."""
+class SpecChanged(QuasarError):
+    pass
+
+
+def approve_nebula(neb: Nebula, seen: str) -> dict:
+    """Record that a person approved the nebula as they saw it: `seen` is the
+    fingerprint the review page showed, and the spec must still match it. Only the
+    review page calls this; no command approves."""
     with neb.lock():
         _, phases, errors, _ = neb.load_spec()
         if errors:
             raise QuasarError("nebula is invalid; run `validate` for details:\n  " + "\n  ".join(errors))
+        fingerprint = neb.fingerprint()
+        if seen != fingerprint:
+            raise SpecChanged("the spec changed since the page loaded; read it again, then approve")
         state = neb.synced_state(phases)
         state["approval"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                             "fingerprint": neb.fingerprint()}
+                             "fingerprint": fingerprint}
         neb.save_state(state)
         return state["approval"]
 
@@ -1437,7 +1445,10 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
     section's id or None, the comment `path` ("Phase 2: Title › Done when"), a
     short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
-    collapsed, or {"chips": [{status, label, text}]}."""
+    collapsed, or {"chips": [{status, label, text}]}. `fingerprint` is the spec's,
+    taken before it is read, so an edit made while the page is built can't be
+    approved unseen."""
+    fingerprint = neb.fingerprint()
     nb = load_nebula(neb)
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
     approval = {"status": approval_status(neb, state), "at": (state.get("approval") or {}).get("at")}
@@ -1555,8 +1566,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     graph = [{"id": pid, "n": i, "title": phases[pid]["title"], "status": phases[pid]["status"],
               "label": STATUS_LABELS[phases[pid]["status"]], "deps": phases[pid]["depends_on"],
               "lands": phases[pid]["lands"]} for i, pid in enumerate(order, 1)]
-    return {"name": neb.name, "title": nb["title"], "approval": approval, "phases": graph,
-            "sections": out}
+    return {"name": neb.name, "title": nb["title"], "approval": approval,
+            "fingerprint": fingerprint, "phases": graph, "sections": out}
 
 
 def cmd_render(args) -> int:
@@ -1594,10 +1605,13 @@ def _viewer(neb: Nebula):
 
 def viewer_hooks(neb: Nebula, view) -> tuple:
     """What the review page's server calls: the page builder, given the number of
-    open comments, and the Approve button's action."""
-    def approve() -> dict:
+    open comments, and the Approve button's action, given the fingerprint the page
+    showed."""
+    def approve(seen: str) -> dict:
         try:
-            return approve_nebula(neb)
+            return approve_nebula(neb, seen)
+        except SpecChanged as e:
+            raise view.Conflict(str(e)) from None
         except QuasarError as e:
             raise view.ViewError(str(e)) from None
     return (lambda open_comments: nebula_page(neb, open_comments)), approve

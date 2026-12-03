@@ -111,7 +111,7 @@ approval.
 The page follows your system's dark mode. Click highlighted text to jump to its
 comment, or a comment's quote to jump to the text. Sections that changed since
 you last looked carry a "changed" badge until you press **Mark all seen**, so
-you can catch up between visits.
+you can catch up between visits, even after the page's server has restarted.
 
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:
@@ -396,6 +396,7 @@ judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one 
 ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
                  changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
+seen.json        what the review page last showed you, for its "changed" marks
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
 ```
@@ -453,6 +454,15 @@ review, land the phase or put it in a pull request if the file was edited.
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
 gave an approval; the scheduler's instructions cover that.
+
+The review page's server answers only its own address, and it refuses with 403
+any change (approving, commenting, sending comments, marking seen) that doesn't
+carry the page's own `Origin` header. Browsers always send it; `curl` and other
+scripts don't unless told to, so a careless agent command can't approve for you.
+Approve also sends the fingerprint of the spec the page showed, and is refused
+(409) if the spec has changed since, so an edit you never saw is never approved.
+An agent that sets the header itself can still approve: like the rest of this
+section, this catches mistakes, it doesn't stop a determined agent.
 
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
 permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,

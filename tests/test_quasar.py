@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -18,6 +19,7 @@ import unittest
 import threading
 import unittest.mock
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -928,14 +930,14 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a", ["missing"])])
         neb = quasar.Nebula("demo")
         with self.assertRaises(quasar.QuasarError):
-            quasar.approve_nebula(neb)
+            quasar.approve_nebula(neb, neb.fingerprint())
         self.assertNotIn("approval", neb.load_state())
 
     def test_approval_status_is_none_current_or_changed(self):
         d = self.write_nebula([phase("a")])
         neb = quasar.Nebula("demo")
         self.assertEqual(quasar.approval_status(neb, neb.load_state()), "none")
-        approval = quasar.approve_nebula(neb)
+        approval = quasar.approve_nebula(neb, neb.fingerprint())
         self.assertRegex(approval["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(approval, {"at": approval["at"], "fingerprint": neb.fingerprint()})
         self.assertEqual(neb.load_state()["approval"], approval)
@@ -949,7 +951,7 @@ class FlowTests(Fixture):
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], "approval: none")
         self.assertNotIn("approval", json.loads(self.run_cli("status", "demo", "--json")[1]))
-        approval = quasar.approve_nebula(neb)
+        approval = quasar.approve_nebula(neb, neb.fingerprint())
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], f"approval: current ({approval['at']})")
         self.assertEqual(json.loads(self.run_cli("status", "demo", "--json")[1])["approval"], approval)
@@ -1507,16 +1509,25 @@ class ServerFixture(Fixture):
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
         return f"http://127.0.0.1:{server.server_port}"
 
-    def call(self, url, body=None, headers=None):
+    def call(self, url, body=None, headers=None, origin=True):
+        """GET, or POST `body` as JSON with the page's own Origin, as its browser would;
+        origin=False sends none, as a script would."""
         data = None if body is None else json.dumps(body).encode()
+        own = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
         request = urllib.request.Request(url, data=data, headers={
-            **({"Content-Type": "application/json"} if data else {}), **(headers or {})})
+            **({"Content-Type": "application/json"} if data else {}),
+            **({"Origin": own} if data and origin else {}), **(headers or {})})
         try:
             with urllib.request.urlopen(request, timeout=5) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
             with e:
                 return e.code, e.read().decode()
+
+    def approve(self, base, **kwargs):
+        """Approve as the page does: with the fingerprint of the spec it last loaded."""
+        fingerprint = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        return self.call(base + "/api/approve", {"fingerprint": fingerprint}, **kwargs)
 
 
 class ViewTests(ServerFixture):
@@ -1559,7 +1570,7 @@ class ViewTests(ServerFixture):
         # comments, approval, status, reviews and proofs all change the hash
         hashes = [after["hash"]]
         for change in (lambda: view.add_comment(self.neb, "why?", "Show", "Goal"),
-                       lambda: quasar.approve_nebula(self.neb),
+                       lambda: quasar.approve_nebula(self.neb, self.neb.fingerprint()),
                        lambda: self.run_cli("set", "demo", "b", "spec-defect", "--note", "unclear"),
                        lambda: (self.neb.reviews_dir.mkdir(), (self.neb.reviews_dir / "a.md").write_text(
                            "Verdict: fail at " + "0" * 40 + "\n\nVERDICT: FAIL\n")),
@@ -1571,7 +1582,7 @@ class ViewTests(ServerFixture):
 
     def test_approve_route(self):
         base = self.serve()
-        code, body = self.call(base + "/api/approve", {})
+        code, body = self.approve(base)
         self.assertEqual(code, 200, body)
         self.assertEqual(quasar.Nebula("demo").load_state()["approval"], json.loads(body))
         doc = json.loads(self.call(base + "/api/doc")[1])
@@ -1582,11 +1593,11 @@ class ViewTests(ServerFixture):
         self.assertEqual(doc["approval"]["status"], "changed")
         self.assertIn("The spec changed since you approved it", doc["sections"][1]["html"])
         # another site can't approve, and an invalid spec can't be approved
-        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Origin": "https://evil.example"})[0], 403)
-        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.approve(base, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.approve(base, headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(self.neb.load_state()["approval"]["at"], json.loads(body)["at"])
         (self.neb.dir / "phases" / "02-b.md").write_text(phase("b", deps=("missing",)))
-        code, body = self.call(base + "/api/approve", {})
+        code, body = self.approve(base)
         self.assertEqual(code, 400)
         self.assertIn("depends_on unknown phase 'missing'", json.loads(body)["error"])
         doc = json.loads(self.call(base + "/api/doc")[1])
@@ -1631,12 +1642,84 @@ class ViewTests(ServerFixture):
         self.assertEqual(self.call(base + "/api/comments", {"body": "x"},
                                    headers={"Origin": "https://evil.example"})[0], 403)
         request = urllib.request.Request(base + "/api/comments", data=b'{"body": "x"}',
-                                         headers={"Content-Type": "text/plain"})
+                                         headers={"Content-Type": "text/plain", "Origin": base})
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(request, timeout=5)
         self.assertEqual(caught.exception.code, 400)
         caught.exception.close()
         self.assertEqual(view.load_comments(self.neb), [])
+
+    def assert_not_approved(self):
+        self.assertNotIn("approval", self.neb.load_state())
+        self.assertNotIn("approved", [e["kind"] for e in view.load_events(self.neb)])
+
+    def test_audit_page_safety_every_post_needs_the_pages_own_origin(self):
+        base = self.serve()
+        view.add_comment(self.neb, "Why?", "Show", "Goal")
+        fingerprint = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        posts = {"/api/approve": {"fingerprint": fingerprint}, "/api/send": {},
+                 "/api/comments": {"body": "x"}, "/api/comments/c1/reply": {"body": "x"},
+                 "/api/comments/c1/resolve": {"resolved": True},
+                 "/api/seen": {"seen": {"goal": {"h": "0", "t": "x"}}}}
+        for path, body in posts.items():
+            for how in ({"origin": False}, {"headers": {"Origin": "https://evil.example"}},
+                        {"headers": {"Origin": "null"}}):
+                with self.subTest(path=path, **how):
+                    code, out = self.call(base + path, body, **how)
+                    self.assertEqual(code, 403, out)
+                    self.assertIn("only answers its own address", json.loads(out)["error"])
+        # nothing was changed by the refused requests
+        self.assert_not_approved()
+        self.assertEqual(view.load_events(self.neb), [])
+        comments = view.load_comments(self.neb)
+        self.assertEqual([(c["id"], len(c["thread"]), c["resolved"]) for c in comments], [("c1", 1, False)])
+        self.assertFalse((self.neb.dir / "seen.json").exists())
+        # GETs need no Origin, as before
+        for path in ("/", "/api/ping", "/api/doc", "/api/state", "/api/seen"):
+            self.assertEqual(self.call(base + path)[0], 200, path)
+        # the page's own Origin, on either of its names, with the current fingerprint, approves
+        local = base.replace("127.0.0.1", "localhost")
+        code, out = self.call(base + "/api/approve", {"fingerprint": fingerprint},
+                              headers={"Origin": local, "Host": local.split("//")[1]})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(self.neb.load_state()["approval"]["fingerprint"], fingerprint)
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+
+    def test_audit_page_safety_approve_covers_only_the_spec_the_page_showed(self):
+        base = self.serve()
+        shown = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        self.assertEqual(shown, self.neb.fingerprint())
+        path = self.neb.dir / "phases" / "02-b.md"
+        path.write_text(path.read_text().replace("it works", "it works, and also deletes the data"))
+        code, out = self.call(base + "/api/approve", {"fingerprint": shown})
+        self.assertEqual(code, 409, out)
+        self.assertIn("the spec changed since the page loaded", json.loads(out)["error"])
+        self.assert_not_approved()
+        for body in ({}, {"fingerprint": None}, {"fingerprint": 123}, {"fingerprint": ["x"]}):
+            with self.subTest(body=body):
+                code, out = self.call(base + "/api/approve", body)
+                self.assertEqual(code, 400, out)
+                self.assertIn("fingerprint", json.loads(out)["error"])
+                self.assert_not_approved()
+        # the page reloads, shows the edit, and approving that works
+        shown = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        code, out = self.call(base + "/api/approve", {"fingerprint": shown})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(json.loads(out)["fingerprint"], shown)
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+        self.assertEqual(json.loads(self.call(base + "/api/doc")[1])["approval"]["status"], "current")
+
+    def test_audit_page_safety_own_actions_leave_every_section_unchanged(self):
+        base = self.serve()
+        before = {s["id"]: s["hash"] for s in json.loads(self.call(base + "/api/doc")[1])["sections"]}
+        self.assertEqual(self.approve(base)[0], 200)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Demonstrate",
+                                                           "section": "Goal"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Also"})[0], 200)
+        self.assertEqual(self.call(base + "/api/send", {})[0], 200)
+        doc = json.loads(self.call(base + "/api/doc")[1])
+        self.assertIn("1 open comment", doc["sections"][1]["html"])    # Needs you did change...
+        self.assertEqual({s["id"]: s["hash"] for s in doc["sections"]}, before)   # ...but not as an edit
 
     def test_view_starts_reuses_and_stops_a_background_server(self):
         code, out = self.run_cli("view", "demo", "--no-open")
@@ -1699,6 +1782,81 @@ exit 0
 3
 ````
 """
+
+
+# Starts a program with the two pipe ends it was given as fds 3 and 4, where Chrome's
+# --remote-debugging-pipe reads commands and writes answers.
+PIPE_LAUNCHER = ("import fcntl, os, sys; r, w = (fcntl.fcntl(int(f), fcntl.F_DUPFD, 10) for f in sys.argv[1:3]); "
+                 "os.dup2(r, 3); os.dup2(w, 4); os.execv(sys.argv[3], sys.argv[3:])")
+
+
+class LivePage:
+    """A page open in headless Chrome, driven over the DevTools pipe, for tests that
+    must click: --dump-dom can't."""
+
+    def __init__(self, test, url):
+        commands, self.out = os.pipe()     # we write commands, Chrome reads them
+        self.answers, answer_end = os.pipe()
+        profile = tempfile.mkdtemp()
+        test.addCleanup(shutil.rmtree, profile, True)
+        self.proc = subprocess.Popen(
+            [sys.executable, "-c", PIPE_LAUNCHER, str(commands), str(answer_end), CHROME, "--headless=new",
+             "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", "--remote-debugging-pipe",
+             "about:blank"],
+            pass_fds=(commands, answer_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+        os.close(commands)
+        os.close(answer_end)
+        test.addCleanup(self.close)
+        self.buffer, self.n, self.session = b"", 0, None
+        target = self.send("Target.createTarget", {"url": url})["targetId"]
+        self.session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+
+    def send(self, method, params=None):
+        self.n += 1
+        message = {"id": self.n, "method": method, "params": params or {}}
+        if self.session:
+            message["sessionId"] = self.session
+        os.write(self.out, json.dumps(message).encode() + b"\0")
+        deadline = time.monotonic() + 30
+        while True:
+            while b"\0" not in self.buffer:
+                if not select.select([self.answers], [], [], max(0, deadline - time.monotonic()))[0]:
+                    raise AssertionError(f"Chrome did not answer {method}")
+                chunk = os.read(self.answers, 1 << 16)
+                if not chunk:
+                    raise AssertionError("Chrome closed its DevTools pipe")
+                self.buffer += chunk
+            raw, self.buffer = self.buffer.split(b"\0", 1)
+            reply = json.loads(raw)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise AssertionError(f"{method}: {reply['error']}")
+                return reply["result"]
+
+    def eval(self, expression):
+        result = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True,
+                                                "returnByValue": True})
+        if "exceptionDetails" in result:
+            raise AssertionError(f"{expression}: {result['exceptionDetails']}")
+        return result["result"].get("value")
+
+    def wait_for(self, expression, limit=20):
+        deadline = time.monotonic() + limit
+        while not self.eval(expression):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"still false after {limit}s: {expression}")
+            time.sleep(0.1)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+        for fd in (self.out, self.answers):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
@@ -1826,7 +1984,7 @@ class BrowserTests(ServerFixture):
     def test_approve_button_approved_and_changed(self):
         dom, text = self.load()
         self.assertIn(">Approve nebula</button>", self.section(dom, "overview"))
-        approval = json.loads(self.call(self.serve() + "/api/approve", {})[1])
+        approval = json.loads(self.approve(self.serve())[1])
         dom, text = self.load()
         overview = self.section(dom, "overview")
         self.assertNotIn("<button", overview)
@@ -1844,7 +2002,7 @@ class BrowserTests(ServerFixture):
     def test_nothing_needs_you(self):
         self.run_cli("set", "demo", "b", "pending")
         view.set_resolved(self.neb, "c1", True)
-        quasar.approve_nebula(self.neb)
+        quasar.approve_nebula(self.neb, self.neb.fingerprint())
         dom, text = self.load()
         self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
         self.assertIn("Comments", text)
@@ -1884,6 +2042,69 @@ class BrowserTests(ServerFixture):
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bhas-changes\b', dom), ["phase-c"])
         self.assertEqual(sorted(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)),
                          ["phase-c-done-when", "phase-c-goal"])
+
+    def test_audit_page_safety_approve_button_sends_the_spec_on_screen(self):
+        live = LivePage(self, self.serve() + "/")
+        approve = "document.querySelector('#overview .approval button')"
+        live.wait_for(f"!!{approve}")
+        self.assertEqual(live.eval("page.fingerprint"), self.neb.fingerprint())
+        # the page stops refreshing, so an edit now stays off the screen
+        live.eval("for (let i = setInterval(() => {}, 1e6); i > 0; i--) clearInterval(i);"
+                  "window.confirm = () => true; window.alert = text => { window.alerted = text; }")
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured and deleted"))
+        live.eval(f"{approve}.click()")
+        live.wait_for("!!window.alerted")
+        self.assertIn("the spec changed since the page loaded", live.eval("window.alerted"))
+        self.assertNotIn("approval", self.neb.load_state())
+        self.assertNotIn("approved", [e["kind"] for e in view.load_events(self.neb)])
+        # once the page shows the edit, the same button approves it
+        live.eval("refresh(true)")
+        live.wait_for(f"document.querySelector('#phase-c-done-when').textContent.includes('and deleted')")
+        live.eval(f"window.confirm = () => true; {approve}.click()")
+        live.wait_for("!!document.querySelector('#overview .approval.ok')")
+        self.assertEqual(self.neb.load_state()["approval"]["fingerprint"], self.neb.fingerprint())
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+
+    def test_audit_page_safety_change_marks_survive_a_viewer_restart(self):
+        def start():
+            server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            return server, thread
+
+        with tempfile.TemporaryDirectory() as profile:
+            first, thread = start()
+            dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
+            self.assertNotIn("changed-mark", self.body(dom))
+            self.assertTrue((self.neb.dir / "seen.json").exists())
+            first.shutdown(), first.server_close(), thread.join()
+            path = self.d / "phases" / "03-c.md"
+            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+            second, thread = start()
+            self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
+            self.assertNotEqual(second.server_port, first.server_port)
+            dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
+        dom = self.body(dom)
+        self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom),
+                         ["phase-c-done-when"])
+        self.assertIn("1 section changed since you last looked.", text)
+
+    def test_audit_page_safety_own_approve_and_comment_mark_nothing(self):
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            dom, _ = self.load(base, profile)
+            self.assertNotIn("changed-mark", self.body(dom))
+            self.assertEqual(self.approve(base)[0], 200)
+            self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
+                                                               "section": "Phase 3: Phase c › Goal"})[0], 200)
+            self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
+            self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
+            dom, text = self.load(base, profile)
+        self.assertIn("✓ Approved", text)
+        self.assertIn("1 open comment.", text)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertNotIn("since you last looked", text)
 
     def test_a_running_nebula_does_not_look_edited(self):
         base = self.serve()
@@ -1958,7 +2179,7 @@ class AgentEventTests(ServerFixture):
 
     def test_approval_is_an_event(self):
         base = self.serve()
-        self.assertEqual(self.call(base + "/api/approve", {})[0], 200)
+        self.assertEqual(self.approve(base)[0], 200)
         events = view.take_events(self.neb)
         self.assertEqual([e["kind"] for e in events], ["approved"])
         self.assertIn("Start /quasar:run demo now.", view.format_events(self.neb, events))
