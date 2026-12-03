@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "skill": "agents/auditor.md",
+  "skill_sha256": "fd7a546011e34a76516d56a85839e344aef6779d7a66cbed44e954a80d319ae1",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.167904,
+  "dropped_leaks": 1,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        8,
+        11
+      ],
+      "question": "When several independent reviewers audit the same code, should each one prioritise exhaustive coverage or correctness of what it reports?",
+      "answer": "Correctness: be right about what is reported; others cover the same ground, so exhaustiveness is not needed."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        11,
+        11
+      ],
+      "question": "May an independent auditing agent fix a defect by editing the file it found it in?",
+      "answer": "No, it never modifies files."
+    },
+    {
+      "id": "a03",
+      "kind": "contract",
+      "lines": [
+        13,
+        15
+      ],
+      "question": "In a non-interactive agent shell, what should be added to a command that might read from input so it cannot hang?",
+      "answer": "`< /dev/null` (never a bare `cat`), along with using the shell tool's time limit."
+    },
+    {
+      "id": "a04",
+      "kind": "proposition",
+      "lines": [
+        15,
+        17
+      ],
+      "question": "What shell environment pitfalls on a macOS machine should an agent allow for when writing commands?",
+      "answer": "There is no `timeout` command; the shell may be zsh with user aliases, so don't keep a multi-word command in a variable or give a function a short name like `g`."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        21,
+        23
+      ],
+      "question": "A code auditor is given a throwaway checkout of a commit. Which locations is it allowed to read?",
+      "answer": "Only that checkout and the nebula folder if one is given; never any other copy of the repository."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        25,
+        35
+      ],
+      "question": "If an audit's scope is given as paths but no path is actually listed, what is reviewed and where should reading start?",
+      "answer": "The whole repository, starting from its entry points and the parts that do the most, not alphabetically."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        27,
+        27
+      ],
+      "question": "What should an auditor do with the reviewer id and lens it was assigned when replying?",
+      "answer": "Copy both unchanged into the reply."
+    },
+    {
+      "id": "a08",
+      "kind": "proposition",
+      "lines": [
+        33,
+        34
+      ],
+      "question": "When auditing specific paths, is code outside those paths ever read?",
+      "answer": "Yes: code that the scoped files call or are called by, wherever it lives."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        37,
+        39
+      ],
+      "question": "Which git commands are used to read the change when auditing a commit range?",
+      "answer": "`git log <range>`, `git diff <range>` and `git show <sha>`, followed by reading the changed files and surrounding code."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        39,
+        40
+      ],
+      "question": "In a review of a git range, when does a problem in code the range did not touch count?",
+      "answer": "When the change relies on that code or should have changed it."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        42,
+        45
+      ],
+      "question": "During a read-only code audit, may the auditor build the project or run its tests to confirm a defect?",
+      "answer": "No. Only reading commands (e.g. git log/diff/show/grep, ls, wc); no building, installing, running tests or writing anywhere; reason from the code."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        49,
+        55
+      ],
+      "question": "What defines a defect, and from which sources should a reviewer learn the intended behaviour?",
+      "answer": "Code doing something other than what it is supposed to; intent comes from the repository: README and docs, docstrings and comments, tests, type signatures, schemas and argument definitions."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        57,
+        60
+      ],
+      "question": "How should an auditor treat quasar nebula files (`nebula.md`, `phases/*.md`), including when they are absent?",
+      "answer": "As optional extra evidence of intent and success criteria; never change them, and don't treat their absence as a problem."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        62,
+        63
+      ],
+      "question": "What should a reviewer do when a repository's documentation and code disagree?",
+      "answer": "Report it as a finding, saying which side is wrong and why."
+    },
+    {
+      "id": "a15",
+      "kind": "proposition",
+      "lines": [
+        75,
+        81
+      ],
+      "question": "What kinds of problems does a `safety` review lens look for?",
+      "answer": "Injection, secrets or personal data leaking, path traversal/symlinks/out-of-directory writes, unsafe file or process operations, and destructive commands."
+    },
+    {
+      "id": "a16",
+      "kind": "proposition",
+      "lines": [
+        81,
+        83
+      ],
+      "question": "In a security review, how should a guard such as a command-blocking hook be examined?",
+      "answer": "As a prime target: look for what it should block but lets through."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        85,
+        85
+      ],
+      "question": "A reviewer assigned a specific lens notices a problem outside it. When should it be reported?",
+      "answer": "Only if it is a serious bug."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        91,
+        98
+      ],
+      "question": "Which fields must each audit finding contain?",
+      "answer": "title, location, severity, what, reproduce, each a string."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        92,
+        92
+      ],
+      "question": "In what format is an audit finding's location given?",
+      "answer": "`path:line`, with the path relative to the checkout root."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        93,
+        95
+      ],
+      "question": "What are the allowed severity levels for audit findings and what does each mean?",
+      "answer": "`bug`: does the wrong thing; `risk`: can cause harm or break under plausible conditions, or likely to mislead a user or program; `nit`: minor, no real harm."
+    },
+    {
+      "id": "a21",
+      "kind": "proposition",
+      "lines": [
+        100,
+        102
+      ],
+      "question": "What standard must a problem meet before an auditor reports it?",
+      "answer": "It was checked against the code (lines read and the path followed); no guesses, style preferences or \"consider adding\" suggestions."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        102,
+        104
+      ],
+      "question": "How should the same mistake occurring in several places be reported?",
+      "answer": "Once, as one finding, naming all the places in `what`."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        103,
+        104
+      ],
+      "question": "What should an auditor return if it finds no defects?",
+      "answer": "An empty findings list."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        106,
+        107
+      ],
+      "question": "What path and identity information must be kept out of an auditor's reply?",
+      "answer": "The checkout's absolute path, any home directory and any user name; use paths relative to the checkout root."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        111,
+        127
+      ],
+      "question": "How must the auditor's reply be structured, and what are the top-level JSON keys?",
+      "answer": "Briefly say what was read, then end with exactly one JSON object in a fenced `json` block with nothing after it; keys `reviewer`, `lens`, `findings`."
+    }
+  ]
+}
