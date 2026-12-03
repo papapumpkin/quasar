@@ -549,6 +549,8 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
 | `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
+| `agents/auditor.md` | Audit reviewer: reads one scope of a repository through one lens and reports defects |
+| `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |

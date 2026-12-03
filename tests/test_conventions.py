@@ -29,6 +29,8 @@ PARAGRAPH_FILES = [
     "agents/reviewer.md",
     "agents/spec-reviewer.md",
     "agents/dreamer.md",
+    "agents/auditor.md",
+    "agents/verifier.md",
     "skills/nebula/COMMANDS.md",
 ]
 
