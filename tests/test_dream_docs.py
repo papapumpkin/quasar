@@ -27,6 +27,8 @@ DREAM
 Lessons: <one line: entries added, promoted, merged and retired by id, or "no changes">
 Harden:
 - <the recurring mistake, one sentence> | layer: <api|check|guidance> | where: <file or area> | evidence: <nebula> <phase> round <N>; <nebula> <phase> round <N>
+Try:
+- <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
 Notes: <one line, or "none">
 """
 
@@ -55,7 +57,7 @@ class DreamerAgentTests(unittest.TestCase):
 
     def test_report_block(self):
         _, body = frontmatter(DREAMER)
-        for text in ("DREAM", "Lessons:", "Harden:", "Notes:", "- none"):
+        for text in ("DREAM", "Lessons:", "Harden:", "Try:", "Notes:", "- none"):
             self.assertIn(text, body, f"{DREAMER}: the report must contain {text!r}")
         self.assertIn(DREAM_BLOCK, body, (
             f"{DREAMER}: the DREAM block must be exactly the one in the dreamer phase's "

@@ -273,6 +273,12 @@ planning, records each one it applied in Decisions (`Applied lesson L2: ...`), a
 gives the file to the spec reviewers, so later dreams can see whether a lesson
 helped.
 
+The dreamer also suggests up to three **ideas worth testing**: changes the
+record hints would make runs more accurate, faster or cheaper, each written as a
+hypothesis and what an [experiment](#experiments) would compare. They appear in
+its report (the `Try:` lines) and in the final message of a run; nothing tests
+them until you ask.
+
 `/quasar:dream` runs the dreamer on demand. Outcomes reflect your local base
 branch, so pull before dreaming to see merges and reverts.
 

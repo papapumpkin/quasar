@@ -10,7 +10,8 @@ Quasar keeps a record of every nebula it ran. The dreamer reads it, keeps a shor
 **lessons file** for the planner, and reports recurring corrections that a check
 or a guidance change could stop. It runs after every `/quasar:run`; this skill
 runs it on demand, for example after pulling merged work, since outcomes come
-from the local base branch.
+from the local base branch. It also suggests ideas worth testing with an
+experiment.
 
 `quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
 `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command, and
@@ -35,4 +36,7 @@ nothing. If it reports errors, say so and offer to dream, which repairs the file
      path from `quasar lessons --path`;
    - each `Harden:` item, with its layer, where and evidence. When there are any,
      offer to plan a hardening nebula for them with the `quasar:nebula` skill;
+   - each `Try:` item, when not `- none`: the hypothesis and what an experiment
+     would compare. Offer to plan an experiment for any the user picks; never
+     start one yourself;
    - the dreamer's Notes, when not "none".

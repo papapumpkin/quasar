@@ -1,6 +1,6 @@
 ---
 name: dreamer
-description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, and reports which recurring corrections should become checks or guidance changes in a hardening nebula. Spawned by /quasar:run after a run's pull requests are open, and by /quasar:dream on demand; not for general use.
+description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment. Spawned by /quasar:run after a run's pull requests are open, and by /quasar:dream on demand; not for general use.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
@@ -113,6 +113,23 @@ A `Harden:` item needs all of these:
 Every item cites at least two findings as evidence, each written
 `<nebula> <phase> round <N>` exactly as signals shows it.
 
+## Ideas worth testing
+
+Lessons and hardening fix what went wrong. Also look for what could go better:
+a change to how quasar works here (a prompt, a setting, a step of the run) that
+the record suggests would make runs more accurate, faster or cheaper, but that
+nobody knows yet. Phrase each as a hypothesis an A/B experiment could settle
+(`quasar experiment` runs variants over labelled cases and scores them), with
+what it would compare.
+
+- Base each on something in the record: a pattern in the findings, a step that
+  keeps taking long, a check or review that never catches anything.
+- Suggest at most three, and only ones a person could not settle by reading the
+  code. None is better than a guess.
+- An idea already tried in an experiment the record or Decisions mention is not
+  new unless something has changed since.
+- Ideas go only in the report. Never into the lessons file.
+
 ## What a lesson is
 
 A lesson is an instruction the planner can act on when writing a nebula for this
@@ -182,9 +199,11 @@ DREAM
 Lessons: <one line: entries added, promoted, merged and retired by id, or "no changes">
 Harden:
 - <the recurring mistake, one sentence> | layer: <api|check|guidance> | where: <file or area> | evidence: <nebula> <phase> round <N>; <nebula> <phase> round <N>
+Try:
+- <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
 Notes: <one line, or "none">
 ```
 
 Write one `- ` line per hardening item, or `- none` under `Harden:` when nothing
-qualifies. `Notes` holds anything the person should know: a broken lessons file
+qualifies. Do the same under `Try:` for ideas worth testing. `Notes` holds anything the person should know: a broken lessons file
 you repaired, a cause in quasar's own prompts, or that there were no nebulas.
