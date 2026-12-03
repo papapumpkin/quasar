@@ -456,6 +456,88 @@ also makes the decision `fail`, whatever the verdict says. The record keeps both
 report compares each with the reviewer, so shadow data shows which rule and which
 thresholds track the reviewer best before the judge is ever allowed to decide.
 
+## Experiments
+
+`quasar.py experiment` is an A/B tool: it runs a set of variants ("arms") over
+labelled cases and writes a report that scores them and says whether the
+experiment's hypothesis is supported. Run it from the root of any repository:
+
+```bash
+quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past reviews; print counts as JSON
+quasar.py experiment cases --summary                        # the same counts, without building
+quasar.py experiment add-case FILE                          # check, scrub and store a written case
+quasar.py experiment run FILE [--limit N]                   # run every arm on every case; prints the run id
+quasar.py experiment report (RUN-ID | --latest)             # (re)write and print the run's report.md
+```
+
+**Cases.** A case is a JSON object with exactly `id` (lowercase letters, digits
+and `-`), `kind` (a registered case kind), `group` (the unit the split assigns to
+a half), `source` (`real`, `scripted` or `written`), `label` (a string; the scorer
+says which labels it reads), `defect` (a string or null) and `data` (an object
+whose shape the case kind checks). `add-case` takes only `written` cases and
+refuses an id that is already stored.
+
+The built-in `review` kind is a past phase review: `group` is the nebula, `label`
+`pass` or `fail`, and `data` has exactly `nebula`, `phase`, `sha`, `phase_file`
+(`{"lands": bool, "body": str}`), `spec` (the phase's sections), `facts` (as the
+fast judge computes them; `experiment.review_facts(data)` gives them for a written
+case), `proof`, `diff` and `notes` (null: coders' reports weren't kept).
+`experiment cases` builds one real case per past phase whose saved proof's commit
+was reviewed, labelled by the latest review at that commit, with the phase's own
+diff against the nebula as it was just before the phase landed. It skips, and
+counts, phases with no review rounds (`no_reviews`), that never landed
+(`not_landed`), with no review at the proof's commit (`proof_mismatch`) or whose
+commit is gone (`missing_commit`). From each real passing case it then scripts
+failing ones: `no_tests` (the test changes removed), `failing_proof` (the last
+proof command fails with a traceback), `wrong_spec` (another nebula's phase spec,
+from the same half) and `scratch_file` (a debug script added). Real and scripted
+cases together are capped at 120, real first; written cases come on top. Building
+keeps the stored cases unless `--rebuild`, and never removes written ones.
+
+**Experiments.** FILE is `{"name", "hypothesis", "case_kind", "scorer",
+"baseline", "candidates", "arms": [{"name", "kind", "options"}], "budget_usd"}`;
+`candidates` is optional (default: every arm but the baseline), and arms that are
+neither baseline nor candidate are references: scored and reported, never the
+winner. `name` is the run id. `run` goes through the stored cases of `case_kind`
+in id order (the first N with `--limit`) and appends one line per case and arm to
+`results.jsonl`: `{"case", "arm", "output", "latency_ms", "input_tokens",
+"cost_usd", "error"}`. Running the same FILE again resumes: pairs with a result
+are skipped and pairs with an error run again. A different FILE with the same name
+is refused. An arm stops once its summed `cost_usd` passes `budget_usd`; the cases
+it didn't run count as errors, and the report says so.
+
+**Scorers.** `gate` reads `output.p_accept` and `output.answers` (yes/no question
+ids to probabilities) on `pass`/`fail` cases. Groups are sorted by the sha256 of
+their name and alternately put in the fit and test halves. An arm's threshold t is
+the highest p(accept) among its failing fit cases; a test case is covered when
+p(accept) > t and no answer is <= 0.05. The headline is coverage at zero misses:
+covered passing test cases over scored passing test cases, where any covered
+failing test case is a miss. Among the baseline and candidates with a threshold,
+no misses and errors on at most 10% of the cases, the highest coverage wins, a
+lower median latency breaking a tie; a candidate must cover at least two more
+passing test cases than the baseline (zero when the baseline doesn't qualify),
+otherwise the baseline wins, or no arm. The report also shows the expected
+calibration error on the test half and a temperature fitted on the fit half, for
+information. `accuracy` reads `output.label` and scores the share of test cases
+predicted right, with the same error limit, margin and tie-break. The hypothesis
+is supported when the winner is a candidate.
+
+**Extending it.** Case kinds, arm kinds and scorers are registries in
+`scripts/experiment.py`, so a new idea is a new entry:
+
+- `register_case_kind(kind, check, build=None)`: `check(data)` raises
+  `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
+  `(cases, skip counts)` for `experiment cases`.
+- `register_arm(kind, fn)`: `fn(options, case)` returns `output`, `latency_ms`,
+  `input_tokens`, `cost_usd` (null counts as 0) and `error`, and reports a failure
+  in `error` instead of raising. The built-in `fake` arm, for tests, returns
+  p(accept) `pass_p` or `fail_p` by the case's label, `answers` as given, an error
+  on every `error_every`th case, or the case's label with `label_from_case`.
+- `register_scorer(name, fn)`: `fn(cases, results, experiment)` gets the cases
+  the run reached and, per arm, each case's latest result (None when not run),
+  and returns `{"arms": {...}, "winner": arm or None, "lines": [...]}`;
+  `pick_winner` applies the shared baseline, margin and tie-break rules.
+
 ## Where things live
 
 Nebulas are kept out of your repository, under `~/.quasar/<repo>-<hash>/<nebula>/`
@@ -494,6 +576,19 @@ issues.json        the merged issues, numbered I1, I2, ...
 verifications.json each verified issue's kind, outcome, files, command, output and explanation
 report.md          the report, written by `quasar.py audit report`
 checkouts/         verifiers' throwaway worktrees, removed by `quasar.py audit clean`
+```
+
+Experiments are kept beside them too, under
+`~/.quasar/<repo>-<hash>/experiments/`, so `experiments` can't be a nebula's name
+either. Everything stored there has the repository path replaced with `<repo>`,
+the experiments folder with `<experiments>` and the home directory with `~`:
+
+```
+cases/<id>.json            one labelled case each (see Experiments)
+skipped.json               the skip counts of the last `quasar.py experiment cases`
+runs/<name>/experiment.json  a copy of the experiment file
+runs/<name>/results.jsonl  one result per case and arm, appended as they run
+runs/<name>/report.md      the report, written by `run` and `quasar.py experiment report`
 ```
 
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
@@ -625,6 +720,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
 | `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
+| `scripts/experiment.py` | Experiments behind `experiment`: case kinds, arm kinds and scorers as registries, runs and reports |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
