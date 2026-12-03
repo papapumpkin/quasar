@@ -81,6 +81,7 @@ used to open the pull request when it's available.
 /quasar:show loop-testability
 /quasar:run loop-testability
 /quasar:dream
+/quasar:audit scripts
 ```
 
 `/quasar:nebula` studies the code, writes the nebula, has spec reviewers read
@@ -88,6 +89,8 @@ each phase cold, and fixes what they couldn't work out. `/quasar:run` executes i
 without stopping for approval and opens the pull request. Run it again to resume
 an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
 [Dreaming](#dreaming)); ask it to show the lessons and it only prints them.
+`/quasar:audit` looks for bugs in any repository's code and reproduces them (see
+[Auditing](#auditing)).
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
 you first. It opens on an overview: what the nebula is for, what was asked (its
@@ -141,6 +144,28 @@ the first-review pass rate, and what became of each landed phase on the base
 branch (merged, reverted, or patched by later commits). It only reads.
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
+
+An audit's records are kept by `quasar.py audit`, which the [audit skill](#auditing) runs:
+
+```bash
+quasar.py audit start [--range A..B] [PATH ...]   # new audit of HEAD (or B); prints {"id", "dir", "sha", "range", "paths"}
+quasar.py audit checkout <id> <name>              # a detached worktree of the audited commit, for a verifier
+quasar.py audit record <id> findings FILE         # one reviewer's findings; prints their ids (<reviewer>-1, ...)
+quasar.py audit record <id> issues FILE           # findings merged into issues I1, I2, ...; each finding in exactly one
+quasar.py audit record <id> verifications FILE    # verifiers' results; a later result for an issue replaces the earlier
+quasar.py audit report <id>                       # write report.md; print its path and the counts
+quasar.py audit clean <id>                        # remove the audit's checkouts; keep its records and report
+```
+
+`record` refuses a file that doesn't match its shape exactly, names the first
+problem and stores nothing. Findings can change until issues are recorded, and
+issues until verifications are. Before storing, it replaces local paths in every
+string: the audit's checkouts become `<checkout>`, the rest of the audit folder
+`<audit>`, the repository `<repo>` and your home directory `~`. Reviewer ids and
+checkout names are lowercase letters, digits and `-`. The report lists confirmed
+issues with their reproductions first, then unconfirmed, refuted, not yet verified
+and nit issues one line each, then each reviewer's lens, its confirmed issues and
+how many of those only it found.
 
 ## How a run works
 
@@ -254,6 +279,37 @@ Nothing here needs Claude. Signals and lessons are plain script output and a
 plain file: another coding agent can run `quasar.py signals` and
 `quasar.py lessons`, follow `agents/dreamer.md` given the repository path and the
 path to `quasar.py`, and check its rewrite with `quasar.py lessons --check`.
+
+## Auditing
+
+`/quasar:audit [PATH ... | A..B]` looks for real defects in a repository's code
+and keeps only what it can reproduce. Three reviewers
+([`agents/auditor.md`](agents/auditor.md)) read the same committed code
+independently: a generalist, an edge-cases lens and a safety lens. Your session
+merges their findings into distinct issues, and verifiers
+([`agents/verifier.md`](agents/verifier.md)) try to show every bug and risk with
+a command on a throwaway checkout of the audited commit. Nits are listed
+without being verified.
+
+Give it paths to narrow the audit (`/quasar:audit src/parser`), a range to audit
+the changes in it (`/quasar:audit main..feature`), or nothing for the whole
+repository. Only committed code is audited: `HEAD`, or the end of the range.
+Nothing in your checkout or branches changes, and nothing is committed, pushed
+or opened.
+
+The report, `report.md` in the audit's folder (see
+[Where things live](#where-things-live)), lists the confirmed issues with the
+files, command and output that reproduce each, then the unconfirmed, refuted
+and unverified ones and the nits, then how each reviewer did: the confirmed
+issues it found and how many only it found. That tally is how later audits
+re-check the default mix of reviewers. The skill ends by offering to plan a fix
+nebula from the report with `/quasar:nebula`.
+
+An audit is not dreaming. Dreaming learns from quasar's own run records
+(reviews, findings, the ledger) and needs nebula history; an audit reads code,
+reproduces bugs and needs only a git repository. When the repository has
+nebulas, the reviewers may read them as evidence of what the code is meant to
+do.
 
 ## Fast judge (shadow mode)
 
@@ -427,6 +483,19 @@ scratch/         the run's own files (reports and notes it passes to quasar.py),
                  to you (mode 0700)
 ```
 
+Audits are kept beside the nebulas, under `~/.quasar/<repo>-<hash>/audits/<id>/`
+(`<id>` is the start time, `YYYYMMDD-HHMMSS`), so `audits` can't be a nebula's
+name and commands that list nebulas skip it:
+
+```
+scope.json         the audited commit, the range (or null) and the paths ([] for all)
+findings/*.json    each reviewer's findings, with their ids
+issues.json        the merged issues, numbered I1, I2, ...
+verifications.json each verified issue's kind, outcome, files, command, output and explanation
+report.md          the report, written by `quasar.py audit report`
+checkouts/         verifiers' throwaway worktrees, removed by `quasar.py audit clean`
+```
+
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
 `judge.json` (its configuration), and `judge-server.json`, `judge-stop.marker` and
 `ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
@@ -544,6 +613,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `skills/run` | Scheduler: runs the quasar loops, final review and pull request |
 | `skills/show` | Opens a nebula as a page to read and comment on, and applies the comments |
 | `skills/dream` | Runs the dreamer on demand, or shows the lessons |
+| `skills/audit` | Audits a repository's code: three reviewers, merged issues, reproduced bugs, a report |
 | `skills/skill-eval` | Measures what a skill or agent prompt teaches a model, and edits it by the evidence |
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
@@ -554,6 +624,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |

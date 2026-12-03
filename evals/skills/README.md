@@ -29,6 +29,9 @@ atomizes and judges, Haiku answers). `--draw` is 0 unless shown.
 | coder | `python3 scripts/skilleval.py atomize agents/coder.md --out evals/skills/coder --count 25` | `python3 scripts/skilleval.py probe agents/coder.md --atoms evals/skills/coder/atoms.json --out evals/skills/coder/results-baseline.json --samples 3` |
 | reviewer | `python3 scripts/skilleval.py atomize agents/reviewer.md --out evals/skills/reviewer --count 25` | `python3 scripts/skilleval.py probe agents/reviewer.md --atoms evals/skills/reviewer/atoms.json --out evals/skills/reviewer/results-baseline.json --samples 3` |
 | spec-reviewer | `python3 scripts/skilleval.py atomize agents/spec-reviewer.md --out evals/skills/spec-reviewer --count 25` | `python3 scripts/skilleval.py probe agents/spec-reviewer.md --atoms evals/skills/spec-reviewer/atoms.json --out evals/skills/spec-reviewer/results-baseline.json --samples 3` |
+| audit | `python3 scripts/skilleval.py atomize skills/audit/SKILL.md --out evals/skills/audit --count 25` | `python3 scripts/skilleval.py probe skills/audit/SKILL.md --atoms evals/skills/audit/atoms.json --out evals/skills/audit/results-baseline.json --samples 3` |
+| auditor | `python3 scripts/skilleval.py atomize agents/auditor.md --out evals/skills/auditor --count 25` | `python3 scripts/skilleval.py probe agents/auditor.md --atoms evals/skills/auditor/atoms.json --out evals/skills/auditor/results-baseline.json --samples 3` |
+| verifier | `python3 scripts/skilleval.py atomize agents/verifier.md --out evals/skills/verifier --count 25` | `python3 scripts/skilleval.py probe agents/verifier.md --atoms evals/skills/verifier/atoms.json --out evals/skills/verifier/results-baseline.json --samples 3` |
 
 FORMAT.md is the longest of these files and covers many topics, so it got
 `--count 35`. For run, draws 0 (`--count 25`) and 1 (`--count 30`) in the
@@ -51,7 +54,10 @@ Counts are redundant / harmful / novel / ineffective. Cost is `atoms.json`
 | coder | `agents/coder.md` | 918 | 27 | 2 / 0 / 24 / 1 | 8 / 0 / 19 / 0 | $0.1632 + $0.9896 = $1.1529 |
 | reviewer | `agents/reviewer.md` | 981 | 27 | 5 / 0 / 22 / 0 | 8 / 0 / 19 / 0 | $0.1750 + $0.9462 = $1.1212 |
 | spec-reviewer | `agents/spec-reviewer.md` | 659 | 25 | 1 / 0 / 24 / 0 | 11 / 0 / 14 / 0 | $0.1511 + $0.9418 = $1.0929 |
-| **total** | | 8873 | 211 | 13 / 0 / 193 / 5 | 49 / 0 / 162 / 0 | $8.6564 |
+| audit | `skills/audit/SKILL.md` | 988 | 25 | 0 / 0 / 25 / 0 | 2 / 0 / 23 / 0 | $0.1619 + $0.8411 = $1.0031 |
+| auditor | `agents/auditor.md` | 974 | 25 | 7 / 0 / 18 / 0 | 18 / 0 / 7 / 0 | $0.1679 + $0.9096 = $1.0775 |
+| verifier | `agents/verifier.md` | 722 | 26 | 5 / 0 / 21 / 0 | 15 / 0 / 11 / 0 | $0.1572 + $0.8868 = $1.0440 |
+| **total** | | 11557 | 287 | 25 / 0 / 257 / 5 | 84 / 0 / 203 / 0 | $11.7810 |
 
 ## Cost
 
@@ -61,6 +67,11 @@ was discarded. A first attempt spent $13.42 before it was thrown away, because
 its calls also saw Claude Code's own context: the user's auto-memory, the
 working directory and its git status. That money is counted separately, and
 none of its files or cache entries are used here.
+
+The audit, auditor and verifier targets were added later, by the audit-skill
+nebula, for $3.12: six fresh calls, $0.49 for atomize and $2.64 for probe. A
+first probe attempt hit the account's usage limit before any call was answered,
+so it cost nothing and left no files.
 
 ## After trim-prompts
 

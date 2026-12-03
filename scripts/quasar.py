@@ -33,6 +33,7 @@ from pathlib import Path
 STATUSES = ("pending", "running", "spec-defect", "passed")
 PR_MODES = ("stacked", "single", "none")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+AUDITS = "audits"  # the folder beside a repository's nebulas that holds its audits
 EXIT_FAIL = 1      # checks failed / validation failed / generic error
 EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
 EXIT_REVIEW = 4    # the commit to land needs a new review
@@ -203,10 +204,20 @@ def repo_key(repo: Path) -> str:
     return f"{repo.name}-{digest}"
 
 
+def nebula_dirs(root: Path) -> list[Path]:
+    """The nebula folders under a repository's folder `root`: every folder but the
+    audits folder."""
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and p.name != AUDITS)
+
+
 class Nebula:
     def __init__(self, name: str, cwd: str | Path = "."):
         if not NAME_RE.match(name):
             raise QuasarError(f"nebula name {name!r} must be lowercase letters, digits and '-'")
+        if name == AUDITS:
+            raise QuasarError(f"the name {AUDITS!r} is reserved for audits; choose another nebula name")
         self.name = name
         self.repo = repo_root(cwd)
         self.dir = quasar_home() / repo_key(self.repo) / name
@@ -448,10 +459,7 @@ def cmd_dir(args) -> int:
 
 
 def cmd_list(args) -> int:
-    root = quasar_home() / repo_key(repo_root("."))
-    if not root.exists():
-        return 0
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+    for d in nebula_dirs(quasar_home() / repo_key(repo_root("."))):
         state = json.loads((d / "state.json").read_text()) if (d / "state.json").exists() else {"phases": {}}
         counts: dict[str, int] = {}
         for ph in state["phases"].values():
@@ -1400,7 +1408,7 @@ def review_round(neb_name: str, phase: str, path: Path, round_: int | None = Non
 
 def cmd_findings(args) -> int:
     root = quasar_home() / repo_key(repo_root("."))
-    known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
+    known = [p.name for p in nebula_dirs(root)]
     unknown = [n for n in args.nebulas if n not in known]
     if unknown:
         raise QuasarError(f"no nebula named {', '.join(unknown)} for this repository "
@@ -1842,7 +1850,7 @@ def cmd_judge(args) -> int:
 
 def cmd_judge_report(args) -> int:
     root = quasar_home() / repo_key(repo_root("."))
-    known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
+    known = [p.name for p in nebula_dirs(root)]
     if args.nebula not in known:
         raise QuasarError(f"no nebula named {args.nebula} for this repository (see `quasar.py list`)")
     judge = _judge()
@@ -1904,6 +1912,31 @@ def cmd_lessons(args) -> int:
     if errors:
         return EXIT_FAIL
     print(lessons.summary(path) if args.check is not None else lessons.show(path, watching=args.all))
+    return 0
+
+
+def _audit():
+    """The module that keeps an audit's records and writes its report."""
+    return _sibling("audit")
+
+
+def cmd_audit(args) -> int:
+    audit = _audit()
+    if args.action == "start":
+        print(json.dumps(audit.start(args.range, args.paths)))
+        return 0
+    one = audit.Audit(args.id)
+    if args.action == "checkout":
+        print(audit.checkout(one, args.name))
+    elif args.action == "record":
+        print("\n".join(audit.record(one, args.kind, args.file)))
+    elif args.action == "report":
+        path, counts = audit.report(one)
+        print(path)
+        print(counts)
+    else:
+        removed = audit.clean(one)
+        print(f"ok: {_plural(removed, 'checkout')} removed; records and report kept")
     return 0
 
 
@@ -2002,6 +2035,27 @@ def build_parser() -> argparse.ArgumentParser:
                       "then stops), unload the model, and stop the server if judge-setup started it. "
                       "Otherwise do nothing. Always exit 0.")
     sp.set_defaults(func=cmd_judge_stop)
+    sp = sub.add_parser("audit", help="keep an audit's records, checkouts and report")
+    sp.description = ("Keep what /quasar:audit produces under <quasar home>/<repo key>/audits/<id>/: "
+                      "its scope, reviewers' findings, merged issues and verifications (each checked "
+                      "and stripped of local paths before it is stored), throwaway checkouts for "
+                      "verifiers, and report.md. Exit 1 on a refused record or name.")
+    sp.set_defaults(func=cmd_audit)
+    actions = sp.add_subparsers(dest="action", required=True)
+    ap = actions.add_parser("start", help="create an audit of HEAD (or B of --range A..B) and print it as JSON")
+    ap.add_argument("--range", metavar="A..B", help="audit the changes from A to B, at B")
+    ap.add_argument("paths", nargs="*", metavar="PATH", help="paths to audit (default: the whole repository)")
+    ap = actions.add_parser("checkout", help="make a detached worktree of the audited commit and print its path")
+    ap.add_argument("id")
+    ap.add_argument("name")
+    ap = actions.add_parser("record", help="check and store findings, issues or verifications from FILE")
+    ap.add_argument("id")
+    ap.add_argument("kind", choices=["findings", "issues", "verifications"])
+    ap.add_argument("file", metavar="FILE")
+    ap = actions.add_parser("report", help="write report.md and print its path and the counts")
+    ap.add_argument("id")
+    ap = actions.add_parser("clean", help="remove the audit's checkouts, keeping records and report")
+    ap.add_argument("id")
     add("dir", cmd_dir, "print (and create) the nebula's directory")
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")

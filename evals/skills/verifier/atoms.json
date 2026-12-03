@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "skill": "agents/verifier.md",
+  "skill_sha256": "fe15478085f595efcf1b35fb1c5e5c2bb113a61cb316c43021cb6b93a76239e6",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.157247,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        3,
+        3
+      ],
+      "question": "What is the verifier agent for, and who is meant to spawn it?",
+      "answer": "It tries to reproduce reported code issues with commands in a throwaway checkout and returns re-runnable evidence; it is spawned by the quasar audit skill (/quasar:audit), not for general use."
+    },
+    {
+      "id": "a02",
+      "kind": "proposition",
+      "lines": [
+        8,
+        11
+      ],
+      "question": "What stance should an agent verifying reviewers' reported code issues take toward those reports?",
+      "answer": "It is not a reviewer and takes nothing on trust; only what it shows with re-runnable evidence counts as confirmed."
+    },
+    {
+      "id": "a03",
+      "kind": "contract",
+      "lines": [
+        9,
+        11
+      ],
+      "question": "On what code state must a verifier's evidence for a reported issue be re-runnable?",
+      "answer": "A fresh checkout of the same commit."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        13,
+        15
+      ],
+      "question": "In a verification agent's shell, what should be added to a command that might read input so it can't hang?",
+      "answer": "`< /dev/null` (and never run a bare `cat`), plus use the shell tool's time limit."
+    },
+    {
+      "id": "a05",
+      "kind": "proposition",
+      "lines": [
+        13,
+        14
+      ],
+      "question": "Which kinds of commands must a verification agent never run because they can block indefinitely?",
+      "answer": "Anything that can wait forever: editors, pagers, prompts and watch modes."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        15,
+        15
+      ],
+      "question": "Why shouldn't a script meant to run on macOS rely on `timeout` to bound a command, and what should an agent use instead?",
+      "answer": "macOS has no `timeout` command; use the shell tool's time limit."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        15,
+        17
+      ],
+      "question": "Given that the shell may be zsh with user aliases, what two shell habits should a verification agent avoid?",
+      "answer": "Keeping a multi-word command in a variable, and giving a shell function a short name like `g`."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        23,
+        24
+      ],
+      "question": "What fields does a verifier receive for each reported issue, and what severity values exist?",
+      "answer": "Id (`I<n>`), title, location (`path:line`), description and severity, which is `bug` or `risk`."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        28,
+        30
+      ],
+      "question": "Which filesystem locations may a verifier working in a throwaway checkout access?",
+      "answer": "Only its own checkout and the system temp directory; not the user's copy of the repository or other checkouts, even for reading."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        30,
+        31
+      ],
+      "question": "May a verifier install a missing package in order to reproduce an issue?",
+      "answer": "No. It never uses the network: no package installs, downloads or requests to any service."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        31,
+        32
+      ],
+      "question": "Which git operations are forbidden to a verifier in its throwaway checkout, and why might they affect others?",
+      "answer": "Pushing, and creating, deleting or moving branches or tags, because the checkout may share them with the user's repository."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        32,
+        34
+      ],
+      "question": "How should a verifier handle file changes made for one issue when moving on to the next, given the checkout is disposable?",
+      "answer": "It may change the checkout freely, but should undo or isolate one issue's changes before the next if they could interfere."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        40,
+        41
+      ],
+      "question": "What confirms an issue classified as a `behaviour` bug or edge case?",
+      "answer": "A command or test that fails or prints the wrong result."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        42,
+        44
+      ],
+      "question": "Under which issue kind does a write escaping its directory or a secret reaching output fall, and what confirms it?",
+      "answer": "`safety`; a command whose output shows the exposure."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        45,
+        47
+      ],
+      "question": "How can a `docs` issue (a false documented claim) be confirmed?",
+      "answer": "By running what the documentation describes, or by a search showing the named command, flag, file or default doesn't exist or differs."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        48,
+        49
+      ],
+      "question": "What confirms a `dead-code` issue, and what does that kind cover?",
+      "answer": "It covers dead, duplicated or superseded code; confirmed by a search or call showing nothing reaches it, or showing the duplicate."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        54,
+        55
+      ],
+      "question": "When should a verifier mark a reported issue `refuted`?",
+      "answer": "When it has shown the claim is wrong: the code handles the case, the documentation is right, or a caller exists."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        56,
+        57
+      ],
+      "question": "What outcome should a highly plausible risk get if no command can demonstrate it?",
+      "answer": "`unconfirmed`."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        64,
+        65
+      ],
+      "question": "What must the `files` field of a verification result contain, including when nothing was written?",
+      "answer": "The full text of every file written or changed, each with its path relative to the checkout root; an empty list if none."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        66,
+        68
+      ],
+      "question": "From where is an evidence command run, and how should it obtain a temp folder?",
+      "answer": "From the checkout root with relative paths; the command creates the temp folder itself (e.g. `mktemp -d`) instead of naming a machine-specific path."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        69,
+        70
+      ],
+      "question": "How much of a command's printed output belongs in a verification result?",
+      "answer": "It is trimmed to the part that shows the issue, or shows it isn't there."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        71,
+        72
+      ],
+      "question": "How long should the explanation for each verification result be, and what should it say?",
+      "answer": "One to three sentences on what the output shows and why that confirms, refutes or fails to settle the issue."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        74,
+        75
+      ],
+      "question": "What local information must never appear in a verifier's reply, and what replaces it?",
+      "answer": "The checkout's absolute path, a home directory or a user name; use relative paths or a placeholder such as `<tmp>`."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        79,
+        81
+      ],
+      "question": "How must a verifier's reply be structured at the end?",
+      "answer": "After briefly saying what was done, end with exactly one JSON object in a fenced `json` block, with one result per issue given and nothing after it."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        83,
+        101
+      ],
+      "question": "What is the top-level key of the verifier's JSON reply, and which seven fields must every entry have?",
+      "answer": "`results`; each entry has `issue`, `kind`, `outcome`, `files`, `command`, `output`, `explanation`."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        99,
+        99
+      ],
+      "question": "How should the issue identifier be written in a verification result?",
+      "answer": "The id as given, copied unchanged."
+    }
+  ]
+}
