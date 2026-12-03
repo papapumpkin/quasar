@@ -524,6 +524,56 @@ gate on, read the [experiment](#experiments) report for the threshold it
 supports. Its cases have no coder report, which the live judge gets, so
 `claims_backed` there sees less than it will with the gate on.
 
+### What the experiment found
+
+On 2026-12-03 the [experiment](#experiments) `judge-tuning` tested whether giving
+Nimble fewer questions per request, or only each question's evidence, raises
+coverage at zero misses over today's judge. It ran 130 cases from this
+repository's history: 25 real past reviews (all `pass`), 95 scripted failing
+cases (25 `failing_proof`, 22 `no_tests`, 24 `scratch_file`, 24 `wrong_spec`) and
+10 hand-written failing cases with subtle defects. Split by nebula, the fit half
+had 13 passing and 56 failing cases, the test half 12 and 49. No arm had an error.
+
+| arm | role | t | covered / passing test | test misses | median latency | cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| `judge-default` (today's judge) | baseline | 0.843 | 0/12 (0%) | 1 | 19.7 s | $0 |
+| `judge-qpc2` (`questions_per_call` 2) | candidate | 0.991 | 3/12 (25%) | 5 | 61.8 s | $0 |
+| `judge-per-question` (`state_mode` `per_question`) | candidate | 0.937 | 0/12 (0%) | 0 | 40.2 s | $0 |
+| `claude-haiku` (same state and questions) | reference | 0.850 | 0/12 (0%) | 0 | 8.4 s | $0.32 |
+
+**No winner; the hypothesis is not supported.** `judge-qpc2` answers near
+p(accept) 1.0 for good and bad phases alike; `judge-per-question` had no misses
+but covered no more passing cases than the baseline (it needed two more). A few
+planted failures scored above every real passing case on each arm. Claude Haiku,
+a reference that can't win, also covered none, but was the best calibrated
+(expected calibration error 0.105, the judge arms 0.242 to 0.622) and the fastest.
+
+**What changed in the defaults: nothing.** With no winner, `questions_per_call`
+stays 0 and `state_mode` `shared`. `gate_accept` stays 0.9 because the default
+judge had a test miss, so the data supports no threshold for it. `temperature`
+stays 1.0 (a fitted one changes no coverage, only the shadow bands) and `gate`
+stays off.
+
+**Turning the gate on is not supported by this data.** At `gate_accept` 0.9 the
+default judge would have approved 0 of 12 passing test cases, saving no reviews,
+and one failing case (a phase with its tests removed, p(accept) 0.905). Known
+limit: the cases had no coder report, which the live judge gets, so
+`claims_backed` saw less than it will in a run; watch `judge-report` on shadow
+records. The gate is off. If a later experiment supports a threshold, set
+`"gate": true` and that `"gate_accept"` in `judge.json` (or `QUASAR_JUDGE_GATE=1`
+and `QUASAR_JUDGE_GATE_ACCEPT`), and keep `gate_sample` above 0.
+
+**Rerunning it.** From the repository's root, run `quasar.py experiment cases
+--rebuild` (written cases are kept), then `quasar.py experiment run FILE` (the
+judge arms need Nimble, see `judge-setup`) and `quasar.py experiment report
+RUN-ID`. FILE needs a new `name`, `"case_kind": "review"`, `"scorer": "gate"`,
+`"baseline": "judge-default"`, `"budget_usd": 10` and the arms
+`{"name": "judge-default", "kind": "judge", "options": {}}`, `judge-qpc2` with
+`{"questions_per_call": 2}`, `judge-per-question` with
+`{"state_mode": "per_question"}` and `{"name": "claude-haiku", "kind": "claude",
+"options": {"model": "haiku"}}`. `quasar.py experiment report judge-tuning`
+reprints the original report.
+
 ## Experiments
 
 `quasar.py experiment` is an A/B tool: it runs a set of variants ("arms") over
