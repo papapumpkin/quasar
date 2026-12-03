@@ -32,3 +32,12 @@
   as is instead of asking them to merge PRs, and section 6's push fallback says
   it is not for `none`. Re-probed: strict 1 / 0 / 35 / 5, $0.7305. a40's waiver
   reworded, since its step is no longer untouched.
+- judge-gate (judge-tuning): section 3 step 1 runs `quasar judge-gate` once per
+  READY report; with `gate: off` (the default) the flow is unchanged, with
+  `gate: on` the judge runs first and a `gate: pass` line means
+  `review --by-judge` and land, anything else the reviewer. The re-review paths
+  start at step 1, `--report` is required on every `review` call but
+  `--by-judge`, shadow mode is worded as the gate-off case, and section 5 says
+  the gate never replaces the final review. Re-probed: strict 1 / 0 / 36 / 4,
+  $0.7524. a13 waived as its expected answer ("not at all") changed on purpose
+  (see `waivers.json`).

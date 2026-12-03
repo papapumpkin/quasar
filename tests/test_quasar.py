@@ -3107,11 +3107,12 @@ class JudgeVerdictCommandTests(Fixture):
         self.assertEqual(list(body["questions"]), BASE_IDS + ["done_1", "tests_run_in_proof", "verdict"])
         self.assertEqual(out.splitlines(), [f"judge: pass p(accept)=0.80 a {self.sha[:10]}"]
                          + [f"  {qid} p(yes)=0.90" for qid in BASE_IDS + ["done_1", "tests_run_in_proof"]]
-                         + ["  verdict accept=0.80 redo=0.15 stop=0.05"])
+                         + ["  verdict accept=0.80 redo=0.15 stop=0.05", "gate: off"])
         [record] = self.records()
         self.assertEqual(list(record), ["kind", "sha", "at", "model", "decision", "verdict_decision",
                                         "vetoed_by", "verdict", "answers", "facts", "trimmed",
-                                        "input_tokens", "latency_ms", "error", "variant", "requests"])
+                                        "input_tokens", "latency_ms", "error", "variant", "requests",
+                                        "gate"])
         self.assertEqual({k: record[k] for k in ("kind", "sha", "model", "decision", "verdict_decision",
                                                  "vetoed_by", "trimmed", "input_tokens", "error")},
                          {"kind": "judge", "sha": self.sha, "model": "nimble:latest", "decision": "pass",
@@ -3200,8 +3201,9 @@ class JudgeVerdictCommandTests(Fixture):
         os.environ["QUASAR_JUDGE_URL"] = free_port_url()
         code, out = self.judge_cli()
         self.assertEqual(code, 0, out)
-        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual(len(out.splitlines()), 2)
         self.assertTrue(out.startswith("judge: unavailable: connection refused"), out)
+        self.assertEqual(out.splitlines()[-1], "gate: off")
         [record] = self.records()
         self.assertEqual({k: record[k] for k in ("decision", "verdict_decision", "vetoed_by", "verdict",
                                                  "answers", "input_tokens", "model", "trimmed")},
@@ -3615,7 +3617,7 @@ class JudgeShadowReportTests(JudgeShadowEnv, Fixture):
     def test_json_for_one_nebula(self):
         data = self.report("--json")
         self.assertEqual(list(data), ["counts", "matrix", "calibration", "questions", "latency",
-                                      "disagreements"])
+                                      "disagreements", "gate"])
         self.assertEqual(data["counts"], {"reviews": 5, "judged": 3, "unavailable": 1, "not_judged": 1})
         self.assertEqual(list(data["matrix"]), ["decision", "verdict_decision"])
         decision, verdict_only = data["matrix"]["decision"], data["matrix"]["verdict_decision"]
@@ -4116,7 +4118,10 @@ class JudgePageDocsTests(unittest.TestCase):
                     "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`",
                     "questions_per_call": f"`{judge.DEFAULT_QUESTIONS_PER_CALL}`",
                     "state_mode": f"`{judge.DEFAULT_STATE_MODE}`",
-                    "temperature": f"`{judge.DEFAULT_TEMPERATURE:g}`"}
+                    "temperature": f"`{judge.DEFAULT_TEMPERATURE:g}`",
+                    "gate": f"`{str(judge.DEFAULT_GATE).lower()}`",
+                    "gate_accept": f"`{judge.DEFAULT_GATE_ACCEPT:g}`",
+                    "gate_sample": f"`{judge.DEFAULT_GATE_SAMPLE:g}`"}
         self.assertEqual(set(defaults), set(judge.KEYS))
         for key, (var, _) in judge.KEYS.items():
             with self.subTest(key):
@@ -4140,7 +4145,8 @@ class JudgePageDocsTests(unittest.TestCase):
         subparsers = next(a for a in parser._actions if isinstance(a, quasar.argparse._SubParsersAction))
         text = (ROOT / "README.md").read_text()
         for command, options in (("judge-setup", ["--dry-run"]), ("judge-stop", []), ("judge-probe", []),
-                                 ("judge", ["--notes"]), ("judge-report", ["--all", "--json"])):
+                                 ("judge", ["--notes"]), ("judge-report", ["--all", "--json"]),
+                                 ("judge-gate", []), ("review", ["--by-judge"])):
             with self.subTest(command):
                 self.assertRegex(text, rf"quasar\.py {command}(?![\w-])")
                 known = {o for a in subparsers.choices[command]._actions for o in a.option_strings}

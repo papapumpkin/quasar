@@ -34,6 +34,10 @@ DEFAULT_MAX_CHARS = 18000
 DEFAULT_QUESTIONS_PER_CALL = 0   # 0: every question in one request
 DEFAULT_STATE_MODE = "shared"
 DEFAULT_TEMPERATURE = 1.0
+DEFAULT_GATE = False
+DEFAULT_GATE_ACCEPT = 0.9
+DEFAULT_GATE_SAMPLE = 0.2
+GATE_VALUES = ("off", "pass", "sampled", "review")
 STATE_MODES = ("shared", "per_question")
 CONFIG_FILE = "judge.json"
 ENDPOINT = "/v1/systemone"
@@ -53,11 +57,15 @@ KEYS = {
     "questions_per_call": ("QUASAR_JUDGE_QUESTIONS_PER_CALL", "int"),
     "state_mode": ("QUASAR_JUDGE_STATE_MODE", "state_mode"),
     "temperature": ("QUASAR_JUDGE_TEMPERATURE", "number"),
+    "gate": ("QUASAR_JUDGE_GATE", "bool"),
+    "gate_accept": ("QUASAR_JUDGE_GATE_ACCEPT", "number"),
+    "gate_sample": ("QUASAR_JUDGE_GATE_SAMPLE", "number"),
 }
 DEFAULTS = {"url": DEFAULT_URL, "model": DEFAULT_MODEL, "api_key": None,
             "timeout": DEFAULT_TIMEOUT, "accept": DEFAULT_ACCEPT, "reject": DEFAULT_REJECT,
             "max_chars": DEFAULT_MAX_CHARS, "questions_per_call": DEFAULT_QUESTIONS_PER_CALL,
-            "state_mode": DEFAULT_STATE_MODE, "temperature": DEFAULT_TEMPERATURE}
+            "state_mode": DEFAULT_STATE_MODE, "temperature": DEFAULT_TEMPERATURE,
+            "gate": DEFAULT_GATE, "gate_accept": DEFAULT_GATE_ACCEPT, "gate_sample": DEFAULT_GATE_SAMPLE}
 # The keys that choose how the judge asks, recorded in every judgement as its variant.
 VARIANT_KEYS = ("questions_per_call", "state_mode", "temperature")
 
@@ -79,6 +87,9 @@ class JudgeConfig:
     questions_per_call: int = DEFAULT_QUESTIONS_PER_CALL
     state_mode: str = DEFAULT_STATE_MODE
     temperature: float = DEFAULT_TEMPERATURE
+    gate: bool = DEFAULT_GATE
+    gate_accept: float = DEFAULT_GATE_ACCEPT
+    gate_sample: float = DEFAULT_GATE_SAMPLE
 
 
 @dataclass(frozen=True)
@@ -149,6 +160,10 @@ def _check_value(key: str, value, name: str):
         if not isinstance(value, int) or isinstance(value, bool):
             raise ValueError(f"{name} must be an integer")
         return value
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be true or false")
+        return value
     if kind == "state_mode":
         if value not in STATE_MODES:
             raise ValueError(f"{name} must be one of {', '.join(STATE_MODES)}, got {value!r}")
@@ -170,6 +185,12 @@ def _parse_env(key: str, raw: str, name: str):
             return int(raw)
         except ValueError:
             raise ValueError(f"{name} must be an integer, got {raw!r}") from None
+    if kind == "bool":
+        if raw.lower() in ("1", "true", "yes", "on"):
+            return True
+        if raw.lower() in ("0", "false", "no", "off"):
+            return False
+        raise ValueError(f"{name} must be true or false (or 1 or 0), got {raw!r}")
     if kind == "state_mode" and raw not in STATE_MODES:
         raise ValueError(f"{name} must be one of {', '.join(STATE_MODES)}, got {raw!r}")
     return raw
@@ -244,6 +265,10 @@ def _check_ranges(values: dict, names: dict) -> None:
         raise ValueError(f"{names['questions_per_call']} must be 0 or more")
     if values["temperature"] <= 0:
         raise ValueError(f"{names['temperature']} must be greater than 0")
+    if not 0 < values["gate_accept"] <= 1:
+        raise ValueError(f"{names['gate_accept']} must be greater than 0 and at most 1")
+    if not 0 <= values["gate_sample"] <= 1:
+        raise ValueError(f"{names['gate_sample']} must be between 0 and 1")
 
 
 # --------------------------------------------------------------------------
@@ -910,6 +935,22 @@ def variant(config: JudgeConfig) -> dict:
     return {key: getattr(config, key) for key in VARIANT_KEYS}
 
 
+def sampled(sha: str, share: float) -> bool:
+    """Whether the gate sends this sha to the reviewer anyway: a fixed draw from the sha."""
+    return int(sha[:8], 16) / 16**8 < share
+
+
+def gate_value(record: dict, config: JudgeConfig) -> str:
+    """What the escalate-when-unsure gate makes of a judge record: off, pass (approve
+    without the reviewer), sampled (would pass, but reviewed to keep measuring
+    agreement) or review."""
+    if not config.gate:
+        return "off"
+    if record["error"] is not None or record["vetoed_by"] or record["verdict"]["accept"] < config.gate_accept:
+        return "review"
+    return "sampled" if sampled(record["sha"], config.gate_sample) else "pass"
+
+
 def judge_phase(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: dict,
                 proof: str | None, diff: str, notes: str | None, sha: str) -> dict:
     """Ask the model about one phase commit and return the record to append.
@@ -947,6 +988,7 @@ def judge_phase(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: d
                       verdict_decision=verdict_decision(verdict, config),
                       vetoed_by=vetoes(yes_no, config), verdict=verdict, answers=yes_no,
                       input_tokens=None if None in tokens else sum(tokens))
+    record["gate"] = gate_value(record, config)
     return record
 
 
@@ -957,21 +999,24 @@ def judge_case(config: JudgeConfig, data: dict) -> dict:
 
 
 def result_lines(record: dict, phase_id: str) -> list[str]:
-    """What `quasar.py judge` prints for a record."""
+    """What `quasar.py judge` prints for a record; the last line is the gate's."""
+    gate = [f"gate: {record['gate']}"]
     if record["error"] is not None:
-        return [f"judge: unavailable: {record['error']}"]
+        return [f"judge: unavailable: {record['error']}"] + gate
     verdict = record["verdict"]
     return ([f"judge: {record['decision']} p(accept)={verdict['accept']:.2f} "
              f"{phase_id} {record['sha'][:10]}"]
             + [f"  {qid} p(yes)={p:.2f}" for qid, p in record["answers"].items()]
-            + ["  verdict " + " ".join(f"{o}={verdict[o]:.2f}" for o in VERDICT_OPTIONS)])
+            + ["  verdict " + " ".join(f"{o}={verdict[o]:.2f}" for o in VERDICT_OPTIONS)]
+            + gate)
 
 
 # --------------------------------------------------------------------------
 # judge-report
 # --------------------------------------------------------------------------
 # Pairs every reviewer verdict with the fast judge's decision on the same commit
-# and compares the two. Pure reading: the records come from judgements/*.jsonl.
+# and compares the two, and counts what the gate did. Pure reading: the records
+# come from judgements/*.jsonl.
 
 DECISIONS = ("pass", "fail", "unsure")
 REVIEW_VERDICTS = ("pass", "fail")
@@ -993,15 +1038,21 @@ def band(p_accept: float) -> str:
     return BANDS[4]
 
 
+def by_judge(record: dict) -> bool:
+    """Whether a review line records the gate's approval rather than a reviewer's verdict."""
+    return record.get("kind") == "review" and record.get("by") == "judge"
+
+
 def pair_reviews(records: Sequence[dict]) -> list[tuple[dict, dict | None]]:
-    """Each review line with the last judge line for the same sha before it in the
-    file, or None. File order decides; a judge line after its review is not paired."""
+    """Each reviewer's review line with the last judge line for the same sha before
+    it in the file, or None. File order decides; a judge line after its review is not
+    paired. The gate's approvals are not reviewer verdicts and are left out."""
     last: dict[str, dict] = {}
     pairs = []
     for record in records:
         if record.get("kind") == "judge":
             last[record["sha"]] = record
-        elif record.get("kind") == "review":
+        elif record.get("kind") == "review" and not by_judge(record):
             pairs.append((record, last.get(record["sha"])))
     return pairs
 
@@ -1021,7 +1072,7 @@ def readable_record(record) -> bool:
     if not isinstance(record.get("sha"), str):
         return False
     if kind == "review":
-        return record.get("verdict") in REVIEW_VERDICTS
+        return record.get("verdict") in REVIEW_VERDICTS and record.get("by", "judge") == "judge"
     if "error" not in record or "input_tokens" not in record:
         return False
     tokens, error = record["input_tokens"], record["error"]
@@ -1034,7 +1085,8 @@ def readable_record(record) -> bool:
             and _probabilities(record.get("verdict")) and "accept" in record["verdict"]
             and _probabilities(record.get("answers"))
             and isinstance(record.get("vetoed_by"), list)
-            and all(isinstance(qid, str) for qid in record["vetoed_by"]))
+            and all(isinstance(qid, str) for qid in record["vetoed_by"])
+            and record.get("gate", "off") in GATE_VALUES)
 
 
 def _share_of(part: int, whole: int) -> float | None:
@@ -1051,7 +1103,10 @@ def report_data(phases) -> dict:
     counts = {"reviews": 0, "judged": 0, "unavailable": 0, "not_judged": 0}
     judged = []
     latencies, tokens = [], []
+    approved_phases = set()
     for nebula, phase, records, review_file in phases:
+        if any(by_judge(record) for record in records):
+            approved_phases.add((nebula, phase))
         for record in records:
             if record.get("kind") != "judge":
                 continue
@@ -1095,6 +1150,10 @@ def report_data(phases) -> dict:
                           "failed_mean": _mean(by_verdict["fail"]), "failed_pairs": len(by_verdict["fail"]),
                           "vetoes": sum(qid in j["vetoed_by"] for *_, j in judged)}
 
+    sampled = [verdict for *_, verdict, j in judged if j.get("gate") == "sampled"]
+    gate = {"approved_phases": len(approved_phases),
+            "sampled_reviews": len(sampled), "sampled_reviewer_passed": sampled.count("pass")}
+
     disagreements = []
     for nebula, phase, review_file, verdict, j in judged:
         if (j["decision"], verdict) not in (("pass", "fail"), ("fail", "pass")):
@@ -1110,7 +1169,7 @@ def report_data(phases) -> dict:
             "latency": {"median_ms": statistics.median(latencies) if latencies else None,
                         "judge_calls": len(latencies),
                         "max_input_tokens": max(tokens) if tokens else None},
-            "disagreements": disagreements}
+            "disagreements": disagreements, "gate": gate}
 
 
 def _percent(share: float | None) -> str:
@@ -1128,7 +1187,7 @@ def report_lines(data: dict) -> list[str]:
              f"{c['unavailable']}, not judged {c['not_judged']})"]
     if not c["judged"]:
         lines.append("No judged reviews yet: nothing to compare.")
-        return lines
+        return lines + gate_lines(data["gate"])
 
     lines += ["", "2. Fast judge against the reviewer (judged reviews only)"]
     for rule, title in (("decision", "decision (verdict and vetoes)"),
@@ -1168,4 +1227,14 @@ def report_lines(data: dict) -> list[str]:
         lines.append(f"    p(yes) < {LOW_YES}: {low}")
         if d["review_file"]:
             lines.append(f"    review: {d['review_file']}")
+    lines += gate_lines(data["gate"])
     return lines
+
+
+def gate_lines(gate: dict) -> list[str]:
+    """The report's gate section; none while the gate has done nothing."""
+    if not gate["approved_phases"] and not gate["sampled_reviews"]:
+        return []
+    return ["", f"7. Gate: {gate['approved_phases']} phase{'s' * (gate['approved_phases'] != 1)} "
+                f"approved by the fast judge without the reviewer; reviewer passed "
+                f"{gate['sampled_reviewer_passed']} of {gate['sampled_reviews']} sampled gate passes"]

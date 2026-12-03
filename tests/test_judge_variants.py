@@ -28,7 +28,7 @@ GOLDEN = json.loads((FIXTURES / "golden.json").read_text())
 CASE = json.loads((FIXTURES / "case.json").read_text())
 DATA = CASE["data"]
 NOTES = GOLDEN["scenarios"][0]["notes"]
-NEW_FIELDS = ("variant", "requests")
+NEW_FIELDS = ("variant", "requests", "gate")
 SECTIONS = {"proof": "## Proof", "diff": "## Diff", "report": judge.REPORT_HEADING}
 SPEC_HEADINGS = ("## Goal", "## Done when", "## Out of scope", "## Facts")
 

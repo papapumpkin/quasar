@@ -98,14 +98,17 @@ def comments(neb: Nebula) -> list[dict]:
 
 def review_rounds(neb: Nebula, pid: str) -> list[dict]:
     """The phase's review rounds, parsed as `findings` parses them. A nebula that ran
-    before round files existed has only reviews/<phase>.md: its single round."""
+    before round files existed has only reviews/<phase>.md: its single round. A
+    reviews/<phase>.md the gate wrote is the fast judge's approval, not a round."""
     rounds_dir = neb.reviews_dir / pid
     files = sorted(f for f in rounds_dir.iterdir() if f.is_file() and ROUND_FILE.match(f.name)) \
         if rounds_dir.is_dir() else []
     if files:
         return [quasar.review_round(neb.name, pid, f) for f in files]
     latest = neb.reviews_dir / f"{pid}.md"
-    return [quasar.review_round(neb.name, pid, latest, 1)] if latest.is_file() else []
+    if not latest.is_file() or quasar.judge_approval(latest.read_text(errors="replace")):
+        return []
+    return [quasar.review_round(neb.name, pid, latest, 1)]
 
 
 def round_findings(r: dict) -> list[dict]:

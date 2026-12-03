@@ -68,7 +68,18 @@ Coders end their turn with one of these reports. Handle each as it arrives.
 
 **`READY <sha>`**: the coder has committed, and `quasar check` passes and has
 captured the phase's proof.
-1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`.
+1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`,
+   then run `quasar judge-gate` (it reads only the config, so it is instant).
+   - `gate: off` (the default): the flow below is unchanged.
+   - `gate: on`: run the fast judge first and read its output:
+     `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md 2>&1 || true`.
+     Only if it printed the line `gate: pass`, run
+     `quasar review <name> <phase> <sha> pass --by-judge`, `rm -f <scratch>/<phase>-notes.md`,
+     and go to step 3 (land). Anything else (`gate: sampled` or `gate: review`, no
+     `gate:` line, a non-zero exit, a cut-off or unconfigured judge, or
+     `--by-judge` exiting 1) means review it as below; the judge has already run
+     on this sha, so don't run it again.
+
    Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
    proof file path, and the notes file's path, saying that its `Notes` section
@@ -77,24 +88,27 @@ captured the phase's proof.
    as for every reviewer you spawn, including after `review pass` exits 1 and after
    `land` exits 4 below.
 
-   While it works, run the fast judge on the same sha:
+   While it works, run the fast judge on the same sha, unless the gate just did:
    `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`.
-   This is shadow mode: nothing about the judge, its output or its records is
-   ever given to any agent or used for any decision. If the command is cut off
-   or fails, carry on and record the review as normal. Do this every time you
-   spawn a reviewer for a sha, including after `review pass` exits 1 and after
-   `land` exits 4 below, always before recording that review. The user compares
-   the two judges later with `quasar judge-report <name>`.
+   With the gate off this is shadow mode: nothing about the judge, its output or
+   its records is ever used for any decision. Gate on or off, none of it is ever
+   given to any agent. If the command is cut off or fails, carry on and record
+   the review as normal. Do this every time you spawn a reviewer for a sha,
+   including after `review pass` exits 1 and after `land` exits 4 below, always
+   before recording that review; those re-reviews start at step 1, gate check
+   included. The user compares the two judges later with
+   `quasar judge-report <name>`.
 2. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
    Record its verdict with the sha that was reviewed:
    `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`,
-   or `... fail --report ...`. Pass `--report` on every `review` call: the script
-   keeps the latest report per phase for the review page. Then delete both files,
+   or `... fail --report ...`. Pass `--report` on every `review` call except
+   `--by-judge`: the script keeps the latest report per phase for the review
+   page. Then delete both files,
    `rm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md`, so a later
    round can't record them again.
    - `pass`, exit 1: the commit's checks or proof aren't current. Resume the coder:
      "Run check on your current commit and report READY." Then review the sha it
-     reports with a new reviewer and the fast judge, as in step 1.
+     reports as in step 1: the gate, or a new reviewer and the fast judge.
    - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
      send the reviewer's blocking findings verbatim. It fixes them and reports again.
    - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
@@ -110,8 +124,8 @@ captured the phase's proof.
    - Exit 3: another phase landed first. Resume the coder: "Rebase onto
      `<nebula_branch>`, run check, report READY." `land` that new sha with no
      reviewer: the review carries over if the phase's changes are identical.
-   - Exit 4: the sha needs a review. Spawn a new reviewer for it and run the fast
-     judge, as in step 1, then `review` and `land` again as above.
+   - Exit 4: the sha needs a review. Review it as in step 1 (the gate, or a new
+     reviewer and the fast judge), then `review` and `land` again as above.
    - Exit 1: read the error. Usually the coder must run check on its current
      commit: resume it, then retry. Never record a review that didn't happen.
 
@@ -138,7 +152,8 @@ phases that are already running, resume their coders with the same message.
 
 When `quasar status <name>` shows every phase `passed`:
 
-1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
+1. Spawn one fresh `quasar:reviewer` in **nebula mode**, always: the gate never
+   replaces this review. Give it the `nebula.md`
    path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
    branch (both from `quasar status <name> --json`). Then run
    `quasar agent <name> - reviewer <agent-id>`.

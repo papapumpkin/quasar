@@ -881,12 +881,61 @@ def keep_round(folder: Path, text: str) -> int:
     return round_
 
 
+JUDGE_APPROVAL = re.compile(r"Approved by the fast judge at (\S+)")   # first line of reviews/<phase>.md
+
+
+def judge_approval(text: str) -> re.Match | None:
+    """The match on a stored review's first line when the gate approved it, not a reviewer."""
+    return JUDGE_APPROVAL.fullmatch(text.partition("\n")[0])
+
+
+def latest_judgement(neb: Nebula, phase: str, sha: str) -> dict | None:
+    """The last readable judge record for `sha` in judgements/<phase>.jsonl."""
+    path = neb.judgements_dir / f"{phase}.jsonl"
+    latest = None
+    for line in path.read_text().splitlines() if path.exists() else []:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if _judgement_readable(record) and record.get("kind") == "judge" and record["sha"] == sha:
+            latest = record
+    return latest
+
+
+def judge_approves(neb: Nebula, phase: str, sha: str) -> tuple[dict, float]:
+    """The gate's pass record for `sha` and the threshold it met. Raises QuasarError
+    saying why when the gate is off or that sha's latest judgement is not a gate pass."""
+    judge = _judge()
+    try:
+        config = judge.load_config(quasar_home(), os.environ)
+    except ValueError as e:
+        raise QuasarError(f"--by-judge: the judge config is invalid, so the gate is off: {e}")
+    if config is None or not config.gate:
+        raise QuasarError("--by-judge: the gate is off; spawn a reviewer")
+    record = latest_judgement(neb, phase, sha)
+    if record is None:
+        raise QuasarError(f"--by-judge: the fast judge has not judged {sha[:10]}; spawn a reviewer")
+    if record.get("gate") != "pass":
+        raise QuasarError(f"--by-judge: the latest judgement of {sha[:10]} is gate: "
+                          f"{record.get('gate', 'off')}, not pass; spawn a reviewer")
+    if record["verdict"]["accept"] < config.gate_accept:
+        raise QuasarError(f"--by-judge: p(accept) {record['verdict']['accept']:.2f} is below "
+                          f"gate_accept {config.gate_accept}; spawn a reviewer")
+    return record, config.gate_accept
+
+
 @locked
 def cmd_review(args) -> int:
+    if args.by_judge and (args.verdict != "pass" or args.report is not None):
+        raise QuasarError("--by-judge records only a pass, with no --report: the gate approves, "
+                          "it never fails a phase and writes no reviewer's report")
     report = None if args.report is None else read_report(args.report, "review report")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = resolve_on_branch(neb, ph, args.sha)
+    if args.by_judge:
+        return review_by_judge(neb, args.phase, state, ph, sha)
     if args.verdict == "pass":
         if ph.get("checked_sha") != sha:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
@@ -916,6 +965,30 @@ def cmd_review(args) -> int:
               "the spec is at fault before reviewing it again.")
         return EXIT_CAP
     print(f"ok: failed review {fails} of {REVIEW_CAP} recorded for {args.phase}")
+    return 0
+
+
+def review_by_judge(neb: Nebula, phase: str, state: dict, ph: dict, sha: str) -> int:
+    """Approve `sha` on the gate's confident pass, with no reviewer. Hold the nebula lock."""
+    if ph.get("checked_sha") != sha:
+        raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
+    verified_proof(neb, phase, ph, sha)
+    record, threshold = judge_approves(neb, phase, sha)
+    ph["approved_sha"] = sha
+    ph["review_stale"] = False
+    neb.reviews_dir.mkdir(parents=True, exist_ok=True)
+    (neb.reviews_dir / f"{phase}.md").write_text(
+        f"Approved by the fast judge at {sha}\n\n"
+        f"Model `{record['model']}` gave p(accept) {record['verdict']['accept']:.2f}, at or above "
+        f"the gate's threshold {threshold:g} (`gate_accept`), and answered no question with a "
+        f"confident no. No reviewer read this commit.\n")
+    neb.save_state(state)
+    append_judgement(neb, phase, {"kind": "review", "sha": sha,
+                                  "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  "verdict": "pass", "by": "judge"})
+    _ledger().record(neb.dir, {"event": "review", "phase": phase, "sha": sha,
+                               "verdict": "pass", "round": None, "by": "judge"})
+    print(f"ok: {phase} approved at {sha[:10]} by the fast judge")
     return 0
 
 
@@ -1305,6 +1378,10 @@ def _review_parts(text: str) -> list:
     """Markdown parts for a stored review: its verdict, the reviewer's criteria and
     Proof line with pass/fail marks, and the rest of the report collapsed."""
     first, _, report = text.partition("\n")
+    approved = judge_approval(text)
+    if approved:
+        return ["### Review", f"{MARKS['pass']} **Approved by the fast judge** at "
+                              f"`{approved.group(1)[:10]}`, without a reviewer", report.strip()]
     m = re.match(r"Verdict: (pass|fail) at (\S+)", first)
     if not m:
         return ["### Review", text]
@@ -1472,7 +1549,7 @@ def _judgement_readable(record) -> bool:
     if not isinstance(record, dict) or not isinstance(record.get("sha"), str):
         return False
     if record.get("kind") == "review":
-        return isinstance(record.get("verdict"), str)
+        return isinstance(record.get("verdict"), str) and record.get("by", "judge") == "judge"
     if record.get("kind") != "judge" or "error" not in record:
         return False
     if record["error"] is not None:
@@ -1484,8 +1561,9 @@ def _judgement_readable(record) -> bool:
 
 
 def _judge_parts(text: str) -> list | None:
-    """Parts for a phase's judgements/<phase>.jsonl: the latest shadow judgement,
-    compared with the review it was paired with; None when nothing was judged yet."""
+    """Parts for a phase's judgements/<phase>.jsonl: the latest judgement, compared
+    with the review it was paired with or marked as the gate's approval; None when
+    nothing was judged yet."""
     records = []
     for line in text.splitlines():
         try:
@@ -1497,13 +1575,17 @@ def _judge_parts(text: str) -> list | None:
     latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
     if latest is None:
         return None
+    gate = latest.get("gate", "off")
+    heading = "### Fast judge (shadow)" if gate == "off" else f"### Fast judge (gate: {gate})"
     if latest["error"] is not None:
-        return ["### Fast judge (shadow)", {"summary": f"judge unavailable: {latest['error']}",
-                                            "body": "The model gave no answers for this commit."}]
+        return [heading, {"summary": f"judge unavailable: {latest['error']}",
+                          "body": "The model gave no answers for this commit."}]
     judge = _judge()
     review = next((r for r, j in judge.pair_reviews(records) if j is latest), None)
     decision = latest["decision"]
-    if review is None:
+    if any(judge.by_judge(r) and r["sha"] == latest["sha"] for r in records):
+        comparison = "approved by the fast judge, without a reviewer"
+    elif review is None:
         comparison = "not reviewed yet"
     elif decision == "unsure":
         comparison = "unsure, no comparison"
@@ -1512,7 +1594,7 @@ def _judge_parts(text: str) -> list | None:
     else:
         comparison = f"disagrees: reviewer {review['verdict']}"
     low = [f"- `{qid}` p(yes)={p:.2f}" for qid, p in latest["answers"].items() if p < judge.LOW_YES]
-    return ["### Fast judge (shadow)", {
+    return [heading, {
         "summary": f"{decision} · p(accept)={latest['verdict']['accept']:.2f} · "
                    f"{_code_span(latest['model'])} · {comparison}",
         "body": "\n".join(low) or 'No question was answered "no".'}]
@@ -1855,6 +1937,15 @@ def cmd_judge(args) -> int:
     return 0
 
 
+def cmd_judge_gate(args) -> int:
+    try:
+        config = _judge().load_config(quasar_home(), os.environ)
+    except ValueError:
+        config = None
+    print(f"gate: {'on' if config is not None and config.gate else 'off'}")
+    return 0
+
+
 def cmd_judge_report(args) -> int:
     root = quasar_home() / repo_key(repo_root("."))
     known = [p.name for p in nebula_dirs(root)]
@@ -2048,6 +2139,11 @@ def build_parser() -> argparse.ArgumentParser:
                       "the fake-email probe. Exit 0: not configured, or answered correctly; "
                       "1: wrong answer, server unavailable, or invalid config.")
     sp.set_defaults(func=cmd_judge_probe)
+    sp = sub.add_parser("judge-gate", help="print whether the fast judge's gate is on, from the config alone")
+    sp.description = ("Print `gate: on` or `gate: off` from $QUASAR_HOME/judge.json and the "
+                      "QUASAR_JUDGE_* variables, without calling the model. A missing or invalid "
+                      "config is `gate: off`. Exit 0.")
+    sp.set_defaults(func=cmd_judge_gate)
     sp = sub.add_parser("judge-setup", help="install, upgrade, start and configure Ollama and Nimble for the fast judge")
     sp.description = ("Ready the fast judge's local server, one step at a time: config, binary, version, "
                       "server, model, probe. Prints 'setup: <step>: <ok|done|skipped|failed>: <detail>' "
@@ -2119,9 +2215,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--report", metavar="FILE",
                     help="the reviewer's full report; saved as reviews/<phase>.md, and kept as "
                          "round reviews/<phase>/<NNN>.md, once the verdict is recorded")
+    sp.add_argument("--by-judge", action="store_true",
+                    help="pass only: approve on the fast judge's gate pass, with no reviewer. Refused "
+                         "unless the gate is on and the sha's latest judgement says gate: pass")
     sp.description = ("Record a reviewer's verdict. pass needs checks and proof passed at the sha "
                       f"and approves it. Exit 0; exit {EXIT_CAP} on a fail once the phase has "
-                      f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors.")
+                      f"failed {REVIEW_CAP} reviews under its current spec; exit 1 on errors, "
+                      "and when --by-judge is refused.")
     sp = add("land", cmd_land, "pass the phase: fast-forward the nebula branch to its checked, "
              "approved head (exit 3: rebase; exit 4: needs review)", phase=True)
     sp.add_argument("sha", help="the phase branch's head")
@@ -2165,7 +2265,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--notes", metavar="FILE", help="the coder's READY report, judged as a claim")
     sp.description = ("Ask the configured decision model about a running phase's commit from its "
                       "receipts (spec, facts, proof, diff) and the coder's report, and append its "
-                      "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "
+                      "decision to judgements/<phase>.jsonl, and print what the gate makes of it "
+                      "(gate: off, pass, sampled or review). With the gate off it is shadow mode: "
+                      "nothing acts on it. "
                       "Exit 0 whatever the judge says or whether it is reachable; exit 1 only "
                       "when the phase is not running, the sha is not on the phase branch, or "
                       "--notes can't be read or is a symlink.")

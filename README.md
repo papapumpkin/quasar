@@ -99,8 +99,9 @@ and a "Needs you" list that shows only what needs you (approving, `validate`
 errors, open comments, spec defects, with the coder's full report when one was
 kept). Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
-marks, the fast judge's latest shadow verdict and whether it agrees with the
-reviewer, and its proof results. Everything written for the agents (background,
+marks (or the fast judge's approval, when its gate approved the phase), the
+fast judge's latest verdict and whether it agrees with the reviewer, and its
+proof results. Everything written for the agents (background,
 context, contracts, hints, commands) stays on the page, collapsed under "Agent
 details".
 
@@ -132,6 +133,7 @@ quasar.py lessons --check [FILE]            # check the lessons file; --path pri
 quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
 quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
+quasar.py judge-gate                        # print gate: on or gate: off, from the config alone
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
@@ -180,7 +182,8 @@ how many of those only it found.
      in the command;
    - a new reviewer judges each "Done when" item and the proof against the code.
      Next to it, the [fast judge](#fast-judge-shadow-mode) records its own verdict
-     on the same commit in shadow mode: nothing acts on it;
+     on the same commit in shadow mode: nothing acts on it unless you turn on its
+     [gate](#the-gate-escalate-when-unsure), which is off by default;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
      the scheduler checks whether the spec is at fault, fixes it or marks the phase
@@ -323,7 +326,8 @@ believe it over the evidence; asking small questions about the evidence catches
 that. The fast judge's answers are recorded so you can see how often the two judges
 agree, and later decide, with data, whether the fast judge should ever count.
 
-**It never changes a run.** It is in shadow mode: its verdict doesn't change any
+**With the gate off, it never changes a run.** The gate is off by default (see
+[The gate](#the-gate-escalate-when-unsure)). Then the judge is in shadow mode: its verdict doesn't change any
 exit code, phase status, or anything the scheduler, coder or reviewer sees, and
 its output never goes into an agent's prompt. If it isn't configured, its server
 is down or it answers badly, `quasar.py judge` says so in one line and exits 0, and
@@ -407,6 +411,9 @@ environment variable overrides the file's key.
 | `questions_per_call` | `QUASAR_JUDGE_QUESTIONS_PER_CALL` | `0` | Most questions in one request; 0 asks them all in one. Above 0, the verdict is asked in a request of its own |
 | `state_mode` | `QUASAR_JUDGE_STATE_MODE` | `shared` | `shared`: every request carries the whole state. `per_question`: each request carries only the receipts its questions need |
 | `temperature` | `QUASAR_JUDGE_TEMPERATURE` | `1` | T applied to every returned probability before any decision; 1 changes nothing |
+| `gate` | `QUASAR_JUDGE_GATE` | `false` | Let a confident judge pass approve a phase without the reviewer (`true`/`false`; the variable takes `1`/`0` too). See **The gate** |
+| `gate_accept` | `QUASAR_JUDGE_GATE_ACCEPT` | `0.9` | p(accept) at or above this, with no veto, is a gate pass. In (0, 1] |
+| `gate_sample` | `QUASAR_JUDGE_GATE_SAMPLE` | `0.2` | Share of gate passes still sent to the reviewer, to keep measuring agreement. In [0, 1] |
 
 `judge-setup` also reads `QUASAR_JUDGE_SETUP_WAIT` (default `30`: seconds to wait
 for a server it started to answer) and `QUASAR_JUDGE_PLATFORM` (default: the
@@ -475,6 +482,47 @@ also makes the decision `fail`, whatever the verdict says. The record keeps both
 `decision` (with these vetoes) and `verdict_decision` (the verdict alone), and the
 report compares each with the reviewer, so shadow data shows which rule and which
 thresholds track the reviewer best before the judge is ever allowed to decide.
+
+### The gate (escalate when unsure)
+
+The gate lets a confident fast judge approve a phase without the Claude
+reviewer, which saves the reviewer's tokens and the minutes a review takes. It
+is **off by default** and nothing turns it on but you: set `"gate": true` in
+`judge.json` (or `QUASAR_JUDGE_GATE=1`). `quasar.py judge-gate` prints
+`gate: on` or `gate: off` from the config alone, without calling the model; a
+missing or invalid config is `gate: off`.
+
+Every judge record carries `gate`, and `quasar.py judge` prints it as its last
+line, `gate: <value>`:
+
+- **`off`**: the gate is off. Everything is as in shadow mode.
+- **`pass`**: no veto (no yes/no answer at or below `reject`) and p(accept) at or
+  above `gate_accept`. p(accept) is the recorded one, after any `temperature`.
+- **`sampled`**: it would pass, but this sha is in the `gate_sample` share that is
+  still reviewed. The draw is fixed by the sha: sampled when
+  `int(sha[:8], 16) / 16**8 < gate_sample`.
+- **`review`**: anything else, including a judge call that failed.
+
+With the gate on, `/quasar:run` judges each READY commit first. On `gate: pass`
+it records `quasar.py review <name> <phase> <sha> pass --by-judge` and lands the
+phase; on anything else (`sampled`, `review`, no `gate:` line, a judge that is
+unreachable or cut off) it spawns the reviewer as usual. `review --by-judge`
+refuses unless the gate is on, checks and proof are current at the sha, and the
+sha's latest judgement says `gate: pass`; it takes no `fail` and no `--report`.
+It approves the sha as a reviewer's pass does, writes `reviews/<phase>.md`
+saying the fast judge approved it (model, p(accept), threshold), keeps no review
+round, and records `"by": "judge"` on its `judgements/` line and ledger event.
+The whole-nebula final review always uses the Claude reviewer, gate on or off.
+
+**Reading its effect.** Gate approvals are not reviewer verdicts: `judge-report`
+doesn't pair them, `findings` and `signals` don't count them as review rounds,
+and the page marks the phase "Approved by the fast judge". `judge-report` adds a
+section once the gate has done anything: how many phases it approved without the
+reviewer, and how many sampled gate passes the reviewer passed. A sampled pass
+the reviewer fails is one the gate would have let through. Before turning the
+gate on, read the [experiment](#experiments) report for the threshold it
+supports. Its cases have no coder report, which the live judge gets, so
+`claims_backed` there sees less than it will with the gate on.
 
 ## Experiments
 
@@ -578,11 +626,13 @@ nebula.md        request, goal, background, constraints, checks, decision log, a
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
-reviews/*.md     each phase's latest reviewer report, with its verdict; the review page hides
+reviews/*.md     each phase's latest reviewer report, with its verdict, or the fast judge's
+                 approval when the gate approved it; the review page hides
                  reviews/<id>.md once the phase's spec changes, until the next review
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 defects/<phase>/ every spec-defect report a coder made for the phase, kept as 001.md, 002.md, ...
-judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
+judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts (and gate approvals,
+                 with "by": "judge"), one JSON line each
 ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
                  changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
