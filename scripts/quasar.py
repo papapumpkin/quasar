@@ -1969,7 +1969,7 @@ def cmd_signals(args) -> int:
 
 
 def cmd_judge_setup(args) -> int:
-    return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run)
+    return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run, enable=args.enable)
 
 
 def cmd_judge_stop(args) -> int:
@@ -2047,9 +2047,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.description = ("Ready the fast judge's local server, one step at a time: config, binary, version, "
                       "server, model, probe. Prints 'setup: <step>: <ok|done|skipped|failed>: <detail>' "
                       "per step and stops at the first failure. Only a local URL with the default model "
-                      "gets the Ollama steps. Exit 0 when the final probe passes, 1 otherwise.")
+                      "gets the Ollama steps. The judge is opt-in: with no judge.json and no "
+                      "QUASAR_JUDGE_URL it does nothing unless --enable is given. Exit 0 when the "
+                      "final probe passes or the judge is off, 1 otherwise.")
     sp.add_argument("--dry-run", action="store_true",
                     help="print what each step would do, and run nothing that changes anything")
+    sp.add_argument("--enable", action="store_true",
+                    help="turn the fast judge on: write judge.json if there is none, then set up")
     sp.set_defaults(func=cmd_judge_setup)
     sp = sub.add_parser("judge-stop", help="unload the fast judge's model, and stop its server if judge-setup started it")
     sp.description = ("With a local Ollama Nimble config: touch the stop marker (a running judge-setup "

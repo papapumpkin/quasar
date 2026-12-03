@@ -189,9 +189,10 @@ def last_line(text: str) -> str:
 
 class Setup:
     def __init__(self, home: Path, env: Mapping[str, str], dry_run: bool,
-                 out: Callable[[str], None]):
+                 out: Callable[[str], None], enable: bool = False):
         self.home = Path(home)
         self.dry = dry_run
+        self.enable = enable
         self.out = out
         self.platform = platform(env)
         self.wait = server_wait(env)
@@ -565,7 +566,17 @@ class Setup:
         self.probe_passed = True
         return "ok", f"{answers.model} answered the probe correctly (P(yes) {p_yes:.3f})"
 
+    def is_off(self) -> bool:
+        """The fast judge is opt-in: with no judge.json and no
+        QUASAR_JUDGE_URL, setup does nothing unless asked to --enable it."""
+        return (not self.enable and not (self.home / judge.CONFIG_FILE).exists()
+                and not self.env.get(judge.KEYS["url"][0]))
+
     def main(self) -> int:
+        if self.is_off():
+            self.out("setup: config: skipped: the fast judge is off (opt-in); "
+                     "run quasar judge-setup --enable to turn it on")
+            return 0
         steps = [("config", self.step_config), ("binary", self.step_binary),
                  ("version", self.step_version), ("server", self.step_server),
                  ("model", self.step_model), ("probe", self.step_probe)]
@@ -587,9 +598,10 @@ class Setup:
 
 
 def setup(home: Path, env: Mapping[str, str], dry_run: bool = False,
-          out: Callable[[str], None] = print) -> int:
-    """judge-setup: exit 0 when the final probe passes, 1 otherwise."""
-    return Setup(home, env, dry_run, out).main()
+          out: Callable[[str], None] = print, enable: bool = False) -> int:
+    """judge-setup: exit 0 when the final probe passes or the judge is off
+    (not configured and not --enable), 1 otherwise."""
+    return Setup(home, env, dry_run, out, enable).main()
 
 
 # --------------------------------------------------------------------------
