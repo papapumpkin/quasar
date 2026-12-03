@@ -16,6 +16,13 @@ the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
 Run commands exactly; never edit `state.json` by hand.
 
+The run's own files (the coder's notes, reviews, defect reports and PR bodies)
+go in the nebula's scratch directory, called `<scratch>` below: the `scratch`
+field `quasar start` prints. Where no `start` ran in this session (sections 5
+and 6 of a resumed run), it is `$(quasar dir <name>)/scratch`; create it with
+`mkdir -m 700 -p` if it is missing. Never write them inside a worktree, where
+they could be committed.
+
 No human approval is needed at any step: a person may approve the nebula on its
 page, but never check or wait for that. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
@@ -43,8 +50,8 @@ check that cannot run on this machine).
 Run `quasar ready <name>`. For each phase listed:
 
 1. `quasar start <name> <phase>`. It prints JSON with `worktree`, `branch`,
-   `nebula_branch`, `spec`, `nebula_md` and `proof` (where the phase's proof
-   will be recorded).
+   `nebula_branch`, `spec`, `nebula_md`, `proof` (where the phase's proof
+   will be recorded) and `scratch`.
 2. Spawn a `quasar:coder` agent in the background. Give it: the nebula name,
    the phase id, the JSON above, the full path to `quasar.py`, and the handoff
    notes of the phases it depends on (from `quasar status <name> --json`, field
@@ -61,35 +68,39 @@ Coders end their turn with one of these reports. Handle each as it arrives.
 
 **`READY <sha>`**: the coder has committed, and `quasar check` passes and has
 captured the phase's proof.
-1. Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
+1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`.
+   Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
    file path, the `nebula.md` path, the worktree path, the nebula branch, the
-   proof file path, and the coder's `Notes` section labelled as claims to verify. Nothing else, and
+   proof file path, and the notes file's path, saying that its `Notes` section
+   holds the coder's claims to verify. Nothing else: no text from the notes, and
    never earlier reviews. Then run `quasar agent <name> <phase> reviewer <agent-id>`,
    as for every reviewer you spawn, including after `review pass` exits 1 and after
    `land` exits 4 below.
 
-   While it works, run the fast judge on the same sha. Write the coder's latest
-   full report, unchanged, to `/tmp/quasar-<name>-<phase>-notes.md`, then run
-   `quasar judge <name> <phase> <sha> --notes /tmp/quasar-<name>-<phase>-notes.md > /dev/null 2>&1 || true`.
+   While it works, run the fast judge on the same sha:
+   `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`.
    This is shadow mode: nothing about the judge, its output or its records is
    ever given to any agent or used for any decision. If the command is cut off
    or fails, carry on and record the review as normal. Do this every time you
    spawn a reviewer for a sha, including after `review pass` exits 1 and after
    `land` exits 4 below, always before recording that review. The user compares
    the two judges later with `quasar judge-report <name>`.
-2. Write the reviewer's full report, unchanged, to
-   `/tmp/quasar-<name>-<phase>-review.md` (never inside a worktree, where it could
-   be committed). Record its verdict with the sha that was reviewed:
-   `quasar review <name> <phase> <sha> pass --report /tmp/quasar-<name>-<phase>-review.md`,
+2. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
+   Record its verdict with the sha that was reviewed:
+   `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`,
    or `... fail --report ...`. Pass `--report` on every `review` call: the script
-   keeps the latest report per phase for the review page.
+   keeps the latest report per phase for the review page. Then delete both files,
+   `rm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md`, so a later
+   round can't record them again.
    - `pass`, exit 1: the commit's checks or proof aren't current. Resume the coder:
      "Run check on your current commit and report READY." Then review the sha it
      reports with a new reviewer and the fast judge, as in step 1.
    - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
      send the reviewer's blocking findings verbatim. It fixes them and reports again.
    - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
-     as the planner. If a criterion is ambiguous or wrong, fix it (section 4). If the
+     as the planner. If a criterion is ambiguous or wrong, fix it (section 4), then
+     run `quasar start <name> <phase>` to accept the new spec and resume the same
+     coder: "The phase file was updated; re-read it and continue." If the
      spec is right, run `quasar set <name> <phase> spec-defect --note "<why>"` and
      keep running the other phases. When nothing else can run, stop and tell the
      user which phases are stuck and why.
@@ -105,10 +116,10 @@ captured the phase's proof.
      commit: resume it, then retry. Never record a review that didn't happen.
 
 **`SPEC-DEFECT`**: the coder believes a criterion cannot be met as written.
-1. Write the coder's full report, unchanged, to `/tmp/quasar-<name>-<phase>-defect.md`
-   (never inside a worktree), then run
-   `quasar set <name> <phase> spec-defect --note "<one-line summary>" --report /tmp/quasar-<name>-<phase>-defect.md`.
+1. Write the coder's full report, unchanged, to `<scratch>/<phase>-defect.md`, then run
+   `quasar set <name> <phase> spec-defect --note "<one-line summary>" --report <scratch>/<phase>-defect.md`.
    The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.
+   Then `rm -f <scratch>/<phase>-defect.md`.
 2. Fix the spec as the planner (section 4).
 3. `quasar start <name> <phase>` to accept the new spec, then resume the same
    coder: "The phase file was updated; re-read it and continue."
@@ -160,14 +171,17 @@ section 7, whose final message tells the user why.
 1. Push every phase branch in one command:
    `git push -u origin <branch of entry 1> <branch of entry 2> ...`
 2. From the first entry to the last:
-   `quasar summary <name> --phase <phase> > /tmp/quasar-<name>-<phase>.md`, then
-   `gh pr create --base <entry base> --head <entry branch> --title "<entry title>" --body-file /tmp/quasar-<name>-<phase>.md`.
+   `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md`, then
+   `gh pr create --base <entry base> --head <entry branch> --title "<entry title>" --body-file <scratch>/<phase>-pr.md`.
    Each body carries the phase's goal, criteria, proof and its place in the stack.
 
 **Single** (`pr: single` in nebula.md): one PR for the whole nebula.
 1. `git push -u origin quasar/<name>`
-2. `quasar summary <name> > /tmp/quasar-<name>-pr.md`, then
-   `gh pr create --base <base> --head quasar/<name> --title "<nebula title>" --body-file /tmp/quasar-<name>-pr.md`.
+2. `quasar summary <name> > <scratch>/pr.md`, then
+   `gh pr create --base <base> --head quasar/<name> --title "<nebula title>" --body-file <scratch>/pr.md`.
+
+Delete each PR body (`rm -f`) once its `gh pr create` succeeds. Keep the bodies
+you hand to the user because `gh` couldn't open the PRs.
 
 Then run `quasar clean <name>`. It removes worktrees but keeps the phase branches.
 Don't use `--all` unless the user asks: it also deletes every local phase branch,
@@ -193,7 +207,7 @@ Run this section after section 6, whatever happened there: PRs opened, branch
 names given instead, nothing landed, or a stop because a `summary` failed or proof
 showed secrets. Don't run it when the run stopped earlier, for example with
 phases stuck in spec-defect. Dreaming and hardening never delay or change the
-pull requests: they are already open.
+pull requests, or what section 6 handed the user instead.
 
 1. **Dream.** Spawn one `quasar:dreamer` agent. Give it the absolute repository
    path, the absolute path of `${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py` and

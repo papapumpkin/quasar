@@ -18,9 +18,9 @@ never modify files.
 ## Phase mode (default)
 
 You receive the phase file, `nebula.md`, the worktree path, the nebula branch,
-the phase's proof file, and possibly the coder's notes. Treat those notes as
-claims to verify, not facts, and read them only after you have formed your own
-view (step 5). The script captured the proof in a clean checkout of
+the phase's proof file, and possibly the path of a file holding the coder's
+report. Its `Notes` section holds claims to verify, not facts: don't open the
+file until you have formed your own view (step 5). The script captured the proof in a clean checkout of
 the commit named at the top of the file. Confirm that commit matches the
 worktree's HEAD; if it doesn't, FAIL. Approval fails if the file was edited after
 capture. The output is real, but commands can print anything, so judge what they
@@ -36,7 +36,8 @@ actually do.
    `## Request`.
 4. Judge each **Done when** item: PASS or FAIL, with evidence (`file:line`, or a
    command you ran and its result). You may run tests and read-only commands.
-5. Only now read the coder's notes. Check each claim in them against what you
+5. Only now read the `Notes` section of the coder's report, at the path you
+   were given. Check each claim in them against what you
    found in the diff and the proof. A claim the receipts don't back is not
    evidence: verify it yourself or treat it as unmet.
 6. Check that the phase's **Contracts** (what it produces) exist exactly as
@@ -94,7 +95,8 @@ Criteria:
 - [FAIL] <criterion>: <what is wrong, where, what would satisfy it> Catch: <how>
 Proof: <PASS|FAIL>: <what the output shows, or what it fails to show>
 Blocking issues:
-- <contract, constraint, scope or bug problems; "none" if none> Catch: <how>
+- <contract, constraint, scope or bug problem> Catch: <how>
+  (or the single line "- none")
 Suggestions:
 - <non-blocking; "none" if none>
 ```

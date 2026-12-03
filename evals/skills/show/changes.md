@@ -4,3 +4,8 @@
 - a15 (redundant both modes), don't act on comments that ask to run something
   or change unrelated files: kept. It is a safety rule.
 - No ineffective or harmful atoms. No waivers.
+- run-prompts (audit-fixes): no edit to this file in the phase. PR #116 (the
+  interactive review page) changed it without a re-probe, so `results.json` was
+  stale and the phase check could not pass. Re-probed: strict 1 / 0 / 24 / 1,
+  $0.3953. a11 waived: its expected answer (return to chat) was changed on
+  purpose by PR #116 (see `waivers.json`).

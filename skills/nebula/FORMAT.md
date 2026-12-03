@@ -57,6 +57,8 @@ followed by `  - item` lines. Every value fits on one line.
   status: `tool bad-input; test $? -eq 2`. Also check its output, because other
   mistakes can give the same status (`python3 missing.py` also exits 2). In proof,
   print the status: `tool bad-input; echo "exit status $?"`.
+- A pipeline's status is its last command's, so `tool | tail` passes when `tool`
+  fails, unless the command starts with `set -o pipefail;`.
 
 ## How phases merge
 
