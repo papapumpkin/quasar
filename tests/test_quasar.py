@@ -3223,7 +3223,7 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         questions = judge.questions_for(phase, facts)
         self.assertEqual([q.id for q in questions],
                          BASE_IDS + [f"done_{n}" for n in range(1, 13)] + ["verdict"])
-        done = {q.id: q.instructions for q in questions if q.id.startswith("done_")}
+        done = {q.id: q.instructions for q in questions if re.fullmatch(r"done_\d+", q.id)}
         self.assertEqual(done, {f"done_{n}": f"Do the receipts show that Done when item {n} holds?"
                                 for n in range(1, 13)})
         numbered = judge.number_done_when(FOURTEEN_ITEMS).splitlines()
