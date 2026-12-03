@@ -656,18 +656,21 @@ def demo_setup() -> int:
     """Run `quasar.py judge-setup` on three fake machines, and `judge-stop` after the first."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import judge
+    recorded = json.dumps({"started_by": "quasar", "method": "brew", "pid": None,
+                           "at": "2026-12-02T10:00:00Z"}) + "\n"
     scenarios = [
         ("Linux, nothing installed, passwordless sudo, no config",
-         "linux", dict(sudo=True), False, True),
-        ("macOS with Homebrew: Ollama 0.40.19 installed, a stale 0.32.15 service running, no Nimble",
+         "linux", dict(sudo=True), False, True, None),
+        ("macOS with Homebrew: Ollama 0.40.19 installed, a stale 0.32.15 service an earlier "
+         "judge-setup started, no Nimble",
          "darwin", dict(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started"),
-         False, False),
+         False, False, recorded),
         ("macOS with Homebrew: everything ready, judge.json included",
          "darwin", dict(ollama="0.40.19", server="0.40.19", brew=True, brew_service="started",
-                        models=("nimble:latest", "qwen3:8b")), True, False),
+                        models=("nimble:latest", "qwen3:8b")), True, False, None),
     ]
     ok = True
-    for title, plat, machine_args, configured, then_stop in scenarios:
+    for title, plat, machine_args, configured, then_stop, server_record in scenarios:
         with tempfile.TemporaryDirectory() as tmp:
             def hide(text: str) -> str:
                 return text.replace(str(Path(tmp).resolve()), "$TMP").replace(tmp, "$TMP")
@@ -678,6 +681,8 @@ def demo_setup() -> int:
                     env = machine.env(plat, url=fake.url)
                     if configured:
                         (machine.home / "judge.json").write_text(json.dumps({"url": fake.url}) + "\n")
+                    if server_record:
+                        (machine.home / "judge-server.json").write_text(server_record)
                     print(f"## {title}")
                     print(f"$ QUASAR_JUDGE_PLATFORM={plat} QUASAR_JUDGE_URL={fake.url} quasar.py judge-setup")
                     commands = []

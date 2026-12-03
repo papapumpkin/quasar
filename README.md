@@ -289,10 +289,10 @@ first Nimble download is about 9 GB) are recorded as "judge unavailable".
 - `quasar.py judge-stop` unloads Nimble (`ollama stop nimble`, which frees about
   10 GB of memory) and stops the server only if `judge-setup` started it. A server
   you started yourself stays up, with your other models. If setup finds a server
-  older than 0.35.0 (or than the installed Ollama) that it didn't start and that
-  isn't a running Homebrew service, it fails and asks you to restart it yourself
-  rather than stop it. `judge-stop`
-  always exits 0.
+  older than 0.35.0 (or than the installed Ollama) that it didn't start,
+  including a Homebrew service you started, it fails and asks you to restart it
+  yourself rather than stop it; it does the same when your Homebrew service
+  doesn't answer. `judge-stop` always exits 0.
 
 To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 `/v1/systemone` with 404), run `ollama pull nimble`, and write
