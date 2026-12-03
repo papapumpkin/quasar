@@ -153,7 +153,7 @@ When `quasar status <name>` shows every phase `passed`:
 Run every command here from the repository, not a worktree, and run each one
 separately, so that if one is denied the others still run. If `gh` isn't available
 or can't open PRs for this remote, push the branches and give the user the branch
-names and PR bodies instead.
+names and PR bodies instead (not for `none`, which pushes nothing).
 
 Run `quasar stack <name>`. It prints JSON with `mode` (the nebula's `pr:`:
 `stacked`, `single` or `none`), `base`, `nebula_branch` and `entries`: the
@@ -234,7 +234,10 @@ pull requests, or what section 6 handed the user instead.
    if `quasar list` already shows that name, use `<name>-hardening-2`, then `-3`,
    and so on. Set its `base:` to the base branch
    of the nebula that just ran (`base` in `quasar status <name> --json`), because
-   the hardening work belongs on top of that nebula's merged code. Ask the user
+   the hardening work belongs on top of that nebula's merged code. For `none`
+   there is no merge: set `base:` to the nebula branch (`nebula_branch`,
+   `quasar/<name>`) and `pr: none`, since that branch exists only locally, with a
+   Decisions line saying so. Ask the user
    nothing: decide, and record each choice in its Decisions. Run the planner's
    steps through 7 (validate, spec review, fix the gaps, re-validate). Never run
    it.
@@ -244,7 +247,9 @@ pull requests, or what section 6 handed the user instead.
      the dreamer failed;
    - when a hardening nebula was planned: its name, its phases and the findings
      each addresses, and the offer `/quasar:run <hardening-name>`, telling the user
-     to merge this nebula's pull requests and pull before running it;
+     to merge this nebula's pull requests and pull before running it (for `none`,
+     instead say it builds on the nebula branch, so it can run as is, and the user
+     merges or keeps that branch as they choose);
    - the dreamer's `Notes:` when they are not "none";
    - the first-review pass rate for this nebula and for the repository: the last
      line only of each of `quasar signals <name> | tail -n 1` and

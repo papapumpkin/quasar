@@ -205,14 +205,17 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
    nebula instead. `pr: none` pushes nothing and opens no PR: the work stays on
    the nebula branch, `quasar/<nebula>`, which a later nebula can use as its
    `base:` or you can merge yourself. Changing `pr:` mid-run restarts no phase.
-7. Once the pull requests are open, the scheduler **dreams and hardens**. It runs
+7. Once the pull requests are open (or, for `pr: none`, once the run is done),
+   the scheduler **dreams and hardens**. It runs
    the [dreamer](#dreaming) once, which updates the repository's lessons. When
    the dreamer finds corrections that a check or a guidance change could stop,
    the scheduler plans a **hardening nebula**, `<nebula>-hardening`: each of its
    phases makes one such change, removes old examples of the mistake, and proves
    the new check fails on the original mistake. It is validated and
    spec-reviewed, then offered as `/quasar:run <nebula>-hardening`, never run:
-   merge and pull the first nebula's PRs before running it. The final message
+   merge and pull the first nebula's PRs before running it. After a `pr: none`
+   run the hardening nebula is based on the nebula branch and is `pr: none`
+   too, so it runs as is. The final message
    gives the first-review pass rate for the nebula and for the repository, the
    measure of how well the loop works. Dreaming never delays or changes the PRs,
    and a dreamer that fails only adds one line to that message.
