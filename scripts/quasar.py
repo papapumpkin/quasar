@@ -34,6 +34,8 @@ STATUSES = ("pending", "running", "spec-defect", "passed")
 PR_MODES = ("stacked", "single", "none")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 AUDITS = "audits"  # the folder beside a repository's nebulas that holds its audits
+EXPERIMENTS = "experiments"  # the folder beside a repository's nebulas that holds its experiments
+RESERVED = (AUDITS, EXPERIMENTS)  # folder names that are never nebulas
 EXIT_FAIL = 1      # checks failed / validation failed / generic error
 EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
 EXIT_REVIEW = 4    # the commit to land needs a new review
@@ -206,18 +208,18 @@ def repo_key(repo: Path) -> str:
 
 def nebula_dirs(root: Path) -> list[Path]:
     """The nebula folders under a repository's folder `root`: every folder but the
-    audits folder."""
+    audits and experiments folders."""
     if not root.is_dir():
         return []
-    return sorted(p for p in root.iterdir() if p.is_dir() and p.name != AUDITS)
+    return sorted(p for p in root.iterdir() if p.is_dir() and p.name not in RESERVED)
 
 
 class Nebula:
     def __init__(self, name: str, cwd: str | Path = "."):
         if not NAME_RE.match(name):
             raise QuasarError(f"nebula name {name!r} must be lowercase letters, digits and '-'")
-        if name == AUDITS:
-            raise QuasarError(f"the name {AUDITS!r} is reserved for audits; choose another nebula name")
+        if name in RESERVED:
+            raise QuasarError(f"the name {name!r} is reserved for {name}; choose another nebula name")
         self.name = name
         self.repo = repo_root(cwd)
         self.dir = quasar_home() / repo_key(self.repo) / name
@@ -1940,6 +1942,25 @@ def cmd_audit(args) -> int:
     return 0
 
 
+def _experiment():
+    """The module that keeps experiments: cases, runs and reports."""
+    return _sibling("experiment")
+
+
+def cmd_experiment(args) -> int:
+    experiment = _experiment()
+    if args.action == "cases":
+        data = experiment.summary() if args.summary else experiment.build_cases(args.rebuild, args.exclude)
+        print(json.dumps(data, indent=2))
+    elif args.action == "add-case":
+        print(f"ok: case {experiment.add_case(args.file)} added")
+    elif args.action == "run":
+        print(experiment.run(args.file, args.limit))
+    else:
+        sys.stdout.write(experiment.report(None if args.latest else args.run_id))
+    return 0
+
+
 def cmd_signals(args) -> int:
     dream_signals = _sibling("dream_signals")
     data = dream_signals.gather(repo_root("."), args.nebulas)
@@ -2056,6 +2077,27 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("id")
     ap = actions.add_parser("clean", help="remove the audit's checkouts, keeping records and report")
     ap.add_argument("id")
+    sp = sub.add_parser("experiment", help="build labelled cases, run arms over them and report")
+    sp.description = ("Keep experiments under <quasar home>/<repo key>/experiments/: labelled cases "
+                      "(cases/<id>.json) and runs (runs/<name>/ with experiment.json, results.jsonl "
+                      "and report.md). Every stored record is checked and stripped of local paths. "
+                      "Exit 1 on a refused case, experiment or name.")
+    sp.set_defaults(func=cmd_experiment)
+    actions = sp.add_subparsers(dest="action", required=True)
+    ap = actions.add_parser("cases", help="build cases from past reviews, plus scripted defects, and print counts")
+    ap.add_argument("--rebuild", action="store_true", help="replace the built cases (written cases are kept)")
+    ap.add_argument("--summary", action="store_true", help="print the counts without building")
+    ap.add_argument("--exclude", action="append", default=[], metavar="NEBULA",
+                    help="leave out this nebula (repeatable)")
+    ap = actions.add_parser("add-case", help="check, scrub and store a written case from FILE")
+    ap.add_argument("file", metavar="FILE")
+    ap = actions.add_parser("run", help="run every arm of the experiment in FILE over its cases (resumes)")
+    ap.add_argument("file", metavar="FILE")
+    ap.add_argument("--limit", type=int, metavar="N", help="only the first N cases by id")
+    ap = actions.add_parser("report", help="(re)write and print a run's report.md")
+    which = ap.add_mutually_exclusive_group(required=True)
+    which.add_argument("run_id", nargs="?", metavar="RUN-ID")
+    which.add_argument("--latest", action="store_true", help="the most recently created run")
     add("dir", cmd_dir, "print (and create) the nebula's directory")
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")

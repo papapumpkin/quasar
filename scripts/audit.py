@@ -157,16 +157,20 @@ def _pattern(forms: list[str], tail: str = "") -> re.Pattern:
     return re.compile("(?:" + "|".join(re.escape(f) for f in forms) + ")" + tail + r"(?![\w-])")
 
 
-def path_rewriter(audit: Audit):
-    """A function that replaces local paths in a string: the audit's checkouts with
-    <checkout>, the rest of the audit folder with <audit>, the repository with <repo>
-    and the home directory with ~, in that order and each longest form first."""
+def place(path: Path, token: str, tail: str = "") -> tuple[re.Pattern, str]:
+    """A rewriting step: every form of `path` (followed by `tail`) becomes `token`."""
+    return _pattern(_forms(path), tail), token
+
+
+def local_path_rewriter(repo: Path, first: list[tuple[re.Pattern, str]]):
+    """A function that replaces local paths in a string: each step of `first`, then
+    the repository with <repo> and the home directory with ~, in that order and each
+    longest form first."""
     top = Path(git("rev-parse", "--show-toplevel", cwd="."))
     steps = [
-        (_pattern(_forms(audit.dir), r"/checkouts/[a-z0-9][a-z0-9-]*"), "<checkout>"),
-        (_pattern(_forms(audit.dir)), "<audit>"),
-        (_pattern(sorted(set(_forms(audit.repo) + _forms(top)), key=len, reverse=True)), "<repo>"),
-        (_pattern(_forms(Path.home())), "~"),
+        *first,
+        (_pattern(sorted(set(_forms(repo) + _forms(top)), key=len, reverse=True)), "<repo>"),
+        place(Path.home(), "~"),
     ]
 
     def rewrite(text: str) -> str:
@@ -174,6 +178,15 @@ def path_rewriter(audit: Audit):
             text = pattern.sub(token, text)
         return text
     return rewrite
+
+
+def path_rewriter(audit: Audit):
+    """Local paths replaced: the audit's checkouts with <checkout>, the rest of the
+    audit folder with <audit>, then the repository and the home directory."""
+    return local_path_rewriter(audit.repo, [
+        place(audit.dir, "<checkout>", r"/checkouts/[a-z0-9][a-z0-9-]*"),
+        place(audit.dir, "<audit>"),
+    ])
 
 
 def scrub(value, rewrite):

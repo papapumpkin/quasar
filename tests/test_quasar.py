@@ -166,15 +166,17 @@ for _ in range(2):
     loaded["judge"] = g["_judge"]()
     loaded["judge_setup"] = g["_judge_setup"]()
     loaded["audit"] = g["_audit"]()
+    loaded["experiment"] = g["_experiment"]()
     with contextlib.redirect_stdout(io.StringIO()):
         g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
-import audit, dream_signals, judge, lessons
+import audit, dream_signals, experiment, judge, lessons
 running = sys.modules["quasar"]
 print(json.dumps({
     "registered": running.__dict__ is g,
     "lessons": lessons.quasar is running,
     "dream_signals": dream_signals.quasar is running,
     "audit": audit.quasar is running,
+    "experiment": experiment.quasar is running and experiment.audit is audit,
     "one_error": lessons.quasar.QuasarError is dream_signals.QuasarError is g["QuasarError"],
     "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"]
                       and running.sections is g["sections"],
@@ -196,11 +198,11 @@ class AuditLearningLoaderTests(Fixture):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout), {
             "registered": True, "lessons": True, "dream_signals": True, "audit": True,
-            "one_error": True,
+            "experiment": True, "one_error": True,
             "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 7)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 8)
 
 
 class FrontmatterTests(unittest.TestCase):
