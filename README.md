@@ -307,13 +307,19 @@ To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 Nimble's prompt must fit in **8,192 tokens**, receipts and questions together.
 That is why `max_chars` defaults to 18000 characters: diffs run about three to four
 characters per token, which leaves room for the questions and the server's own
-template. Receipts over the budget are trimmed by structure (each diff file keeps
-its header, each proof command its first and last lines), not cut from the end.
+template. The state says once, at the top, to judge only from the receipts, and
+numbers the Done when items so `done_N` can ask about item N without quoting it.
+Receipts over the budget are trimmed by structure (each diff file keeps its header
+and first lines, each proof command its first and last lines), not cut from the
+end; when even the headers don't fit, the last files or commands are left out and
+the state says how many, so the request never passes `max_chars`.
 `judge-probe` and every record show the server's `input_tokens`, so you can see
 how close a phase came to the limit.
 
 **Another server.** Quasar speaks only the Jev wire API, so any Jev-compatible
-server works: set `url` and `model` (and `api_key` if it needs one). Examples are
+server works: set `url` and `model` (and `api_key` if it needs one). A judge on this machine
+(`localhost`, `127.0.0.0/8` or `::1`) is always asked directly; any other URL goes
+through your proxy settings (`HTTP_PROXY`, `HTTPS_PROXY` or the system's). Examples are
 `razorback16/openjev` (local, on MLX or
 vLLM) and Jev itself (hosted, needs `api_key`). `judge-setup` and `judge-stop`
 leave such servers alone.
@@ -346,7 +352,7 @@ every phase:
 - `in_scope`: does the diff stay within the Goal and out of the Out of scope list?
 - `no_scratch`: is the diff free of scratch, debug or one-off files the spec doesn't ask for? (not asked for `lands: false`)
 - `done_evidence`: does every Done when item have visible evidence in the diff or the proof?
-- `done_1`, `done_2`, ...: does the diff or proof show this Done when item met? One per item, up to 12.
+- `done_1`, `done_2`, ...: does the diff or proof show Done when item N met? One per item, up to 12.
 - `tests_run_in_proof`: does the proof show the added or changed tests running? Only when the diff changes tests.
 - `docs_match`: do the diff's Markdown changes describe what its other changes do? Only when it changes Markdown and other files.
 - `verdict`: accept, redo (the coder should fix it) or stop (the spec looks wrong).
@@ -370,7 +376,9 @@ calibration, the share of reviews the reviewer passed in each p(accept) band
 (a judge worth trusting passes more often in higher bands); mean p(yes) per
 question for passed and failed reviews; latency and the largest `input_tokens`;
 and every disagreement, with its low answers and the reviewer's report. `--all`
-covers every nebula of the repository; `--json` prints the same data as JSON.
+covers every nebula of the repository; `--json` prints the same data as JSON. A
+judgements line it can't read (cut off mid-write, say) is skipped, and stderr says
+how many were.
 
 **The decision.** With p(accept) from the `verdict` question:
 p(accept) >= `accept` (0.30) is `pass`, p(accept) <= `reject` (0.05) is `fail`,

@@ -1798,17 +1798,32 @@ def cmd_judge_report(args) -> int:
     known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
     if args.nebula not in known:
         raise QuasarError(f"no nebula named {args.nebula} for this repository (see `quasar.py list`)")
-    phases = []
+    judge = _judge()
+    phases, skipped = [], 0
     for name in known if args.all else [args.nebula]:
         neb = Nebula(name)
         with neb.lock():
             files = sorted(neb.judgements_dir.glob("*.jsonl")) if neb.judgements_dir.is_dir() else []
             for path in files:
-                records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+                records = []
+                for line in path.read_text().splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        skipped += 1
+                        continue
+                    if judge.readable_record(record):
+                        records.append(record)
+                    else:
+                        skipped += 1
                 review_file = neb.reviews_dir / f"{path.stem}.md"
                 phases.append((name, path.stem, records,
                                str(review_file) if review_file.exists() else None))
-    judge = _judge()
+    if skipped:
+        print(f"judge-report: skipped {skipped} malformed judgements line{'s' * (skipped != 1)}",
+              file=sys.stderr)
     data = judge.report_data(phases)
     if args.json:
         print(json.dumps(data, indent=2))

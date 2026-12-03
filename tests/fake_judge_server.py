@@ -8,6 +8,9 @@ In a test:
         ...
         fake.requests   # [{"method", "path", "headers", "body"}, ...]
 
+It answers `/v1/systemone` also when asked as an HTTP proxy, with an absolute URI
+as the path (`POST http://judge.invalid/v1/systemone`); `path` records it as sent.
+
 It also serves Ollama's `GET /api/version` and `GET /api/tags` from the state
 files of a `FakeOllama` machine (`ollama_dir`), for judge-setup tests.
 
@@ -32,6 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 QUASAR = ROOT / "scripts" / "quasar.py"
@@ -165,7 +169,7 @@ class FakeJudge:
 
             def do_POST(self):
                 body = self._record()
-                if self.path != "/v1/systemone":
+                if urlsplit(self.path).path != "/v1/systemone":
                     self._send(404, {}, b'{"detail": "Not Found"}')
                     return
                 if fake.delay and fake._stopping.wait(fake.delay):
@@ -545,12 +549,16 @@ def demo_questions() -> int:
     with FakeJudge(answers={"verdict": choice({"accept": 0.85, "redo": 0.13, "stop": 0.02})},
                    defaults={"noul": noul(0.9)}, usage=True, input_tokens=3105) as fake:
         judged, sha, record = judge_demo_phase(fake, QUESTIONS_PHASE, QUESTIONS_FILES, QUESTIONS_NOTES)
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import judge
-    print("Questions the fake server received, in order (each after the shared preface):")
-    for qid, question in fake.requests[0]["body"]["questions"].items():
-        text = question["instructions"]
-        print(f"  {qid} ({question['type']}): {text.removeprefix(judge.PREFACE)}")
+    body = fake.requests[0]["body"]
+    state = body["state"]
+    print("The state the fake server received starts with the preface for every question:")
+    print(f"  {state.splitlines()[0]}")
+    print("and numbers the Done when items the done_N questions refer to:")
+    done_when = state[state.index("## Done when\n"):state.index("\n\n## Out of scope")]
+    print("".join(f"  {line}\n" for line in done_when.splitlines()), end="")
+    print("Questions it received, in order:")
+    for qid, question in body["questions"].items():
+        print(f"  {qid} ({question['type']}): {question['instructions']}")
     print(f"\n$ quasar.py judge demo greet {sha[:10]} --notes ready.txt")
     sys.stdout.write(judged.stdout + judged.stderr)
     print(f"exit status {judged.returncode}")

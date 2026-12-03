@@ -2822,13 +2822,15 @@ class JudgeVerdictQuestionTests(unittest.TestCase):
         self.assertEqual(judge.VERDICT_QUESTION.type, "choice")
         self.assertEqual(list(judge.VERDICT_QUESTION.criteria), ["accept", "redo", "stop"])
 
-    def test_every_question_starts_with_the_preface_and_nouls_have_criteria(self):
+    def test_the_preface_heads_the_state_once_and_nouls_have_criteria(self):
         self.assertIn("only from the receipts", judge.PREFACE)
         self.assertIn("claim", judge.PREFACE)
+        state, _ = judge.build_state({}, {}, None, "", None, "a" * 40, 100000)
+        self.assertTrue(state.startswith(judge.PREFACE + "\n\n## Goal\n"))
         for q in judge.questions_for({"id": "x"}, {}):
             with self.subTest(q.id):
-                self.assertTrue(q.instructions.startswith(judge.PREFACE))
-                self.assertGreater(len(q.instructions), len(judge.PREFACE))
+                self.assertNotIn(judge.PREFACE, q.instructions)
+                self.assertTrue(q.instructions)
                 if q.type == "noul":
                     self.assertEqual(set(q.criteria), {"true", "false"})
                     self.assertTrue(all(q.criteria.values()))
@@ -2934,14 +2936,15 @@ class JudgeVerdictStateTests(unittest.TestCase):
         self.assertLessEqual(len(state), room)
         self.assertGreater(len(state), room - 60)
 
-    def test_spec_too_big_cuts_receipts_to_their_markers(self):
+    def test_spec_too_big_leaves_the_receipts_out(self):
         spec = {**self.spec, "goal": "g" * 5000}
         proof = proof_text(("python3 -m unittest", 0, ["ok"] * 50))
         state, trimmed = self.state(proof, diff_file("a.py", ["x"] * 50), spec=spec, room=1000)
         self.assertTrue(trimmed)
         self.assertGreater(len(state), 1000)
-        self.assertIn("[... 50 lines of output cut here ...]", state)
-        self.assertIn("diff --git a/a.py b/a.py\n[all 55 lines cut; header only]\n", state)
+        self.assertIn("[1 proof command left out: no room]", state)
+        self.assertIn("[1 file of the diff left out: no room]", state)
+        self.assertNotIn("diff --git", state)
         self.assertIn("g" * 5000, state)
         self.assertIn("Handoff: done.", state)
 
@@ -3221,10 +3224,13 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         self.assertEqual([q.id for q in questions],
                          BASE_IDS + [f"done_{n}" for n in range(1, 13)] + ["verdict"])
         done = {q.id: q.instructions for q in questions if q.id.startswith("done_")}
-        self.assertIn('"Item one is wrapped over two lines."', done["done_1"])
-        self.assertIn('"Item two has a nested bullet: - the nested part."', done["done_2"])
-        self.assertIn('"Item three is lazily wrapped without indentation."', done["done_3"])
-        self.assertIn('"Item 12."', done["done_12"])
+        self.assertEqual(done, {f"done_{n}": f"Do the receipts show that Done when item {n} holds?"
+                                for n in range(1, 13)})
+        numbered = judge.number_done_when(FOURTEEN_ITEMS).splitlines()
+        self.assertEqual(numbered[:6], ["1. Item one is wrapped", "  over two lines.",
+                                        "2. Item two has a nested bullet:", "  - the nested part.",
+                                        "3. Item three is lazily", "wrapped without indentation."])
+        self.assertEqual(numbered[-1], "14. Item 14.")
         self.assertEqual(facts["done_when_omitted"], 2)   # questions_for leaves facts alone
 
     def test_no_items_cut(self):
@@ -3246,7 +3252,7 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         self.assertEqual(self.ids(spec_phase(), ("D", "OLD.md"), ("M", "tool.py")),
                          BASE_IDS + ["done_1", "verdict"])
 
-    def test_every_new_question_is_a_yes_good_noul_after_the_preface(self):
+    def test_every_new_question_is_a_yes_good_noul(self):
         phase = spec_phase(FOURTEEN_ITEMS)
         facts = judge.phase_facts(name_status(("A", "tests/test_a.py"), ("M", "a.md"), ("M", "a.py")),
                                   None, "s" * 40, None, phase)
@@ -3255,11 +3261,9 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         for q in new:
             with self.subTest(q.id):
                 self.assertEqual(q.type, "noul")
-                self.assertTrue(q.instructions.startswith(judge.PREFACE))
                 self.assertEqual(set(q.criteria), {"true", "false"})
                 self.assertTrue(q.instructions.endswith("?"))
-                self.assertNotRegex(q.instructions[len(judge.PREFACE):].split('"')[0],
-                                    r"\b(not|no|any|fail\w*|missing)\b")
+                self.assertNotRegex(q.instructions, r"\b(not|no|any|fail\w*|missing)\b")
 
 
 class JudgePostconditionDoneWhenTests(unittest.TestCase):
@@ -3334,9 +3338,7 @@ class JudgePostconditionCommandTests(Fixture):
         listed = re.findall(r"^  (\w+) \((?:noul|choice)\): ", run.stdout, re.M)
         self.assertEqual(listed, BASE_IDS + ["done_1", "done_2", "done_3", "tests_run_in_proof",
                                              "docs_match", "verdict"])
-        self.assertIn('done_3 (noul): Do the receipts show that this Done when item holds: '
-                      '"The README says how to run the greeting: - the command, `python3 greet.py`."?',
-                      run.stdout)
+        self.assertIn("done_3 (noul): Do the receipts show that Done when item 3 holds?", run.stdout)
         self.assertIn('"tests_run_in_proof": 0.9', run.stdout)
         self.assertIn("done_when_omitted=0", run.stdout)
 
@@ -3620,6 +3622,264 @@ class JudgeShadowEmptyReportTests(JudgeShadowEnv, Fixture):
         self.assertIn("1. Reviews: 6 (judged 4, judge unavailable 1, not judged 1)", run.stdout)
         self.assertIn("6. Disagreements: 1", run.stdout)
         self.assertIn("exit status 0", run.stdout)
+
+
+# --------------------------------------------------------------------------
+# Fast judge: the request stays inside its budget (audit-fixes, judge-budget)
+# --------------------------------------------------------------------------
+
+def many_files_diff(files: int, lines: int) -> str:
+    """The fast-judge#6 fixture's diff: `files` files of `lines` added lines each."""
+    return "".join(f"diff --git a/src/module_{i:02d}.py b/src/module_{i:02d}.py\n"
+                   + "".join(f"+line {k} of a reasonably long change in file {i}\n" for k in range(lines))
+                   for i in range(files))
+
+
+def left_out(state: str, what: str) -> int:
+    m = re.search(rf"^\[(\d+) {what} left out: no room\]$", state, re.M)
+    return int(m.group(1)) if m else 0
+
+
+class JudgeBudgetStateTests(unittest.TestCase):
+    """fast-judge#6: however many diff files or proof commands, the state fits its room."""
+
+    spec = {"goal": "Do a thing.", "done when": "- it works", "out of scope": "- nothing"}
+    sha = "abc1234"
+
+    def test_audit_judge_budget_many_diff_files_stay_within_the_room(self):
+        room = 2000
+        state, trimmed = judge.build_state(self.spec, {}, None, many_files_diff(60, 10), None, self.sha, room)
+        kept = state.count("diff --git ")
+        omitted = left_out(state, "files of the diff")
+        print(f"\nfast-judge#6 fixture: state {len(state)} chars, room {room}; "
+              f"{kept} diff files kept, {omitted} left out; trimmed={trimmed}")
+        self.assertLessEqual(len(state), room)
+        self.assertTrue(trimmed)
+        self.assertGreater(kept, 0)
+        self.assertEqual(kept + omitted, 60)
+        self.assertNotIn("diff --git a/src/module_59.py", state)
+
+    def test_audit_judge_budget_tiny_files_kept_whole_still_fit(self):
+        room = 2000
+        state, trimmed = judge.build_state(self.spec, {}, None, many_files_diff(60, 2), None, self.sha, room)
+        self.assertLessEqual(len(state), room)
+        self.assertTrue(trimmed)
+        self.assertEqual(state.count("diff --git ") + left_out(state, "files of the diff"), 60)
+
+    def test_audit_judge_budget_any_number_of_files_and_commands_fits(self):
+        for files in (1, 5, 20, 60, 300):
+            for commands in (None, 1, 10, 100):
+                for room in (1200, 2000, 6000):
+                    proof = None if commands is None else proof_text(
+                        *((f"step {c}", 0, [f"output {k} of step {c}" for k in range(20)]) for c in range(commands)),
+                        sha=self.sha)
+                    with self.subTest(files=files, commands=commands, room=room):
+                        state, trimmed = judge.build_state(self.spec, {"proof_sha": self.sha}, proof,
+                                                           many_files_diff(files, 10), None, self.sha, room)
+                        self.assertLessEqual(len(state), room)
+                        files_out = left_out(state, "files? of the diff")
+                        commands_out = left_out(state, "proof commands?")
+                        self.assertEqual(state.count("diff --git ") + files_out, files)
+                        if commands is not None:
+                            self.assertEqual(state.count("\n### `step ") + commands_out, commands)
+                        if files_out or commands_out:
+                            self.assertTrue(trimmed)
+
+    def test_audit_judge_budget_fits_any_room_that_holds_the_notes(self):
+        for files in (1, 3, 50):
+            for commands in (None, 1, 5, 40):
+                proof = None if commands is None else proof_text(
+                    *((f"step {c}", 0, ["out"] * 5) for c in range(commands)), sha=self.sha)
+                diff = many_files_diff(files, 3)
+                least = len(judge.build_state(self.spec, {}, proof, diff, None, self.sha, 0)[0])
+                with self.subTest(files=files, commands=commands):
+                    for room in range(least, least + 1500):
+                        state, _ = judge.build_state(self.spec, {}, proof, diff, None, self.sha, room)
+                        self.assertLessEqual(len(state), room)
+
+    def test_audit_judge_budget_record_is_trimmed_when_files_are_left_out(self):
+        phase_ = spec_phase()
+        facts = judge.phase_facts("", None, self.sha, None, phase_)
+        config = judge_config("http://127.0.0.1:9", max_chars=judge.question_chars(
+            judge.questions_for(phase_, facts)) + 2000)
+        with unittest.mock.patch.object(judge, "ask", side_effect=judge.JudgeUnavailable("captured")) as ask:
+            record = judge.judge_phase(config, phase_, quasar.sections(phase_["body"]), facts, None,
+                                       many_files_diff(60, 10), None, self.sha)
+        state, questions = ask.call_args.args[1:]
+        self.assertLessEqual(len(state) + judge.question_chars(questions), config.max_chars)
+        self.assertGreater(left_out(state, "files of the diff"), 0)
+        self.assertTrue(record["trimmed"])
+
+
+# fast-judge#7's fixture (i4_repro.py): 12 long Done when items and a 6-file diff.
+BUDGET_ITEM = ("judge.py builds the state from the spec, the computed facts, the proof and the diff, "
+               "trims the proof and the diff to share what is left of max_chars after the question text, "
+               "and records trimmed true in the judge record whenever anything had to be cut, item {n}.")
+BUDGET_DONE_WHEN = "\n".join("- " + BUDGET_ITEM.format(n=n) for n in range(1, 13))
+BUDGET_FILES = ["scripts/judge.py", "scripts/quasar.py", "tests/test_quasar.py", "README.md",
+                "scripts/judge_setup.py", "tests/fake_judge_server.py"]
+
+
+def state_section(state: str, heading: str) -> str:
+    """The text of a `## ` section of the state, without its heading line."""
+    return re.search(rf"^## {heading}\n(.*?)\n\n## ", state, re.M | re.S).group(1)
+
+
+class JudgeBudgetQuestionTests(unittest.TestCase):
+    """fast-judge#7: questions and spec leave the diff and proof room to be seen."""
+
+    def judge_fixture(self):
+        phase_ = {"body": f"# Fast verdict\n\n## Goal\n\nx\n\n## Done when\n\n{BUDGET_DONE_WHEN}\n",
+                  "lands": True}
+        spec = {"goal": "Ask the local model a fixed set of yes/no questions about each phase commit "
+                        "and record its verdict as shadow data next to the reviewer's. " * 6,
+                "done when": BUDGET_DONE_WHEN,
+                "out of scope": "- Acting on the verdict.\n- Any network model.\n- Changing review. " * 8}
+        diff = "".join(f"diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1,3 +1,40 @@\n"
+                       + "".join(f"+    value_{k} = compute_something(state, questions, {k})\n" for k in range(40))
+                       for f in BUDGET_FILES)
+        proof = ("## `python3 -m unittest tests.test_quasar`\nexit 0\n````\n"
+                 + "".join(f"test_case_{k} (tests.test_quasar.T.test_case_{k}) ... ok\n" for k in range(80))
+                 + "Ran 80 tests\nOK\n````\n")
+        facts = {"added": [], "modified": BUDGET_FILES, "deleted": [], "tests_changed": True,
+                 "proof_captured": True, "proof_sha": "abc1234", "proof_commands": 1,
+                 "is_checked_sha": True, "done_when_omitted": 0}
+        config = judge_config("http://127.0.0.1:9")
+        with unittest.mock.patch.object(judge, "ask", side_effect=judge.JudgeUnavailable("captured")) as ask:
+            record = judge.judge_phase(config, phase_, spec, facts, proof, diff, None, "abc1234")
+        state, questions = ask.call_args.args[1:]
+        return config, state, questions, record
+
+    def test_audit_judge_budget_questions_and_spec_leave_room_for_the_diff(self):
+        config, state, questions, record = self.judge_fixture()
+        self.assertEqual(config.max_chars, judge.DEFAULT_MAX_CHARS)
+        spec_chars = sum(len(state_section(state, h)) for h in ("Goal", "Done when", "Out of scope"))
+        preface = len(judge.PREFACE) if state.startswith(judge.PREFACE) else 0
+        used = judge.question_chars(questions) + spec_chars + preface
+        diff_part = state.split("\n## Diff", 1)[1].split(judge.REPORT_HEADING, 1)[0]
+        kept = [sum(1 for line in f.splitlines()[1:] if line[:1] in "+-" and line[:3] not in ("+++", "---"))
+                for f in diff_part.split("diff --git ")[1:]]
+        print(f"\nfast-judge#7 fixture: questions {judge.question_chars(questions)} + spec {spec_chars} "
+              f"+ preface {preface} = {used} chars, {used / config.max_chars:.0%} of max_chars "
+              f"{config.max_chars}; changed lines kept per diff file: {kept} of 40 each; "
+              f"state {len(state)} chars, trimmed={record['trimmed']}")
+        self.assertLessEqual(used, 0.55 * config.max_chars)
+        self.assertEqual(len(kept), len(BUDGET_FILES))
+        self.assertTrue(all(k >= 1 for k in kept), kept)
+        self.assertIn("+    value_0 = compute_something", diff_part)
+        self.assertLessEqual(len(state) + judge.question_chars(questions), config.max_chars)
+
+    def test_audit_judge_budget_question_ids_and_meaning_are_unchanged(self):
+        _, state, questions, _ = self.judge_fixture()
+        self.assertEqual([q.id for q in questions],
+                         BASE_IDS + [f"done_{n}" for n in range(1, 13)]
+                         + ["tests_run_in_proof", "docs_match", "verdict"])
+        self.assertTrue(all(q.type == "noul" and set(q.criteria) == {"true", "false"}
+                            for q in questions if q.id != "verdict"))
+        self.assertEqual(list(questions[-1].criteria), ["accept", "redo", "stop"])
+        self.assertTrue(state.startswith(judge.PREFACE + "\n"))
+        done_when = state_section(state, "Done when").splitlines()
+        self.assertEqual(done_when, [f"{n}. " + BUDGET_ITEM.format(n=n) for n in range(1, 13)])
+        for n in range(1, 13):
+            self.assertEqual(questions[len(BASE_IDS) + n - 1].instructions,
+                             f"Do the receipts show that Done when item {n} holds?")
+
+
+class JudgeBudgetReportTests(JudgeShadowEnv, Fixture):
+    """fast-judge#10: judge-report skips a malformed judgements line and says so."""
+
+    BAD = ['{"kind": "judge", "sha": "ab' + json.dumps(review_line(S[1], "pass")),   # cut mid-write
+           "[1, 2, 3]",                                                               # not an object
+           json.dumps({"kind": "judge", "sha": S[2]}),                                # missing keys
+           json.dumps({**review_line(S[2], "pass"), "verdict": "maybe"})]             # unknown verdict
+
+    def setUp(self):
+        super().setUp()
+        self.demo = self.write_nebula([phase("a")])
+        (self.demo / "judgements").mkdir()
+        self.good = [judge_line(S[1], 0.95), review_line(S[1], "pass"),
+                     judge_line(S[3], 0.01, {"tests_added": 0.01}), review_line(S[3], "pass")]
+
+    def write(self, lines):
+        (self.demo / "judgements" / "a.jsonl").write_text("".join(line + "\n" for line in lines))
+
+    def report(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = quasar.main(["judge-report", "demo", *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_audit_judge_budget_report_skips_malformed_lines(self):
+        good = [json.dumps(r) for r in self.good]
+        self.write(good)
+        clean = self.report(), self.report("--json")
+        self.write([self.BAD[0], good[0], self.BAD[1], good[1], self.BAD[2], good[2], self.BAD[3], good[3]])
+        for extra, (code, out, err) in zip(([], ["--json"]), clean):
+            with self.subTest(extra=extra):
+                self.assertEqual((code, err), (0, ""))
+                code2, out2, err2 = self.report(*extra)
+                print(f"\njudge-report {' '.join(extra)} with 4 malformed lines: exit {code2}, "
+                      f"stderr: {err2.strip()}")
+                self.assertEqual(code2, 0)
+                self.assertEqual(out2, out)
+                self.assertEqual(err2, "judge-report: skipped 4 malformed judgements lines\n")
+        self.assertIn("1. Reviews: 2 (judged 2, judge unavailable 0, not judged 0)", clean[0][1])
+
+    def test_audit_judge_budget_readable_record(self):
+        for record in self.good + [judge_line(S[4], 0.0, error="timed out"), {"kind": "other"}]:
+            self.assertTrue(judge.readable_record(record), record)
+        bad = [None, "x", [1], {"kind": "review", "sha": 5, "verdict": "pass"},
+               {**judge_line(S[1], 0.9), "verdict": {"redo": 0.1}},
+               {**judge_line(S[1], 0.9), "answers": {"q": "high"}},
+               {**judge_line(S[1], 0.9), "decision": "maybe"},
+               {k: v for k, v in judge_line(S[1], 0.9).items() if k != "input_tokens"},
+               {**judge_line(S[1], 0.9), "latency_ms": None}]
+        for record in bad:
+            self.assertFalse(judge.readable_record(record), record)
+
+
+class JudgeBudgetProxyTests(unittest.TestCase):
+    """The deferred fast-judge suggestion: a judge on this machine is asked directly."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def fake(self):
+        fake = FakeJudge(answers={judge.PROBE_ID: noul(0.02)}).start()
+        self.addCleanup(fake.stop)
+        return fake
+
+    def probe(self, url, proxy):
+        env = {k: v for k, v in fake_judge_server.judge_env(QUASAR_JUDGE_URL=url).items()
+               if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")}
+        env.update(QUASAR_HOME=self.tmp.name, HTTP_PROXY=proxy, http_proxy=proxy)
+        return fake_judge_server.run_quasar(["judge-probe"], env)
+
+    def test_audit_judge_budget_loopback_judge_skips_the_proxy(self):
+        judge_server, proxy = self.fake(), self.fake()
+        port = judge_server.url.rsplit(":", 1)[1]
+        for url in (judge_server.url, f"http://localhost:{port}"):
+            with self.subTest(url=url):
+                run = self.probe(url, proxy.url)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        print(f"\nloopback judge with HTTP_PROXY set: judge got {len(judge_server.requests)} requests "
+              f"at {[r['path'] for r in judge_server.requests]}, proxy got {len(proxy.requests)}")
+        self.assertEqual([r["path"] for r in judge_server.requests], ["/v1/systemone"] * 2)
+        self.assertEqual(proxy.requests, [])
+        for host in ("127.0.0.1", "127.8.9.10", "[::1]", "localhost"):
+            self.assertTrue(judge.is_loopback(f"http://{host}:11434"), host)
+        for host in ("judge.invalid", "10.0.0.1", "[::2]", "localhost.example.com"):
+            self.assertFalse(judge.is_loopback(f"http://{host}:11434"), host)
+
+    def test_audit_judge_budget_other_judge_uses_the_proxy(self):
+        proxy = self.fake()
+        run = self.probe("http://judge.invalid", proxy.url)
+        print(f"\njudge http://judge.invalid with HTTP_PROXY at the fake server: exit {run.returncode}, "
+              f"proxy got {[(r['method'], r['path']) for r in proxy.requests]}")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual([(r["method"], r["path"]) for r in proxy.requests],
+                         [("POST", "http://judge.invalid/v1/systemone")])
 
 
 # --------------------------------------------------------------------------
