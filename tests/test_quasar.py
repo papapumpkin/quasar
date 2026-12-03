@@ -4406,9 +4406,18 @@ class JudgeSetupStateTests(JudgeSetupCase):
         self.assertIn("  success", out.splitlines())
         self.assertIsNone(self.state(m))
 
-    def test_config_missing(self):
+    def test_judge_is_off_without_config_or_enable(self):
         m = self.machine(ollama="0.30.1")
         code, out = self.quasar(self.env(m, url=None), "judge-setup")
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:skipped"])
+        self.assertIn("the fast judge is off", out)
+        self.assertFalse((m.home / "judge.json").exists())
+        self.assertEqual(m.commands(), [])
+
+    def test_config_missing(self):
+        m = self.machine(ollama="0.30.1")
+        code, out = self.quasar(self.env(m, url=None), "judge-setup", "--enable")
         self.assertEqual(code, 1, out)
         self.assert_steps(out, ["config:done", "binary:ok", "version:failed"])
         self.assertEqual(json.loads((m.home / "judge.json").read_text()),

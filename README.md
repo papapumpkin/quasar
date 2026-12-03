@@ -129,7 +129,7 @@ quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the f
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes
 quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
-quasar.py judge-setup [--dry-run]           # install, start and configure the fast judge's local model
+quasar.py judge-setup [--dry-run] [--enable] # install, start and configure the fast judge's local model (opt-in)
 quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
@@ -246,7 +246,8 @@ how many of those only it found.
    and a dreamer that fails only adds one line to that message.
 
 The run starts `quasar.py judge-setup` in the background at the start and runs
-`quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other.
+`quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other,
+and both do nothing unless you turned the fast judge on (see below).
 
 ## Dreaming
 
@@ -323,6 +324,13 @@ believe it over the evidence; asking small questions about the evidence catches
 that. The fast judge's answers are recorded so you can see how often the two judges
 agree, and later decide, with data, whether the fast judge should ever count.
 
+**It is off unless you turn it on.** An experiment on 2026-12-03 found that
+neither Nimble nor Claude Haiku could tell a subtle bug from good work well enough
+to skip a review, so the judge costs CPU and decides nothing; see
+[docs/experiments/2026-12-03-judge-tuning.md](docs/experiments/2026-12-03-judge-tuning.md).
+`quasar.py judge-setup --enable` turns it on (it writes `$QUASAR_HOME/judge.json`);
+deleting that file turns it off again.
+
 **It never changes a run.** It is in shadow mode: its verdict doesn't change any
 exit code, phase status, or anything the scheduler, coder or reviewer sees, and
 its output never goes into an agent's prompt. If it isn't configured, its server
@@ -336,8 +344,9 @@ API) and turns the probabilities into `pass`, `fail` or `unsure` itself. The
 default is Nimble, a 9B decision model, served by a local Ollama, so nothing
 leaves your machine and nothing costs money.
 
-**Setup is automatic.** `/quasar:run` starts `quasar.py judge-setup` in the
-background when a run starts, never waits for it, and runs `quasar.py judge-stop`
+**Setup is automatic once it is on.** `/quasar:run` starts `quasar.py judge-setup` in the
+background when a run starts (with no `judge.json` and no `QUASAR_JUDGE_URL` it
+prints `setup: config: skipped: the fast judge is off` and exits 0), never waits for it, and runs `quasar.py judge-stop`
 when the run ends or stops early. Reviews that happen before setup finishes (the
 first Nimble download is about 9 GB) are recorded as "judge unavailable".
 
@@ -460,7 +469,8 @@ thresholds track the reviewer best before the judge is ever allowed to decide.
 
 `quasar.py experiment` is an A/B tool: it runs a set of variants ("arms") over
 labelled cases and writes a report that scores them and says whether the
-experiment's hypothesis is supported. Run it from the root of any repository:
+experiment's hypothesis is supported. Past experiments and what they found are
+written up in [docs/experiments/](docs/experiments/). Run it from the root of any repository:
 
 ```bash
 quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past reviews; print counts as JSON
