@@ -8,6 +8,9 @@ In a test:
         ...
         fake.requests   # [{"method", "path", "headers", "body"}, ...]
 
+It answers `/v1/systemone` also when asked as an HTTP proxy, with an absolute URI
+as the path (`POST http://judge.invalid/v1/systemone`); `path` records it as sent.
+
 It also serves Ollama's `GET /api/version` and `GET /api/tags` from the state
 files of a `FakeOllama` machine (`ollama_dir`), for judge-setup tests.
 
@@ -32,6 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 QUASAR = ROOT / "scripts" / "quasar.py"
@@ -165,7 +169,7 @@ class FakeJudge:
 
             def do_POST(self):
                 body = self._record()
-                if self.path != "/v1/systemone":
+                if urlsplit(self.path).path != "/v1/systemone":
                     self._send(404, {}, b'{"detail": "Not Found"}')
                     return
                 if fake.delay and fake._stopping.wait(fake.delay):
@@ -545,12 +549,16 @@ def demo_questions() -> int:
     with FakeJudge(answers={"verdict": choice({"accept": 0.85, "redo": 0.13, "stop": 0.02})},
                    defaults={"noul": noul(0.9)}, usage=True, input_tokens=3105) as fake:
         judged, sha, record = judge_demo_phase(fake, QUESTIONS_PHASE, QUESTIONS_FILES, QUESTIONS_NOTES)
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import judge
-    print("Questions the fake server received, in order (each after the shared preface):")
-    for qid, question in fake.requests[0]["body"]["questions"].items():
-        text = question["instructions"]
-        print(f"  {qid} ({question['type']}): {text.removeprefix(judge.PREFACE)}")
+    body = fake.requests[0]["body"]
+    state = body["state"]
+    print("The state the fake server received starts with the preface for every question:")
+    print(f"  {state.splitlines()[0]}")
+    print("and numbers the Done when items the done_N questions refer to:")
+    done_when = state[state.index("## Done when\n"):state.index("\n\n## Out of scope")]
+    print("".join(f"  {line}\n" for line in done_when.splitlines()), end="")
+    print("Questions it received, in order:")
+    for qid, question in body["questions"].items():
+        print(f"  {qid} ({question['type']}): {question['instructions']}")
     print(f"\n$ quasar.py judge demo greet {sha[:10]} --notes ready.txt")
     sys.stdout.write(judged.stdout + judged.stderr)
     print(f"exit status {judged.returncode}")
@@ -656,18 +664,21 @@ def demo_setup() -> int:
     """Run `quasar.py judge-setup` on three fake machines, and `judge-stop` after the first."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import judge
+    recorded = json.dumps({"started_by": "quasar", "method": "brew", "pid": None,
+                           "at": "2026-12-02T10:00:00Z"}) + "\n"
     scenarios = [
         ("Linux, nothing installed, passwordless sudo, no config",
-         "linux", dict(sudo=True), False, True),
-        ("macOS with Homebrew: Ollama 0.40.19 installed, a stale 0.32.15 service running, no Nimble",
+         "linux", dict(sudo=True), False, True, None),
+        ("macOS with Homebrew: Ollama 0.40.19 installed, a stale 0.32.15 service an earlier "
+         "judge-setup started, no Nimble",
          "darwin", dict(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started"),
-         False, False),
+         False, False, recorded),
         ("macOS with Homebrew: everything ready, judge.json included",
          "darwin", dict(ollama="0.40.19", server="0.40.19", brew=True, brew_service="started",
-                        models=("nimble:latest", "qwen3:8b")), True, False),
+                        models=("nimble:latest", "qwen3:8b")), True, False, None),
     ]
     ok = True
-    for title, plat, machine_args, configured, then_stop in scenarios:
+    for title, plat, machine_args, configured, then_stop, server_record in scenarios:
         with tempfile.TemporaryDirectory() as tmp:
             def hide(text: str) -> str:
                 return text.replace(str(Path(tmp).resolve()), "$TMP").replace(tmp, "$TMP")
@@ -678,6 +689,8 @@ def demo_setup() -> int:
                     env = machine.env(plat, url=fake.url)
                     if configured:
                         (machine.home / "judge.json").write_text(json.dumps({"url": fake.url}) + "\n")
+                    if server_record:
+                        (machine.home / "judge-server.json").write_text(server_record)
                     print(f"## {title}")
                     print(f"$ QUASAR_JUDGE_PLATFORM={plat} QUASAR_JUDGE_URL={fake.url} quasar.py judge-setup")
                     commands = []

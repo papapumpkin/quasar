@@ -21,11 +21,16 @@ IDLE_SECONDS = 30 * 60     # the server stops this long after the last request
 WAIT_SECONDS = 2 * 60 * 60  # `view --wait` gives up after this long with nothing sent
 MAX_BODY = 10_000          # characters in one comment or reply
 MAX_QUOTE = 4_000
+MAX_SEEN = 20_000_000      # bytes in a POST of what the person has seen: every section's text
 PAGE = Path(__file__).with_name("view.html")
 
 
 class ViewError(Exception):
     pass
+
+
+class Conflict(ViewError):
+    """The request was made against a page that is no longer current."""
 
 
 # --------------------------------------------------------------------------
@@ -223,9 +228,9 @@ def _part(part, key: str) -> str:
 
 def build_doc(page, comments: list[dict]) -> dict:
     """The page as JSON. `page(open_comments)` returns {name, title, approval,
-    phases, sections}; each section's parts become `html`, with a `hash` of its
-    own that leaves out live parts and sections, so a running nebula doesn't look
-    edited."""
+    fingerprint, phases, sections}; each section's parts become `html`, with a
+    `hash` of its own that leaves out live parts and sections, so a running nebula
+    doesn't look edited."""
     data = page(sum(1 for c in comments if not c["resolved"]))
     sections = []
     for s in data["sections"]:
@@ -235,7 +240,7 @@ def build_doc(page, comments: list[dict]) -> dict:
         sections.append({**{k: s[k] for k in ("id", "kind", "parent", "path", "label")},
                          "html": body, "hash": _digest(fixed)})
     doc = {"name": data["name"], "title": data["title"], "approval": data["approval"],
-           "phases": data.get("phases", []), "sections": sections}
+           "fingerprint": data["fingerprint"], "phases": data.get("phases", []), "sections": sections}
     return {**doc, "hash": _digest(json.dumps(doc, sort_keys=True))}
 
 
@@ -382,6 +387,34 @@ def send_comments(neb) -> dict:
         return _append_event(neb, {"kind": "comments", "ids": ids})
 
 
+# --------------------------------------------------------------------------
+# What the person has seen (seen.json in the nebula folder): each section's hash
+# and text when they last marked the page seen. It lives here rather than in the
+# browser because the browser keeps storage per port, and the port changes each
+# time the viewer starts.
+# --------------------------------------------------------------------------
+
+def load_seen(neb) -> dict | None:
+    try:
+        data = json.loads((neb.dir / "seen.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def save_seen(neb, seen) -> int:
+    if not isinstance(seen, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get("h"), str) and isinstance(v.get("t"), str)
+            for v in seen.values()):
+        raise ViewError("seen must map each section id to {h, t} text")
+    fd, tmp = tempfile.mkstemp(dir=neb.dir, prefix=".seen-", suffix=".json")
+    with os.fdopen(fd, "w") as f:
+        json.dump(seen, f)
+        f.write("\n")
+    os.replace(tmp, neb.dir / "seen.json")
+    return len(seen)
+
+
 def record_approval(neb) -> dict:
     with neb.lock():
         return _append_event(neb, {"kind": "approved"})
@@ -486,19 +519,22 @@ def format_comments(comments: list[dict]) -> str:
 
 def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
     """A server on 127.0.0.1 for one nebula: `page` builds the page (see build_doc)
-    and `approve()` records a person's approval. `server.last_request` is the time
-    of the latest request."""
+    and `approve(fingerprint)` records a person's approval of the spec whose
+    fingerprint the page showed, raising Conflict if it has changed since.
+    `server.last_request` is the time of the latest request."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:
             pass
 
-        def local(self) -> bool:
-            """Refuse other sites: pages elsewhere can't read or post here."""
+        def local(self, post: bool) -> bool:
+            """Refuse other sites: pages elsewhere can't read or post here. A POST must
+            come from this page, which browsers say in its Origin header; scripts send
+            none unless told to."""
             hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
             origin = self.headers.get("Origin")
             return self.headers.get("Host") in hosts and (
-                origin is None or origin in {f"http://{h}" for h in hosts})
+                (origin is None and not post) or origin in {f"http://{h}" for h in hosts})
 
         def send(self, code: int, body, kind: str = "application/json") -> None:
             data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
@@ -510,13 +546,15 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(data)
 
-        def handle_one(self, work) -> None:
+        def handle_one(self, work, post: bool = False) -> None:
             self.server.last_request = time.monotonic()
-            if not self.local():
+            if not self.local(post):
                 self.send(403, {"error": "this page only answers its own address"})
                 return
             try:
                 work()
+            except Conflict as e:
+                self.send(409, {"error": str(e)})
             except ViewError as e:
                 self.send(400, {"error": str(e)})
             except BrokenPipeError:
@@ -528,7 +566,7 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
             self.handle_one(self.get)
 
         def do_POST(self) -> None:
-            self.handle_one(self.post)
+            self.handle_one(self.post, post=True)
 
         def get(self) -> None:
             path = self.path.split("?", 1)[0]
@@ -538,6 +576,8 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
                 self.send(200, {"nebula": neb.name, "dir": str(neb.dir)})
             elif path == "/api/doc":
                 self.send(200, build_doc(page, load_comments(neb)))
+            elif path == "/api/seen":
+                self.send(200, {"seen": load_seen(neb)})
             elif path == "/api/state":
                 comments = load_comments(neb)
                 self.send(200, {"hash": build_doc(page, comments)["hash"], "comments": comments,
@@ -548,8 +588,9 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
         def post(self) -> None:
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 raise ViewError("send JSON")
+            parts = self.path.strip("/").split("/")
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 200_000:
+            if length > (MAX_SEEN if parts == ["api", "seen"] else 200_000):
                 raise ViewError("too large")
             try:
                 data = json.loads(self.rfile.read(length) or b"{}")
@@ -557,11 +598,15 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
                 raise ViewError("send JSON")
             if not isinstance(data, dict):
                 raise ViewError("send a JSON object")
-            parts = self.path.strip("/").split("/")
             if parts == ["api", "approve"]:
-                approval = approve()
+                fingerprint = data.get("fingerprint")
+                if not isinstance(fingerprint, str):
+                    raise ViewError("send the fingerprint of the spec the page showed")
+                approval = approve(fingerprint)
                 record_approval(neb)
                 self.send(200, approval)
+            elif parts == ["api", "seen"]:
+                self.send(200, {"sections": save_seen(neb, data.get("seen"))})
             elif parts == ["api", "send"]:
                 self.send(200, send_comments(neb))
             elif parts == ["api", "comments"]:

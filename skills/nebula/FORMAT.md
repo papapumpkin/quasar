@@ -57,6 +57,8 @@ followed by `  - item` lines. Every value fits on one line.
   status: `tool bad-input; test $? -eq 2`. Also check its output, because other
   mistakes can give the same status (`python3 missing.py` also exits 2). In proof,
   print the status: `tool bad-input; echo "exit status $?"`.
+- A pipeline's status is its last command's, so `tool | tail` passes when `tool`
+  fails, unless the command starts with `set -o pipefail;`.
 
 ## How phases merge
 
@@ -212,6 +214,9 @@ what it says?", for the reviewer and for whoever reads the pull request.
 - Proof goes into the pull request, which may be public. Never print secrets,
   personal data or the nebula's Request.
 - A proof must exit 0 and must not change tracked files.
+- Each proof command may print at most 200 lines. A command that prints more
+  fails the check rather than being cut off, so filter its output in the command
+  (`... 2>&1 | tail -n 80`, `grep`) to keep the lines that show the result.
 - Good proof exercises the new behaviour and prints evidence a person can read:
   run the new command or endpoint against sample input, run the new tests
   verbosely, show before/after output, or print a benchmark. Plain `go test ./...`

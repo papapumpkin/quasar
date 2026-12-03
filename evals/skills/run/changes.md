@@ -12,3 +12,12 @@
   `waivers.json`). A second wording ("As with a review, write ...") was probed
   once for $0.7062 and did worse (a02, a12, a15, a40), so the first wording
   stays.
+- run-prompts (audit-fixes): the reviewer gets the notes file's path instead of
+  the notes text (review-ratchet#11); a spec fixed at the review cap is followed
+  by `quasar start` and the same coder (leaner-quasar#4); notes, reviews, defect
+  reports and PR bodies go in the nebula's `<scratch>` directory and are deleted
+  at named moments, only the judge-setup log stays in `/tmp` (human-layer#5);
+  section 7 no longer says the pull requests are already open. Re-probed: strict
+  1 / 0 / 34 / 6, $0.7206. a11, a12 and a15 waived as expected answers changed on
+  purpose; a02, a26 and a40 waived as sampling flips on untouched text (see
+  `waivers.json`).

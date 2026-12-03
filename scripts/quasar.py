@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import functools
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -39,7 +41,7 @@ REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
 COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
 ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md and defects/<phase>/<NNN>.md
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
-PROOF_KEEP_LINES = 200   # output lines kept per proof command
+PROOF_KEEP_LINES = 200   # most output lines a proof command may print
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
 VIEW_START_SECONDS = 60  # how long `view` waits for its server; slow machines need it
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -129,7 +131,8 @@ def code_marked(body: str):
         elif fence is None:
             yield line, False
             continue
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+        elif (m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence)
+              and not line[m.end():].strip()):   # a line with an info string never closes
             fence = None
         yield line, True
 
@@ -215,6 +218,7 @@ class Nebula:
         self.defects_dir = self.dir / "defects"
         self.judgements_dir = self.dir / "judgements"
         self.checkouts_dir = self.dir / "checkouts"
+        self.scratch_dir = self.dir / "scratch"
         self.branch = f"quasar/{name}"
 
     # -- spec ---------------------------------------------------------------
@@ -384,16 +388,24 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
-def approve_nebula(neb: Nebula) -> dict:
-    """Record that a person approved the nebula as it is now. Only the review page
-    calls this; no command approves."""
+class SpecChanged(QuasarError):
+    pass
+
+
+def approve_nebula(neb: Nebula, seen: str) -> dict:
+    """Record that a person approved the nebula as they saw it: `seen` is the
+    fingerprint the review page showed, and the spec must still match it. Only the
+    review page calls this; no command approves."""
     with neb.lock():
         _, phases, errors, _ = neb.load_spec()
         if errors:
             raise QuasarError("nebula is invalid; run `validate` for details:\n  " + "\n  ".join(errors))
+        fingerprint = neb.fingerprint()
+        if seen != fingerprint:
+            raise SpecChanged("the spec changed since the page loaded; read it again, then approve")
         state = neb.synced_state(phases)
         state["approval"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                             "fingerprint": neb.fingerprint()}
+                             "fingerprint": fingerprint}
         neb.save_state(state)
         return state["approval"]
 
@@ -545,8 +557,12 @@ def cmd_start(args) -> int:
         # Results for the old spec say nothing about the new one.
         for key in ("checked_sha", "proof_hash", "approved_sha", "fails_since_start"):
             ph.pop(key, None)
+        if "spec_hash" in ph:
+            ph["review_stale"] = True
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
+    ph.pop("defect_report", None)
+    neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     neb.save_state(state)
     ledger = _ledger()
     ledger.record(neb.dir, {"event": "start", "phase": pid, "spec_hash": hashes["spec_hash"],
@@ -554,7 +570,8 @@ def cmd_start(args) -> int:
     print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
                       "nebula_branch": neb.branch, "spec": phases[pid]["path"],
                       "nebula_md": str(neb.dir / "nebula.md"), "lands": phases[pid]["lands"],
-                      "proof": str(neb.proofs_dir / f"{pid}.md")}, indent=2))
+                      "proof": str(neb.proofs_dir / f"{pid}.md"),
+                      "scratch": str(neb.scratch_dir)}, indent=2))
     return 0
 
 
@@ -706,22 +723,26 @@ def cmd_check(args) -> int:
 def run_proof(phase: dict, checkout: Path, head: str, timeout: int,
               tail: int) -> tuple[str | None, list[dict]]:
     """Run the phase's proof commands in a checkout of `head`. Returns the proof
-    document, or None if a command failed or changed the checked-out code, and
-    what failed as {"scope": "proof", "command"} entries."""
+    document, or None if a command failed, printed more than PROOF_KEEP_LINES lines
+    or changed the checked-out code, and what failed as {"scope": "proof", "command"}
+    entries."""
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
     failed = []
     for command in phase["proof"]:
         code, output = run_shell(command, checkout, timeout)
         lines = ANSI_RE.sub("", output).rstrip().splitlines()
-        kept = lines[:PROOF_KEEP_LINES]
-        if len(lines) > len(kept):
-            kept.append(f"... ({len(lines) - len(kept)} more lines)")
-        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *kept, "````", ""]
-        if code == 0:
+        parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *lines, "````", ""]
+        too_long = len(lines) > PROOF_KEEP_LINES
+        if code == 0 and not too_long:
             print(f"proof [0] {command}")
-        else:
-            failed.append({"scope": "proof", "command": command})
+            continue
+        failed.append({"scope": "proof", "command": command})
+        if code != 0:
             print_failure("proof", command, code, lines, timeout, tail)
+        if too_long:
+            print(f"FAIL [proof] {command} printed {len(lines)} lines, more than the "
+                  f"{PROOF_KEEP_LINES} a proof keeps per command; filter the output in the "
+                  "proof command (for example with grep or tail) so its result is not cut off")
     changed = git("status", "--porcelain", "--untracked-files=no", cwd=checkout)
     if changed:
         failed.append({"scope": "proof", "command": "(changed tracked files)"})
@@ -816,8 +837,19 @@ def append_judgement(neb: Nebula, phase: str, record: dict) -> None:
 
 
 def read_report(path: str, what: str) -> str:
+    """The text of a report file the run wrote. A symlink as the last path component is
+    refused (O_NOFOLLOW, so checking and opening are one step): a link planted at the
+    report's path must not become the evidence for a verdict."""
     try:
-        return Path(path).read_text()
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise QuasarError(f"refusing the {what} {path}: it is a symlink; write the report "
+                              "itself to that path")
+        raise QuasarError(f"cannot read the {what} {path}: {e}")
+    try:
+        with open(fd, "rb") as f:
+            return f.read().decode()
     except (OSError, UnicodeDecodeError) as e:
         raise QuasarError(f"cannot read the {what} {path}: {e}")
 
@@ -851,15 +883,16 @@ def cmd_review(args) -> int:
     else:
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
-    neb.save_state(state)
-    append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
-                                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                       "verdict": args.verdict})
     round_ = None
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         round_ = keep_round(neb.reviews_dir / args.phase, saved)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
+        ph["review_stale"] = False
+    neb.save_state(state)
+    append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
+                                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                       "verdict": args.verdict})
     _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
                                "verdict": args.verdict, "round": round_})
     if args.verdict == "pass":
@@ -959,11 +992,16 @@ def cmd_set(args) -> int:
     ph["status"] = args.status
     if args.note is not None:
         ph["note"] = args.note
-    neb.save_state(state)
     event = {"event": "set", "phase": args.phase, "status": args.status, "note": args.note}
     if report is not None:
-        round_ = keep_round(neb.defects_dir / args.phase, report)
-        event["report"] = f"defects/{args.phase}/{round_:03d}.md"
+        try:
+            round_ = keep_round(neb.defects_dir / args.phase, report)
+        except OSError as e:
+            raise QuasarError(f"cannot keep the spec-defect report: {e}")
+        event["report"] = ph["defect_report"] = f"defects/{args.phase}/{round_:03d}.md"
+    else:
+        ph.pop("defect_report", None)
+    neb.save_state(state)
     _ledger().record(neb.dir, event)
     print(f"ok: {args.phase} -> {args.status}")
     return 0
@@ -1288,10 +1326,13 @@ REPORT_HEADER = re.compile(r"^(criteria|proof|blocking issues|suggestions):\s*(.
 PROOF_FAIL = re.compile(r"^proof:\s*fail(?:[:\- ]|$)\s*[:-]?\s*(.*)$", re.I)
 
 
+EMPTY_ITEM = re.compile(r"none[.,;:!]*(?:$|\s*\(|\s+catch:)", re.I)
+
+
 def _empty_item(text: str) -> bool:
-    """True for a "none" item: `none`, `None.`, `none (nothing blocks)`."""
-    t = text.strip().rstrip(".,;:!").strip().lower()
-    return t == "none" or t.startswith("none (")
+    """True for a "none" item: `none`, `None.`, `none (nothing blocks)`, `none Catch: ...`.
+    An item that only starts with the word, such as `none of the tests run`, is not empty."""
+    return EMPTY_ITEM.match(text.strip()) is not None
 
 
 def review_findings(report: str) -> dict:
@@ -1302,12 +1343,13 @@ def review_findings(report: str) -> dict:
     blocking: list[str] = []
     proof: list[str] | None = None
     section, current = None, None   # current: the list the last line was appended to
+    column = None                   # the column of the current section's list items
     for raw in report.splitlines():
         line = raw.replace("**", "")
         stripped = line.strip()
         header = REPORT_HEADER.match(stripped)
         if header:
-            section, current = header.group(1).lower(), None
+            section, current, column = header.group(1).lower(), None, None
             if section == "proof":
                 fail = PROOF_FAIL.match(stripped)
                 if fail and proof is None:
@@ -1318,13 +1360,15 @@ def review_findings(report: str) -> dict:
             continue
         if not stripped:
             continue
-        indented = line[:1].isspace()
+        indent = len(line) - len(line.lstrip())
         if section in ("criteria", "blocking issues") and (stripped == "-" or stripped.startswith("- ")) \
-                and (not indented or current is None):
+                and (current is None or column is None or indent <= column):
             target = criteria if section == "criteria" else blocking
             target.append(stripped[1:].strip())
             current = target
-        elif indented and current is not None:
+            if column is None or indent < column:
+                column = indent
+        elif current is not None and indent > (column or 0):
             current[-1] += " " + stripped
         else:
             current = None
@@ -1404,10 +1448,39 @@ def _proof_parts(text: str) -> list:
     return parts
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _judgement_readable(record) -> bool:
+    """Whether a judgements/<phase>.jsonl record has every key the page and
+    judge.pair_reviews read, with the types they use. A line cut short by a judge
+    killed mid-write, or any other bad line, fails and is skipped."""
+    if not isinstance(record, dict) or not isinstance(record.get("sha"), str):
+        return False
+    if record.get("kind") == "review":
+        return isinstance(record.get("verdict"), str)
+    if record.get("kind") != "judge" or "error" not in record:
+        return False
+    if record["error"] is not None:
+        return True
+    verdict, answers = record.get("verdict"), record.get("answers")
+    return (isinstance(record.get("decision"), str) and isinstance(record.get("model"), str)
+            and isinstance(verdict, dict) and _is_number(verdict.get("accept"))
+            and isinstance(answers, dict) and all(_is_number(p) for p in answers.values()))
+
+
 def _judge_parts(text: str) -> list | None:
     """Parts for a phase's judgements/<phase>.jsonl: the latest shadow judgement,
     compared with the review it was paired with; None when nothing was judged yet."""
-    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    records = []
+    for line in text.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if _judgement_readable(record):
+            records.append(record)
     latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
     if latest is None:
         return None
@@ -1437,15 +1510,19 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
     section's id or None, the comment `path` ("Phase 2: Title › Done when"), a
     short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
-    collapsed, or {"chips": [{status, label, text}]}."""
+    collapsed, or {"chips": [{status, label, text}]}. `fingerprint` is the spec's,
+    taken before it is read, so an edit made while the page is built can't be
+    approved unseen."""
+    fingerprint = neb.fingerprint()
     nb = load_nebula(neb)
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
     approval = {"status": approval_status(neb, state), "at": (state.get("approval") or {}).get("at")}
     out: list[dict] = []
+    cards = {f"phase-{pid}" for pid in order}   # view.html finds each card by this exact id
 
     def add(sid: str, kind: str, path: str, parts: list, parent: str | None = None,
-            label: str = "") -> None:
-        taken = {s["id"] for s in out}
+            label: str = "", card: bool = False) -> None:
+        taken = {s["id"] for s in out} | (set() if card else cards)
         unique, n = sid, 2
         while unique in taken:
             unique, n = f"{sid}-{n}", n + 1
@@ -1487,9 +1564,14 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                      "with the button beside them, or ask it to address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
-            reports = round_files(neb.defects_dir / pid)
-            if reports:
-                report = reports[-1].read_text(errors="replace").strip()
+            report_file = phases[pid]["run"].get("defect_report")
+            report = None
+            if report_file:
+                try:
+                    report = (neb.dir / report_file).read_text(errors="replace").strip()
+                except OSError:
+                    report = None
+            if report:
                 needs.append(f"- **{names[pid]} is a spec defect.** The coder reported:\n\n"
                              + textwrap.indent(report, "  "))
             else:
@@ -1526,7 +1608,7 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         counts = run.get("counts") or {}
         kind = {"passed": "Handoff", "spec-defect": "Spec defect"}.get(ph["status"], "Note")
         note = run.get("note") and {"live": f"**{kind}:** {run['note']}"}
-        add(card, "human", names[pid], [
+        add(card, "human", names[pid], card=True, parts=[
             f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
             next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
             any(counts.values()) and {"live": "So far: " + ", ".join(
@@ -1539,6 +1621,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                              ("proof", _proof_parts)):
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
+            if name == "review" and run.get("review_stale"):
+                continue   # a review of the spec as it was, not as it is
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()
@@ -1555,8 +1639,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     graph = [{"id": pid, "n": i, "title": phases[pid]["title"], "status": phases[pid]["status"],
               "label": STATUS_LABELS[phases[pid]["status"]], "deps": phases[pid]["depends_on"],
               "lands": phases[pid]["lands"]} for i, pid in enumerate(order, 1)]
-    return {"name": neb.name, "title": nb["title"], "approval": approval, "phases": graph,
-            "sections": out}
+    return {"name": neb.name, "title": nb["title"], "approval": approval,
+            "fingerprint": fingerprint, "phases": graph, "sections": out}
 
 
 def cmd_render(args) -> int:
@@ -1575,29 +1659,40 @@ DETACH = ("import subprocess, sys; subprocess.Popen(sys.argv[2:], stdin=subproce
           "stdout=open(sys.argv[1], 'w'), stderr=subprocess.STDOUT, start_new_session=True)")
 
 
+_SELF = sys.modules[__name__]
+
+
+def _sibling(name: str):
+    """The module `name` from scripts/, imported on first use. This module is registered
+    as `quasar` first, so a sibling's `import quasar` gets it, not a second copy."""
+    scripts = str(Path(__file__).resolve().parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    sys.modules.setdefault("quasar", _SELF)
+    return importlib.import_module(name)
+
+
 def _ledger():
     """The ledger module, imported on first use."""
-    if "ledger" not in sys.modules:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import ledger
-    return ledger
+    return _sibling("ledger")
 
 
 def _viewer(neb: Nebula):
     """The view module, after making sure the nebula exists."""
     if not (neb.dir / "nebula.md").exists():
         raise QuasarError(f"missing {neb.dir / 'nebula.md'}")
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import view
-    return view
+    return _sibling("view")
 
 
 def viewer_hooks(neb: Nebula, view) -> tuple:
     """What the review page's server calls: the page builder, given the number of
-    open comments, and the Approve button's action."""
-    def approve() -> dict:
+    open comments, and the Approve button's action, given the fingerprint the page
+    showed."""
+    def approve(seen: str) -> dict:
         try:
-            return approve_nebula(neb)
+            return approve_nebula(neb, seen)
+        except SpecChanged as e:
+            raise view.Conflict(str(e)) from None
         except QuasarError as e:
             raise view.ViewError(str(e)) from None
     return (lambda open_comments: nebula_page(neb, open_comments)), approve
@@ -1667,16 +1762,12 @@ def cmd_comments(args) -> int:
 
 def _judge():
     """The fast judge's client module."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import judge
-    return judge
+    return _sibling("judge")
 
 
 def _judge_setup():
     """The module that sets up and releases the fast judge's local server."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import judge_setup
-    return judge_setup
+    return _sibling("judge_setup")
 
 
 def cmd_judge_probe(args) -> int:
@@ -1713,12 +1804,7 @@ def cmd_judge_probe(args) -> int:
 
 
 def cmd_judge(args) -> int:
-    notes = None
-    if args.notes is not None:
-        try:
-            notes = Path(args.notes).read_text()
-        except (OSError, UnicodeDecodeError) as e:
-            raise QuasarError(f"cannot read the coder's report {args.notes}: {e}")
+    notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
         _, phases, _, ph = _running_phase(neb, args.phase)
@@ -1756,17 +1842,32 @@ def cmd_judge_report(args) -> int:
     known = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
     if args.nebula not in known:
         raise QuasarError(f"no nebula named {args.nebula} for this repository (see `quasar.py list`)")
-    phases = []
+    judge = _judge()
+    phases, skipped = [], 0
     for name in known if args.all else [args.nebula]:
         neb = Nebula(name)
         with neb.lock():
             files = sorted(neb.judgements_dir.glob("*.jsonl")) if neb.judgements_dir.is_dir() else []
             for path in files:
-                records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+                records = []
+                for line in path.read_text().splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        skipped += 1
+                        continue
+                    if judge.readable_record(record):
+                        records.append(record)
+                    else:
+                        skipped += 1
                 review_file = neb.reviews_dir / f"{path.stem}.md"
                 phases.append((name, path.stem, records,
                                str(review_file) if review_file.exists() else None))
-    judge = _judge()
+    if skipped:
+        print(f"judge-report: skipped {skipped} malformed judgements line{'s' * (skipped != 1)}",
+              file=sys.stderr)
     data = judge.report_data(phases)
     if args.json:
         print(json.dumps(data, indent=2))
@@ -1777,15 +1878,14 @@ def cmd_judge_report(args) -> int:
 
 def _lessons():
     """The module that reads and checks the repository's lessons file."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import lessons
-    return lessons
+    return _sibling("lessons")
 
 
 def cmd_lessons(args) -> int:
     lessons = _lessons()
     repo = repo_root(".")
-    path = Path(args.check) if isinstance(args.check, str) else lessons.lessons_path(repo)
+    shown = args.check if isinstance(args.check, str) else str(lessons.lessons_path(repo))
+    path = Path(shown)
     if args.path:
         print(path)
         return 0
@@ -1793,9 +1893,9 @@ def cmd_lessons(args) -> int:
         if args.check is None:
             print("no lessons yet")
             return 0
-        print(f"error: no lessons file at {path}")
+        print(f"error: no lessons file at {shown}")
         return EXIT_FAIL
-    errors = lessons.check(path, lessons.nebula_names(repo))
+    errors = lessons.check(shown, lessons.nebula_names(repo))
     for e in errors:
         print(e)
     if errors:
@@ -1805,9 +1905,7 @@ def cmd_lessons(args) -> int:
 
 
 def cmd_signals(args) -> int:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    sys.modules.setdefault("quasar", sys.modules[__name__])   # one QuasarError when run as a script
-    import dream_signals
+    dream_signals = _sibling("dream_signals")
     data = dream_signals.gather(repo_root("."), args.nebulas)
     print(json.dumps(data, indent=2) if args.json else dream_signals.markdown(data))
     return 0
@@ -1966,7 +2064,7 @@ def build_parser() -> argparse.ArgumentParser:
                       "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "
                       "Exit 0 whatever the judge says or whether it is reachable; exit 1 only "
                       "when the phase is not running, the sha is not on the phase branch, or "
-                      "--notes can't be read.")
+                      "--notes can't be read or is a symlink.")
     sp = add("judge-report", cmd_judge_report, "compare the fast judge's shadow decisions with the reviewer's verdicts")
     sp.add_argument("--all", action="store_true", help="cover every nebula of the current repository")
     sp.add_argument("--json", action="store_true")

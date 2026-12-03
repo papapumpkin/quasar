@@ -111,7 +111,7 @@ approval.
 The page follows your system's dark mode. Click highlighted text to jump to its
 comment, or a comment's quote to jump to the text. Sections that changed since
 you last looked carry a "changed" badge until you press **Mark all seen**, so
-you can catch up between visits.
+you can catch up between visits, even after the page's server has restarted.
 
 The page is served from your own machine by `quasar.py`, so it needs no account
 and works with any agent, or none:
@@ -149,7 +149,9 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
    - the coder implements, commits and runs the phase's checks until they pass;
    - the checks and then the phase's **proof** commands run in a clean checkout of
      that exact commit. The proof output is captured as evidence that the phase
-     works (not just that nothing broke);
+     works (not just that nothing broke). A proof command that prints more than
+     200 lines fails the check, so its result is never cut off: filter the output
+     in the command;
    - a new reviewer judges each "Done when" item and the proof against the code.
      Next to it, the [fast judge](#fast-judge-shadow-mode) records its own verdict
      on the same commit in shadow mode: nothing acts on it;
@@ -172,8 +174,9 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
      `--json` gives the same rounds, pass rounds included, for agents.
    - every run command (`start`, `check`, `review`, `land`, `set`) appends one
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
-     failed and how long it took, each review's round, how each land ended, and
-     which version of quasar's prompts was in use. The scheduler runs
+     failed and how long it took (its `seconds` field, rounded to 0.1 s), each
+     review's round, how each land ended, and which version of quasar's
+     prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
      the ledger also says which agent did the work and where its transcript is.
      A ledger write that fails prints a warning and changes nothing else.
@@ -288,10 +291,10 @@ first Nimble download is about 9 GB) are recorded as "judge unavailable".
 - `quasar.py judge-stop` unloads Nimble (`ollama stop nimble`, which frees about
   10 GB of memory) and stops the server only if `judge-setup` started it. A server
   you started yourself stays up, with your other models. If setup finds a server
-  older than 0.35.0 (or than the installed Ollama) that it didn't start and that
-  isn't a running Homebrew service, it fails and asks you to restart it yourself
-  rather than stop it. `judge-stop`
-  always exits 0.
+  older than 0.35.0 (or than the installed Ollama) that it didn't start,
+  including a Homebrew service you started, it fails and asks you to restart it
+  yourself rather than stop it; it does the same when your Homebrew service
+  doesn't answer. `judge-stop` always exits 0.
 
 To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 `/v1/systemone` with 404), run `ollama pull nimble`, and write
@@ -304,13 +307,19 @@ To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 Nimble's prompt must fit in **8,192 tokens**, receipts and questions together.
 That is why `max_chars` defaults to 18000 characters: diffs run about three to four
 characters per token, which leaves room for the questions and the server's own
-template. Receipts over the budget are trimmed by structure (each diff file keeps
-its header, each proof command its first and last lines), not cut from the end.
+template. The state says once, at the top, to judge only from the receipts, and
+numbers the Done when items so `done_N` can ask about item N without quoting it.
+Receipts over the budget are trimmed by structure (each diff file keeps its header
+and first lines, each proof command its first and last lines), not cut from the
+end; when even the headers don't fit, the last files or commands are left out and
+the state says how many, so the request never passes `max_chars`.
 `judge-probe` and every record show the server's `input_tokens`, so you can see
 how close a phase came to the limit.
 
 **Another server.** Quasar speaks only the Jev wire API, so any Jev-compatible
-server works: set `url` and `model` (and `api_key` if it needs one). Examples are
+server works: set `url` and `model` (and `api_key` if it needs one). A judge on this machine
+(`localhost`, `127.0.0.0/8` or `::1`) is always asked directly; any other URL goes
+through your proxy settings (`HTTP_PROXY`, `HTTPS_PROXY` or the system's). Examples are
 `razorback16/openjev` (local, on MLX or
 vLLM) and Jev itself (hosted, needs `api_key`). `judge-setup` and `judge-stop`
 leave such servers alone.
@@ -343,7 +352,7 @@ every phase:
 - `in_scope`: does the diff stay within the Goal and out of the Out of scope list?
 - `no_scratch`: is the diff free of scratch, debug or one-off files the spec doesn't ask for? (not asked for `lands: false`)
 - `done_evidence`: does every Done when item have visible evidence in the diff or the proof?
-- `done_1`, `done_2`, ...: does the diff or proof show this Done when item met? One per item, up to 12.
+- `done_1`, `done_2`, ...: does the diff or proof show Done when item N met? One per item, up to 12.
 - `tests_run_in_proof`: does the proof show the added or changed tests running? Only when the diff changes tests.
 - `docs_match`: do the diff's Markdown changes describe what its other changes do? Only when it changes Markdown and other files.
 - `verdict`: accept, redo (the coder should fix it) or stop (the spec looks wrong).
@@ -367,7 +376,9 @@ calibration, the share of reviews the reviewer passed in each p(accept) band
 (a judge worth trusting passes more often in higher bands); mean p(yes) per
 question for passed and failed reviews; latency and the largest `input_tokens`;
 and every disagreement, with its low answers and the reviewer's report. `--all`
-covers every nebula of the repository; `--json` prints the same data as JSON.
+covers every nebula of the repository; `--json` prints the same data as JSON. A
+judgements line it can't read (cut off mid-write, say) is skipped, and stderr says
+how many were.
 
 **The decision.** With p(accept) from the `verdict` question:
 p(accept) >= `accept` (0.30) is `pass`, p(accept) <= `reject` (0.05) is `fail`,
@@ -389,15 +400,19 @@ nebula.md        request, goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
-reviews/*.md     each phase's latest reviewer report, with its verdict
+reviews/*.md     each phase's latest reviewer report, with its verdict; the review page hides
+                 reviews/<id>.md once the phase's spec changes, until the next review
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 defects/<phase>/ every spec-defect report a coder made for the phase, kept as 001.md, 002.md, ...
 judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
 ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, lands, status
                  changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
+seen.json        what the review page last showed you, for its "changed" marks
 worktrees/       one worktree per running phase
 checkouts/       temporary clean checkouts for checks and proof
+scratch/         the run's own files (reports and notes it passes to quasar.py), private
+                 to you (mode 0700)
 ```
 
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
@@ -439,24 +454,41 @@ A `PreToolUse` hook guards every shell command that runs in, or points into,
 `QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `gh pr create`,
 `gh pr merge`, `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
 `-M`, `--move`, `-f` or `--force`, `git worktree remove`, `prune` or `move`, and
-`--no-verify` on any git command. Text in quotes and heredoc bodies is ignored,
-so a commit message can mention these. Only the scheduler pushes, and only
+`--no-verify` on any git command, also after a shell keyword or wrapper such as
+`do`, `then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `nice -n 10`,
+`sudo -u root` or `xargs -n1`. Text in quotes and heredoc bodies is ignored, so a
+commit message can mention these, except a heredoc run by a shell (`bash <<EOF`),
+whose lines are checked as commands. Only the scheduler pushes, and only
 `quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
 untouched, so the plugin doesn't change git in your other sessions.
 
 The script records a hash of each phase's proof and refuses to record a passing
-review, land the phase or put it in a pull request if the file was edited.
+review, land the phase or put it in a pull request if the file was edited. It
+also refuses a report given to `review --report`, `set --report` or
+`judge --notes` when the file itself is a symlink, so a link planted at that path
+can't become the evidence for a verdict.
 
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
 gave an approval; the scheduler's instructions cover that.
 
+The review page's server answers only its own address, and it refuses with 403
+any change (approving, commenting, sending comments, marking seen) that doesn't
+carry the page's own `Origin` header. Browsers always send it; `curl` and other
+scripts don't unless told to, so a careless agent command can't approve for you.
+Approve also sends the fingerprint of the spec the page showed, and is refused
+(409) if the spec has changed since, so an edit you never saw is never approved.
+An agent that sets the header itself can still approve: like the rest of this
+section, this catches mistakes, it doesn't stop a determined agent.
+
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
 permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
 at git options other than `-C` before the subcommand (`git -c k=v push`,
-`git --git-dir=... push`), or at bundled short flags (`git branch -Df x`).
-Scripts and git aliases can get around it too, and an agent that
-edits `state.json` can get around the script's checks. Use a container or
+`git --git-dir=... push`), at bundled short flags (`git branch -Df x`), at a
+heredoc piped into a shell (`cat <<EOF | bash`), or past wrapper options other
+than those it knows (`sudo --user root git push`). Scripts and git aliases can
+get around it too, and an agent that edits `state.json` can get around the
+script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
 so it must not contain secrets.
 
@@ -484,7 +516,8 @@ Probing calls real models through `claude -p`, a few dollars per skill at most;
 `--samples 3` roughly triples that. Each call runs in an empty temporary
 directory with Claude Code's auto-memory off, so answers see only the prompt and
 the skill, never your project memory or repository. Every call is cached on
-disk, so re-running on unchanged files is free. `compare` exits 1 if the edited file stopped
+disk, so re-running on unchanged files is free; a malformed reply is not cached,
+so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
 of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and

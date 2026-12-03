@@ -10,6 +10,7 @@ Only the Python standard library is used.
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import math
 import re
@@ -255,6 +256,24 @@ def _read_answer(question: Question, answer) -> float | dict[str, float]:
             for option in question.criteria}
 
 
+def is_loopback(url: str) -> bool:
+    """Whether the URL's host is this machine: localhost, 127.0.0.0/8 or ::1."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _open(request: urllib.request.Request, timeout: float):
+    """urlopen, but a request to this machine never goes through a proxy."""
+    if is_loopback(request.full_url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
 def ask(config: JudgeConfig, state: str, questions: Sequence[Question]) -> Answers:
     """Ask every question about `state` in one request. Raises JudgeUnavailable
     when the server can't be reached, refuses, or answers in the wrong shape."""
@@ -268,7 +287,7 @@ def ask(config: JudgeConfig, state: str, questions: Sequence[Question]) -> Answe
         headers["Authorization"] = f"Bearer {config.api_key}"
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=config.timeout) as response:
+        with _open(request, config.timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as e:
         with e:
@@ -338,13 +357,14 @@ def probe_question() -> Question:
 # Judging a phase commit: receipts in, a shadow decision out
 # --------------------------------------------------------------------------
 
+# Said once, at the top of the state, for every question.
 PREFACE = ("Judge only from the receipts in this document: the spec, the facts, the proof and "
            "the diff. The coder's report at the end is a claim to check against them, not "
-           "evidence. ")
+           "evidence.")
 
 
 def _yes_no(qid: str, question: str, true: str, false: str) -> Question:
-    return Question(qid, "noul", PREFACE + question, {"true": true, "false": false})
+    return Question(qid, "noul", question, {"true": true, "false": false})
 
 
 BASE_QUESTIONS = (
@@ -384,8 +404,8 @@ BASE_QUESTIONS = (
 
 VERDICT_QUESTION = Question(
     "verdict", "choice",
-    PREFACE + "Should this phase be accepted as it is, redone by the coder, or stopped "
-              "because its spec looks wrong?",
+    "Should this phase be accepted as it is, redone by the coder, or stopped "
+    "because its spec looks wrong?",
     {"accept": "The phase meets its spec: the receipts show every Done when item met.",
      "redo": "The coder should fix it: the receipts show something missing, broken or out of scope.",
      "stop": "The spec itself looks wrong: its items contradict each other or can't be met as written."})
@@ -418,6 +438,18 @@ def done_when_items(text: str) -> list[str]:
     return [" ".join(parts) for parts in items]
 
 
+def number_done_when(text: str) -> str:
+    """The Done when section with its items numbered 1, 2, ... in the order
+    `done_when_items` reads them, so `done_N` can refer to item N."""
+    lines, n = [], 0
+    for line in text.splitlines():
+        if line.startswith("- "):
+            n += 1
+            line = f"{n}. {line[2:]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def phase_done_when(phase: dict) -> list[str]:
     """The phase file's Done when items."""
     from quasar import sections
@@ -428,9 +460,9 @@ def _is_doc(path: str) -> bool:
     return path.lower().endswith(".md")
 
 
-def _done_question(n: int, item: str) -> Question:
+def _done_question(n: int) -> Question:
     return _yes_no(f"done_{n}",
-                   f'Do the receipts show that this Done when item holds: "{item}"?',
+                   f"Do the receipts show that Done when item {n} holds?",
                    "The diff or the proof shows this item met.",
                    "Nothing in the diff or the proof shows this item met, or they show it unmet.")
 
@@ -454,8 +486,7 @@ def questions_for(phase: dict, facts: dict) -> list[Question]:
     the diff calls for, then the verdict."""
     base = [q for q in BASE_QUESTIONS
             if phase.get("lands", True) or q.id not in NOT_FOR_THROWAWAY]
-    done = [_done_question(n, item)
-            for n, item in enumerate(phase_done_when(phase)[:DONE_WHEN_CAP], 1)]
+    done = [_done_question(n) for n in range(1, min(len(phase_done_when(phase)), DONE_WHEN_CAP) + 1)]
     touched = facts.get("added", []) + facts.get("modified", [])
     conditional = []
     if facts.get("tests_changed"):
@@ -573,19 +604,27 @@ def _fact(value) -> str:
     return "none" if value is None else str(value)
 
 
-def _share(room: int, items: list[tuple[int, int]]) -> list[int]:
-    """Split `room` between items given as (whole size, smallest size). Each gets at
-    least its smallest size; the rest is shared evenly, and an item that needs less
-    than its share leaves the rest to the others."""
-    sizes = [min(whole, least) for whole, least in items]
-    need = [whole - size for (whole, _), size in zip(items, sizes)]
-    left = room - sum(sizes)
-    order = sorted(range(len(items)), key=need.__getitem__)
+def _even(room: int, need: list[int]) -> list[int]:
+    """Share `room` evenly; an item that needs less than its share leaves the rest
+    to the others."""
+    sizes, left = [0] * len(need), max(0, room)
+    order = sorted(range(len(need)), key=need.__getitem__)
     for n, i in enumerate(order):
-        give = min(need[i], max(0, left) // (len(order) - n))
-        sizes[i] += give
-        left -= give
+        sizes[i] = min(need[i], left // (len(order) - n))
+        left -= sizes[i]
     return sizes
+
+
+def _share(room: int, items: list[tuple[int, int]]) -> list[int]:
+    """Split `room` between items given as (whole size, smallest size), never giving
+    out more than `room`. When every item's smallest size fits, each gets at least
+    that and the rest is shared evenly; otherwise the room is shared evenly up to
+    each item's smallest size."""
+    least = [min(whole, small) for whole, small in items]
+    if sum(least) > room:
+        return _even(room, least)
+    extra = _even(room - sum(least), [whole - size for (whole, _), size in zip(items, least)])
+    return [size + more for size, more in zip(least, extra)]
 
 
 def _lines(lines) -> str:
@@ -596,11 +635,13 @@ def _lines(lines) -> str:
 # cut down to its marker, and `fit(room)` returns (text, whether it was cut).
 
 class _Fixed:
+    """A receipt that is one short line, counted with the state's fixed part."""
+
     def __init__(self, text: str):
-        self.whole, self.least = text, len(text)
+        self.text = text
 
     def fit(self, room):
-        return self.whole, False
+        return self.text, False
 
 
 class _DiffFile:
@@ -661,38 +702,74 @@ class _ProofCommand:
                 + self._marker(len(self.out) - first - last) + _lines(tail)), True
 
 
-def _fit_all(blocks: list, room: int) -> tuple[str, bool]:
-    sizes = _share(room, [(len(b.whole), b.least) for b in blocks])
-    parts = [b.fit(size) for b, size in zip(blocks, sizes)]
-    return "".join(text for text, _ in parts), any(cut for _, cut in parts)
+def _least(block) -> int:
+    return min(len(block.whole), block.least)
 
 
-def _diff_blocks(diff: str) -> list:
+def _left_out(count: int, what: tuple[str, str]) -> str:
+    return f"[{count} {what[count != 1]} left out: no room]\n"
+
+
+class _Receipt:
+    """A receipt made of blocks (diff files or proof commands). `fit(room)` keeps as
+    many blocks as fit at their smallest, in order, says how many it left out, and
+    shares the rest of the room between the blocks it kept. Its smallest size is
+    the note that leaves every block out."""
+
+    def __init__(self, blocks: list, what: tuple[str, str]):
+        self.blocks, self.what = blocks, what
+        self.whole = sum(len(b.whole) for b in blocks)
+        self.headers = sum(_least(b) for b in blocks)
+        self.least = min(self.headers, len(_left_out(len(blocks), what)))
+
+    def fit(self, room: int) -> tuple[str, bool]:
+        kept, note = self.blocks, ""
+        if self.headers > room:
+            used, count = len(_left_out(len(self.blocks), self.what)), 0
+            for b in self.blocks:
+                if used + _least(b) > room:
+                    break
+                used, count = used + _least(b), count + 1
+            kept, note = self.blocks[:count], _left_out(len(self.blocks) - count, self.what)
+        sizes = _share(room - len(note), [(len(b.whole), b.least) for b in kept])
+        parts = [b.fit(size) for b, size in zip(kept, sizes)]
+        return "".join(text for text, _ in parts) + note, bool(note) or any(cut for _, cut in parts)
+
+
+def _diff_receipt(diff: str):
     files: list[list[str]] = []
     for line in diff.splitlines():
         if line.startswith("diff --git ") or not files:
             files.append([line])
         else:
             files[-1].append(line)
-    return [_DiffFile(f) for f in files] or [_Fixed("(the diff is empty)\n")]
+    if not files:
+        return _Fixed("(the diff is empty)\n")
+    return _Receipt([_DiffFile(f) for f in files], ("file of the diff", "files of the diff"))
 
 
-def _proof_blocks(proof: str | None) -> list:
+def _proof_receipt(proof: str | None):
     if proof is None:
-        return [_Fixed("(no proof captured: `quasar.py check` has not passed for this phase)\n")]
+        return _Fixed("(no proof captured: `quasar.py check` has not passed for this phase)\n")
     commands = parse_proof(proof)[1]
-    return [_ProofCommand(c) for c in commands] or [_Fixed("(the proof file lists no commands)\n")]
+    if not commands:
+        return _Fixed("(the proof file lists no commands)\n")
+    return _Receipt([_ProofCommand(c) for c in commands], ("proof command", "proof commands"))
 
 
 def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
                 notes: str | None, sha: str, room: int) -> tuple[str, bool]:
     """The document the model judges, at most `room` characters when the spec,
-    facts and report fit: spec and facts first, then the proof and the diff, which
-    are trimmed to share what is left, and the coder's report last, labelled a
-    claim. Returns (state, whether anything was cut)."""
-    head = []
+    facts, report and any notes of left-out files or commands fit: the preface that applies to every question, spec (with
+    the Done when items numbered) and facts first, then the proof and the diff,
+    which are trimmed to share what is left, and the coder's report last, labelled
+    a claim. Returns (state, whether anything was cut or left out)."""
+    head = [PREFACE, ""]
     for heading in ("Goal", "Done when", "Out of scope"):
-        head += [f"## {heading}", (spec.get(heading.lower()) or "").strip() or "(none)", ""]
+        text = (spec.get(heading.lower()) or "").strip()
+        if heading == "Done when":
+            text = number_done_when(text)
+        head += [f"## {heading}", text or "(none)", ""]
     head += ["## Facts (computed by quasar, not reported by the coder)",
              f"- commit under review: {sha}"]
     head += [f"- {FACT_LABELS.get(key, key)}: {_fact(value)}" for key, value in facts.items()]
@@ -708,13 +785,11 @@ def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
     diff_heading = "\n## Diff: the phase's changes against the nebula branch\n"
     report = (f"\n{REPORT_HEADING}\n"
               + ((notes or "").strip() or "No coder report was given.") + "\n")
-    proof_blocks, diff_blocks = _proof_blocks(proof), _diff_blocks(diff)
-    left = room - len(head) - len(proof_heading) - len(diff_heading) - len(report)
-    proof_room, diff_room = _share(left, [
-        (sum(len(b.whole) for b in blocks), sum(min(len(b.whole), b.least) for b in blocks))
-        for blocks in (proof_blocks, diff_blocks)])
-    proof_text, proof_cut = _fit_all(proof_blocks, proof_room)
-    diff_text, diff_cut = _fit_all(diff_blocks, diff_room)
+    receipts = (_proof_receipt(proof), _diff_receipt(diff))
+    fixed = [r.text for r in receipts if isinstance(r, _Fixed)]
+    left = room - len(head) - len(proof_heading) - len(diff_heading) - len(report) - len("".join(fixed))
+    sizes = _share(left, [(0, 0) if isinstance(r, _Fixed) else (r.whole, r.least) for r in receipts])
+    (proof_text, proof_cut), (diff_text, diff_cut) = (r.fit(size) for r, size in zip(receipts, sizes))
     state = head + proof_heading + proof_text + diff_heading + diff_text + report
     return state, proof_cut or diff_cut
 
@@ -798,6 +873,37 @@ def pair_reviews(records: Sequence[dict]) -> list[tuple[dict, dict | None]]:
         elif record.get("kind") == "review":
             pairs.append((record, last.get(record["sha"])))
     return pairs
+
+
+def _probabilities(value) -> bool:
+    return isinstance(value, dict) and all(isinstance(k, str) and _is_number(v) for k, v in value.items())
+
+
+def readable_record(record) -> bool:
+    """Whether `report_data` can read this judgements line: an object whose judge or
+    review fields have the types it reads. Lines of another kind are ignored by it."""
+    if not isinstance(record, dict):
+        return False
+    kind = record.get("kind")
+    if kind not in ("judge", "review"):
+        return True
+    if not isinstance(record.get("sha"), str):
+        return False
+    if kind == "review":
+        return record.get("verdict") in REVIEW_VERDICTS
+    if "error" not in record or "input_tokens" not in record:
+        return False
+    tokens, error = record["input_tokens"], record["error"]
+    if not (tokens is None or isinstance(tokens, int) and not isinstance(tokens, bool)):
+        return False
+    if error is not None:
+        return isinstance(error, str)
+    return (_is_number(record.get("latency_ms"))
+            and record.get("decision") in DECISIONS and record.get("verdict_decision") in DECISIONS
+            and _probabilities(record.get("verdict")) and "accept" in record["verdict"]
+            and _probabilities(record.get("answers"))
+            and isinstance(record.get("vetoed_by"), list)
+            and all(isinstance(qid, str) for qid in record["vetoed_by"]))
 
 
 def _share_of(part: int, whole: int) -> float | None:

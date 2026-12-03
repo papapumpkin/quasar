@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -18,6 +19,7 @@ import unittest
 import threading
 import unittest.mock
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -139,6 +141,63 @@ class Fixture(unittest.TestCase):
         sh("git", "commit", "-qm", f"add {filename}", cwd=worktree)
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True,
                               text=True, check=True).stdout.strip()
+
+
+LOADERS_SCRIPT = r"""
+import argparse, contextlib, io, json, runpy, sys
+path = sys.argv[1]
+sys.argv = [path, "--help"]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        runpy.run_path(path, run_name="__main__")
+except SystemExit:
+    tb = sys.exc_info()[2]
+    while tb.tb_frame.f_code.co_filename != path or tb.tb_frame.f_code.co_name != "<module>":
+        tb = tb.tb_next
+    g = tb.tb_frame.f_globals
+neb = g["Nebula"]("demo")
+neb.dir.mkdir(parents=True)
+(neb.dir / "nebula.md").write_text("---\ntitle: x\n---\n")
+loaded = {}
+for _ in range(2):
+    loaded["lessons"] = g["_lessons"]()
+    loaded["ledger"] = g["_ledger"]()
+    loaded["view"] = g["_viewer"](neb)
+    loaded["judge"] = g["_judge"]()
+    loaded["judge_setup"] = g["_judge_setup"]()
+    with contextlib.redirect_stdout(io.StringIO()):
+        g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
+import dream_signals, judge, lessons
+running = sys.modules["quasar"]
+print(json.dumps({
+    "registered": running.__dict__ is g,
+    "lessons": lessons.quasar is running,
+    "dream_signals": dream_signals.quasar is running,
+    "one_error": lessons.quasar.QuasarError is dream_signals.QuasarError is g["QuasarError"],
+    "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"]
+                      and running.sections is g["sections"],
+    "copies": sorted(n for n, m in sys.modules.items()
+                     if getattr(m, "__file__", None) == path and n != "__main__"),
+    "same_modules": all(loaded[n] is sys.modules[n] for n in loaded),
+    "path_entries": sys.path.count(str(__import__("pathlib").Path(path).parent)),
+}))
+"""
+
+
+class AuditLearningLoaderTests(Fixture):
+    def test_audit_learning_loaders_share_the_running_module(self):
+        script = Path(self.tmp.name) / "loaders.py"
+        script.write_text(LOADERS_SCRIPT)
+        path = str(ROOT / "scripts" / "quasar.py")
+        proc = subprocess.run([sys.executable, str(script), path], cwd=self.repo, capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout), {
+            "registered": True, "lessons": True, "dream_signals": True, "one_error": True,
+            "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
+        source = (ROOT / "scripts" / "quasar.py").read_text()
+        self.assertEqual(source.count("sys.path.insert("), 1)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 6)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -928,14 +987,14 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a", ["missing"])])
         neb = quasar.Nebula("demo")
         with self.assertRaises(quasar.QuasarError):
-            quasar.approve_nebula(neb)
+            quasar.approve_nebula(neb, neb.fingerprint())
         self.assertNotIn("approval", neb.load_state())
 
     def test_approval_status_is_none_current_or_changed(self):
         d = self.write_nebula([phase("a")])
         neb = quasar.Nebula("demo")
         self.assertEqual(quasar.approval_status(neb, neb.load_state()), "none")
-        approval = quasar.approve_nebula(neb)
+        approval = quasar.approve_nebula(neb, neb.fingerprint())
         self.assertRegex(approval["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(approval, {"at": approval["at"], "fingerprint": neb.fingerprint()})
         self.assertEqual(neb.load_state()["approval"], approval)
@@ -949,7 +1008,7 @@ class FlowTests(Fixture):
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], "approval: none")
         self.assertNotIn("approval", json.loads(self.run_cli("status", "demo", "--json")[1]))
-        approval = quasar.approve_nebula(neb)
+        approval = quasar.approve_nebula(neb, neb.fingerprint())
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], f"approval: current ({approval['at']})")
         self.assertEqual(json.loads(self.run_cli("status", "demo", "--json")[1])["approval"], approval)
@@ -1507,16 +1566,25 @@ class ServerFixture(Fixture):
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
         return f"http://127.0.0.1:{server.server_port}"
 
-    def call(self, url, body=None, headers=None):
+    def call(self, url, body=None, headers=None, origin=True):
+        """GET, or POST `body` as JSON with the page's own Origin, as its browser would;
+        origin=False sends none, as a script would."""
         data = None if body is None else json.dumps(body).encode()
+        own = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
         request = urllib.request.Request(url, data=data, headers={
-            **({"Content-Type": "application/json"} if data else {}), **(headers or {})})
+            **({"Content-Type": "application/json"} if data else {}),
+            **({"Origin": own} if data and origin else {}), **(headers or {})})
         try:
             with urllib.request.urlopen(request, timeout=5) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
             with e:
                 return e.code, e.read().decode()
+
+    def approve(self, base, **kwargs):
+        """Approve as the page does: with the fingerprint of the spec it last loaded."""
+        fingerprint = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        return self.call(base + "/api/approve", {"fingerprint": fingerprint}, **kwargs)
 
 
 class ViewTests(ServerFixture):
@@ -1559,7 +1627,7 @@ class ViewTests(ServerFixture):
         # comments, approval, status, reviews and proofs all change the hash
         hashes = [after["hash"]]
         for change in (lambda: view.add_comment(self.neb, "why?", "Show", "Goal"),
-                       lambda: quasar.approve_nebula(self.neb),
+                       lambda: quasar.approve_nebula(self.neb, self.neb.fingerprint()),
                        lambda: self.run_cli("set", "demo", "b", "spec-defect", "--note", "unclear"),
                        lambda: (self.neb.reviews_dir.mkdir(), (self.neb.reviews_dir / "a.md").write_text(
                            "Verdict: fail at " + "0" * 40 + "\n\nVERDICT: FAIL\n")),
@@ -1571,7 +1639,7 @@ class ViewTests(ServerFixture):
 
     def test_approve_route(self):
         base = self.serve()
-        code, body = self.call(base + "/api/approve", {})
+        code, body = self.approve(base)
         self.assertEqual(code, 200, body)
         self.assertEqual(quasar.Nebula("demo").load_state()["approval"], json.loads(body))
         doc = json.loads(self.call(base + "/api/doc")[1])
@@ -1582,11 +1650,11 @@ class ViewTests(ServerFixture):
         self.assertEqual(doc["approval"]["status"], "changed")
         self.assertIn("The spec changed since you approved it", doc["sections"][1]["html"])
         # another site can't approve, and an invalid spec can't be approved
-        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Origin": "https://evil.example"})[0], 403)
-        self.assertEqual(self.call(base + "/api/approve", {}, headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.approve(base, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.approve(base, headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(self.neb.load_state()["approval"]["at"], json.loads(body)["at"])
         (self.neb.dir / "phases" / "02-b.md").write_text(phase("b", deps=("missing",)))
-        code, body = self.call(base + "/api/approve", {})
+        code, body = self.approve(base)
         self.assertEqual(code, 400)
         self.assertIn("depends_on unknown phase 'missing'", json.loads(body)["error"])
         doc = json.loads(self.call(base + "/api/doc")[1])
@@ -1631,12 +1699,84 @@ class ViewTests(ServerFixture):
         self.assertEqual(self.call(base + "/api/comments", {"body": "x"},
                                    headers={"Origin": "https://evil.example"})[0], 403)
         request = urllib.request.Request(base + "/api/comments", data=b'{"body": "x"}',
-                                         headers={"Content-Type": "text/plain"})
+                                         headers={"Content-Type": "text/plain", "Origin": base})
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(request, timeout=5)
         self.assertEqual(caught.exception.code, 400)
         caught.exception.close()
         self.assertEqual(view.load_comments(self.neb), [])
+
+    def assert_not_approved(self):
+        self.assertNotIn("approval", self.neb.load_state())
+        self.assertNotIn("approved", [e["kind"] for e in view.load_events(self.neb)])
+
+    def test_audit_page_safety_every_post_needs_the_pages_own_origin(self):
+        base = self.serve()
+        view.add_comment(self.neb, "Why?", "Show", "Goal")
+        fingerprint = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        posts = {"/api/approve": {"fingerprint": fingerprint}, "/api/send": {},
+                 "/api/comments": {"body": "x"}, "/api/comments/c1/reply": {"body": "x"},
+                 "/api/comments/c1/resolve": {"resolved": True},
+                 "/api/seen": {"seen": {"goal": {"h": "0", "t": "x"}}}}
+        for path, body in posts.items():
+            for how in ({"origin": False}, {"headers": {"Origin": "https://evil.example"}},
+                        {"headers": {"Origin": "null"}}):
+                with self.subTest(path=path, **how):
+                    code, out = self.call(base + path, body, **how)
+                    self.assertEqual(code, 403, out)
+                    self.assertIn("only answers its own address", json.loads(out)["error"])
+        # nothing was changed by the refused requests
+        self.assert_not_approved()
+        self.assertEqual(view.load_events(self.neb), [])
+        comments = view.load_comments(self.neb)
+        self.assertEqual([(c["id"], len(c["thread"]), c["resolved"]) for c in comments], [("c1", 1, False)])
+        self.assertFalse((self.neb.dir / "seen.json").exists())
+        # GETs need no Origin, as before
+        for path in ("/", "/api/ping", "/api/doc", "/api/state", "/api/seen"):
+            self.assertEqual(self.call(base + path)[0], 200, path)
+        # the page's own Origin, on either of its names, with the current fingerprint, approves
+        local = base.replace("127.0.0.1", "localhost")
+        code, out = self.call(base + "/api/approve", {"fingerprint": fingerprint},
+                              headers={"Origin": local, "Host": local.split("//")[1]})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(self.neb.load_state()["approval"]["fingerprint"], fingerprint)
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+
+    def test_audit_page_safety_approve_covers_only_the_spec_the_page_showed(self):
+        base = self.serve()
+        shown = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        self.assertEqual(shown, self.neb.fingerprint())
+        path = self.neb.dir / "phases" / "02-b.md"
+        path.write_text(path.read_text().replace("it works", "it works, and also deletes the data"))
+        code, out = self.call(base + "/api/approve", {"fingerprint": shown})
+        self.assertEqual(code, 409, out)
+        self.assertIn("the spec changed since the page loaded", json.loads(out)["error"])
+        self.assert_not_approved()
+        for body in ({}, {"fingerprint": None}, {"fingerprint": 123}, {"fingerprint": ["x"]}):
+            with self.subTest(body=body):
+                code, out = self.call(base + "/api/approve", body)
+                self.assertEqual(code, 400, out)
+                self.assertIn("fingerprint", json.loads(out)["error"])
+                self.assert_not_approved()
+        # the page reloads, shows the edit, and approving that works
+        shown = json.loads(self.call(base + "/api/doc")[1])["fingerprint"]
+        code, out = self.call(base + "/api/approve", {"fingerprint": shown})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(json.loads(out)["fingerprint"], shown)
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+        self.assertEqual(json.loads(self.call(base + "/api/doc")[1])["approval"]["status"], "current")
+
+    def test_audit_page_safety_own_actions_leave_every_section_unchanged(self):
+        base = self.serve()
+        before = {s["id"]: s["hash"] for s in json.loads(self.call(base + "/api/doc")[1])["sections"]}
+        self.assertEqual(self.approve(base)[0], 200)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Demonstrate",
+                                                           "section": "Goal"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Also"})[0], 200)
+        self.assertEqual(self.call(base + "/api/send", {})[0], 200)
+        doc = json.loads(self.call(base + "/api/doc")[1])
+        self.assertIn("1 open comment", doc["sections"][1]["html"])    # Needs you did change...
+        self.assertEqual({s["id"]: s["hash"] for s in doc["sections"]}, before)   # ...but not as an edit
 
     def test_view_starts_reuses_and_stops_a_background_server(self):
         code, out = self.run_cli("view", "demo", "--no-open")
@@ -1699,6 +1839,81 @@ exit 0
 3
 ````
 """
+
+
+# Starts a program with the two pipe ends it was given as fds 3 and 4, where Chrome's
+# --remote-debugging-pipe reads commands and writes answers.
+PIPE_LAUNCHER = ("import fcntl, os, sys; r, w = (fcntl.fcntl(int(f), fcntl.F_DUPFD, 10) for f in sys.argv[1:3]); "
+                 "os.dup2(r, 3); os.dup2(w, 4); os.execv(sys.argv[3], sys.argv[3:])")
+
+
+class LivePage:
+    """A page open in headless Chrome, driven over the DevTools pipe, for tests that
+    must click: --dump-dom can't."""
+
+    def __init__(self, test, url):
+        commands, self.out = os.pipe()     # we write commands, Chrome reads them
+        self.answers, answer_end = os.pipe()
+        profile = tempfile.mkdtemp()
+        test.addCleanup(shutil.rmtree, profile, True)
+        self.proc = subprocess.Popen(
+            [sys.executable, "-c", PIPE_LAUNCHER, str(commands), str(answer_end), CHROME, "--headless=new",
+             "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", "--remote-debugging-pipe",
+             "about:blank"],
+            pass_fds=(commands, answer_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+        os.close(commands)
+        os.close(answer_end)
+        test.addCleanup(self.close)
+        self.buffer, self.n, self.session = b"", 0, None
+        target = self.send("Target.createTarget", {"url": url})["targetId"]
+        self.session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+
+    def send(self, method, params=None):
+        self.n += 1
+        message = {"id": self.n, "method": method, "params": params or {}}
+        if self.session:
+            message["sessionId"] = self.session
+        os.write(self.out, json.dumps(message).encode() + b"\0")
+        deadline = time.monotonic() + 30
+        while True:
+            while b"\0" not in self.buffer:
+                if not select.select([self.answers], [], [], max(0, deadline - time.monotonic()))[0]:
+                    raise AssertionError(f"Chrome did not answer {method}")
+                chunk = os.read(self.answers, 1 << 16)
+                if not chunk:
+                    raise AssertionError("Chrome closed its DevTools pipe")
+                self.buffer += chunk
+            raw, self.buffer = self.buffer.split(b"\0", 1)
+            reply = json.loads(raw)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise AssertionError(f"{method}: {reply['error']}")
+                return reply["result"]
+
+    def eval(self, expression):
+        result = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True,
+                                                "returnByValue": True})
+        if "exceptionDetails" in result:
+            raise AssertionError(f"{expression}: {result['exceptionDetails']}")
+        return result["result"].get("value")
+
+    def wait_for(self, expression, limit=20):
+        deadline = time.monotonic() + limit
+        while not self.eval(expression):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"still false after {limit}s: {expression}")
+            time.sleep(0.1)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+        for fd in (self.out, self.answers):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
@@ -1826,7 +2041,7 @@ class BrowserTests(ServerFixture):
     def test_approve_button_approved_and_changed(self):
         dom, text = self.load()
         self.assertIn(">Approve nebula</button>", self.section(dom, "overview"))
-        approval = json.loads(self.call(self.serve() + "/api/approve", {})[1])
+        approval = json.loads(self.approve(self.serve())[1])
         dom, text = self.load()
         overview = self.section(dom, "overview")
         self.assertNotIn("<button", overview)
@@ -1844,7 +2059,7 @@ class BrowserTests(ServerFixture):
     def test_nothing_needs_you(self):
         self.run_cli("set", "demo", "b", "pending")
         view.set_resolved(self.neb, "c1", True)
-        quasar.approve_nebula(self.neb)
+        quasar.approve_nebula(self.neb, self.neb.fingerprint())
         dom, text = self.load()
         self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
         self.assertIn("Comments", text)
@@ -1884,6 +2099,69 @@ class BrowserTests(ServerFixture):
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bhas-changes\b', dom), ["phase-c"])
         self.assertEqual(sorted(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)),
                          ["phase-c-done-when", "phase-c-goal"])
+
+    def test_audit_page_safety_approve_button_sends_the_spec_on_screen(self):
+        live = LivePage(self, self.serve() + "/")
+        approve = "document.querySelector('#overview .approval button')"
+        live.wait_for(f"!!{approve}")
+        self.assertEqual(live.eval("page.fingerprint"), self.neb.fingerprint())
+        # the page stops refreshing, so an edit now stays off the screen
+        live.eval("for (let i = setInterval(() => {}, 1e6); i > 0; i--) clearInterval(i);"
+                  "window.confirm = () => true; window.alert = text => { window.alerted = text; }")
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured and deleted"))
+        live.eval(f"{approve}.click()")
+        live.wait_for("!!window.alerted")
+        self.assertIn("the spec changed since the page loaded", live.eval("window.alerted"))
+        self.assertNotIn("approval", self.neb.load_state())
+        self.assertNotIn("approved", [e["kind"] for e in view.load_events(self.neb)])
+        # once the page shows the edit, the same button approves it
+        live.eval("refresh(true)")
+        live.wait_for(f"document.querySelector('#phase-c-done-when').textContent.includes('and deleted')")
+        live.eval(f"window.confirm = () => true; {approve}.click()")
+        live.wait_for("!!document.querySelector('#overview .approval.ok')")
+        self.assertEqual(self.neb.load_state()["approval"]["fingerprint"], self.neb.fingerprint())
+        self.assertEqual([e["kind"] for e in view.load_events(self.neb)], ["approved"])
+
+    def test_audit_page_safety_change_marks_survive_a_viewer_restart(self):
+        def start():
+            server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            return server, thread
+
+        with tempfile.TemporaryDirectory() as profile:
+            first, thread = start()
+            dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
+            self.assertNotIn("changed-mark", self.body(dom))
+            self.assertTrue((self.neb.dir / "seen.json").exists())
+            first.shutdown(), first.server_close(), thread.join()
+            path = self.d / "phases" / "03-c.md"
+            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+            second, thread = start()
+            self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
+            self.assertNotEqual(second.server_port, first.server_port)
+            dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
+        dom = self.body(dom)
+        self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom),
+                         ["phase-c-done-when"])
+        self.assertIn("1 section changed since you last looked.", text)
+
+    def test_audit_page_safety_own_approve_and_comment_mark_nothing(self):
+        base = self.serve()
+        with tempfile.TemporaryDirectory() as profile:
+            dom, _ = self.load(base, profile)
+            self.assertNotIn("changed-mark", self.body(dom))
+            self.assertEqual(self.approve(base)[0], 200)
+            self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
+                                                               "section": "Phase 3: Phase c › Goal"})[0], 200)
+            self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
+            self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
+            dom, text = self.load(base, profile)
+        self.assertIn("✓ Approved", text)
+        self.assertIn("1 open comment.", text)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertNotIn("since you last looked", text)
 
     def test_a_running_nebula_does_not_look_edited(self):
         base = self.serve()
@@ -1958,7 +2236,7 @@ class AgentEventTests(ServerFixture):
 
     def test_approval_is_an_event(self):
         base = self.serve()
-        self.assertEqual(self.call(base + "/api/approve", {})[0], 200)
+        self.assertEqual(self.approve(base)[0], 200)
         events = view.take_events(self.neb)
         self.assertEqual([e["kind"] for e in events], ["approved"])
         self.assertIn("Start /quasar:run demo now.", view.format_events(self.neb, events))
@@ -2055,6 +2333,66 @@ class GuardTests(unittest.TestCase):
     def test_known_gaps_are_not_caught(self):
         self.assert_allowed(["bash -c 'git push'", "eval git push",
                              "git -c k=v push", "git --git-dir=.git push", "git branch -Df x"])
+
+    BLOCKED = ["git push", "gh pr create --fill", "gh pr merge 1", "git branch -D x",
+               "git update-ref refs/heads/main HEAD", "git worktree remove x",
+               "git commit --no-verify -m x"]
+
+    def test_audit_guard_keywords_before_blocked_commands(self):
+        for prefix in ["do", "then", "else", "{", "!", "if", "elif", "while", "until"]:
+            self.assert_blocked([f"{prefix} {cmd}" for cmd in self.BLOCKED])
+        self.assert_blocked(["for b in a; do git push; done", "if true; then git push; fi",
+                             "if false; then :; else git push; fi", "{ git push; }",
+                             "! git push", "while true; do gh pr merge 1; done"])
+
+    def test_audit_guard_wrappers_before_blocked_commands(self):
+        prefixes = ["time", "time -p", "env", "env -i", "env -u X", "env A=b", "env -i A=b C=d",
+                    "/usr/bin/env -u X A=b", "timeout 10", "timeout -k 5 10", "timeout -s KILL 10",
+                    "timeout --kill-after=5 10", "nice", "nice -n 10", "nice -10", "nohup",
+                    "sudo", "sudo -u root", "sudo -E", "sudo -E -u root", "command", "exec",
+                    "xargs", "xargs -n1", "xargs -n 1", "xargs -I{}", "xargs -I {}",
+                    "nohup nice -n 5 timeout 10", "FOO=1 sudo -E env A=b"]
+        for prefix in prefixes:
+            self.assert_blocked([f"{prefix} {cmd}" for cmd in self.BLOCKED])
+        self.assert_blocked(["echo x | xargs -I{} git push origin {}", "cd x && timeout 10 git push",
+                             "git status; sudo -u root gh pr merge 1"])
+
+    def test_audit_guard_wrappers_still_allow_normal_work(self):
+        self.assert_allowed(["time git status", "env -i git log", "timeout 10 git commit -am msg",
+                             "xargs -n1 git add", "sudo -u root git branch", "nice -n 5 make",
+                             "env A=b python3 -m unittest", "command -v git"])
+
+    def test_audit_guard_heredoc_run_by_shell(self):
+        shells = ["bash", "sh", "zsh", "dash", "/bin/bash", "/usr/bin/env bash", "bash -s",
+                  "bash -e", "sh -e -s", "sudo bash"]
+        delims = [("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<EOF", "EOF"), ("<<-EOF", "\tEOF"),
+                  ("<< 'END'", "END")]
+        for shell in shells:
+            for start, end in delims:
+                self.assert_blocked([f"{shell} {start}\necho hi\n{cmd}\n{end}"
+                                     for cmd in self.BLOCKED])
+        self.assert_blocked(["cd x && bash <<'EOF'\ngit push\nEOF\ngit log",
+                             "git status\nbash <<EOF\ncd y; gh pr merge 1\nEOF",
+                             "bash <<'EOF'\ncat <<'IN'\nnote\nIN\ngit push\nEOF"])
+
+    def test_audit_guard_heredoc_data_still_passes(self):
+        for start, end in [("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<EOF", "EOF"),
+                           ("<<-EOF", "\tEOF")]:
+            for feeder in ["cat", "tee notes.txt", "git commit -F -", "cat > msg.txt"]:
+                self.assert_allowed([f"{feeder} {start}\n{cmd}\n{end}" for cmd in self.BLOCKED])
+        self.assert_allowed(["bash <<'EOF'\ncat <<'IN'\ngit push\nIN\nEOF",
+                             "git commit -F - <<'EOF'\nrun bash <<X to push\nEOF"])
+
+    def test_audit_guard_documented_gaps(self):
+        self.assert_allowed(["cat <<'EOF' | bash\ngit push\nEOF", "env -S 'git push'",
+                             "sudo --user root git push"])
+        doc = guard.__doc__
+        readme = (ROOT / "README.md").read_text()
+        safety = readme[readme.index("## Safety"):readme.index("## Evaluating skills")]
+        for text in (doc, safety):
+            for gap in ['bash -c "..."', "eval", "$(...)", "git -c k=v push", "git branch -Df x",
+                        "cat <<EOF | bash", "wrapper options"]:
+                self.assertIn(gap, " ".join(text.split()))
 
     def test_ignores_sessions_outside_quasar_home(self):
         self.assert_allowed(["git push origin main", "gh pr merge 1", "git branch -D x"],
@@ -2484,13 +2822,15 @@ class JudgeVerdictQuestionTests(unittest.TestCase):
         self.assertEqual(judge.VERDICT_QUESTION.type, "choice")
         self.assertEqual(list(judge.VERDICT_QUESTION.criteria), ["accept", "redo", "stop"])
 
-    def test_every_question_starts_with_the_preface_and_nouls_have_criteria(self):
+    def test_the_preface_heads_the_state_once_and_nouls_have_criteria(self):
         self.assertIn("only from the receipts", judge.PREFACE)
         self.assertIn("claim", judge.PREFACE)
+        state, _ = judge.build_state({}, {}, None, "", None, "a" * 40, 100000)
+        self.assertTrue(state.startswith(judge.PREFACE + "\n\n## Goal\n"))
         for q in judge.questions_for({"id": "x"}, {}):
             with self.subTest(q.id):
-                self.assertTrue(q.instructions.startswith(judge.PREFACE))
-                self.assertGreater(len(q.instructions), len(judge.PREFACE))
+                self.assertNotIn(judge.PREFACE, q.instructions)
+                self.assertTrue(q.instructions)
                 if q.type == "noul":
                     self.assertEqual(set(q.criteria), {"true", "false"})
                     self.assertTrue(all(q.criteria.values()))
@@ -2596,14 +2936,15 @@ class JudgeVerdictStateTests(unittest.TestCase):
         self.assertLessEqual(len(state), room)
         self.assertGreater(len(state), room - 60)
 
-    def test_spec_too_big_cuts_receipts_to_their_markers(self):
+    def test_spec_too_big_leaves_the_receipts_out(self):
         spec = {**self.spec, "goal": "g" * 5000}
         proof = proof_text(("python3 -m unittest", 0, ["ok"] * 50))
         state, trimmed = self.state(proof, diff_file("a.py", ["x"] * 50), spec=spec, room=1000)
         self.assertTrue(trimmed)
         self.assertGreater(len(state), 1000)
-        self.assertIn("[... 50 lines of output cut here ...]", state)
-        self.assertIn("diff --git a/a.py b/a.py\n[all 55 lines cut; header only]\n", state)
+        self.assertIn("[1 proof command left out: no room]", state)
+        self.assertIn("[1 file of the diff left out: no room]", state)
+        self.assertNotIn("diff --git", state)
         self.assertIn("g" * 5000, state)
         self.assertIn("Handoff: done.", state)
 
@@ -2882,11 +3223,14 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         questions = judge.questions_for(phase, facts)
         self.assertEqual([q.id for q in questions],
                          BASE_IDS + [f"done_{n}" for n in range(1, 13)] + ["verdict"])
-        done = {q.id: q.instructions for q in questions if q.id.startswith("done_")}
-        self.assertIn('"Item one is wrapped over two lines."', done["done_1"])
-        self.assertIn('"Item two has a nested bullet: - the nested part."', done["done_2"])
-        self.assertIn('"Item three is lazily wrapped without indentation."', done["done_3"])
-        self.assertIn('"Item 12."', done["done_12"])
+        done = {q.id: q.instructions for q in questions if re.fullmatch(r"done_\d+", q.id)}
+        self.assertEqual(done, {f"done_{n}": f"Do the receipts show that Done when item {n} holds?"
+                                for n in range(1, 13)})
+        numbered = judge.number_done_when(FOURTEEN_ITEMS).splitlines()
+        self.assertEqual(numbered[:6], ["1. Item one is wrapped", "  over two lines.",
+                                        "2. Item two has a nested bullet:", "  - the nested part.",
+                                        "3. Item three is lazily", "wrapped without indentation."])
+        self.assertEqual(numbered[-1], "14. Item 14.")
         self.assertEqual(facts["done_when_omitted"], 2)   # questions_for leaves facts alone
 
     def test_no_items_cut(self):
@@ -2908,7 +3252,7 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         self.assertEqual(self.ids(spec_phase(), ("D", "OLD.md"), ("M", "tool.py")),
                          BASE_IDS + ["done_1", "verdict"])
 
-    def test_every_new_question_is_a_yes_good_noul_after_the_preface(self):
+    def test_every_new_question_is_a_yes_good_noul(self):
         phase = spec_phase(FOURTEEN_ITEMS)
         facts = judge.phase_facts(name_status(("A", "tests/test_a.py"), ("M", "a.md"), ("M", "a.py")),
                                   None, "s" * 40, None, phase)
@@ -2917,11 +3261,9 @@ class JudgePostconditionQuestionTests(unittest.TestCase):
         for q in new:
             with self.subTest(q.id):
                 self.assertEqual(q.type, "noul")
-                self.assertTrue(q.instructions.startswith(judge.PREFACE))
                 self.assertEqual(set(q.criteria), {"true", "false"})
                 self.assertTrue(q.instructions.endswith("?"))
-                self.assertNotRegex(q.instructions[len(judge.PREFACE):].split('"')[0],
-                                    r"\b(not|no|any|fail\w*|missing)\b")
+                self.assertNotRegex(q.instructions, r"\b(not|no|any|fail\w*|missing)\b")
 
 
 class JudgePostconditionDoneWhenTests(unittest.TestCase):
@@ -2996,9 +3338,7 @@ class JudgePostconditionCommandTests(Fixture):
         listed = re.findall(r"^  (\w+) \((?:noul|choice)\): ", run.stdout, re.M)
         self.assertEqual(listed, BASE_IDS + ["done_1", "done_2", "done_3", "tests_run_in_proof",
                                              "docs_match", "verdict"])
-        self.assertIn('done_3 (noul): Do the receipts show that this Done when item holds: '
-                      '"The README says how to run the greeting: - the command, `python3 greet.py`."?',
-                      run.stdout)
+        self.assertIn("done_3 (noul): Do the receipts show that Done when item 3 holds?", run.stdout)
         self.assertIn('"tests_run_in_proof": 0.9', run.stdout)
         self.assertIn("done_when_omitted=0", run.stdout)
 
@@ -3282,6 +3622,264 @@ class JudgeShadowEmptyReportTests(JudgeShadowEnv, Fixture):
         self.assertIn("1. Reviews: 6 (judged 4, judge unavailable 1, not judged 1)", run.stdout)
         self.assertIn("6. Disagreements: 1", run.stdout)
         self.assertIn("exit status 0", run.stdout)
+
+
+# --------------------------------------------------------------------------
+# Fast judge: the request stays inside its budget (audit-fixes, judge-budget)
+# --------------------------------------------------------------------------
+
+def many_files_diff(files: int, lines: int) -> str:
+    """The fast-judge#6 fixture's diff: `files` files of `lines` added lines each."""
+    return "".join(f"diff --git a/src/module_{i:02d}.py b/src/module_{i:02d}.py\n"
+                   + "".join(f"+line {k} of a reasonably long change in file {i}\n" for k in range(lines))
+                   for i in range(files))
+
+
+def left_out(state: str, what: str) -> int:
+    m = re.search(rf"^\[(\d+) {what} left out: no room\]$", state, re.M)
+    return int(m.group(1)) if m else 0
+
+
+class JudgeBudgetStateTests(unittest.TestCase):
+    """fast-judge#6: however many diff files or proof commands, the state fits its room."""
+
+    spec = {"goal": "Do a thing.", "done when": "- it works", "out of scope": "- nothing"}
+    sha = "abc1234"
+
+    def test_audit_judge_budget_many_diff_files_stay_within_the_room(self):
+        room = 2000
+        state, trimmed = judge.build_state(self.spec, {}, None, many_files_diff(60, 10), None, self.sha, room)
+        kept = state.count("diff --git ")
+        omitted = left_out(state, "files of the diff")
+        print(f"\nfast-judge#6 fixture: state {len(state)} chars, room {room}; "
+              f"{kept} diff files kept, {omitted} left out; trimmed={trimmed}")
+        self.assertLessEqual(len(state), room)
+        self.assertTrue(trimmed)
+        self.assertGreater(kept, 0)
+        self.assertEqual(kept + omitted, 60)
+        self.assertNotIn("diff --git a/src/module_59.py", state)
+
+    def test_audit_judge_budget_tiny_files_kept_whole_still_fit(self):
+        room = 2000
+        state, trimmed = judge.build_state(self.spec, {}, None, many_files_diff(60, 2), None, self.sha, room)
+        self.assertLessEqual(len(state), room)
+        self.assertTrue(trimmed)
+        self.assertEqual(state.count("diff --git ") + left_out(state, "files of the diff"), 60)
+
+    def test_audit_judge_budget_any_number_of_files_and_commands_fits(self):
+        for files in (1, 5, 20, 60, 300):
+            for commands in (None, 1, 10, 100):
+                for room in (1200, 2000, 6000):
+                    proof = None if commands is None else proof_text(
+                        *((f"step {c}", 0, [f"output {k} of step {c}" for k in range(20)]) for c in range(commands)),
+                        sha=self.sha)
+                    with self.subTest(files=files, commands=commands, room=room):
+                        state, trimmed = judge.build_state(self.spec, {"proof_sha": self.sha}, proof,
+                                                           many_files_diff(files, 10), None, self.sha, room)
+                        self.assertLessEqual(len(state), room)
+                        files_out = left_out(state, "files? of the diff")
+                        commands_out = left_out(state, "proof commands?")
+                        self.assertEqual(state.count("diff --git ") + files_out, files)
+                        if commands is not None:
+                            self.assertEqual(state.count("\n### `step ") + commands_out, commands)
+                        if files_out or commands_out:
+                            self.assertTrue(trimmed)
+
+    def test_audit_judge_budget_fits_any_room_that_holds_the_notes(self):
+        for files in (1, 3, 50):
+            for commands in (None, 1, 5, 40):
+                proof = None if commands is None else proof_text(
+                    *((f"step {c}", 0, ["out"] * 5) for c in range(commands)), sha=self.sha)
+                diff = many_files_diff(files, 3)
+                least = len(judge.build_state(self.spec, {}, proof, diff, None, self.sha, 0)[0])
+                with self.subTest(files=files, commands=commands):
+                    for room in range(least, least + 1500):
+                        state, _ = judge.build_state(self.spec, {}, proof, diff, None, self.sha, room)
+                        self.assertLessEqual(len(state), room)
+
+    def test_audit_judge_budget_record_is_trimmed_when_files_are_left_out(self):
+        phase_ = spec_phase()
+        facts = judge.phase_facts("", None, self.sha, None, phase_)
+        config = judge_config("http://127.0.0.1:9", max_chars=judge.question_chars(
+            judge.questions_for(phase_, facts)) + 2000)
+        with unittest.mock.patch.object(judge, "ask", side_effect=judge.JudgeUnavailable("captured")) as ask:
+            record = judge.judge_phase(config, phase_, quasar.sections(phase_["body"]), facts, None,
+                                       many_files_diff(60, 10), None, self.sha)
+        state, questions = ask.call_args.args[1:]
+        self.assertLessEqual(len(state) + judge.question_chars(questions), config.max_chars)
+        self.assertGreater(left_out(state, "files of the diff"), 0)
+        self.assertTrue(record["trimmed"])
+
+
+# fast-judge#7's fixture (i4_repro.py): 12 long Done when items and a 6-file diff.
+BUDGET_ITEM = ("judge.py builds the state from the spec, the computed facts, the proof and the diff, "
+               "trims the proof and the diff to share what is left of max_chars after the question text, "
+               "and records trimmed true in the judge record whenever anything had to be cut, item {n}.")
+BUDGET_DONE_WHEN = "\n".join("- " + BUDGET_ITEM.format(n=n) for n in range(1, 13))
+BUDGET_FILES = ["scripts/judge.py", "scripts/quasar.py", "tests/test_quasar.py", "README.md",
+                "scripts/judge_setup.py", "tests/fake_judge_server.py"]
+
+
+def state_section(state: str, heading: str) -> str:
+    """The text of a `## ` section of the state, without its heading line."""
+    return re.search(rf"^## {heading}\n(.*?)\n\n## ", state, re.M | re.S).group(1)
+
+
+class JudgeBudgetQuestionTests(unittest.TestCase):
+    """fast-judge#7: questions and spec leave the diff and proof room to be seen."""
+
+    def judge_fixture(self):
+        phase_ = {"body": f"# Fast verdict\n\n## Goal\n\nx\n\n## Done when\n\n{BUDGET_DONE_WHEN}\n",
+                  "lands": True}
+        spec = {"goal": "Ask the local model a fixed set of yes/no questions about each phase commit "
+                        "and record its verdict as shadow data next to the reviewer's. " * 6,
+                "done when": BUDGET_DONE_WHEN,
+                "out of scope": "- Acting on the verdict.\n- Any network model.\n- Changing review. " * 8}
+        diff = "".join(f"diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1,3 +1,40 @@\n"
+                       + "".join(f"+    value_{k} = compute_something(state, questions, {k})\n" for k in range(40))
+                       for f in BUDGET_FILES)
+        proof = ("## `python3 -m unittest tests.test_quasar`\nexit 0\n````\n"
+                 + "".join(f"test_case_{k} (tests.test_quasar.T.test_case_{k}) ... ok\n" for k in range(80))
+                 + "Ran 80 tests\nOK\n````\n")
+        facts = {"added": [], "modified": BUDGET_FILES, "deleted": [], "tests_changed": True,
+                 "proof_captured": True, "proof_sha": "abc1234", "proof_commands": 1,
+                 "is_checked_sha": True, "done_when_omitted": 0}
+        config = judge_config("http://127.0.0.1:9")
+        with unittest.mock.patch.object(judge, "ask", side_effect=judge.JudgeUnavailable("captured")) as ask:
+            record = judge.judge_phase(config, phase_, spec, facts, proof, diff, None, "abc1234")
+        state, questions = ask.call_args.args[1:]
+        return config, state, questions, record
+
+    def test_audit_judge_budget_questions_and_spec_leave_room_for_the_diff(self):
+        config, state, questions, record = self.judge_fixture()
+        self.assertEqual(config.max_chars, judge.DEFAULT_MAX_CHARS)
+        spec_chars = sum(len(state_section(state, h)) for h in ("Goal", "Done when", "Out of scope"))
+        preface = len(judge.PREFACE) if state.startswith(judge.PREFACE) else 0
+        used = judge.question_chars(questions) + spec_chars + preface
+        diff_part = state.split("\n## Diff", 1)[1].split(judge.REPORT_HEADING, 1)[0]
+        kept = [sum(1 for line in f.splitlines()[1:] if line[:1] in "+-" and line[:3] not in ("+++", "---"))
+                for f in diff_part.split("diff --git ")[1:]]
+        print(f"\nfast-judge#7 fixture: questions {judge.question_chars(questions)} + spec {spec_chars} "
+              f"+ preface {preface} = {used} chars, {used / config.max_chars:.0%} of max_chars "
+              f"{config.max_chars}; changed lines kept per diff file: {kept} of 40 each; "
+              f"state {len(state)} chars, trimmed={record['trimmed']}")
+        self.assertLessEqual(used, 0.55 * config.max_chars)
+        self.assertEqual(len(kept), len(BUDGET_FILES))
+        self.assertTrue(all(k >= 1 for k in kept), kept)
+        self.assertIn("+    value_0 = compute_something", diff_part)
+        self.assertLessEqual(len(state) + judge.question_chars(questions), config.max_chars)
+
+    def test_audit_judge_budget_question_ids_and_meaning_are_unchanged(self):
+        _, state, questions, _ = self.judge_fixture()
+        self.assertEqual([q.id for q in questions],
+                         BASE_IDS + [f"done_{n}" for n in range(1, 13)]
+                         + ["tests_run_in_proof", "docs_match", "verdict"])
+        self.assertTrue(all(q.type == "noul" and set(q.criteria) == {"true", "false"}
+                            for q in questions if q.id != "verdict"))
+        self.assertEqual(list(questions[-1].criteria), ["accept", "redo", "stop"])
+        self.assertTrue(state.startswith(judge.PREFACE + "\n"))
+        done_when = state_section(state, "Done when").splitlines()
+        self.assertEqual(done_when, [f"{n}. " + BUDGET_ITEM.format(n=n) for n in range(1, 13)])
+        for n in range(1, 13):
+            self.assertEqual(questions[len(BASE_IDS) + n - 1].instructions,
+                             f"Do the receipts show that Done when item {n} holds?")
+
+
+class JudgeBudgetReportTests(JudgeShadowEnv, Fixture):
+    """fast-judge#10: judge-report skips a malformed judgements line and says so."""
+
+    BAD = ['{"kind": "judge", "sha": "ab' + json.dumps(review_line(S[1], "pass")),   # cut mid-write
+           "[1, 2, 3]",                                                               # not an object
+           json.dumps({"kind": "judge", "sha": S[2]}),                                # missing keys
+           json.dumps({**review_line(S[2], "pass"), "verdict": "maybe"})]             # unknown verdict
+
+    def setUp(self):
+        super().setUp()
+        self.demo = self.write_nebula([phase("a")])
+        (self.demo / "judgements").mkdir()
+        self.good = [judge_line(S[1], 0.95), review_line(S[1], "pass"),
+                     judge_line(S[3], 0.01, {"tests_added": 0.01}), review_line(S[3], "pass")]
+
+    def write(self, lines):
+        (self.demo / "judgements" / "a.jsonl").write_text("".join(line + "\n" for line in lines))
+
+    def report(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = quasar.main(["judge-report", "demo", *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_audit_judge_budget_report_skips_malformed_lines(self):
+        good = [json.dumps(r) for r in self.good]
+        self.write(good)
+        clean = self.report(), self.report("--json")
+        self.write([self.BAD[0], good[0], self.BAD[1], good[1], self.BAD[2], good[2], self.BAD[3], good[3]])
+        for extra, (code, out, err) in zip(([], ["--json"]), clean):
+            with self.subTest(extra=extra):
+                self.assertEqual((code, err), (0, ""))
+                code2, out2, err2 = self.report(*extra)
+                print(f"\njudge-report {' '.join(extra)} with 4 malformed lines: exit {code2}, "
+                      f"stderr: {err2.strip()}")
+                self.assertEqual(code2, 0)
+                self.assertEqual(out2, out)
+                self.assertEqual(err2, "judge-report: skipped 4 malformed judgements lines\n")
+        self.assertIn("1. Reviews: 2 (judged 2, judge unavailable 0, not judged 0)", clean[0][1])
+
+    def test_audit_judge_budget_readable_record(self):
+        for record in self.good + [judge_line(S[4], 0.0, error="timed out"), {"kind": "other"}]:
+            self.assertTrue(judge.readable_record(record), record)
+        bad = [None, "x", [1], {"kind": "review", "sha": 5, "verdict": "pass"},
+               {**judge_line(S[1], 0.9), "verdict": {"redo": 0.1}},
+               {**judge_line(S[1], 0.9), "answers": {"q": "high"}},
+               {**judge_line(S[1], 0.9), "decision": "maybe"},
+               {k: v for k, v in judge_line(S[1], 0.9).items() if k != "input_tokens"},
+               {**judge_line(S[1], 0.9), "latency_ms": None}]
+        for record in bad:
+            self.assertFalse(judge.readable_record(record), record)
+
+
+class JudgeBudgetProxyTests(unittest.TestCase):
+    """The deferred fast-judge suggestion: a judge on this machine is asked directly."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def fake(self):
+        fake = FakeJudge(answers={judge.PROBE_ID: noul(0.02)}).start()
+        self.addCleanup(fake.stop)
+        return fake
+
+    def probe(self, url, proxy):
+        env = {k: v for k, v in fake_judge_server.judge_env(QUASAR_JUDGE_URL=url).items()
+               if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")}
+        env.update(QUASAR_HOME=self.tmp.name, HTTP_PROXY=proxy, http_proxy=proxy)
+        return fake_judge_server.run_quasar(["judge-probe"], env)
+
+    def test_audit_judge_budget_loopback_judge_skips_the_proxy(self):
+        judge_server, proxy = self.fake(), self.fake()
+        port = judge_server.url.rsplit(":", 1)[1]
+        for url in (judge_server.url, f"http://localhost:{port}"):
+            with self.subTest(url=url):
+                run = self.probe(url, proxy.url)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        print(f"\nloopback judge with HTTP_PROXY set: judge got {len(judge_server.requests)} requests "
+              f"at {[r['path'] for r in judge_server.requests]}, proxy got {len(proxy.requests)}")
+        self.assertEqual([r["path"] for r in judge_server.requests], ["/v1/systemone"] * 2)
+        self.assertEqual(proxy.requests, [])
+        for host in ("127.0.0.1", "127.8.9.10", "[::1]", "localhost"):
+            self.assertTrue(judge.is_loopback(f"http://{host}:11434"), host)
+        for host in ("judge.invalid", "10.0.0.1", "[::2]", "localhost.example.com"):
+            self.assertFalse(judge.is_loopback(f"http://{host}:11434"), host)
+
+    def test_audit_judge_budget_other_judge_uses_the_proxy(self):
+        proxy = self.fake()
+        run = self.probe("http://judge.invalid", proxy.url)
+        print(f"\njudge http://judge.invalid with HTTP_PROXY at the fake server: exit {run.returncode}, "
+              f"proxy got {[(r['method'], r['path']) for r in proxy.requests]}")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual([(r["method"], r["path"]) for r in proxy.requests],
+                         [("POST", "http://judge.invalid/v1/systemone")])
 
 
 # --------------------------------------------------------------------------
@@ -3613,15 +4211,60 @@ class JudgeSetupStateTests(JudgeSetupCase):
         self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])
         self.assertIn("within 0.5 s", out)
 
-    def test_stale_server_homebrew(self):
+    def assert_users_brew_service_left_alone(self, m, out):
+        """Setup failed at the server step asking the user to restart their own
+        service, claimed nothing, and judge-stop leaves the service up."""
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])
+        self.assertIn("quasar didn't start it; restart it yourself: brew services restart ollama", out)
+        self.assertEqual(m.commands(), ["ollama --version", "brew services list"])
+        self.assertIsNone(self.state(m))
+        (m.dir / "commands.log").write_text("")
+        code, out = self.quasar(self.env(m), "judge-stop")
+        self.assertEqual(code, 0, out)
+        self.assertIn("stop: server: skipped: quasar didn't start it", out)
+        self.assertEqual(m.commands(), ["ollama stop nimble"])
+        self.assertEqual((m.dir / "brew-service").read_text(), "started\n")
+
+    def test_audit_judge_setup_stale_users_brew_service_is_not_claimed(self):
+        # fast-judge#3: a stale server that is the user's started Homebrew service
         m = self.machine(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started",
                          models=NIMBLE)
         code, out = self.quasar(self.env(m), "judge-setup")
-        self.assertEqual(code, 0, out)
-        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
-        self.assertIn("ollama 0.32.15 was running", out)
-        self.assertEqual(m.commands(), ["ollama --version", "brew services list", "brew services restart ollama"])
-        self.assertEqual(self.state(m)["method"], "brew")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ollama 0.32.15 was running, older than 0.40.19, but the Homebrew ollama "
+                      "service is started", out)
+        self.assert_users_brew_service_left_alone(m, out)
+        self.assertFalse((m.dir / "server-down").exists())
+
+    def test_audit_judge_setup_silent_users_brew_service_is_not_claimed(self):
+        # fast-judge#4: /api/version doesn't answer, brew lists the user's service as started
+        m = self.machine(ollama="0.40.19", brew=True, brew_service="started", models=NIMBLE)
+        code, out = self.quasar(self.env(m), "judge-setup")
+        self.assertEqual(code, 1, out)
+        self.assertIn("didn't answer, but the Homebrew ollama service is started", out)
+        self.assert_users_brew_service_left_alone(m, out)
+
+    def test_audit_judge_setup_brew_service_quasar_recorded_is_restarted(self):
+        for case, server in (("stale", "0.32.15"), ("not answering", None)):
+            with self.subTest(case=case):
+                m = self.machine(ollama="0.40.19", server=server, brew=True, brew_service="started",
+                                 models=NIMBLE)
+                (m.home / "judge-server.json").write_text(json.dumps(
+                    {"started_by": "quasar", "method": "brew", "pid": None, "at": "2026-12-02T10:00:00Z"}))
+                env = self.env(m)
+                code, out = self.quasar(env, "judge-setup")
+                self.assertEqual(code, 0, out)
+                self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done",
+                                        "model:ok", "probe:ok"])
+                self.assertEqual(m.commands(), ["ollama --version", "brew services list",
+                                                "brew services restart ollama"])
+                self.assertEqual(self.state(m)["method"], "brew")
+                (m.dir / "commands.log").write_text("")
+                code, out = self.quasar(env, "judge-stop")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(m.commands(), ["ollama stop nimble", "brew services stop ollama"])
+                self.assertIsNone(self.state(m))
+                del self.server
 
     def test_stale_server_quasar_started(self):
         m = self.machine(ollama="0.40.19", server="0.32.15", models=NIMBLE)
@@ -3732,14 +4375,13 @@ class JudgeSetupContractTests(JudgeSetupCase):
         self.assertEqual(len(out.splitlines()), 1, out)
         self.assertEqual(m.commands(), [])
 
-    def test_dry_run_changes_nothing(self):
+    def test_audit_judge_setup_dry_run_changes_nothing(self):
         m = self.machine(ollama="0.40.19", server="0.32.15", brew=True, brew_service="started")
         code, out = self.quasar(self.env(m), "judge-setup", "--dry-run")
         self.assertEqual(code, 1, out)
-        self.assert_steps(out, ["config:skipped", "binary:ok", "version:ok", "server:skipped",
-                                "model:skipped", "probe:skipped"])
+        self.assert_steps(out, ["config:skipped", "binary:ok", "version:ok", "server:failed"])
         self.assertIn("would write", out)
-        self.assertIn("would run brew services restart ollama", out)
+        self.assertIn("restart it yourself: brew services restart ollama", out)
         self.assertEqual(m.commands(), ["ollama --version", "brew services list"])
         self.assertEqual(sorted(p.name for p in m.home.iterdir()), [])
         self.assertNotIn("/v1/systemone", [r["path"] for r in self.server.requests])
@@ -3811,6 +4453,25 @@ class JudgeSetupStopTests(JudgeSetupCase):
         self.assertEqual(m.commands(), ["ollama stop nimble"])
         self.assertTrue((m.home / "judge-stop.marker").exists())
         self.assertIn("stop: server: skipped", out)
+
+    def test_audit_judge_setup_stop_without_permission_keeps_the_record(self):
+        import judge_setup
+        m = self.machine(ollama="0.40.19", server="0.40.19")
+        state = json.dumps({"started_by": "quasar", "method": "serve", "pid": 4242,
+                            "at": "2026-12-02T10:00:00Z"})
+        (m.home / "judge-server.json").write_text(state)
+        lines = []
+        with unittest.mock.patch.object(judge_setup.os, "kill",
+                                        side_effect=PermissionError(1, "Operation not permitted")), \
+                unittest.mock.patch.object(judge_setup, "is_ollama_process", return_value=True):
+            judge_setup.stop(m.home, self.env(m), out=lines.append)
+        server = [line for line in lines if line.startswith("stop: server: ")]
+        self.assertEqual(len(server), 1, lines)
+        self.assertTrue(server[0].startswith("stop: server: failed: can't stop ollama serve (pid 4242): "),
+                        server)
+        self.assertIn("Operation not permitted", server[0])
+        self.assertEqual((m.home / "judge-server.json").read_text(), state)
+        self.assertEqual(m.commands(), ["ollama stop nimble"])
 
     def test_unload_failure_still_exits_0(self):
         m = self.machine(ollama="0.40.19")
@@ -4062,6 +4723,173 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertIn("Suggested fix: run <code>python3 setup.py --version</code> instead.", html_needs)
 
 
+class AuditPageDataTests(Fixture):
+    """The page data and section parsing stay right on edge cases real nebulas hit:
+    fences with info strings, phase ids that collide with section slugs, reviews made
+    stale by a spec change, defect reports from an earlier start and bad judge lines."""
+
+    SHA = "c" * 40
+
+    def page(self):
+        return quasar.nebula_page(quasar.Nebula("demo"))["sections"]
+
+    def needs_you(self):
+        return next(s for s in self.page() if s["id"] == "needs-you")["parts"][1]
+
+    def write_file(self, text, name):
+        path = Path(self.tmp.name) / name
+        path.write_text(text)
+        return str(path)
+
+    def test_audit_page_data_info_string_line_does_not_close_fence(self):
+        body = "\n".join(["## Goal", "Show a nested example.", "", "```markdown", "````text",
+                          "## inner", "````", "", "## Real", "This is a real section."])
+        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+        self.assertEqual(re.findall(r"<h2>(.*?)</h2>", view.md_to_html(body)), ["Goal", "Real"])
+        self.assertIn("```markdown\n````text\n## inner\n````", quasar.sections(body)["goal"])
+
+    def test_audit_page_data_bare_longer_fence_still_closes(self):
+        body = "## Goal\n````\n## inner\n`````\n\n## Real\ntext"
+        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+
+    def test_audit_page_data_phase_card_ids_are_reserved_and_stable(self):
+        d = self.write_nebula([phase("api"), phase("api-review")])
+        md = d / "nebula.md"
+        md.write_text(md.read_text() + "\n## Phase api\nA nebula-level heading that slugs to phase-api.\n")
+
+        def layout():
+            sections = self.page()
+            cards = [s["id"] for s in sections
+                     if s["path"] in ("Phase 1: Phase api", "Phase 2: Phase api-review")]
+            parents = {s["path"]: s["parent"] for s in sections if s["parent"]}
+            return cards, parents, sections
+
+        cards, parents, before = layout()
+        self.assertEqual(cards, ["phase-api", "phase-api-review"])
+        self.assertEqual(next(s["id"] for s in before if s["path"] == "Phase api"), "phase-api-2")
+        self.assertEqual(parents["Phase 1: Phase api › Goal"], "phase-api")
+        self.assertEqual(parents["Phase 2: Phase api-review › Goal"], "phase-api-review")
+        quasar.Nebula("demo").reviews_dir.mkdir()
+        (d / "reviews" / "api.md").write_text(f"Verdict: pass at {self.SHA}\n\nVERDICT: PASS\n")
+        cards_after, parents_after, after = layout()
+        self.assertEqual(cards_after, cards)
+        review = next(s for s in after if s["path"] == "Phase 1: Phase api › Review")
+        self.assertEqual((review["id"], review["parent"]), ("phase-api-review-2", "phase-api"))
+        del parents_after["Phase 1: Phase api › Review"]
+        self.assertEqual(parents_after, parents)
+        ids = [s["id"] for s in after]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_audit_page_data_review_hidden_after_spec_change_until_next_review(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.assertFalse(self.phase_state(d, "a").get("review_stale", False))
+        report = self.write_file("VERDICT: FAIL\nBlocking: a.txt is empty\n", "review.md")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", report)
+        self.assertEqual(code, 0, out)
+        self.assertIn("phase-a-review", [s["id"] for s in self.page()])
+        kept = {p: p.read_text() for p in sorted((d / "reviews").rglob("*.md"))}
+        spec = d / "phases" / "01-a.md"
+        spec.write_text(spec.read_text().replace("- it works", "- it works better"))
+        self.start("a")
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        self.assertNotIn("phase-a-review", [s["id"] for s in self.page()])
+        self.assertEqual({p: p.read_text() for p in sorted((d / "reviews").rglob("*.md"))}, kept)
+        code, out = self.run_cli("findings", "demo", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["rounds_total"], 1)
+        self.start("a")   # unchanged spec: still stale
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        code, out = self.run_cli("review", "demo", "a", sha, "fail")   # no report written
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", report)
+        self.assertEqual(code, 0, out)
+        self.assertIs(self.phase_state(d, "a")["review_stale"], False)
+        self.assertIn("phase-a-review", [s["id"] for s in self.page()])
+
+    def test_audit_page_data_nebula_md_change_also_marks_review_stale(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        report = self.write_file("VERDICT: FAIL\n", "review.md")
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "fail", "--report", report)[0], 0)
+        md = d / "nebula.md"
+        md.write_text(md.read_text().replace("Demonstrate the scheduler.", "Demonstrate it better."))
+        self.start("a")
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        self.assertNotIn("phase-a-review", [s["id"] for s in self.page()])
+
+    def test_audit_page_data_needs_you_ignores_defect_report_from_before_start(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "old note",
+                                 "--report", self.write_file(DEFECT_REPORT, "defect.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "a")["defect_report"], "defects/a/001.md")
+        self.assertIn("Suggested fix: run `python3 setup.py --version` instead.", self.needs_you())
+        self.start("a")
+        self.assertNotIn("defect_report", self.phase_state(d, "a"))
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "a newer note")
+        self.assertEqual(code, 0, out)
+        needs = self.needs_you()
+        self.assertIn("- **Phase 1: Phase a is a spec defect.** a newer note", needs)
+        self.assertNotIn("Suggested fix", needs)
+        self.assertTrue((d / "defects" / "a" / "001.md").exists())
+
+    def test_audit_page_data_set_without_report_drops_the_defect_report(self):
+        d = self.write_nebula([phase("a")])
+        self.run_cli("set", "demo", "a", "spec-defect",
+                     "--report", self.write_file(DEFECT_REPORT, "defect.md"))
+        self.assertEqual(self.phase_state(d, "a")["defect_report"], "defects/a/001.md")
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "just a note")
+        self.assertNotIn("defect_report", self.phase_state(d, "a"))
+        self.assertIn("is a spec defect.** just a note", self.needs_you())
+
+    def test_audit_page_data_state_from_before_the_key_shows_the_note(self):
+        d = self.write_nebula([phase("a")])
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "recorded long ago")
+        (d / "defects" / "a").mkdir(parents=True)
+        (d / "defects" / "a" / "001.md").write_text(DEFECT_REPORT)
+        needs = self.needs_you()
+        self.assertIn("- **Phase 1: Phase a is a spec defect.** recorded long ago", needs)
+        self.assertNotIn("Suggested fix", needs)
+
+    def test_audit_page_data_bad_judgement_lines_are_skipped(self):
+        self.write_nebula([phase("a")])
+        good_judge, good_review = judge_line(self.SHA, 0.91), review_line(self.SHA, "pass")
+        later = "d" * 40
+        bad = [
+            "[1, 2]", '"a string"', "{not json",
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "answers"}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "error"}),
+            json.dumps({**judge_line(later, 0.2), "verdict": {"redo": 0.8}}),
+            json.dumps({**judge_line(later, 0.2), "verdict": None}),
+            json.dumps({**judge_line(later, 0.2), "answers": {"x": "high"}}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "model"}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "sha"}),
+            json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "verdict"}),
+            json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "sha"}),
+        ]
+        neb = quasar.Nebula("demo")
+        neb.judgements_dir.mkdir()
+        lines = [json.dumps(good_judge), *bad, json.dumps(good_review),
+                 json.dumps(judge_line(later, 0.3))[:40]]   # a judge killed mid-write
+        (neb.judgements_dir / "a.jsonl").write_text("\n".join(lines) + "\n")
+        section = next(s for s in self.page() if s["id"] == "phase-a-judge")
+        self.assertEqual(section["parts"][1]["summary"],
+                         "pass · p(accept)=0.91 · `nimble` · agrees with the reviewer (pass)")
+        doc = view.build_doc(lambda n: quasar.nebula_page(neb, n), [])
+        self.assertIn("phase-a-judge", [s["id"] for s in doc["sections"]])
+
+    def test_audit_page_data_unavailable_judge_line_still_reads(self):
+        self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        neb.judgements_dir.mkdir()
+        (neb.judgements_dir / "a.jsonl").write_text(
+            json.dumps(judge_line(self.SHA, 0.9, error="connection refused")) + "\n")
+        section = next(s for s in self.page() if s["id"] == "phase-a-judge")
+        self.assertEqual(section["parts"][1]["summary"], "judge unavailable: connection refused")
+
+
 def is_running(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -4070,6 +4898,155 @@ def is_running(pid: int) -> bool:
     stat = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL).stdout.strip()
     return bool(stat) and not stat.startswith("Z")
+
+
+
+class AuditRunRecordsTests(Fixture):
+    """What quasar.py records about a run is what happened: every review item is read, a
+    "none" is not a blocking issue, reports can't be planted through a symlink, a failed
+    defect-report write changes nothing, and a proof too long to keep fails the check."""
+
+    def findings(self, report):
+        found = quasar.review_findings(textwrap.dedent(report))
+        print(f"\n{self._testMethodName}: {json.dumps(found)}", end="")
+        return found
+
+    def write(self, name, text="VERDICT: FAIL\n"):
+        path = Path(self.tmp.name) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def link(self, name, target):
+        path = Path(self.tmp.name) / name
+        os.symlink(target, path)
+        return path
+
+    def snapshot(self, d):
+        return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*"))
+                if p.is_file() and "worktrees" not in p.parts}
+
+    def test_audit_run_records_indented_list_keeps_each_item(self):
+        found = self.findings("""\
+            VERDICT: FAIL
+            Criteria:
+              - [PASS] one: fine
+              - [FAIL] two: broken
+                continued deeper
+              - [FAIL] three: also broken
+            Proof: PASS
+            Blocking issues:
+              - first issue
+              - second issue
+                with its continuation
+            """)
+        self.assertEqual(found["failed_criteria"],
+                         ["[FAIL] two: broken continued deeper", "[FAIL] three: also broken"])
+        self.assertEqual(found["blocking"], ["first issue", "second issue with its continuation"])
+
+    def test_audit_run_records_unindented_list_keeps_each_item(self):
+        found = self.findings("""\
+            Criteria:
+            - [FAIL] one: broken
+              continued deeper
+            - [PASS] two: fine
+            - [FAIL] three: broken too
+            Blocking issues:
+            - first issue
+            - second issue
+            """)
+        self.assertEqual(found["failed_criteria"], ["[FAIL] one: broken continued deeper",
+                                                    "[FAIL] three: broken too"])
+        self.assertEqual(found["blocking"], ["first issue", "second issue"])
+
+    def test_audit_run_records_none_items_are_not_blocking_issues(self):
+        def blocking(item):
+            found = quasar.review_findings(f"Blocking issues:\n- {item}\n")["blocking"]
+            print(f"\n- {item}  ->  blocking: {found}", end="")
+            return found
+        for item in ("none Catch: judgment", "None. Catch: none needed", "None.", "none",
+                     "none (nothing blocks)", "NONE (x)"):
+            with self.subTest(item):
+                self.assertEqual(blocking(item), [])
+        for item in ("none of the new tests run", "nonexistent file read in x.py",
+                     "None of the docs mention the flag. Catch: a doc test"):
+            with self.subTest(item):
+                self.assertEqual(blocking(item), [item])
+
+    def test_audit_run_records_start_gives_a_private_scratch_dir(self):
+        d = self.write_nebula([phase("a")])
+        info = self.start("a")
+        scratch = Path(info["scratch"])
+        print(f"\nscratch: <nebula dir>/{scratch.relative_to(d)}, "
+              f"mode {oct(scratch.stat().st_mode & 0o777)}", end="")
+        self.assertTrue(scratch.is_absolute())
+        self.assertEqual(scratch, d / "scratch")
+        self.assertTrue(scratch.is_dir())
+        self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+
+    def test_audit_run_records_symlinked_report_is_refused(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        planted = self.write("elsewhere/planted.md", "VERDICT: PASS\nBlocking issues:\n- none\n")
+        link = str(self.link("report.md", planted))
+        before = self.snapshot(d)
+        for argv in (["review", "demo", "a", sha, "fail", "--report", link],
+                     ["set", "demo", "a", "spec-defect", "--report", link],
+                     ["judge", "demo", "a", sha, "--notes", link]):
+            with self.subTest(argv[0]):
+                code, out = self.run_cli(*argv)
+                print(f"\n$ quasar.py {argv[0]} ... <symlink> -> exit {code}: "
+                      f"{out.strip().replace(str(self.tmp.name), '<tmp>')}", end="")
+                self.assertEqual(code, 1, out)
+                self.assertIn("is a symlink", out)
+        self.assertEqual(self.snapshot(d), before)
+
+    def test_audit_run_records_symlinked_directory_in_report_path_is_allowed(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.write("real/review.md", "VERDICT: FAIL\n")
+        self.write("real/defect.md", "SPEC-DEFECT\n")
+        via = self.link("linked-dir", Path(self.tmp.name) / "real")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", str(via / "review.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "reviews" / "a.md").read_text(), f"Verdict: fail at {sha}\n\nVERDICT: FAIL\n")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--report", str(via / "defect.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((d / "defects" / "a" / "001.md").read_text(), "SPEC-DEFECT\n")
+
+    def test_audit_run_records_failed_defect_write_leaves_state_unchanged(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        (d / "defects").mkdir()
+        (d / "defects" / "a").write_text("a file where the folder should be\n")
+        before = (d / "state.json").read_bytes()
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "unclear",
+                                 "--report", str(self.write("defect.md", "SPEC-DEFECT\n")))
+        print(f"\n$ quasar.py set ... --report (defects/a is a file) -> exit {code}", end="")
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot keep the spec-defect report", out)
+        self.assertEqual((d / "state.json").read_bytes(), before)
+        self.assertEqual(self.phase_state(d, "a")["status"], "running")
+
+    def test_audit_run_records_proof_over_the_line_cap_fails_check(self):
+        cap = quasar.PROOF_KEEP_LINES
+        d = self.write_nebula([phase("a", proof=(f"seq 1 {cap + 1}",)),
+                               phase("b", proof=(f"seq 1 {cap}",))])
+        self.commit_in(self.start("a")["worktree"], "a.txt")
+        code, out = self.run_cli("check", "demo", "a")
+        print("\n$ quasar.py check demo a  (proof prints 201 lines)\n"
+              + "\n".join(line for line in out.splitlines() if "[proof]" in line), end="")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"FAIL [proof] seq 1 {cap + 1} printed {cap + 1} lines, more than the {cap}", out)
+        self.assertIn("filter the output in the proof command", out)
+        self.assertNotIn("checked_sha", self.phase_state(d, "a"))
+        self.assertFalse((d / "proofs" / "a.md").exists())
+        self.commit_in(self.start("b")["worktree"], "b.txt")
+        code, out = self.run_cli("check", "demo", "b")
+        self.assertEqual(code, 0, out)
+        proof = (d / "proofs" / "b.md").read_text()
+        self.assertIn(f"\n{cap}\n````", proof)
+        self.assertNotIn("more lines", proof)
 
 
 if __name__ == "__main__":

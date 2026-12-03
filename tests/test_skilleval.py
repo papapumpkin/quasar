@@ -362,6 +362,24 @@ class AtomizeTests(FakeClaudeCase):
         self.assertEqual(stdout.strip(),
                          "atoms: 5 kept, 1 leaks dropped, 2 invalid dropped, cost $0.0875")
 
+    def test_audit_learning_invalid_atomizer_and_leak_replies_are_not_cached(self):
+        for mode, message, schema in (("no_atoms", "has no 'atoms' list", "atoms"),
+                                      ("bad_leak", "leak check's reply has no bool 'leaks'", "leaks")):
+            with self.subTest(mode=mode):
+                cache = self.tmp / f"cache-{mode}"
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                code, _, stderr = self.atomize(self.tmp / mode, "--cache", str(cache))
+                self.assertEqual(code, 1)
+                self.assertIn(message, stderr)
+                os.environ.pop("FAKE_CLAUDE_MODE")
+                self.log.unlink()
+                code, stdout, stderr = self.atomize(self.tmp / mode, "--cache", str(cache))
+                self.assertEqual(code, 0, stderr)
+                asked = [c for c in self.calls() if f'"{schema}"' in c["argv"][c["argv"].index("--json-schema") + 1]]
+                self.assertTrue(asked, f"the {schema} reply was replayed from the cache")
+                self.assertEqual(stdout.strip(), "atoms: 5 kept, 1 leaks dropped, 2 invalid dropped, "
+                                 f"cost ${len(self.calls()) * 0.0125:.4f}")
+
     def test_atomizer_prompt_numbers_lines_and_asks_for_count(self):
         self.atomize(self.tmp / "out")
         first = self.calls()[0]
@@ -572,6 +590,19 @@ class ProbeTests(FakeClaudeCase):
                     data[field] = bad
                 with self.assertRaisesRegex(skilleval.ModelError, f"no (bool|str) '{field}'"):
                     skilleval.judge_verdict(data)
+
+    def test_audit_learning_an_invalid_judge_reply_is_not_cached(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "bad_judge"
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 1)
+        self.assertIn("judge's reply has no bool 'lenient'", stderr)
+        os.environ.pop("FAKE_CLAUDE_MODE")
+        self.log.unlink()
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 0, stderr)
+        judged = [c for c in self.calls() if "--json-schema" in c["argv"]]
+        self.assertEqual(len(judged), 2 * len(self.atoms))   # every judge call asked again
+        self.assertIsNone(skilleval.results_problem(json.loads(self.results.read_text())))
 
     def test_model_failure_names_the_atom_and_leaves_out_alone(self):
         for mode, message in (("bad_judge", "judge's reply has no bool 'lenient'"),

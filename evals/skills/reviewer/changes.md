@@ -18,3 +18,8 @@
   the Request to Criteria, failing it only for something asked for that the work
   doesn't do and Decisions doesn't rule out. Re-probed: strict 5 / 0 / 22 / 0,
   no regressions, no waivers, $0.4586.
+- run-prompts (audit-fixes): the reviewer is given the path of the coder's
+  report and reads its Notes section at step 5 (review-ratchet#11); the output
+  template's blocking-issue line no longer puts `Catch:` after the "none"
+  placeholder (review-ratchet#2). Re-probed: strict 5 / 0 / 22 / 0, no
+  regressions, no waivers, $0.4721.

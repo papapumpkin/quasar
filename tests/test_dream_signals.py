@@ -3,17 +3,25 @@
 Run: python3 -m unittest -v tests/test_dream_signals.py (also picked up by discovery).
 """
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_ledger import BrokenDir  # noqa: E402
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
+
+import ledger  # noqa: E402
+import lessons  # noqa: E402
+import quasar  # noqa: E402
 
 FAILED_ROUND = """\
 Verdict: fail at {sha}
@@ -397,6 +405,106 @@ class CommandTests(SignalsFixture):
             self.ok(*argv)
         self.assertEqual(snapshot(), before)
         self.assertEqual(list(self.home.rglob(".lock")), [])
+
+
+class AuditLearningTests(SignalsFixture):
+    def stdout_and_stderr(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = quasar.main(list(argv))
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        return out.getvalue(), err.getvalue()
+
+    def test_audit_learning_a_reverted_merge_commit_counts_as_a_revert(self):
+        self.write_nebula([phase("a"), phase("b")])
+        self.land("a", ["x.txt"])
+        self.land("b", ["y.txt"])
+        # A side branch merged first: the earliest merge is not always the phase's.
+        self.git("checkout", "-q", "-b", "side")
+        self.commit_main("side.txt", "s\n", "side work")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge side", "side")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge demo", "quasar/demo")
+        merge = self.git("rev-parse", "HEAD")
+        self.git("revert", "--no-edit", "-m", "1", merge)
+        revert = self.git("rev-parse", "HEAD")
+        subject = self.git("log", "-1", "--format=%s", revert)
+        data = self.signals()
+        for pid in "ab":
+            o = self.phase_of(data, pid)["outcome"]
+            self.assertEqual(o["reverts"], [{"sha": revert[:10], "subject": subject}], pid)
+            self.assertEqual(o["follow_ups"], [], pid)
+        self.assertEqual(data["totals"]["reverted"], 2)
+        self.assertIn(f"merged, reverted by {revert[:10]}", self.ok("signals"))
+
+    def test_audit_learning_reverting_another_merge_does_not_count(self):
+        self.write_nebula([phase("a")])
+        self.land("a", ["x.txt"])
+        self.git("merge", "-q", "--ff-only", "quasar/demo")     # no merge commit for the phase
+        self.git("checkout", "-q", "-b", "side")
+        self.commit_main("x.txt", "side\n", "side change to x")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge side", "side")
+        self.git("revert", "--no-edit", "-m", "1", "HEAD")
+        o = self.phase_of(self.signals(), "a")["outcome"]
+        self.assertEqual(o["reverts"], [])
+        self.assertEqual([f["subject"] for f in o["follow_ups"]], ["side change to x", 'Revert "Merge side"'])
+
+    def test_audit_learning_a_wrapped_hardening_quote_is_found(self):
+        self.write_nebula([phase("a"), phase("b")])
+        self.write_nebula([phase("lint", done=(
+            "- Catches the finding in demo a\n  round 2, and in demo\n  b round\t10.\n"
+            "- Also demo   a round\n\n3."))], name="demo-hardening")
+        quotes = self.nebula(self.signals(), "demo-hardening")["quotes"]
+        self.assertEqual(quotes, ["demo a round 2", "demo a round 3", "demo b round 10"])
+
+    def test_audit_learning_corrupt_state_fields_are_skipped_with_warnings(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        self.land("a", ["x.txt"])
+        self.land("b", ["y.txt"])
+        self.git("merge", "-q", "--no-ff", "-m", "Merge demo", "quasar/demo")
+        state = json.loads((d / "state.json").read_text())
+        state["approval"] = {"fingerprint": "f", "at": "t"}
+        clean = json.loads(json.dumps(state))
+        del clean["approval"]
+        del clean["phases"]["a"]["merge_index"]
+        del clean["phases"]["b"]["counts"]["checks"]
+        state["approval"] = "yes"
+        state["phases"]["a"]["merge_index"] = "first"
+        state["phases"]["b"]["counts"]["checks"] = "many"
+        (d / "state.json").write_text(json.dumps(state))
+        corrupt = [self.stdout_and_stderr("signals"), self.stdout_and_stderr("signals", "--json")]
+        (d / "state.json").write_text(json.dumps(clean))
+        expected = [self.stdout_and_stderr("signals"), self.stdout_and_stderr("signals", "--json")]
+        for (out, err), (want, quiet) in zip(corrupt, expected):
+            self.assertEqual(out, want)
+            self.assertEqual(quiet, "")
+            self.assertEqual(err.splitlines(), [
+                "warning: signals: demo a: state.json's merge_index \"first\" is not valid; skipped",
+                "warning: signals: demo b: state.json's counts.checks \"many\" is not valid; skipped",
+                "warning: signals: demo -: state.json's approval \"yes\" is not valid; skipped",
+            ])
+        self.assertIn("Approval: none.", corrupt[0][0])
+
+    def test_audit_learning_signals_survives_a_transcript_lookup_error(self):
+        d = self.write_nebula([phase("a")])
+        (d / "ledger.jsonl").write_text(json.dumps({"event": "agent", "phase": "a", "role": "coder",
+                                                    "agent_id": "abc", "transcript": None}) + "\n")
+        config = BrokenDir(self.tmp.name, "claude-config")
+        (config / "projects").mkdir(parents=True)
+        with mock.patch.object(ledger, "claude_config_dir", return_value=config):
+            agents = self.phase_of(self.signals(), "a")["agents"]
+        self.assertEqual(agents, [{"role": "coder", "agent_id": "abc", "transcript": None}])
+
+    def test_audit_learning_gather_lists_nebulas_through_lessons(self):
+        self.write_nebula([phase("a")])
+        self.write_nebula([phase("a")], name="other")
+        with mock.patch.object(lessons, "nebula_names", wraps=lessons.nebula_names) as names:
+            data = self.signals()
+        names.assert_called_once_with(quasar.repo_root("."))
+        self.assertEqual([n["name"] for n in data["nebulas"]], ["demo", "other"])
+        source = (Path(__file__).resolve().parent.parent / "scripts" / "dream_signals.py").read_text()
+        self.assertNotIn("iterdir()", source.split("def gather")[1].split("\ndef ")[0])
 
 
 if __name__ == "__main__":

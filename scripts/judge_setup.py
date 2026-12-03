@@ -425,14 +425,23 @@ class Setup:
             return "ok", f"ollama {shown(running)} is running at {url}"
         if self.dry and not self.which("ollama"):
             return "skipped", "dry run: ollama isn't installed yet"
+        service = self.brew_service()
+        state = read_state(self.home)
+        recorded_brew = state is not None and state.get("method") == "brew"
+        users_service = service not in (None, "", "none", "stopped") and not recorded_brew
+        yours = (f"the Homebrew ollama service is {service} and quasar didn't start it; "
+                 "restart it yourself: brew services restart ollama")
         if running is None:
-            if self.brew_service() is not None:
-                action = "brew services start ollama"
+            if users_service:
+                return "failed", f"{url} didn't answer, but {yours}"
+            if service is not None:
+                verb = "restart" if recorded_brew else "start"
+                action = f"brew services {verb} ollama"
                 if self.dry:
                     self.acting = True
                     return "skipped", f"dry run: would run {action}"
                 self.check_stop()
-                code, out = self.brew_services("start")
+                code, out = self.brew_services(verb)
                 if code != 0:
                     return "failed", f"{action} exited {code}: {last_line(out)}"
             else:
@@ -445,8 +454,9 @@ class Setup:
             reason = "wasn't running"
         else:
             reason = f"ollama {shown(running)} was running, older than {shown(self.needed())}"
-            state = read_state(self.home)
-            if self.brew_service() == "started":
+            if users_service:
+                return "failed", f"{reason}, but {yours}"
+            if recorded_brew and service is not None:
                 action = "brew services restart ollama"
                 if self.dry:
                     self.acting = True
@@ -632,7 +642,11 @@ def stop(home: Path, env: Mapping[str, str], out: Callable[[str], None] = print)
             out(f"stop: server: failed: brew services stop ollama exited {code}: {last_line(text)}")
     elif method == "serve" and isinstance(pid, int) and not isinstance(pid, bool):
         if is_ollama_process(pid, env):
-            terminate(pid, env)
+            try:
+                terminate(pid, env)
+            except PermissionError as e:
+                out(f"stop: server: failed: can't stop ollama serve (pid {pid}): {e}; kept {state_path}")
+                return
             out(f"stop: server: done: stopped ollama serve (pid {pid})")
         else:
             out(f"stop: server: skipped: pid {pid} is no longer an ollama process; killed nothing")

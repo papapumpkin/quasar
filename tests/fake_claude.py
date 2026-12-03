@@ -43,7 +43,9 @@ Environment:
 - FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
   "is_error" reports is_error: true, "no_structured" omits structured_output,
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
-  {"lenient": "yes", "reason": ...} (a wrong type and no "strict").
+  {"lenient": "yes", "reason": ...} (a wrong type and no "strict"), "no_atoms" makes
+  the atomizer reply {"items": []} (no "atoms" list), and "bad_leak" makes the leak
+  check reply {"leaks": "no", "reason": ...} (not a boolean).
 """
 
 from __future__ import annotations
@@ -151,9 +153,9 @@ def main() -> int:
     if raw is not None and mode != "no_structured":
         props = json.loads(raw).get("properties", {})
         if "atoms" in props:
-            data = atomize(prompt)
+            data = {"items": []} if mode == "no_atoms" else atomize(prompt)
         elif "leaks" in props:
-            data = leaks(prompt)
+            data = {"leaks": "no", "reason": "malformed on purpose"} if mode == "bad_leak" else leaks(prompt)
         elif "strict" in props:
             data = judge(prompt, mode)
         else:

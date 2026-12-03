@@ -185,6 +185,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add"), tabsBar = $("#tabs"), agentBar = $("#agent");
 let page = {sections: [], phases: []}, docHash = "", comments = [], commentsKey = "", positions = {};
+let shownFingerprint = "", seen = null;
 let listening = false, events = [], agentKey = "";
 let pending = null, selected = null, active = null, ranges = {}, tabOf = {}, changedIds = new Set();
 let tab = (location.hash.match(/^#tab=([\w-]+)$/) || [])[1] || "overview", resolvedOpen = false;
@@ -439,7 +440,7 @@ function drawAgentBar() {
     el("span", {textContent: listening ? "Your agent is listening" : "No agent listening"})));
   if (waiting) agentBar.append(el("button", {className: "primary",
     textContent: `Send ${waiting} comment${waiting > 1 ? "s" : ""} to agent`,
-    onclick: () => act(async () => { await api("/api/send", {}); markAllSeen(false); })}));
+    onclick: () => act(async () => { await api("/api/send", {}); await markAllSeen(); })}));
 }
 
 function composer() {
@@ -542,8 +543,9 @@ function drawCards() {
 
 const when = at => new Date(at).toLocaleString();
 
-// One button approves the whole nebula; the server records the spec's fingerprint
-// and tells your agent, which starts the run.
+// One button approves the whole nebula as drawn: it sends the fingerprint of the
+// spec on screen, the server refuses it if the spec has changed since, and
+// otherwise records it and tells your agent, which starts the run.
 function approvalBox() {
   const {status, at} = page.approval;
   if (status === "current") {
@@ -557,7 +559,7 @@ function approvalBox() {
     const open = comments.filter(c => !c.resolved).length;
     if (open && !window.confirm(`${open} comment${open > 1 ? "s are" : " is"} still open. Approve and start the run anyway?`))
       return;
-    act(() => api("/api/approve", {}));
+    act(() => api("/api/approve", {fingerprint: shownFingerprint}));
   };
   return el("div", {className: "approval"},
     el("button", {className: "primary", textContent: "Approve nebula", onclick: approve}),
@@ -569,6 +571,7 @@ function approvalBox() {
 // Sections nest under their phase; agent sections go in one collapsed <details> per group.
 function draw() {
   const y = window.scrollY;
+  shownFingerprint = page.fingerprint;
   const open = new Set([...doc.querySelectorAll("details[open]")].map(d => d.dataset.key));
   const parents = new Set(page.sections.map(s => s.parent)), nodes = new Map(), groups = new Map();
   const own = new Map();
@@ -619,13 +622,12 @@ function draw() {
 }
 
 // ---- "Changed since you last looked" ---------------------------------------
-// For each section, the hash and words the person has seen are kept in localStorage
-// under the nebula's name (the port changes on each start). A first visit sees
-// everything; after that a new or changed section keeps its badge, and its edits
+// For each section, the hash and words the person has seen are kept by the server
+// in the nebula's seen.json, so they outlive the viewer and its port. A first
+// visit sees everything; after that a new or changed section keeps its badge, and its edits
 // are shown inline (added words marked, removed words struck through), until
 // "Mark all seen". Sending comments marks everything seen, so the agent's answer
 // shows up as changes.
-const seenKey = () => "quasar-seen:" + page.name;
 const diffKey = "quasar-show-changes";
 function sectionText(html) {
   const box = el("div", {innerHTML: html});
@@ -633,11 +635,11 @@ function sectionText(html) {
   return squash(box.textContent);
 }
 const currentSeen = () => Object.fromEntries(page.sections.map(s => [s.id, {h: s.hash, t: sectionText(s.html)}]));
-const seenHash = v => typeof v === "string" ? v : v?.h;
 
-function markAllSeen(redraw = true) {
-  localStorage.setItem(seenKey(), JSON.stringify(currentSeen()));
-  if (redraw) draw();
+async function markAllSeen() {
+  const now = currentSeen();
+  await api("/api/seen", {seen: now});
+  seen = now;
 }
 
 function words(text) { return text.split(" ").filter(Boolean); }
@@ -709,9 +711,8 @@ function showDiff(nodes, oldText) {
 function markChanges(own) {
   addedMark.clear();
   changedIds = new Set();
-  let seen = JSON.parse(localStorage.getItem(seenKey()) || "null");
-  if (!seen) { seen = currentSeen(); localStorage.setItem(seenKey(), JSON.stringify(seen)); }
-  const changed = page.sections.filter(s => seenHash(seen[s.id]) !== s.hash);
+  if (!seen) { seen = currentSeen(); api("/api/seen", {seen}); }
+  const changed = page.sections.filter(s => seen[s.id]?.h !== s.hash);
   const showing = localStorage.getItem(diffKey) !== "off";
   doc.classList.toggle("plain", !showing);
   for (const s of changed) {
@@ -735,7 +736,7 @@ function markChanges(own) {
                                                     : `${changed.length} sections changed since you last looked.`}),
       el("button", {textContent: showing ? "Hide edits" : "Show edits", onclick: () => {
         localStorage.setItem(diffKey, showing ? "off" : "on"); draw(); }}),
-      el("button", {textContent: "Mark all seen", onclick: markAllSeen}));
+      el("button", {textContent: "Mark all seen", onclick: () => act(markAllSeen)}));
     doc.prepend(banner);
   }
 }
@@ -745,6 +746,7 @@ async function refresh(force) {
   let changed = force === true;
   if (state.hash !== docHash) {
     const fresh = await api("/api/doc");
+    seen = (await api("/api/seen")).seen;
     page = fresh; docHash = fresh.hash; document.title = fresh.title; changed = true;
   }
   const key = JSON.stringify(state.comments);

@@ -1,14 +1,14 @@
 {
   "version": 1,
   "skill": "skills/nebula/FORMAT.md",
-  "skill_sha256": "bdead5f51f5e52bc67ab5e9718fbd86c0f6de0a4cc0a604633fef89846cd1b96",
-  "skill_words": 2183,
+  "skill_sha256": "ae0512abe088653859d93f206b2371b6354a04021d2d1c9ce22410fbdfca6444",
+  "skill_words": 2252,
   "atoms_file": "evals/skills/nebula-format/atoms.json",
   "atoms_sha256": "0b051facf18ac7e1eb3c260e51e3f308486b34be9be1b7717ae6ebfa83052a90",
   "answerer": "haiku",
   "judge": "sonnet",
   "samples": 3,
-  "cost_usd": 0.603369,
+  "cost_usd": 0.58498,
   "atoms": [
     {
       "id": "a01",
@@ -36,9 +36,9 @@
       },
       "with": {
         "answers": [
+          "The nebula folder lives at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`. `QUASAR_HOME` defaults to `~/.quasar`, so the usual path is `~/.quasar/<repo>-<hash>/<nebula-name>/`.",
           "A nebula folder lives at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`. The `QUASAR_HOME` variable defaults to `~/.quasar`.",
-          "A nebula folder lives at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`. The `QUASAR_HOME` variable defaults to `~/.quasar`.",
-          "A nebula folder lives at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`. The home variable is `QUASAR_HOME`, which defaults to `~/.quasar`."
+          "A nebula folder lives at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`. `QUASAR_HOME` defaults to `~/.quasar`, so the full default path is `~/.quasar/<repo>-<hash>/<nebula-name>/`."
         ],
         "lenient": [
           true,
@@ -51,9 +51,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the exact path and the correct default of ~/.quasar for QUASAR_HOME, omitting only the side remark that the location is outside the repository, which the path itself implies and the question did not ask.",
+          "The answer gives the exact path and the ~/.quasar default; it does not say \"outside the repository\" in words, but the path under $QUASAR_HOME conveys that.",
           "The answer gives the exact path and the correct default of ~/.quasar; it omits only the explicit remark \"outside the repository\", which the path under $QUASAR_HOME already conveys.",
-          "The answer gives the exact path and the correct default of ~/.quasar for QUASAR_HOME; it omits only the explicit remark \"outside the repository\", which the path itself implies."
+          "The answer gives the exact path and the correct default of ~/.quasar; it does not state \"outside the repository\" explicitly, but the path under ~/.quasar conveys this."
         ]
       },
       "outcome": {
@@ -87,9 +87,9 @@
       },
       "with": {
         "answers": [
+          "`quasar.py dir <name>`\n\nIt prints the nebula's directory, `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`, and creates it if it doesn't exist.",
           "`quasar.py dir <name>` prints the nebula's directory and creates it if it doesn't exist.",
-          "`quasar.py dir <name>` prints the nebula's directory and creates it if it doesn't exist. The directory is at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`, where `QUASAR_HOME` defaults to `~/.quasar`.",
-          "`quasar.py dir <name>` prints the nebula's directory and creates it if it doesn't exist. The directory is at `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/`, where `QUASAR_HOME` defaults to `~/.quasar`."
+          "`quasar.py dir <name>` prints the nebula's directory and creates it if it doesn't exist."
         ],
         "lenient": [
           true,
@@ -102,9 +102,9 @@
           true
         ],
         "reasons": [
+          "The answer gives the exact command `quasar.py dir <name>` and correctly says it prints and creates the directory, with extra path detail that doesn't contradict the expected answer.",
           "The answer gives the exact command `quasar.py dir <name>` and correctly states that it prints and creates the nebula's directory.",
-          "The answer gives the exact expected command, `quasar.py dir <name>`, and the extra path details do not contradict the expected answer.",
-          "The answer gives the exact command `quasar.py dir <name>` and correctly says it prints and creates the directory, with extra path detail that does not contradict the expected answer."
+          "The answer gives the exact expected command, `quasar.py dir <name>`, and the added note that it creates the directory if missing is consistent with the question."
         ]
       },
       "outcome": {
@@ -138,9 +138,9 @@
       },
       "with": {
         "answers": [
-          "The numeric prefix only orders the listing. It is not a dependency or execution order. Dependencies are set by `depends_on` in the phase's frontmatter, and the phase `id` (not the filename) is what identifies the phase.",
-          "The numeric prefix only orders the listing. It doesn't affect the phase's id, dependencies, or how it runs. Phase identity comes from the `id:` field in the frontmatter, and `depends_on` uses those ids.",
-          "The numeric prefix only orders the listing. It doesn't affect how the phase runs or what it depends on; that comes from `depends_on` in the phase's frontmatter. Each file is named `phases/NN-<id>.md`, and the number just sorts the files in order."
+          "The numeric prefix only orders the listing of phase files. It doesn't set execution order, dependencies or anything else. Dependencies come from `depends_on` in the phase's frontmatter.",
+          "The numeric prefix only orders the listing. It doesn't affect how the phase runs or what it depends on; dependencies come from `depends_on` in the phase's frontmatter.",
+          "The numeric prefix only orders the listing. It does not affect execution order, dependencies or anything else. Dependencies are set by `depends_on` in the phase's frontmatter, and the phase id (not the filename) is what identifies it."
         ],
         "lenient": [
           true,
@@ -153,9 +153,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the numeric prefix only orders the listing, matching the expected answer, and the extra detail about depends_on and id does not contradict it.",
-          "The answer states that the numeric prefix only orders the listing, matching the expected answer, and the extra details about ids and depends_on are consistent with it.",
-          "The answer states that the numeric prefix only orders the listing, matching the expected answer, and its extra detail about `depends_on` and the filename pattern does not contradict it."
+          "The answer states that the numeric prefix only orders the listing, matching the expected answer, with consistent extra detail about dependencies coming from `depends_on`.",
+          "The answer states that the prefix only orders the listing, matching the expected answer, and the extra detail about `depends_on` does not contradict it.",
+          "The answer states that the numeric prefix only orders the listing, matching the expected answer, and its extra details about depends_on and phase id don't contradict it."
         ]
       },
       "outcome": {
@@ -189,9 +189,9 @@
       },
       "with": {
         "answers": [
-          "No. An agent must never hand-edit a nebula's `state.json`. Only `quasar.py` writes it, and it is never edited by hand.",
-          "No. An agent must never edit a nebula's `state.json` by hand. The skill says `quasar.py` alone writes it, and it's a generated record of the run, so a hand edit can leave it out of step with the ledger and the proofs and reviews.\n\nIf state looks wrong, use the `quasar.py` commands. The planner's fix is to run `quasar.py start` again for each running phase.",
-          "No. An agent must never hand-edit a nebula's `state.json`. Only `quasar.py` writes it, and it's a file the tool manages. If its contents look wrong, use `quasar.py` commands to fix the state, such as `quasar.py start` to restart a phase after a deliberate fix."
+          "No. The skill says `state.json` is written by `quasar.py` only and must never be edited by hand. Its state is what the tool uses to track each phase, so a manual edit can leave the run inconsistent. To change a phase's state, use `quasar.py` commands instead. For example, after a deliberate fix to `nebula.md` or a phase file, run `quasar.py start` again for each running phase.",
+          "No. The skill says never edit `state.json` by hand. `quasar.py` writes it, and it is the only thing that should. Making changes to it manually can corrupt the run's record. If a phase needs to be restarted, use `quasar.py start` for that phase. Do not edit the file itself.",
+          "No. The skill says never to edit `state.json` by hand. It's written only by `quasar.py`, so changes to it should go through the tool's commands, such as `quasar.py start`, `check`, `review`, and `land`."
         ],
         "lenient": [
           true,
@@ -204,9 +204,9 @@
           true
         ],
         "reasons": [
-          "The answer states that hand-editing is forbidden and that only quasar.py writes state.json, matching every detail of the expected answer.",
-          "The answer says no, never hand-edit state.json, and that quasar.py alone writes it, matching every detail of the expected answer, with only extra elaboration.",
-          "The answer states that agents must never hand-edit state.json and that only quasar.py writes it, matching every detail expected, with extra guidance that does not contradict it."
+          "The answer says no, that only quasar.py writes state.json and it must never be hand-edited, matching every detail of the expected answer, with extra explanation that does not contradict it.",
+          "The answer says no, that only quasar.py writes state.json, and that it must not be edited by hand, matching all expected details, with extra advice that does not contradict them.",
+          "The answer says no, that state.json is written only by quasar.py and must never be hand-edited, matching every detail of the expected answer, with only extra command examples added."
         ]
       },
       "outcome": {
@@ -240,9 +240,9 @@
       },
       "with": {
         "answers": [
-          "Write each command unquoted on its own `- ` line under `checks:` or `proof:`, and use the whole line exactly as written. Everything after `- ` is passed to `bash -c` unchanged, including `#`, `:`, backslashes and quotes.\n\nThere is one exception. If the item starts and ends with the same kind of quote, that outer pair is stripped. So wrap such an item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - '\"my tool\" --name \"x\"'\n```\n\nInside an outer pair of double quotes, only `\\\"` is an escape. Keep each command to one line, because the frontmatter is parsed one line per value. Commands run separately with `bash -c` from the checkout root, so `cd` and variables don't carry over to the next command.",
-          "Write each command unquoted on its own `- ` line under `checks:` or `proof:`. Everything after `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.\n\nThe one exception: if the item starts and ends with the same kind of quote, that outer pair is removed. So wrap such an item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - go test ./...\n  - '\"my tool\" --name \"x\"'\n```\n\nInside an outer pair of double quotes, only `\\\"` is an escape.",
-          "Write each command unquoted on its own `- ` line under `checks:` or `proof:`. Everything after `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.\n\nThe one exception: if the item starts and ends with the same kind of quote, that outer pair is removed. So wrap such an item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - go test ./...\n  - '\"my tool\" --name \"x\"'\n```\n\nInside an outer pair of double quotes, only `\\\"` is an escape. Don't use inline lists `[a, b]` for commands."
+          "Write each command unquoted on its own `- ` line under `checks:` or `proof:` (or `setup:`). Everything after `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.\n\nThe one exception: if the item starts and ends with the same kind of quote, that outer pair is removed. So wrap such an item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - go test ./...\n  - '\"my tool\" --name \"x\"'\n```\n\nInside an outer pair of double quotes, only `\\\"` is an escape.",
+          "Write each command unquoted on its own `- ` line in the list (under `checks:`, `proof:`, or `setup:`). Everything after `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.\n\nThe exception: if the item starts and ends with the same kind of quote, that outer pair is removed. So wrap the whole item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - go test ./...\n  - '\"my tool\" --name \"x\"'\n  - 'echo '\"'\"'it'\"'\"'s done'\"'\"''\n```\n\nInside an outer pair of double quotes, only `\\\"` is an escape. Use inline lists (`[a, b]`) only for simple values like phase ids, not for commands.",
+          "Write each command unquoted on its own `- ` line under `checks:` or `proof:`. Everything after `- ` is used exactly as written, including `#`, `:`, backslashes and quotes.\n\nThe one exception: if the item starts and ends with the same kind of quote, that outer pair is removed. So wrap the whole item in single quotes and double any single quotes inside it:\n\n```yaml\nchecks:\n  - go test ./...\n  - '\"my tool\" --name \"x\"'\n  - 'echo '\"'\"'it'\"'\"'s done'\"'\"''\n```\n\nEach command runs separately with `bash -c` from the checkout root, and it passes only if it exits 0."
         ],
         "lenient": [
           true,
@@ -255,9 +255,9 @@
           false
         ],
         "reasons": [
-          "The answer gets the unquoted '- ' line rule right, but adds an exception (outer matching quotes are stripped, with escaping rules) that contradicts the expected statement that everything after '- ', including quotes, is used exactly as written.",
-          "The answer states the core rule correctly but adds an exception (an outer matching quote pair is stripped, with escaping rules) that contradicts the expected claim that everything after '- ' is used exactly as written, and this cannot be verified as correct extra detail from the expected answer.",
-          "The answer states the core rule correctly but adds an exception (outer matching quotes are stripped, with escaping rules) that contradicts the expected statement that everything after '- ' is used exactly as written."
+          "The answer states the expected rule but adds an exception (an outer matching quote pair is stripped, with escaping rules) that contradicts the expected claim that everything after '- ', including quotes, is used exactly as written.",
+          "The main rule matches, but the answer adds an outer-quote-stripping exception with advice to wrap items in quotes, which contradicts the expected statement that everything after '- ' is used exactly as written.",
+          "The answer states the core rule correctly, but then adds an exception that an item wrapped in matching quotes has the outer pair stripped, which contradicts the expected claim that everything after '- ' is used exactly as written, including quotes."
         ]
       },
       "outcome": {
@@ -291,8 +291,8 @@
       },
       "with": {
         "answers": [
-          "Wrap the whole item in single quotes, doubling any single quotes inside it:\n\n```yaml\n- '\"my tool\" --name \"x\"'\n```\n\nBecause the item starts and ends with double quotes, the parser would otherwise strip that outer pair and break the command. The single-quote wrapper prevents that.",
-          "Wrap the whole item in single quotes, and double any single quotes inside it:\n\n```yaml\n- '\"my tool\" --name \"x\"'\n```\n\nThe outer single quotes are removed when the value is read, so the command runs as `\"my tool\" --name \"x\"`. Without the outer single quotes, the matching outer double quotes would be stripped and the command would break.",
+          "Wrap the whole item in single quotes, and double any single quotes inside it:\n\n```yaml\n- '\"my tool\" --name \"x\"'\n```\n\nThe outer single quotes are removed when the value is read, so the command runs as `\"my tool\" --name \"x\"`.",
+          "The item must be wrapped in single quotes, with any single quotes inside it doubled:\n\n```yaml\n- '\"my tool\" --name \"x\"'\n```\n\nThe outer single quotes are removed, leaving `\"my tool\" --name \"x\"` exactly as written. Without them, the parser strips the outer double quotes and the command breaks.",
           "Wrap the whole item in single quotes, and double any single quotes inside it:\n\n```yaml\n- '\"my tool\" --name \"x\"'\n```\n\nThe outer single quotes are removed when the value is read, so the command runs as `\"my tool\" --name \"x\"`."
         ],
         "lenient": [
@@ -306,8 +306,8 @@
           true
         ],
         "reasons": [
-          "The answer says to wrap the item in single quotes, double any inner single quotes, and explains that the matching outer quote pair would otherwise be stripped, matching every expected detail.",
-          "The answer says to wrap the whole item in single quotes, double any inner single quotes, and explains that a matching outer quote pair would otherwise be stripped, which covers every expected detail.",
+          "The answer says to wrap the item in single quotes and double inner single quotes, and explains that the outer quote pair is removed, matching the expected answer with a correct example.",
+          "The answer says to wrap the item in single quotes, double inner single quotes, and explains that the matching outer quote pair is otherwise stripped, which covers every expected detail with a correct example.",
           "The answer says to wrap the whole item in single quotes, double any inner single quotes, and explains that the outer quote pair is stripped, with a correct example, matching all expected details."
         ]
       },
@@ -342,9 +342,9 @@
       },
       "with": {
         "answers": [
-          "According to the Quasar nebula format, a `#` preceded by a space (` #`) begins a comment only **after an unquoted `key: value` line**. It does not begin a comment after a `- ` list item, so on those lines the `#` is part of the value.",
-          "In a Quasar frontmatter, ` #` (a space followed by `#`) starts a comment only on a `key: value` line that is unquoted. It does not start a comment after a `- ` list item, where everything after `- ` is used exactly as written, including `#`. A line that begins with `#` is always a comment.",
-          "According to the Quasar frontmatter rules, ` #` (a space followed by `#`) starts a comment only **after an unquoted `key: value` line**. It does not start a comment after a `- ` list item, where everything following `- ` is used exactly as written, including `#`."
+          "After an unquoted `key: value` line, ` #` (a space followed by `#`) begins a comment. It does not do so after a `- ` list item, where everything after `- ` is used exactly as written, `#` included. A line that starts with `#` is always a comment.",
+          "In a nebula frontmatter, ` #` starts a comment only on an unquoted `key: value` line. It does not start one after a `- ` list item, which is used exactly as written, including any `#`.\n\nLines that begin with `#` are always comments.",
+          "According to the Quasar nebula format, a `#` begins a comment on a non-comment line only when it is preceded by a space (` #`), and only after an unquoted `key: value` line. It does not begin a comment after a `- ` list item, so a `#` inside a command is kept as part of the command."
         ],
         "lenient": [
           true,
@@ -357,9 +357,9 @@
           true
         ],
         "reasons": [
-          "The answer states that ' #' starts a comment after an unquoted 'key: value' and not after a '- ' list item, matching both details of the expected answer.",
-          "The answer states that ' #' starts a comment after an unquoted 'key: value' and not after a '- ' list item, matching the expected answer, and the extra remarks do not contradict it.",
-          "The answer states that ' #' starts a comment after an unquoted 'key: value' and not after a '- ' list item, matching the expected answer, and its extra remark is consistent with it."
+          "The answer states that ` #` begins a comment after an unquoted `key: value` and not after a `- ` list item, matching the expected answer, and the extra details do not contradict it.",
+          "The answer states that ` #` starts a comment after an unquoted `key: value` but not after a `- ` list item, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that ' #' begins a comment after an unquoted 'key: value' and not after a '- ' list item, matching the expected answer with consistent extra detail."
         ]
       },
       "outcome": {
@@ -393,9 +393,9 @@
       },
       "with": {
         "answers": [
-          "No. Each command runs separately with `bash -c` from the top of the checkout, so `cd` and shell variables don't carry over to the next command. Files do. This applies to `check` commands and `proof` commands alike. If a command needs a directory or value from an earlier step, write it out again in that command, or put the work in one command, for example `cd sub && go test ./...`.",
-          "No. Each `checks:` or `proof:` command runs separately with `bash -c`, from the top of the clean checkout. `cd` and shell variables don't carry over to the next command. Files do, so a command can leave output for a later one to read. If a command needs a directory or variable, set it up inside that command.",
-          "No. Each command runs separately with `bash -c` from the top of the checkout, so `cd` and shell variables don't carry over to the next command. Files do: anything one command writes to disk is visible to the next. To use a directory or value across commands, write a file, or repeat the `cd` and assignment in each command."
+          "No. Each command runs separately with `bash -c` from the top of the checkout, so `cd` and shell variables don't carry over to the next command. Files do carry over.",
+          "No. Each `checks:` and `proof:` command runs separately with `bash -c`, from the top of the clean checkout. So `cd` and shell variables don't carry over to the next command. Files do, so a command can write a file that a later command reads.",
+          "No. Each Quasar command runs separately with `bash -c`, from the top of the checkout, so `cd` and shell variables don't carry over to the next command. Files do carry over, so write any state to disk if a later command needs it."
         ],
         "lenient": [
           true,
@@ -408,9 +408,9 @@
           true
         ],
         "reasons": [
-          "The answer states that cd and shell variables don't carry over, each command runs separately with bash -c from the top of the checkout, and only files persist, matching every expected detail.",
-          "The answer states that cd and variables don't carry over, that each command runs separately with bash -c from the top of the checkout, and that only files persist, matching every expected detail.",
-          "The answer states that cd and variables don't carry over, that each command runs separately with bash -c from the top of the checkout, and that only files on disk persist, matching every expected detail."
+          "The answer matches every detail: no carry-over of cd or shell variables, each command runs separately with bash -c from the top of the checkout, and only files persist.",
+          "The answer states that cd and variables don't carry over, each command runs separately with bash -c from the top of the checkout, and only files persist, matching every expected detail.",
+          "The answer states that cd and variables don't carry over, that each command runs separately with bash -c from the top of the checkout, and that only files persist, matching all expected details."
         ]
       },
       "outcome": {
@@ -444,9 +444,9 @@
       },
       "with": {
         "answers": [
-          "Quasar's default per-command timeout is **600 seconds**. Set `timeout:` in `nebula.md` to change it.\n\nA command that needs a background server must start the server and use it inside the same command. Quasar kills background processes when their command ends, so a server started in one command won't be running in the next. For example:\n\n```\n- go run ./cmd/server & sleep 2 && curl -sf http://localhost:8080/health; kill %1\n```",
-          "The default per-command timeout is **600 seconds**, set by `timeout:` in nebula.md (or per phase).\n\nA command that needs a background server must start and use the server in the **same command**, because background processes are killed when their command ends. For example:\n\n```\n- go run ./cmd/server & pid=$!; sleep 2; curl -sf http://localhost:8080/health; kill $pid\n```\n\nEach command runs separately with `bash -c`, so the server must be started, queried and stopped within one line.",
-          "The default per-command timeout is **600 seconds**. Set it per nebula with `timeout:` in `nebula.md`.\n\nA command that needs a background server has to start the server and use it in the **same command**. Background processes are killed when their command ends. For example:\n\n```\n- python3 -m http.server 8000 & sleep 1; curl -fsS http://localhost:8000/ >/dev/null && echo ok\n```\n\nUse `&` to start the server, wait briefly for it to come up, then run the client in that same line. Each command runs separately with `bash -c`, so a server started in one command won't still be running in the next."
+          "Quasar's default per-command timeout is **600 seconds**. Set `timeout:` in `nebula.md` to change it for the whole nebula.\n\nA command that needs a background server must start and use the server in the **same command**, because background processes are killed when their command ends. For example:\n\n```\n- sh -c 'myserver --port 8080 & pid=$!; sleep 2; curl -fsS http://localhost:8080/health; status=$?; kill $pid; exit $status'\n```\n\nQuote the whole item if it contains quotes, following the frontmatter rules.",
+          "The default per-command timeout is **600 seconds**.\n\nA command that needs a background server should start and use the server within the same command, because background processes are killed when their command ends. For example:\n\n```\n- go run ./cmd/server & SERVER=$!; sleep 2; curl -sf http://localhost:8080/health; RC=$?; kill $SERVER; exit $RC\n```\n\nEach command runs separately under `bash -c`, so the start and the use must be in one line, and the command must exit 0 to pass.",
+          "The default per-command timeout is **600 seconds**. Set `timeout:` in `nebula.md` to change it.\n\nA command that needs a background server must start and use the server in the **same command**, because background processes are killed when their command ends. For example:\n\n```yaml\nchecks:\n  - 'my-server --port 8080 & sleep 1; curl -fsS http://localhost:8080/health; status=$?; kill %1; exit $status'\n```\n\nKeep the server start, the requests and the cleanup together in one `bash -c` invocation."
         ],
         "lenient": [
           true,
@@ -459,9 +459,9 @@
           true
         ],
         "reasons": [
-          "The answer states the 600-second default and says to start and use the server within the same command because background processes are killed when the command ends, matching all expected details.",
+          "The answer gives the 600-second default and says to start and use the server within the same command because background processes are killed when the command ends, matching all expected details.",
           "The answer states the 600-second default and says to start and use the server within one command because background processes are killed when the command ends, matching all expected details.",
-          "The answer gives the 600-second default and says to start and use the server within the same command because background processes are killed when the command ends, matching all expected details."
+          "The answer states the 600-second default and says to start and use the server within one command because background processes are killed when the command ends, matching all expected details."
         ]
       },
       "outcome": {
@@ -495,9 +495,9 @@
       },
       "with": {
         "answers": [
-          "A command passes only if it exits 0, so you check the expected status explicitly and then check the output:\n\n```\ntool bad-input; test $? -eq 2\n```\n\nBecause other failures can also exit 2 (for example, `python3 missing.py`), also check the output for the expected message, for example:\n\n```\ntool bad-input 2>&1 | grep -q 'expected error text'\n```\n\nFor proof, print the status so the reviewer can see it:\n\n```\ntool bad-input; echo \"exit status $?\"\n```\n\nNote that the proof command must still exit 0, so the status check or the `echo` must be the last thing that determines success. If the proof is just the `echo`, it passes whatever the status was, so combine it with a `test` when the status itself matters.",
-          "Test the exit status explicitly, and also check the output, since other failures can return the same status.\n\n```\ntool bad-input; test $? -eq 2\n```\n\nBecause a command passes only if it exits 0, this line passes only when `tool` exits with status 2. Pair it with an output check so that a different error that also exits 2 (for example, `python3 missing.py`) doesn't count as success, for example:\n\n```\ntool bad-input 2>&1 | grep -q 'expected message'; test $? -eq 2 && tool bad-input >/dev/null 2>&1; test $? -eq 2\n```\n\nIn the proof, print the status so the reviewer can see it:\n\n```\ntool bad-input; echo \"exit status $?\"\n```",
-          "Test the exit status explicitly and check the output too, since other failures can also exit 2. For example:\n\n```\ntool bad-input; test $? -eq 2\n```\n\nPair it with an output check so a different mistake that also exits 2 (such as `python3 missing.py`) doesn't pass. In the `proof:` section, print the status so the evidence is visible:\n\n```\ntool bad-input; echo \"exit status $?\"\n```\n\nA command passes only if it exits 0, so the `test $? -eq 2` form is what makes an expected failure count as a pass."
+          "Test the exit status explicitly and check the output too, since other mistakes can also return 2:\n\n```\n- tool bad-input; test $? -eq 2\n```\n\nThen confirm the expected message appears, for example by adding a `grep` on the output, because `python3 missing.py` also exits 2. A command passes only if it exits 0, so the `test` is what turns \"exited 2\" into a pass. In the proof section, print the status instead, so the reviewer can see it: `tool bad-input; echo \"exit status $?\"`.",
+          "In a Quasar command, test the exit status yourself and also check the output, because other mistakes can also exit 2:\n\n```\ntool bad-input; test $? -eq 2\n```\n\nThen confirm the output shows the expected error, for example by piping through `grep`. Otherwise a missing script (`python3 missing.py` also exits 2) would pass.\n\nTo show the status in proof, print it:\n\n```\ntool bad-input; echo \"exit status $?\"\n```",
+          "A command that must fail with status 2 should test the exit status and also check the output, since other errors can return 2 too:\n\n```\ntool bad-input; test $? -eq 2\n```\n\nThen check the output for the expected message, for example by piping through `grep`, or with `set -o pipefail;` at the start if the status comes from a pipeline. For proof, print the status so the reader can see it:\n\n```\ntool bad-input; echo \"exit status $?\"\n```\n\nNote that the command only passes when it exits 0, so the `test $? -eq 2` form is what turns an expected failure into a pass."
         ],
         "lenient": [
           true,
@@ -510,9 +510,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the exact `tool bad-input; test $? -eq 2` check and says to also check the output because other failures can produce the same status, with extra detail that does not contradict the expected answer.",
-          "The answer gives `tool bad-input; test $? -eq 2` and says to also check the output because other failures can return the same status; the extra combined example is clumsy (its first `test` checks grep's status) but the expected details are all present and correct.",
-          "The answer gives the same command `tool bad-input; test $? -eq 2` and says to check the output too because other failures can also exit 2, with only extra detail that does not contradict the expected answer."
+          "The answer gives the same `tool bad-input; test $? -eq 2` check and says to verify the output because other mistakes can also exit 2; the extra detail does not contradict the expected answer.",
+          "The answer gives the same `tool bad-input; test $? -eq 2` command and says to also check the output because other mistakes can yield status 2, with only extra detail added.",
+          "The answer gives `tool bad-input; test $? -eq 2` and says to check the output too because other errors can also return 2, matching every expected detail."
         ]
       },
       "outcome": {
@@ -546,9 +546,9 @@
       },
       "with": {
         "answers": [
-          "Put `set -o pipefail` at the start of the same command line. Each command runs separately under `bash -c`, so the setting doesn't carry over to the next command. Without it, a pipeline exits with the status of its last command, so an early failure is hidden by a successful `tee`, `grep` or `head`.\n\n```yaml\nchecks:\n  - set -o pipefail; go test ./... | tee test.log\nproof:\n  - set -o pipefail; go test -run TestLoopWithFakeUI -v ./internal/loop/ | tee proof.log\n```\n\nWith `pipefail` set, the pipeline exits with the status of the rightmost command that failed, so the Quasar command fails. You can also add `set -e` to stop at the first failing statement in a multi-step command, but that doesn't cover failures inside a pipeline without `pipefail`.",
-          "Each Quasar command runs in its own `bash -c`, and a pipeline's exit status is normally that of its last command. So a failing early stage is hidden if a later stage succeeds. To fix this, turn on `pipefail` in the same command line:\n\n```yaml\nchecks:\n  - set -o pipefail; go test ./... | tee test.log\n```\n\nWith `pipefail`, the pipeline exits with the status of the rightmost stage that failed, so the command fails and Quasar records it. `set -eo pipefail` also stops at the first failing statement when the command has several.\n\n`set` only applies within that command, so repeat it in every command that uses a pipe. Also, `pipefail` won't help if a stage fails but the pipeline still exits 0 for another reason, such as a `|| true` at the end.",
-          "Prefix the command with `set -o pipefail;`. Each command runs under `bash -c`, and a pipeline's exit status is normally that of its last command, so an early failure is hidden. With `pipefail`, the pipeline returns the status of the rightmost command that failed.\n\n```yaml\nchecks:\n  - set -o pipefail; go test ./... | tee test.log\n```\n\nQuasar passes the command only if the whole line exits 0, so the failed `go test` now fails the check. Since the item starts with a letter rather than a quote, it needs no extra quoting."
+          "Set `set -o pipefail;` at the start of the command. Without it, a pipeline's status is its last command's, so `tool | tail` passes even when `tool` fails.\n\nExample:\n\n```yaml\nchecks:\n  - set -o pipefail; go test ./... | tail -n 80\n```\n\nIf the command contains `#`, `:`, or quotes, it still goes on a `- ` line unquoted, as the frontmatter rules require. Only wrap it in quotes if the item starts and ends with the same kind of quote.",
+          "Set `set -o pipefail;` at the start of the command. Without it, a pipeline's status is its last command's, so `tool | tail` passes even when `tool` fails.\n\nFor example, in a check or proof:\n\n```\n- set -o pipefail; go test ./... | tail -n 80\n```\n\nRemember that the command runs under `bash -c`, so `set -o pipefail;` must be on the same line, before the pipeline.",
+          "In a Quasar nebula, a command fails only when it exits non-zero, and each command runs on its own with `bash -c`. A pipeline's exit status is that of its last command, so an early failure is hidden. To make it fail the command, add `set -o pipefail;` at the start of the command:\n\n```yaml\nchecks:\n  - set -o pipefail; go test ./... | tail -n 80\n```\n\nWith `pipefail` set, the pipeline exits non-zero if any stage fails, so the check or proof fails."
         ],
         "lenient": [
           true,
@@ -561,9 +561,9 @@
           true
         ],
         "reasons": [
-          "The answer says to add `set -o pipefail;` to the same command and explains that otherwise the pipeline's status is that of the last command, matching every detail expected.",
-          "The answer says to add `set -o pipefail;` to the command and explains that the status would otherwise be that of the last command, matching the expected answer, with consistent extra detail.",
-          "The answer says to prefix the command with `set -o pipefail;` and correctly explains that otherwise the pipeline's status is that of the last command, matching the expected answer, with consistent extra detail."
+          "The answer gives `set -o pipefail;` and correctly explains that otherwise the pipeline's status is the last command's, with extra detail that does not contradict the expected answer.",
+          "The answer says to add `set -o pipefail;` before the pipeline and correctly explains that otherwise the status is that of the last command, matching every detail of the expected answer.",
+          "The answer says to add `set -o pipefail;` at the start of the command and correctly explains that otherwise the pipeline's status is that of the last command."
         ]
       },
       "outcome": {
@@ -597,9 +597,9 @@
       },
       "with": {
         "answers": [
-          "The earlier approval still holds only if the phase's changed lines are identical to the approved ones after the rebase. Other phases' edits to nearby lines don't matter. In that case the checks still run again, but the phase doesn't need a new review. If the phase's own changed lines differ, it needs a new review.",
-          "The earlier approval still holds only if the phase's changed lines are identical to the approved ones after the rebase. Other phases may edit the lines next to them, and that is fine. If the phase's own changed lines differ, it needs a new review. Either way, the checks run again.",
-          "The earlier approval still holds only if the phase's changed lines are identical to the approved ones after the rebase. Other phases' edits to nearby lines don't matter. If the phase's own changed lines differ in any way, it needs a new review. The checks always run again either way."
+          "A phase's earlier approval still holds after a rebase only when the phase's changed lines are identical to the approved ones. Other phases editing nearby lines doesn't break it. The checks always run again after a rebase, but the approval carries over only if the phase's own diff is unchanged. Otherwise the phase needs a new review.",
+          "The earlier approval still holds only if the phase's changed lines are identical to the approved ones after the rebase, even if another phase edited the lines next to them. The checks always run again. If the changed lines differ in any way, the phase needs a new review.",
+          "The earlier approval still holds only if the phase's changed lines are identical to the approved ones after the rebase. Other phases' edits to the lines next to them don't matter. If the phase's own changed lines differ in any way, the approval is void and the phase needs a new review. The checks always run again either way, so a rebase never skips them."
         ],
         "lenient": [
           true,
@@ -612,9 +612,9 @@
           true
         ],
         "reasons": [
-          "The answer states that approval holds when the phase's changed lines are identical, even with nearby edits, that checks are rerun, and that otherwise a new review is needed.",
-          "The answer states that approval holds when the phase's changed lines are identical, even with adjacent edits, that checks are rerun, and that otherwise a new review is needed, matching every expected detail.",
-          "The answer states that approval holds only if the phase's changed lines are identical to the approved ones despite adjacent edits, that checks are rerun, and that otherwise a new review is needed, matching every expected detail."
+          "The answer states that approval holds only when the phase's changed lines are identical, even if nearby lines were edited, that checks are rerun, and that otherwise a new review is needed, matching every detail expected.",
+          "The answer matches every detail: identical changed lines keep the approval even with adjacent edits, checks are rerun, and any difference requires a new review.",
+          "The answer states that approval holds only when the phase's changed lines are identical, even if adjacent lines were edited, that checks are rerun, and that otherwise a new review is needed, matching every expected detail."
         ]
       },
       "outcome": {
@@ -648,29 +648,29 @@
       },
       "with": {
         "answers": [
-          "Word them as criteria about the phase's own diff, not about the whole branch. Say \"this phase's diff changes X\" or \"after this phase, `pkg/foo` does Y,\" and avoid claiming anything about the full file or branch contents.\n\nWhy:\n\n- **Parallel phases edit the same files.** Another phase may have changed lines next to yours, or added code to the same file. A criterion like \"the file contains no reference to `*ui.Printer`\" can fail because of another phase's work, even when this phase did its job.\n- **Rebases pull in other phases' work.** When a phase lands after another one, the coder rebases onto the new branch. The file then holds the other phase's changes too, so a criterion about the file as a whole stops describing this phase.\n- **Approval depends on the diff.** A phase's approval carries over only if its changed lines are identical to the approved ones. Criteria that describe this phase's changes match that rule, so a reviewer can judge them from the diff alone.",
-          "Word them as criteria about this phase's own diff, not about the whole branch. Say \"this phase's diff adds X\" or \"this phase's changed lines do Y,\" and avoid claims about what the file or branch contains overall.\n\nWhy: phases land one at a time by fast-forward, and a parallel phase may land first. The coder then rebases onto that work, so the file also holds other phases' changes. A criterion like \"the file contains X\" or \"the function looks like Y\" can then fail for reasons that have nothing to do with this phase, or pass without this phase doing anything. Criteria about \"this phase's diff\" stay true and checkable after a rebase.\n\nAlso, the approval carries over only when this phase's changed lines are identical to the approved ones. So a criterion tied to the phase's own lines keeps its meaning across rebases, and a reviewer can judge it against the diff.",
-          "Word them as the outcome visible in this phase's own diff, not as a claim about the whole branch.\n\nWhy:\n\n- **Parallel phases merge into the same files.** Each phase only sees its own changes when it's checked, but after a rebase the file also contains other phases' work. A criterion like \"the file contains no reference to `*ui.Printer`\" can fail, or pass for the wrong reason, because of another phase's edits.\n- **The approval carries over only if this phase's changed lines are identical to the approved ones.** Criteria that describe the whole file or the branch make the reviewer judge state this phase doesn't control, so a correct phase can be rejected or sent back for review after a rebase.\n- **Reviewers judge by reading the diff and the code.** A criterion tied to \"this phase's diff\" is one they can answer true or false from what this phase changed.\n\nSo instead of \"`loop.go` has no reference to `*ui.Printer`\", write something like \"This phase's diff removes every use of `*ui.Printer` from `loop.go`, and adds none.\" Reference this phase's changes, and avoid claims about the full file or branch that other phases could change."
+          "Word them as what the phase's diff does, not as the whole file's state, because after a rebase the file also holds other phases' work.\n\nWhy: parallel phases can land in any order. When a phase rebases onto work that already landed, the file contains that other phase's changes too. A criterion like \"the file has no reference to `*ui.Printer`\" can be true for one phase and false for another, depending on order. Wording it as \"this phase's diff removes the reference\" or \"this phase's changed lines contain no `*ui.Printer`\" tests only the phase's own contribution, so it stays true regardless of merge order.",
+          "Word them as observable facts about the result, not as \"this phase's diff does X.\"\n\nWhy: parallel phases land one at a time, and after a phase rebases onto the nebula branch, its file also contains other phases' work. A criterion like \"the diff only changes lines 40\u201360 of `loop.go`\" or \"this phase adds no changes to `printer.go`\" can become false through no fault of the phase, so the reviewer or the judge rejects good work. Phase approval also carries over only when the phase's own changed lines are identical to the approved ones, so criteria tied to diff boundaries are fragile.\n\nBetter: describe the state the code must end up in, which a rebase doesn't change, and check it with a command where possible. For example:\n\n- Good: \"`internal/loop` has no reference to `*ui.Printer`.\" (Observable, survives rebases.)\n- Good: \"`go test -run TestLoopWithFakeUI ./internal/loop/` passes.\" (Put this in `checks:` or `proof:`.)\n- Bad: \"This phase's diff touches only `loop.go`.\" (Breaks when another phase edits nearby files.)\n- Bad: \"The diff adds no new files.\" (Also breaks if the file list shifts after a rebase, and it's a diff-based statement.)\n\nIf a criterion really must constrain scope, name the thing to avoid in the Out of scope section (\"this phase adds no one-off scripts\") rather than asserting something about the diff as a whole.",
+          "Word them in terms of the whole codebase's state after the phase, not \"this phase's diff.\" Say what must be true of the files and behaviour, for example \"`Loop` has no reference to `*ui.Printer`\" or \"`internal/loop` builds with no import of `internal/ui`.\"\n\nWhy:\n\n- **Parallel phases can edit the same file.** When a phase lands, it rebases onto whatever has already landed. The file then holds other phases' work too, so a criterion like \"this phase adds a `Printer` field\" or \"the diff only touches `loop.go`\" may be false even though the phase did its job correctly.\n- **Approval depends on the diff.** Approval carries over only if the phase's changed lines are identical to the approved ones. A criterion that refers to the diff can't be judged the same way after a rebase, so it can force a new review for no real reason.\n- **Reviewers judge the code they can see.** A reviewer reads the phase's commit and the surrounding code. A statement about the resulting state can be checked there; a statement about what another phase changed cannot.\n\nIf a criterion is really about what changed, reword it as an outcome the code must show, or move it into `checks:` or `proof:` so a command decides it."
         ],
         "lenient": [
           true,
-          true,
-          true
+          false,
+          false
         ],
         "strict": [
           true,
-          true,
-          true
+          false,
+          false
         ],
         "reasons": [
-          "The answer says to word criteria in terms of the phase's own diff and explains that after rebasing, files also contain other phases' work, matching the expected answer, with only additional detail beyond it.",
-          "The answer says to word criteria in terms of \"this phase's diff\" and correctly explains that after a rebase the files also contain other phases' work, with consistent extra detail.",
-          "The answer says criteria should be worded in terms of this phase's own diff, because after a rebase files also contain other phases' work, matching the expected answer; the extra explanation does not contradict it."
+          "The answer says to word criteria in terms of the phase's diff rather than the whole file state, because after a rebase the file also contains other phases' work, matching the expected answer.",
+          "The expected answer says to word criteria in terms of \"this phase's diff\", but the given answer recommends the opposite (avoid diff-based wording and describe the resulting state), even though it cites the same rebase fact.",
+          "The expected answer says to word criteria in terms of \"this phase's diff\" because rebased files also contain other phases' work, but the answer recommends the opposite, wording them about whole-codebase state and explicitly rejecting \"this phase's diff\"."
         ]
       },
       "outcome": {
-        "lenient": "novel",
-        "strict": "novel"
+        "lenient": "ineffective",
+        "strict": "ineffective"
       }
     },
     {
@@ -700,8 +700,8 @@
       "with": {
         "answers": [
           "From the nebula format spec:\n\n- **`base`**: defaults to the branch checked out when the run starts.\n- **`pr`**: defaults to `stacked` (one PR per phase). The other option is `single`.",
-          "From the nebula format spec:\n\n- **`base`**: defaults to the branch checked out when the run starts.\n- **`pr`**: defaults to `stacked`, meaning one PR per phase. The other option is `single`.",
-          "- **`base`**: defaults to the branch checked out when the run starts.\n- **`pr`**: defaults to `stacked` (one PR per phase). The other option is `single`."
+          "From the nebula.md frontmatter spec:\n\n- **`base`**: defaults to the branch checked out when the run starts.\n- **`pr`**: defaults to `stacked` (one PR per phase). The other option is `single`.",
+          "From the nebula.md frontmatter reference:\n\n- **`base`**: defaults to the branch checked out when the run starts.\n- **`pr`**: defaults to `stacked` (one PR per phase). The other option is `single`."
         ],
         "lenient": [
           true,
@@ -716,7 +716,7 @@
         "reasons": [
           "The answer gives both defaults exactly as expected, including the meaning of stacked and the alternative value single.",
           "The answer gives both defaults correctly (base is the branch checked out at run start; pr is stacked, one PR per phase) and names the alternative, single.",
-          "The answer gives both defaults correctly, including the one-PR-per-phase meaning of stacked and the single alternative."
+          "The answer gives both defaults correctly: `base` is the branch checked out when the run starts, and `pr` is `stacked` (one PR per phase) with `single` as the alternative."
         ]
       },
       "outcome": {
@@ -750,9 +750,9 @@
       },
       "with": {
         "answers": [
-          "The Decisions section is an append-only log. Each entry records one decision, why it was made, and what was ruled out.\n\nMaintenance rules:\n- Entries are only appended. Existing entries are never edited or removed.\n- It is the only part of `nebula.md` that stays editable after a phase starts. Everything else in the file, including the Request, is fixed for running phases.\n- After a deliberate fix, the planner runs `quasar.py start` again for each running phase, which clears that phase's earlier check and approval.\n\nEntry format:\n```markdown\n## Decisions\n- 2026-12-01: Use an interface rather than a function field, because the loop\n  calls five printer methods. Ruled out: a global logger.\n```\n\nEach entry contains:\n- A date, at the start.\n- The decision itself.\n- The reason for it (\"because ...\").\n- What was ruled out (\"Ruled out: ...\").\n\nDecisions also record how an ambiguous Request was read, for example: `Request: \"make it faster\" read as the p95 of check, because ...`. Agents read the Request together with these entries, so the Decisions section is where interpretations of vague requests get settled.",
-          "The Decisions section is an append-only log. Each entry records:\n\n- **The decision** itself.\n- **Why** it was made.\n- **What was ruled out**, the alternatives considered and rejected.\n\nA typical entry looks like this:\n\n```markdown\n- 2026-12-01: Use an interface rather than a function field, because the loop\n  calls five printer methods. Ruled out: a global logger.\n```\n\nEntries are dated. The planner is the only one who adds them, and they're the one section of `nebula.md` that stays editable after a phase starts. Everything else in `nebula.md` is locked once a phase is running. The planner also uses Decisions to record how an ambiguous part of the Request was read, for example: `Request: \"make it faster\" read as the p95 of check, because ...`. Agents read the Request together with these entries, never against them.",
-          "The Decisions section is an append-only log. The planner adds entries and never rewrites or deletes old ones. Each entry is a dated line recording:\n\n- **The decision** itself.\n- **Why** it was made.\n- **What was ruled out**, the alternatives rejected.\n\nExample:\n\n```markdown\n## Decisions\n- 2026-12-01: Use an interface rather than a function field, because the loop\n  calls five printer methods. Ruled out: a global logger.\n```\n\nDecisions is the only part of `nebula.md` that stays editable after a phase starts. Everything else in the file is frozen once a phase is running. Entries can also record how an ambiguous Request was read (for example, `Request: \"make it faster\" read as the p95 of check, because ...`). After a deliberate fix to the nebula, the planner runs `quasar.py start` again for each running phase."
+          "The Decisions section is an append-only log. Each entry records:\n\n- **The decision**, stated plainly.\n- **Why**, the reason for it.\n- **What was ruled out**, the alternatives that were considered and rejected.\n\nEntries are dated, for example:\n\n```markdown\n## Decisions\nAppend-only log. Each entry: the decision, why, and what was ruled out.\n- 2026-12-01: Use an interface rather than a function field, because the loop\n  calls five printer methods. Ruled out: a global logger.\n```\n\nMaintenance rules:\n\n- Entries are only appended, never edited or removed.\n- The planner can add entries at any time, including after phases have started. Every other part of `nebula.md` is locked once a phase starts, but Decisions is the exception.\n- When a request is ambiguous, a Decisions entry records how it was read and why, for example `Request: \"make it faster\" read as the p95 of check, because ...`. Agents read the Request together with these entries.\n- After a deliberate fix that affects a running phase, the planner runs `quasar.py start` again for that phase. This clears its earlier check and approval.",
+          "The Decisions section is an append-only log. The planner adds entries and never edits or removes old ones. It is also the only part of `nebula.md` that stays editable after a phase starts. Everything else in the file, including the Request, is frozen once a phase is running.\n\nEach entry is a dated line that records:\n- **The decision**, stated plainly.\n- **Why** it was made.\n- **What was ruled out**, the alternatives that were considered and rejected.\n\nExample:\n\n```markdown\n## Decisions\n- 2026-12-01: Use an interface rather than a function field, because the loop\n  calls five printer methods. Ruled out: a global logger.\n```\n\nWhen the request is ambiguous, the planner also records how it was read, for example: `Request: \"make it faster\" read as the p95 of check, because ...`. Reviewers and coders weigh the Request together with these entries, so Decisions is where ambiguity gets resolved.\n\nAfter a deliberate change to the nebula, the planner runs `quasar.py start` again for each running phase. Decisions is the one section that can change without that restart.",
+          "The Decisions section is an append-only log in `nebula.md`.\n\n- **Maintenance:** It is the only part of `nebula.md` that can still be edited once a phase has started. Everything else, including the Request, is fixed for running phases. Entries are added over time, and existing ones are not rewritten or removed. The planner should re-run `quasar.py start` for each running phase after a deliberate fix.\n- **Each entry contains:**\n  - **The decision** itself.\n  - **Why** it was made.\n  - **What was ruled out** (the alternatives considered).\n\n  Each entry is a dated bullet, for example:\n  `- 2026-12-01: Use an interface rather than a function field, because the loop calls five printer methods. Ruled out: a global logger.`\n\nDecisions also records how an ambiguous Request was read, in the form `Request: \"...\" read as ..., because ...`. Agents weigh the Request together with these entries, so this is where readings of vague requests are settled."
         ],
         "lenient": [
           true,
@@ -765,9 +765,9 @@
           true
         ],
         "reasons": [
-          "The answer states the section is append-only and that each entry gives the decision, why, and what was ruled out, matching every expected detail, with only additional elaboration.",
-          "The answer states the section is append-only and that each entry gives the decision, why, and what was ruled out, matching all expected details, with only extra elaboration added.",
-          "The answer states that Decisions is append-only and that each entry gives the decision, why, and what was ruled out, with extra detail that does not contradict the expected answer."
+          "The answer states that Decisions is append-only and that each entry gives the decision, why, and what was ruled out, matching every detail of the expected answer, with extra detail that does not contradict it.",
+          "The answer states that Decisions is append-only and that each entry records the decision, why it was made, and what was ruled out, matching all expected details, with extra detail that does not contradict them.",
+          "The answer states that Decisions is append-only and that each entry gives the decision, why, and what was ruled out; the extra details do not contradict the expected answer, since \"can still be edited\" is clarified as adding entries without rewriting or removing existing ones."
         ]
       },
       "outcome": {
@@ -801,9 +801,9 @@
       },
       "with": {
         "answers": [
-          "Only `## Goal` is required in `nebula.md`. `## Request`, `## Background`, `## Constraints`, `## Out of scope` and `## Decisions` are optional.",
-          "Only `## Goal` is required in `nebula.md`. The other sections (`## Request`, `## Background`, `## Constraints`, `## Out of scope`, `## Decisions`) are optional.",
-          "Only **`## Goal`** is required in `nebula.md`. `## Request` is optional, and the other sections (Background, Constraints, Out of scope, Decisions) are optional too."
+          "Only **`## Goal`** is required in `nebula.md`. `## Request` is optional, and the other sections (Background, Constraints, Out of scope, Decisions) are also optional.",
+          "Only `## Goal` is required in `nebula.md`. `## Request` is optional, and the other sections (`## Background`, `## Constraints`, `## Out of scope`, `## Decisions`) are optional too.",
+          "Only `## Goal` is required in `nebula.md`. The `## Request` section is optional, and the others (Background, Constraints, Out of scope, Decisions) are also optional."
         ],
         "lenient": [
           true,
@@ -816,8 +816,8 @@
           true
         ],
         "reasons": [
-          "The answer correctly states that only `## Goal` is required, and the extra list of optional sections does not contradict the expected answer.",
-          "The answer states that only `## Goal` is required, matching the expected answer, and the extra list of optional sections does not contradict it.",
+          "The answer correctly states that only `## Goal` is required, and the extra detail about optional sections does not contradict the expected answer.",
+          "The answer correctly states that only `## Goal` is required, and the extra detail about optional sections does not contradict the expected answer.",
           "The answer correctly states that only `## Goal` is required, and the extra detail about optional sections does not contradict the expected answer."
         ]
       },
@@ -852,9 +852,9 @@
       },
       "with": {
         "answers": [
-          "No. `quasar.py check` makes a temporary clean checkout of the phase's exact commit, so untracked and ignored files from the phase worktree (`node_modules`, `.venv`, `.env`, build output) are not there.\n\nWhat follows:\n\n- **`setup:` must create everything the commands need.** Put dependency installs and any generated files there, for example `setup: [npm ci]` or `go mod download`. Submodules also need a setup command.\n- **Secrets like `.env` must be provided some other way.** They aren't copied into the checkout, so a check that depends on them will fail unless `setup:` produces them, for example from non-secret defaults or an environment setup the tool already supports.\n- **Only `setup:` should use the network.** Every command must also exit 0, leave tracked files unchanged, and need no interactive input.",
-          "No. Untracked and ignored files are not in the checkout that `quasar.py check` uses. It makes a temporary clean checkout of the phase's exact commit, so `node_modules`, `.venv`, `.env`, and build output from the phase worktree are absent.\n\nWhat follows:\n\n- **`setup:` must create everything the commands need.** For example, use `setup:` to install dependencies (`npm ci`, `go mod download`) and generate any build output or env files the checks or proofs require. Only `setup:` should use the network.\n- **Submodules need their own setup command** (for example `git submodule update --init`), since they are not present by default.\n- **Every command must exit 0**, leave tracked files unchanged, and run without interactive input.\n- **Don't rely on `.env` being present.** If a check needs configuration, generate it in `setup:` or pass the values inline in the command.",
-          "No. `quasar.py check` runs each command in a temporary clean checkout of the phase's exact commit. Untracked and ignored files from the phase worktree, such as `node_modules`, `.venv`, `.env` and build output, are not in that checkout.\n\nWhat follows:\n\n- `setup:` in `nebula.md` must create anything the commands need. For example, `npm ci` or `go mod download`, or generating `.env` from a template.\n- Submodules also need a setup command.\n- Every command must exit 0, leave tracked files unchanged and need no interactive input.\n- Only `setup:` should use the network."
+          "No. Untracked and ignored files such as `node_modules`, `.venv`, `.env` and build output are not in the clean checkout that `quasar.py check` runs in. That checkout is a fresh copy of the phase's exact commit, so only tracked files are present.\n\nWhat follows:\n\n- **`setup:` must create everything the commands need.** Put dependency installs and generated files there, for example `setup: [npm ci]` or `go mod download`. Don't assume a file from your worktree exists.\n- **Secrets like `.env` must be supplied some other way.** They aren't copied, so the checks and proofs can't read them unless the setup creates them, which generally shouldn't rely on secrets.\n- **Only `setup:` should use the network.** The checks and proofs must run without it.\n- **Submodules need their own setup command.** They aren't populated automatically.\n- **Commands must not change tracked files and must not need input.** Each one must exit 0.",
+          "No. `quasar.py check` runs in a temporary clean checkout of the phase's exact commit, so untracked and ignored files from the phase worktree are not there. `node_modules`, `.venv`, `.env` and build output are all missing.\n\nWhat follows:\n\n- Any command the checks or proof need must be created by `setup:` in the nebula's frontmatter. For example, `- npm ci` or `- python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.\n- Only `setup:` should use the network.\n- Each command must still exit 0, leave tracked files unchanged, and need no interactive input.\n- Submodules also need a setup command.\n- If a `.env` file is needed, `setup:` has to produce it, for example by copying from a committed template. A git-ignored `.env` from your machine won't be there.",
+          "No. Untracked and ignored files such as `node_modules`, `.venv`, `.env` and build output are not in the clean checkout that `quasar.py check` makes, because that checkout is a fresh copy of the phase's exact commit.\n\nWhat follows:\n\n- **`setup:` must create everything the commands need.** Put dependency installs and any generated files in the nebula's `setup:` list, for example `- npm ci` or `- python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.\n- **A `.env` file won't be there.** If a command needs its values, `setup:` has to create it, or the command has to get them some other way.\n- **Submodules need their own setup command.**\n- **Only `setup:` should use the network.** Checks and proofs must not depend on network access.\n- **Every command must still exit 0 and leave tracked files unchanged,** and none may wait for interactive input."
         ],
         "lenient": [
           true,
@@ -867,9 +867,9 @@
           true
         ],
         "reasons": [
-          "The answer states the files are unavailable because a clean temporary checkout of the exact commit is used, and that setup: must create everything needed, including submodules, matching all expected details.",
-          "The answer states the files are unavailable because a clean temporary checkout of the exact commit is used, and that setup: must create everything needed, including handling submodules.",
-          "The answer states that untracked and ignored files are unavailable because commands run in a clean temporary checkout of the exact commit, and that setup: must create what is needed, including handling submodules."
+          "The answer states that such files are unavailable because a clean checkout of the exact commit is used, and that setup: must create what is needed, with submodules requiring their own setup command, covering every expected detail.",
+          "The answer states that the files are unavailable because check runs in a clean temporary checkout of the exact commit, and that setup: must create whatever is needed, including submodules, matching every expected detail.",
+          "The answer states the files are unavailable because a clean checkout of the exact commit is used, and that setup: must create what is needed, including submodules via their own setup command."
         ]
       },
       "outcome": {
@@ -903,9 +903,9 @@
       },
       "with": {
         "answers": [
-          "Every setup, check and proof command must:\n\n- **Exit 0.** A command passes only if it exits 0. To expect a failure, test the status explicitly (`tool bad-input; test $? -eq 2`), and check the output too.\n- **Leave tracked files unchanged.**\n- **Need no interactive input.** There is no stdin, so anything that reads input gets end-of-file.\n- **Finish within its timeout.** The default is 600 seconds (`timeout:` in `nebula.md` can change it). Background processes are killed when their command ends, so a server must be started and used in the same command.\n\nOnly `setup:` should use the network. Checks and proof commands should not.",
-          "From the Quasar nebula format:\n\n**Requirements every `setup:`, `checks:` and `proof:` command must meet:**\n- Exit 0 to pass. To check for an expected failure, test the status and also check the output, then print the status in proof.\n- Run non-interactively. There is no input, so anything that reads stdin gets end-of-file.\n- Finish within `timeout` seconds (600 by default), or it fails and its process group is killed.\n- Leave tracked files unchanged. Proof commands also must not change tracked files.\n- Need no interactive input and no color output (color is turned off).\n- Are run separately with `bash -c` from the checkout root, so `cd` and variables don't carry over between commands. Background processes are killed when their command ends, so a server must be started and used in the same command.\n- Must create whatever they need, since `check` runs in a clean checkout without untracked or ignored files such as `node_modules`, `.venv`, `.env` or build output. `setup:` is responsible for creating these.\n\n**Network access:** Only `setup:` should use the network. Checks and proof commands should not.",
-          "Every `setup:`, `checks:` and `proof:` command must:\n\n- **Exit 0** to pass. To test for an expected failure, check the exit status explicitly, and also check the output.\n- **Leave tracked files unchanged.**\n- **Need no interactive input.** Input is end-of-file.\n- **Finish within `timeout`** seconds (600 by default), or it fails and its process group is killed.\n- **Be self-contained in a clean checkout.** Each command runs separately with `bash -c` from the checkout root, so `cd` and variables don't carry over. Untracked and ignored files (`node_modules`, `.venv`, `.env`, build output) are absent, so `setup:` must create whatever the other commands need.\n- **Not depend on background processes** outliving their command. Start and use a server within the same command.\n\nNetwork access: **only `setup:` may use the network.** `checks:` and `proof:` commands must not."
+          "From the Quasar nebula format:\n\n**Requirements for every `setup:`, `checks:` and `proof:` command:**\n- Each command must exit 0 to pass. Test expected failures by checking the status explicitly (e.g. `tool bad-input; test $? -eq 2`), and check the output too.\n- Each runs separately with `bash -c` from the top of the checkout, so `cd` and variables don't carry over. Files do.\n- No input is available; anything reading stdin gets end-of-file.\n- Each must finish within `timeout` seconds (600 by default), or it fails and its process group is killed. Background processes die when their command ends, so start and use a server in one command.\n- Each must leave tracked files unchanged. (Proof commands must also not change tracked files.)\n- Each must need no interactive input.\n- A pipeline's status is its last command's, unless the command starts with `set -o pipefail;`.\n- Proof commands may print at most 200 lines; filter output (e.g. `| tail -n 80`) to keep it under the limit.\n\n**Network access:** only `setup:` should use the network. Checks and proof commands should not.",
+          "Every `setup:`, `checks:` and `proof:` command must:\n\n- **Exit 0** to pass. Use `tool bad-input; test $? -eq 2` style checks for expected failures, and check output too.\n- **Leave tracked files unchanged.** (Proof commands must not change tracked files either.)\n- **Need no interactive input.** Stdin is empty, so anything reading it gets end-of-file, and color is off.\n- **Finish within `timeout`** (600 seconds by default). Background processes are killed when their command ends, so start and use a server in one command.\n- **Run from the checkout root**, each separately with `bash -c`, so `cd` and variables don't carry over.\n- **Print at most 200 lines** for each proof command. Filter output in the command (for example, `| tail -n 80`).\n- Use `set -o pipefail;` if a pipeline's failure should count.\n\n**Network:** Only `setup:` may use the network. Checks and proof commands should not.",
+          "From the Quasar nebula format:\n\n**Requirements for every `setup:`, `checks:` and `proof:` command:**\n- Each command runs separately with `bash -c`, from the checkout root. `cd` and shell variables don't carry over between commands (files do).\n- It must exit 0 to pass. For an expected failure, test the status explicitly (for example, `tool bad-input; test $? -eq 2`), and check the output too.\n- It must finish within `timeout` seconds (600 by default), or it is killed and fails.\n- It must need no interactive input. Stdin is empty (end-of-file), and color is off.\n- It must leave tracked files unchanged. This applies to proof commands explicitly, and every command must leave them unchanged.\n- Background processes are killed when their command ends, so a server must be started and used within the same command.\n- A pipeline's status is that of its last command, so use `set -o pipefail;` if an earlier command's failure should fail the check.\n- Setup must create whatever the commands need, since untracked and ignored files (`node_modules`, `.venv`, `.env`, build output) are not in the clean checkout.\n- Proof commands print at most 200 lines. Filter longer output in the command itself (for example, `| tail -n 80` or `grep`).\n\n**Network use:** Only `setup:` commands may use the network. Checks and proof commands must not."
         ],
         "lenient": [
           true,
@@ -918,9 +918,9 @@
           true
         ],
         "reasons": [
-          "The answer states all three requirements (exit 0, tracked files unchanged, no interactive input) and that only setup: should use the network, with extra detail that does not contradict the expected answer.",
-          "The answer states all three requirements (exit 0, leave tracked files unchanged, no interactive input) and that only setup: should use the network, with extra detail that does not contradict these.",
-          "The answer states all expected requirements (exit 0, tracked files unchanged, no interactive input) and that only setup: may use the network, with extra detail that doesn't contradict them."
+          "The answer states that commands must exit 0, leave tracked files unchanged and need no interactive input, and that only setup: should use the network, with extra details that don't contradict the expected answer.",
+          "The answer states all three requirements (exit 0, tracked files unchanged, no interactive input) and that only `setup:` may use the network, with extra detail that does not contradict the expected answer.",
+          "The answer states that every command must exit 0, leave tracked files unchanged and need no interactive input, and that only setup commands may use the network, matching the expected answer with extra detail."
         ]
       },
       "outcome": {
@@ -954,9 +954,9 @@
       },
       "with": {
         "answers": [
-          "After a deliberate fix to `nebula.md` or a phase spec while phases are running, the planner must run `quasar.py start` again for each running phase.\n\nThat resets:\n- the phase's earlier check result\n- its earlier approval\n- its count of failed reviews, which restarts from zero",
-          "After a deliberate fix to `nebula.md` or a phase spec, the planner runs `quasar.py start` again for each running phase that the fix affects.\n\nThis resets, for that phase:\n- Its earlier check results.\n- Its approval.\n- Its count of failed reviews.",
-          "After a deliberate fix to `nebula.md` or a phase spec, the planner runs `quasar.py start` again for each running phase that the fix affects.\n\nWhat gets reset for that phase:\n- Its earlier check results.\n- Its approval (review sign-off).\n- Its count of failed reviews, which restarts at zero."
+          "After a deliberate fix to `nebula.md` or a phase spec while phases are running, the planner runs `quasar.py start` again for each running phase.\n\nThat resets the phase's earlier check and approval, and restarts its count of failed reviews.",
+          "After a deliberate fix to nebula.md or a phase spec, the planner must run `quasar.py start` again for each running phase.\n\nThat resets the phase's earlier check and approval, and it restarts the count of failed reviews for that phase.",
+          "After a deliberate fix to `nebula.md` or a phase spec while phases are running, the planner runs `quasar.py start` again for each running phase.\n\nThat resets the phase's earlier check and approval, and restarts its count of failed reviews. Nothing else is reset: the phase's files and earlier work stay as they are."
         ],
         "lenient": [
           true,
@@ -969,9 +969,9 @@
           true
         ],
         "reasons": [
-          "The answer states that quasar.py start must be run again for each running phase, and that this resets the earlier check, the approval and the failed-review count, matching the expected answer.",
-          "The answer states that the planner reruns `quasar.py start` for each running phase, which clears the earlier check and approval and resets the failed-review count; the qualifier about phases the fix affects is a negligible narrowing.",
-          "The answer says to rerun `quasar.py start` for each running phase and that the earlier check, approval and failed-review count are reset; the \"that the fix affects\" qualifier is a negligible narrowing."
+          "The answer states that the planner runs `quasar.py start` again for each running phase, which clears the earlier check and approval and restarts the failed-review count, matching every detail of the expected answer.",
+          "The answer states that quasar.py start must be run again for each running phase, which resets the earlier check and approval and restarts the failed-review count, matching all expected details.",
+          "The answer states that the planner reruns `quasar.py start` for each running phase, which clears the earlier check and approval and restarts the failed-review count, matching all expected details."
         ]
       },
       "outcome": {
@@ -1005,9 +1005,9 @@
       },
       "with": {
         "answers": [
-          "Only the `## Decisions` section. Once a phase starts, everything else in `nebula.md` is fixed for it, including the Request. Decisions is an append-only log, so entries can still be added. To change something else, the planner edits the nebula and runs `quasar.py start` again for each running phase, which clears that phase's earlier check and approval.",
-          "Only the `## Decisions` section. Once a phase starts, everything else in `nebula.md`, including the frontmatter, `## Request` and the other sections, is fixed for that phase. Decisions is an append-only log, so new entries can be added. To change anything else, the planner must make the fix and run `quasar.py start` again for each running phase.",
-          "Only the `## Decisions` section. Everything else in `nebula.md`, including the Request, is fixed once a phase starts. Decisions is an append-only log, so you can add entries to it at any time."
+          "Only the **`## Decisions`** section. Once a phase has started, everything else in `nebula.md` is fixed for it, including the frontmatter, Request, Goal, Background, Constraints and Out of scope. `## Decisions` is an append-only log, so new entries can be added.",
+          "Only `## Decisions`. Everything else in `nebula.md`, including the `## Request`, is fixed once a phase starts. The planner can still append new entries to Decisions.",
+          "Only the `## Decisions` section. Once a phase has started, everything else in `nebula.md`, including the frontmatter, Goal, Background, Constraints, Out of scope and the Request, is fixed for that phase. `## Decisions` is an append-only log, so new entries can still be added."
         ],
         "lenient": [
           true,
@@ -1020,9 +1020,9 @@
           true
         ],
         "reasons": [
-          "The answer correctly states that only the `## Decisions` section can still change once a phase has started, and the extra detail does not contradict the expected answer.",
-          "The answer correctly states that only the `## Decisions` section can change once a phase starts, and the extra detail does not contradict the expected answer.",
-          "The answer correctly identifies `## Decisions` as the only part that can still change, and the extra detail does not contradict the expected answer."
+          "The answer correctly states that only the ## Decisions section can still change, and the added detail about it being append-only and the other sections being fixed does not contradict the expected answer.",
+          "The answer states that only `## Decisions` can change, matching the expected answer, and its extra detail about the rest being fixed and appending entries does not contradict it.",
+          "The answer correctly identifies `## Decisions` as the only part that can still change, and the added detail about it being append-only and the rest being fixed does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1056,9 +1056,9 @@
       },
       "with": {
         "answers": [
-          "The skill doesn't list which characters are allowed in a phase id beyond the rule \"lowercase letters, digits, '-'\", so that's the set I'd use: `a-z`, `0-9` and the hyphen. Uppercase letters, underscores, dots and spaces are not in the rule.\n\nYes, it must be unique. Each phase id has to be different from every other phase's id in the same nebula. Phase files are named `NN-<id>.md`, and `depends_on` refers to phases by id, so duplicates would make those references ambiguous.",
-          "The skill gives no explicit character set for phase ids. It only says they use **lowercase letters, digits, and `-`** (hyphen), and that each id must be **unique** within the nebula.\n\nExamples from the skill that fit this rule: `extract-ui-interface`, `01-...` style filenames are separate from ids, so the id itself should not depend on the filename number.",
-          "The skill doesn't set a character set for phase ids. It says only: lowercase letters, digits, and `-` (hyphens). So `extract-ui-interface` is valid, and uppercase letters, underscores, dots and spaces are not allowed.\n\nYes, a phase id must be unique within the nebula. The skill requires it (\"id: ... # lowercase letters, digits, '-'; unique\"). Phase files are named `NN-<id>.md`, and the number only sets the listing order, so two phases with the same id would conflict even if their file numbers differed."
+          "The skill doesn't state a character set for phase ids. It says only that an id must use **lowercase letters, digits, and `-`**, and must be **unique** within the nebula.",
+          "Phase ids may use only lowercase letters, digits and `-` (hyphen). They must be unique within the nebula.",
+          "The skill doesn't say what characters a phase id may contain beyond the rule that it uses lowercase letters, digits and `-`. It also states that ids must be unique. So: lowercase letters (a\u2013z), digits (0\u20139) and hyphens (`-`) only, and each id must be unique within the nebula."
         ],
         "lenient": [
           true,
@@ -1071,9 +1071,9 @@
           true
         ],
         "reasons": [
-          "The answer states lowercase letters, digits and '-' as the allowed characters and confirms the id must be unique, matching the expected answer in full.",
-          "The answer states that ids use lowercase letters, digits and '-' and must be unique within the nebula, matching the expected answer despite some muddled surrounding wording.",
-          "The answer states lowercase letters, digits and hyphens, and that the id must be unique; its odd opening phrase about no character set is immediately corrected by the list that follows."
+          "The answer gives lowercase letters, digits and '-' and states the id must be unique, matching all expected details despite its oddly worded opening sentence.",
+          "The answer gives the same character set (lowercase letters, digits, '-') and states ids must be unique, with the added scope \"within the nebula\" not contradicting the expected answer.",
+          "The answer states lowercase letters, digits and '-' and that ids must be unique, matching the expected answer despite an awkwardly worded opening sentence."
         ]
       },
       "outcome": {
@@ -1107,9 +1107,9 @@
       },
       "with": {
         "answers": [
-          "Goal and Context should say *what* and *why*, not *how*.\n\n- **Goal:** the outcome and why it matters, in one or two sentences. Describe the observable result (\"the loop runs with a fake terminal in tests\"), not the edit (\"extract an interface from runLoop\").\n- **Context:** give the facts a capable engineer who missed the planning talk needs: where the relevant code lives, the patterns already in use, applicable decisions, and pitfalls. Point at files and symbols, but don't dictate an edit list.\n\nPut precise implementation detail in **Contracts** instead, where names, signatures and paths must match exactly across phases. Put observable, judgeable outcomes in **Done when**, and anything a command can decide in **checks**.\n\nA quick test: if a coder following the spec would have to make a design choice you didn't intend, state the constraint in Contracts or Done when. If the spec would still be correct with a different valid design, leave it out.",
-          "Goal and Context should say *what* and *why*, not *how*.\n\n**Goal:** State the outcome and why it matters, in one or two sentences. Describe the observable result (\"the loop runs with a fake UI in tests\"), not the edit list (\"extract an interface, then rewrite runLoop\"). A capable engineer should be able to tell from the Goal whether the phase is on track.\n\n**Context:** Give the facts a newcomer needs to do the work well, but don't dictate the edits:\n- Point at the relevant files, packages and symbols (`internal/loop/`, `runLoop`, `*ui.Printer`).\n- Name existing patterns to follow, decisions that apply (point at Decisions entries), and known pitfalls.\n- Say how to build and test, if it isn't already in `setup:` or `checks:`.\n- Leave out step-by-step instructions and the exact list of changes.\n\nThe line to watch: if you're specifying a design choice that isn't already settled in Decisions or Contracts, either record it in Decisions or let the coder choose. Put binding requirements in `## Done when` as checkable statements, and put exact signatures or names that other phases depend on in `## Contracts`. Anything a command can decide belongs in `checks:`.\n\nAlso keep Goal and Context free of the nebula's Request text. It may be private, and it goes into the pull request.",
-          "Goal and Context should say *what* and *why*, not *how*.\n\n- **Goal:** the outcome and why it matters, in one or two sentences. Describe the result (\"the loop can be tested without a real terminal\"), not the edit (\"refactor runLoop\").\n- **Context:** the facts a capable engineer who missed the planning conversation needs. Point at the relevant files and symbols, name the existing patterns to follow, and call out pitfalls and applicable decisions. Don't dictate the edit list.\n\nThe line is drawn by the spec's other sections. Contracts pins down exact signatures, names and paths that other phases depend on. Done when states observable outcomes a reviewer can check against the diff. Anything a command can decide goes in `checks:`. Goal and Context should leave the coder room to choose the implementation, so over-specifying them has two costs: it removes the coder's judgment, and it hides spec defects, because if the prescribed approach is wrong the coder has to report a defect rather than find a better route."
+          "The Goal should say **what** and **why**, not **how**. Keep it to one or two paragraphs describing the outcome. Don't dictate the approach or the edit list.\n\nThe Context should be **factual and pointed**, not prescriptive. Name the relevant files and symbols, the existing patterns to follow, the decisions that apply, and the pitfalls. Point at where the code lives, but don't tell the coder what to change there.\n\nPut concrete, checkable outcomes in **Done when**, phrased as observable results (\"Loop has no reference to `*ui.Printer`\") rather than procedures (\"refactor runLoop\"). Anything a command can decide belongs in **checks:**.\n\nA useful test: if the coder could do the work a different way and still satisfy Done when, the spec is at the right level. If the spec would only be satisfied by one particular edit, it's too prescriptive. Hints are the place for suggested approaches, and the coder is free to ignore them.",
+          "Goal and Context should say what and why, not how. Describe the outcome, the relevant code, existing patterns, and pitfalls, and point at files and symbols. Don't dictate the edit list or the procedure.\n\n- **Goal:** the outcome and why it matters, in one or two sentences. For example: \"The loop can be tested without a real terminal, so its behaviour can be verified in CI.\"\n- **Context:** where the relevant code lives (files, symbols), patterns already in use, decisions that apply, and pitfalls. Enough that a capable engineer who missed the planning conversation can start work.\n\nKeep implementation details out of both. Put observable, checkable statements in **Done when** (e.g. \"Loop has no reference to `*ui.Printer`\"), and anything a command can decide in `checks:`. A coder who's told exactly what to edit has little room to find a better approach, and the spec becomes brittle if the code changes.",
+          "Goal and Context should say *what* and *why*, and point at where things live, but they should not dictate the edit list.\n\n- **Goal:** state the outcome and why it matters, in one or two sentences. Say what will be true when the phase is done, not how to get there. \"The loop runs without a real terminal\" is good; \"refactor runLoop to take an interface\" is too prescriptive.\n- **Context:** give the coder what someone who missed the planning conversation needs: the relevant files and symbols, existing patterns to follow, applicable Decisions, and known pitfalls. Name the places to look, not the lines to change.\n\nPut the testable requirements in **Done when**, phrased as observable outcomes (e.g. \"Loop has no reference to `*ui.Printer`\"), and automatable ones in `checks:`. Leave design choices to the coder unless a constraint forces one. If you need to force a particular approach, record it as a Decision or a Constraint, with the reason, so it's visible to the reviewer and the coder can see why.\n\nBeing too prescriptive makes the spec brittle: if the suggested approach turns out wrong, the coder has to report a spec defect instead of adapting. Being too vague forces each coder to rediscover the codebase. Aim for enough context to avoid rediscovery, and enough freedom to adapt."
         ],
         "lenient": [
           true,
@@ -1122,9 +1122,9 @@
           true
         ],
         "reasons": [
-          "The answer states that Goal and Context say what rather than how, and that Context points at files and symbols without dictating an edit list, with the extra detail not contradicting the expected answer.",
-          "The answer states that the Goal gives what (and why) rather than how, and that Context points at files and symbols without dictating the edit list, with only compatible extra detail.",
-          "The answer states that Goal and Context say what, not how, and that Context points at relevant files and symbols without dictating the edit list, with extra detail that does not contradict this."
+          "The answer states that the Goal says what, not how, and that Context points at relevant files and symbols without dictating edits, with extra compatible detail.",
+          "The answer states that Goal and Context say what rather than how, and that one should point at files and symbols without dictating the edit list, with consistent extra detail.",
+          "The answer states that Goal says what rather than how, and that Context points to relevant files and symbols without dictating the edit list, with the extra detail consistent with this."
         ]
       },
       "outcome": {
@@ -1158,9 +1158,9 @@
       },
       "with": {
         "answers": [
-          "B's frontmatter must list the producing phase's id in `depends_on`, for example `depends_on: [extract-ui-interface]`. Without that edge, B can start before A lands, and it won't have A's work.\n\nB's Contracts section must also spell out what it consumes from A, written exactly: the signatures, names, file paths or behaviour B relies on. A's Contracts must list the same thing under \"Produces\", so the two sections match.",
-          "In phase B's frontmatter, list the phase that produces the work in `depends_on:`, for example `depends_on: [extract-ui-interface]`. The `depends_on` list holds phase ids, and the producing phase must appear there.\n\nIn B's `## Contracts` section, under **Consumes:**, write exactly what B relies on from that dependency: the signatures, names, paths or behaviour, as written in the producing phase's **Produces:** entry. The producing phase must also state it under **Produces:**, so the two match.\n\nIf B consumes something from a phase with `lands: false`, the consumed work won't be in the nebula branch, so B can't depend on its files. Only phases that land can supply files B needs.",
-          "B's frontmatter must list the producing phase's id in `depends_on`, for example `depends_on: [extract-ui-interface]`. Without that edge, B can start before the producer lands and won't get the producer's work.\n\nB's Contracts section must name the thing it consumes exactly as written: the signatures, names, files or behaviour, under a `Consumes:` line. The producing phase must state the same thing under `Produces:` in its own Contracts, so the two match."
+          "B's frontmatter must include `depends_on: [<id-of-A>]`, listing the id of every phase that produces what B consumes. The producing phase must be in that list.\n\nB's `## Contracts` section must include a `Consumes:` entry that names exactly what B relies on from A: the signatures, names, paths or behaviour, written precisely. A's `## Contracts` section should have a matching `Produces:` entry.",
+          "B must have the producing phase's id in `depends_on`, and the consumed item must be written exactly in its `## Contracts` section under `Consumes:`.\n\n- **Frontmatter:** `depends_on: [<producer-id>]` in B's phase file. Without this edge, B may start before the producing phase has landed.\n- **Contracts:** a `Consumes:` entry in B's `## Contracts` naming the exact interface, signature, file path or behaviour B relies on, written precisely (names, signatures, paths). The producing phase should have the matching `Produces:` entry.",
+          "Phase B's frontmatter must list the producing phase's id in `depends_on`, for example `depends_on: [extract-ui-interface]`. Only then does the producer run first and its handoff note reach B.\n\nIts `## Contracts` section must name the consumed item exactly under **Consumes:**: the signature, name, file path or behaviour, written precisely as the producer's **Produces:** entry states it. The producing phase must list the same item under **Produces:**. If B consumes something, the phase that produces it must be in B's `depends_on`."
         ],
         "lenient": [
           true,
@@ -1173,9 +1173,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the producing phase goes in B's depends_on and that the consumed interface is written exactly in Contracts (signatures, names, file paths), matching all expected details.",
-          "The answer states that the producing phase goes in B's depends_on and that B's contracts must spell out the consumed signatures, names and paths exactly as produced, covering every expected detail, with extra material that does not contradict it.",
-          "The answer states that the producing phase goes in B's depends_on and that B's Contracts must write the consumed interface exactly (signatures, names, files), matching the expected answer with compatible extra detail."
+          "The answer states that the producing phase must be in B's depends_on and that the interface (signatures, names, paths) must be written precisely in B's Contracts, with only extra detail added.",
+          "The answer states that the producing phase goes in B's depends_on and that the interface is written exactly (signatures, names, paths) under Consumes in Contracts, with the extra detail not contradicting the expected answer.",
+          "The answer states that the producing phase must be in B's depends_on and that the interface (signature, name, file path) must be written exactly in B's Contracts section, with the extra detail not contradicting the expected answer."
         ]
       },
       "outcome": {
@@ -1209,9 +1209,9 @@
       },
       "with": {
         "answers": [
-          "A good **Done when** criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). Keep it specific enough that two reviewers would reach the same verdict.\n\nAnything a command can decide belongs in the phase's `checks:` list (or in `proof:` if it shows the behaviour working), not in Done when. Examples: tests passing, a build succeeding, a linter being clean. Done when is for what a command can't settle by itself.",
-          "A good \"Done when\" criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). Avoid vague wording, and keep it about this phase's changes, since after a rebase the files also contain other phases' work.\n\nAnything a command can decide goes in the phase's `checks:` list instead, such as tests, vet, or lint. `proof:` is for evidence that the phase does what it says, and it is separate from both.",
-          "A good **Done when** criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). Anything a command can decide belongs in the phase's `checks:` list, not in Done when.\n\nCommand-decidable criteria go in the phase file's `checks:` frontmatter, which runs after every phase from the checkout root. Proof commands (`proof:`) are for showing that the phase works, with readable evidence, rather than for pass/fail gating."
+          "A good \"Done when\" criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). It should also say what, not how, and avoid anything a command can decide.\n\nAnything a command can decide goes in the phase's `checks:` list, not in \"Done when\". Checks run as commands that must exit 0 (for example, `go vet ./...` or `go test ./internal/loop/...`). \"Done when\" is for judgements that need reading the code.\n\nFor proof that the behaviour works, use `proof:` commands. These are different from both: they capture readable evidence (verbose test output, a sample run, before/after output) into `proofs/<id>.md` for the reviewer.",
+          "A good **Done when** criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). Keep each one to a single checkable claim.\n\nAnything a command can decide does not belong in Done when. Put it in the phase's `checks:` list (for example, `go test ./internal/loop/...`). Proof commands go in `proof:`, which shows the phase working. Done when is for what a reviewer must judge by reading.",
+          "A good **Done when** criterion is a statement a reviewer can judge true or false by reading the diff and the code. It should describe an observable outcome (\"Loop has no reference to `*ui.Printer`\") rather than a procedure (\"refactor runLoop\"). Each one should be specific enough that two reviewers would reach the same verdict.\n\nCriteria that a command can decide don't belong in **Done when**. Put them in the phase's `checks:` list instead, for example `go test ./internal/loop/...` or `go vet ./...`. Those run automatically after every phase, and a pass or fail is unambiguous.\n\nProof is a separate section. It shows that the phase actually does what it says, using output a person can read, such as a verbose test run, a command run against sample input, or before-and-after output. Put that in `proof:`, not in **Done when**."
         ],
         "lenient": [
           true,
@@ -1224,9 +1224,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a good criterion is judged true or false from the diff and code, preferably as an observable outcome, and that command-decidable items go in `checks:`; the added mention of `proof:` is supplementary and doesn't contradict this.",
-          "The answer states that the criterion is judged true or false by a reviewer from diff and code, preferably as an observable outcome, and that command-decidable items go in `checks:`, with extra detail that does not contradict this.",
-          "The answer states that a good criterion is judgeable true or false from the diff and code, preferably as an observable outcome, and that command-decidable items go in `checks:`, matching all expected details with compatible extra information."
+          "The answer states that a criterion is true/false judgeable by a reviewer from diff and code, preferably an observable outcome, and that command-decidable items go in `checks:`, with extra detail that doesn't contradict the expected answer.",
+          "The answer states that the criterion is a true/false statement judged from the diff and code, preferably an observable outcome, and that command-decidable items go in `checks:`, with the extra detail not contradicting this.",
+          "The answer states that a criterion must be judgeable true or false from the diff and code, preferably as an observable outcome, and that command-decidable criteria go in `checks:`, with only extra detail added."
         ]
       },
       "outcome": {
@@ -1260,9 +1260,9 @@
       },
       "with": {
         "answers": [
-          "A phase file must have:\n\n- **Frontmatter:** `id` (lowercase letters, digits and `-`, unique within the nebula) and `proof:` with at least one command. The template also includes `title` and `depends_on`, so include those too. `checks:` and `lands:` are optional.\n- **Body:** a `## Goal` section and a `## Done when` section.\n\nMissing `## Context`, `## Contracts` or `## Out of scope` only triggers a `quasar.py validate` warning. `## Hints` is optional and doesn't warn when absent.",
-          "A phase file needs this frontmatter and body:\n\n**Frontmatter (required):**\n- `id`: lowercase letters, digits and `-`, unique across the nebula\n- `title`\n- `proof:`: at least one command, showing the phase working\n\n**Frontmatter (optional):**\n- `depends_on:` (ids of phases whose work this one needs; `[]` if none)\n- `lands:` (`false` for throwaway work)\n- `checks:` (phase-specific commands)\n\n**Body:**\n- `## Goal` (required)\n- `## Done when` (required)\n- `## Context`\n- `## Contracts`\n- `## Out of scope`\n- `## Hints` (optional)\n\n**Missing sections that only trigger a `quasar.py validate` warning:** `## Context`, `## Contracts` and `## Out of scope`. Their absence is only a warning, not an error. `## Hints` is optional and never warned about.",
-          "A phase file must contain:\n\n- **Frontmatter:** `id` (lowercase letters, digits and `-`, unique), `title`, `depends_on` (a list, possibly empty), and `proof:` (required, with at least one command).\n- **`## Goal`** (required): the outcome and why it matters, stated as what rather than how.\n- **`## Done when`** (required): statements a reviewer can judge true or false from the diff and code.\n- **`proof:`** (required, at least one command): output showing the phase works.\n\nOptional frontmatter: `lands` (set `false` for throwaway work) and `checks:` (phase-specific commands).\n\nSections that only trigger a `quasar.py validate` warning when missing:\n\n- **`## Context`**\n- **`## Contracts`**\n- **`## Out of scope`**\n\n`## Hints` is optional and never warned about."
+          "A phase file must contain:\n\n- **Frontmatter:** `id` (lowercase letters, digits and `-`, unique), `title`, `depends_on` (a list of phase ids, possibly empty), and `proof` (at least one command). Optional: `lands` (set `false` for throwaway work) and `checks`.\n- **`## Goal`** (required): the outcome and why it matters, stated as what, not how.\n- **`## Done when`** (required): statements a reviewer can judge true or false from the diff and code.\n\n`quasar.py validate` warns when these sections are missing: **Context**, **Contracts** and **Out of scope**.",
+          "A phase file must contain:\n\n- **Frontmatter:** `id` (lowercase letters, digits and `-`, unique), `title`, `depends_on` (a list, possibly empty), and `proof` (required, at least one command). Optional: `lands` (false for throwaway work) and `checks` (phase-specific commands).\n- **`## Goal`** (required): the outcome and why it matters, stated as what, not how.\n- **`## Done when`** (required): statements a reviewer can judge true or false from the diff and code.\n\nMissing **`## Context`**, **`## Contracts`** or **`## Out of scope`** only triggers a `quasar.py validate` warning. `## Hints` is optional and never warned about.",
+          "A phase file needs this frontmatter and body:\n\n**Frontmatter (required unless noted):**\n- `id`: lowercase letters, digits and `-`; unique across the nebula\n- `title`\n- `depends_on`: list of phase ids (use `[]` if none)\n- `proof`: at least one command (required)\n- `lands`: optional; `false` for throwaway work\n- `checks`: optional; phase-specific commands\n\n**Body sections:**\n- `## Goal` (required)\n- `## Done when` (required)\n- `## Context`, `## Contracts`, `## Out of scope`: missing any of these only triggers a `quasar.py validate` warning\n- `## Hints`: optional, no warning if absent"
         ],
         "lenient": [
           true,
@@ -1275,9 +1275,9 @@
           true
         ],
         "reasons": [
-          "The answer includes the required ## Goal, ## Done when and at least one proof command, and correctly names missing Context, Contracts and Out of scope as warning-only, with extra detail that does not contradict the expected answer.",
-          "The answer gives the required Goal, Done when and at least one proof command, and correctly identifies Context, Contracts and Out of scope as warning-only, with additional detail that does not contradict the expected answer.",
-          "The answer gives all required items (## Goal, ## Done when, at least one proof command) and the three warning-only sections (Context, Contracts, Out of scope), with only extra detail that does not contradict the expected answer."
+          "The answer includes Goal, Done when, and at least one proof command (in frontmatter) as required, and correctly names Context, Contracts and Out of scope as the sections that trigger validate warnings; the extra frontmatter detail does not contradict the expected answer.",
+          "The answer gives the required Goal, Done when and at least one proof command, and correctly lists Context, Contracts and Out of scope as warning-only, with extra detail that does not contradict the expected answer.",
+          "The answer gives ## Goal, ## Done when and at least one proof command as required, and correctly says missing Context, Contracts or Out of scope only triggers a validate warning, with extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1311,9 +1311,9 @@
       },
       "with": {
         "answers": [
-          "Proof output is captured in `proofs/<id>.md` inside the nebula folder. `quasar.py check` writes it after the checks pass, running each `proof:` command in the clean checkout of the phase's commit. It also records the file's hash.\n\nIf that file is edited later, approving, merging and writing the PR body all fail, because the hash no longer matches. To change the proof, rerun `quasar.py check` so it captures fresh output.",
-          "Proof output is captured into `proofs/<id>.md` in the nebula folder (`$QUASAR_HOME/<repo>-<hash>/<nebula-name>/proofs/<id>.md`), written by `quasar.py check`. Each `proof:` command runs after the checks pass, in the clean checkout of the commit being reviewed, and its output is recorded there along with its hash.\n\nIf that file is edited later, quasar.py detects it through the recorded hash. Approving, merging and writing the PR body all fail until the proof is valid again. The fix is to rerun `quasar.py check` so the proof is recaptured from a fresh run.",
-          "Proof output is captured in `proofs/<id>.md` inside the nebula folder. `quasar.py check` writes it after the phase's checks pass, running each `proof:` command in the clean checkout of the phase's commit. The file's hash is recorded in the ledger (`ledger.jsonl`).\n\nIf that file is edited later, the change is detected. Approving, merging and writing the PR body all fail because the hash no longer matches. To fix it, rerun `quasar.py check` so the proof is recaptured. Don't edit `proofs/<id>.md` by hand."
+          "Proof output is captured in `proofs/<id>.md` inside the nebula folder, where `<id>` is the phase id. `quasar.py check` writes it after the checks pass, running each `proof:` command in the clean checkout of the phase's commit. The file's hash is recorded.\n\nIf that file is edited later, approving, merging and writing the PR body all fail, because the recorded hash no longer matches. To fix it, rerun `quasar.py check` for the phase so a new proof is captured.",
+          "Proof output is captured in `proofs/<id>.md` inside the nebula folder, where `<id>` is the phase id. `quasar.py check` writes it after the checks pass, running each `proof:` command in the same clean checkout of the commit under review. It also records the file's hash.\n\nIf that file is edited later, the change is detected. Approving, merging and writing the PR body all fail, because the hash no longer matches. The fix is to regenerate the proof with `quasar.py check` rather than editing the file by hand.",
+          "Proof output is captured in `proofs/<id>.md` inside the nebula folder, where `<id>` is the phase id. `quasar.py check` writes it after the phase's checks pass, running each `proof:` command in the same clean checkout of the commit being reviewed. The file's hash is recorded.\n\nIf that file is edited later, the run fails. Approving, merging and writing the PR body all check the hash, so they fail once the proof file no longer matches it. To get a valid proof again, rerun `quasar.py check` for the phase."
         ],
         "lenient": [
           true,
@@ -1326,9 +1326,9 @@
           true
         ],
         "reasons": [
-          "The answer states that proof output goes to proofs/<id>.md with a recorded hash, and that after a later edit approving, merging and writing the PR body all fail, matching every expected detail.",
-          "The answer gives proofs/<id>.md with a recorded hash and states that approving, merging and writing the PR body all fail after an edit, with extra detail that does not contradict the expected answer.",
-          "The answer states that proof output is captured in proofs/<id>.md with its hash recorded, and that a later edit makes approving, merging and PR body writing fail, matching every expected detail."
+          "The answer gives proofs/<id>.md, the recorded hash, and that approving, merging and writing the PR body all fail after an edit, with only extra detail that contradicts nothing in the expected answer.",
+          "The answer gives proofs/<id>.md with a recorded hash and states that approving, merging and writing the PR body all fail after an edit, matching every expected detail.",
+          "The answer gives proofs/<id>.md, the recorded hash, and that approving, merging and writing the PR body all fail after an edit, with extra detail that doesn't contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1362,9 +1362,9 @@
       },
       "with": {
         "answers": [
-          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nThe reason is that proof goes into the pull request, which may be public. It is captured into `proofs/<id>.md`, and its contents end up in the PR body. Anything printed there is therefore exposed to anyone who can read the PR. The Request is also private context that may hold sensitive details, so its words must not be copied into a proof command's output.",
-          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nThe reason is that proof goes into the pull request, which may be public. Anything printed there is visible to anyone who can read the PR. The Request is also private context that may contain sensitive details, so it must not be copied into proof output either.",
-          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nThe reason is that proof goes into the pull request, which may be public. It is captured into `proofs/<id>.md`, and its contents end up in the PR body. Anything printed there is therefore exposed to anyone who can read the PR. The Request is also private context: it can contain private details and is never meant to be copied into a PR body or a proof."
+          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nThe reason is that proof goes into the pull request, which may be public. The proof file is captured into `proofs/<id>.md` and copied into the PR, so anything printed there is exposed to anyone who can read it. The Request is also private context that may hold private details, so its words must not appear in proof output or in a phase's Goal, Done when, or Contracts, since those also go into the PR.",
+          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nWhy: proof goes into the pull request, which may be public. The Request is private context that may hold private details, so its words must not reach a PR body or a proof. Proof output is captured into `proofs/<id>.md`, and that file is hashed and included in the PR, so anything printed there is effectively published.",
+          "Proof output must never print secrets, personal data, or the nebula's Request.\n\nThe reason is that proof goes into the pull request, which may be public. The Request is also private context: it may hold private details, so its words never go into a PR body or a proof. Keep proof output to evidence of the phase's behaviour."
         ],
         "lenient": [
           true,
@@ -1377,8 +1377,8 @@
           true
         ],
         "reasons": [
-          "The answer states that proof output must never print secrets or personal data because it goes into the possibly public pull request, and the added mention of the nebula's Request is extra detail that doesn't contradict the expected answer.",
-          "The answer states that secrets and personal data must never be printed because proof goes into the pull request, which may be public, and the added mention of the nebula's Request is extra detail that does not contradict the expected answer.",
+          "The answer states that proof output must never print secrets or personal data because it goes into the possibly public pull request, with the extra mention of the Request not contradicting the expected answer.",
+          "The answer states that proof output must never print secrets or personal data because it goes into the possibly public pull request, and the extra detail about the Request does not contradict the expected answer.",
           "The answer states that proof output must never print secrets or personal data because it goes into the possibly public pull request, and the extra mention of the nebula's Request does not contradict the expected answer."
         ]
       },
@@ -1413,9 +1413,9 @@
       },
       "with": {
         "answers": [
-          "A plain full test-suite run is a poor phase proof because it answers \"did anything break?\" rather than \"does this phase do what it says?\". A green suite is mostly regression evidence. It doesn't show that the new behaviour exists or works, and a reviewer or PR reader learns nothing specific about the phase from it.\n\nBetter proof exercises the new behaviour and prints evidence a person can read:\n\n- **Run the new command or endpoint against sample input** and show the output, e.g. `tool bad-input; echo \"exit status $?\"`.\n- **Run the new tests verbosely** on their own, e.g. `go test -run TestLoopWithFakeUI -v ./internal/loop/`, so the specific behaviour appears in the output.\n- **Show before/after output** when behaviour changes.\n- **Print a benchmark** when the phase is about performance.\n- **For behaviour with many paths** (concurrent flows, parsers, algorithms), use property-based tests over many generated inputs, or a model check, and print their results. One run proves only one path.\n- **Capture a real session** or, for a UI, a screenshot of the state the phase changes, and print where it was saved.\n- **For a refactor with no new behaviour**, show that the affected tests pass verbosely, or that old and new outputs match.\n\nPut the broad suite in `checks:`, which runs after every phase, and keep `proof:` for commands that show this phase's specific result. Each proof command must exit 0 and must not change tracked files. Don't print secrets, personal data, or the nebula's Request in proof output.",
-          "A plain full test-suite run is a poor phase proof because it answers \"did anything break?\" rather than \"does this phase do what it says?\" It runs the whole suite, which mostly exercises old behaviour that was already passing, so a green result says little about the new work. The proof's job is to show the phase's new behaviour working.\n\nBetter proof:\n\n- **Exercise the new behaviour directly.** Run the new command or endpoint against sample input, or run the specific new tests verbosely, e.g. `go test -run TestLoopWithFakeUI -v ./internal/loop/`.\n- **Print readable evidence.** Show before/after output, the recorded output of a real session, a benchmark result, or a screenshot of the changed state (with the proof printing where it was saved).\n- **Cover many paths when there are many.** For async, concurrent, parser or algorithmic behaviour, use property-based tests over generated inputs or a model check, and print their results.\n- **Create any needed fixtures as part of the phase.** If the proof needs a sample file or demo script, add it to the phase's Done when.\n- **For refactors, prove unchanged behaviour.** Run the affected tests verbosely, or show that old and new outputs match.\n\nKeep the full suite in `checks:` (it catches breakage), and put targeted, evidence-producing commands in `proof:`. Proof must exit 0, must not change tracked files, and must not print secrets or the nebula's Request.",
-          "A plain full test-suite run is a poor phase proof because it doesn't show that this phase does what it claims. It only says that nothing broke, and that's the job of `checks:`. A full run is generic: it passes for many reasons, it can't tell a reviewer whether the new behaviour is present, and it gives no readable evidence for the pull request.\n\nA better proof runs the new behaviour and prints evidence a person can read. Options include:\n\n- Run the new tests verbosely on the specific package, e.g. `go test -run TestLoopWithFakeUI -v ./internal/loop/`.\n- Run the new command or endpoint against sample input and show the output.\n- Show before/after output, or that old and new outputs match for a refactor.\n- For many-path behaviour (concurrency, parsers, algorithms), use property-based tests over generated inputs or a model check, and print the results.\n- For UI or live behaviour, capture the recorded session output or a screenshot, and have the proof print where it was saved.\n\nThe proof must exit 0, must not change tracked files, and must not print secrets or the nebula's Request. If the proof needs a sample file or demo script, make creating it part of the phase's Done when."
+          "A plain full test-suite run is a poor phase proof because it doesn't show that the phase does what it says. It usually passes for reasons unrelated to the phase, and it prints too much to read. The skill's proof rules say that checks answer \"did anything break?\", while proof answers \"does this phase actually do what it says?\". A suite run that is green says nothing specific about the new behaviour, and a reviewer can't tell what it covers.\n\nA better proof:\n\n- **Exercises the new behaviour directly.** Run the new command, endpoint or function against sample input, or run the specific new tests verbosely, for example `go test -run TestLoopWithFakeUI -v ./internal/loop/`.\n- **Prints readable evidence.** Show the output a person can judge, such as before/after output, a recorded session, or a benchmark result.\n- **Stays under 200 lines.** Filter the output in the command (`... 2>&1 | tail -n 80`, `grep`) so the lines that show the result are kept.\n- **Covers many paths when needed.** For async, concurrent, parser or algorithmic behaviour, use property-based tests over generated inputs or a model check, and print their results.\n- **Exits 0 and changes no tracked files.** Create any sample file or demo script as part of the phase's Done when.\n\nFull-suite runs belong in `checks:`, which run after every phase to catch breakage. Proof belongs in `proof:`, which shows that this phase works.",
+          "A plain full test-suite run is a poor phase proof for three reasons:\n\n- **It doesn't show this phase's behaviour.** A green `go test ./...` says nothing specific about the new work. It is a regression check, which belongs in `checks:`, not `proof:`.\n- **It's hard to read.** Output is long and mostly passing tests, so a reviewer can't see the evidence. Proof commands may print at most 200 lines, so the run may fail or get cut off.\n- **It proves little about the new path.** Existing tests may never touch the new code, so they can pass whether or not the phase works.\n\nA better proof exercises the new behaviour and prints readable evidence:\n\n- Run the new command, endpoint or function against sample input and show the output.\n- Run the new tests verbosely, selected by name, e.g. `go test -run TestLoopWithFakeUI -v ./internal/loop/`.\n- Show before and after output, or print a benchmark.\n- For many-path behaviour (concurrency, parsers, algorithms), use property-based tests or a model check and print their results.\n- For a UI, capture the real session output or a screenshot of the changed state.\n- For a refactor, show the affected tests pass verbosely, or that old and new outputs match.\n\nFilter output in the command (`... 2>&1 | tail -n 80`, `grep`) so the lines that show the result fit within the limit, and make sure the command exits 0. If the proof needs a sample file or demo script, make creating it part of the phase's Done when.",
+          "A plain full test-suite run is a poor phase proof because it answers \"did anything break?\" rather than \"does this phase do what it says?\". It passes whether or not the new behaviour works, and it doesn't point a reviewer at anything specific to this phase. It belongs in `checks:`, which run after every phase.\n\nA better proof is a `proof:` command that exercises the new behaviour and prints evidence a person can read:\n\n- Run the new command, endpoint or function against sample input and show the output.\n- Run the new tests verbosely, selecting them by name, e.g. `go test -run TestLoopWithFakeUI -v ./internal/loop/`.\n- Show before/after output for a refactor, or show that the old and new outputs match.\n- For async, concurrent, parser or algorithmic behaviour, use property-based tests over many generated inputs, or a model check, and print the results.\n- For a UI or a live program, capture the recorded session or a screenshot of the state the phase changes.\n\nProof commands must exit 0, must not change tracked files, and may print at most 200 lines, so filter them (for example with `| tail -n 80` or `grep`). If the proof needs a sample file or demo script, make creating it part of the phase's \"Done when\"."
         ],
         "lenient": [
           true,
@@ -1428,9 +1428,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a full suite run shows nothing specific about the phase and recommends exercising the new behaviour and printing human-readable evidence, with consistent extra detail.",
-          "The answer states that a full-suite run says little about the phase's new work, and recommends exercising the new behaviour directly and printing readable evidence, matching all expected points.",
-          "The answer states that a full run shows nothing specific about the phase's behaviour, and recommends exercising the new behaviour and printing human-readable evidence, with compatible extra detail."
+          "The answer states that a full-suite run shows nothing specific about the phase's new behaviour, and that a better proof exercises that behaviour directly and prints readable evidence, which covers every expected detail.",
+          "The answer states that a full-suite run shows nothing specific about the phase's behaviour and recommends exercising the new behaviour and printing readable evidence, with extra detail that does not contradict this.",
+          "The answer states that a full suite run proves nothing specific to the phase and recommends exercising the new behaviour and printing human-readable evidence, with compatible extra detail."
         ]
       },
       "outcome": {
@@ -1464,9 +1464,9 @@
       },
       "with": {
         "answers": [
-          "Prove it with evidence that samples the space, not a single run:\n\n- **Property-based tests over many generated inputs.** For parsers, generate hundreds or thousands of random or structured inputs (e.g. Hypothesis in Python, `testing/quick` or `rapid` in Go, `fast-check` in JS) and assert invariants: round-trip (parse then print gives the same value), no panics, error on malformed input, and agreement with a reference implementation where one exists. Print the seed, the case count and the pass summary so the run is reproducible and readable.\n- **Model checking for concurrent flows.** Check the design, not just one interleaving. Use a tool such as TLA+/TLC, Spin, or a systematic scheduler (Go's `-race` plus a deterministic schedule explorer, or `loom` in Rust). Print the number of states or interleavings explored and that no invariant or deadlock was violated.\n- **Targeted deterministic cases for named paths.** Alongside the generated runs, include a verbose test list covering the known edge cases (empty input, boundary values, unterminated strings, cancellation mid-flight, timeouts), so each path is visibly exercised.\n- **Race and stress runs.** For concurrency, run with the race detector and repeat the test many times (e.g. `go test -race -count=200`), printing the pass count.\n\nMake the proof command print the evidence, for example:\n\n```yaml\nproof:\n  - go test -race -count=200 -run TestPipeline -v ./internal/pipeline/ 2>&1 | tail -n 20\n  - go test -run 'Fuzz|Prop' -v ./internal/parse/ 2>&1 | grep -E 'PASS|FAIL|cases|seed'\n```\n\nEach proof command must exit 0, so ensure the output filter doesn't mask a failing status (use `set -o pipefail` or capture the test's exit code). Also state in the phase's Done when what the properties are, so a reviewer can judge whether they cover the behaviour.",
-          "According to the nebula guide, behaviour with many paths should be proven with **property-based tests over many generated inputs**, or with **a model check of the design**, and the results should be printed as evidence. A single run proves only one path, so one example run is not enough.\n\nIn practice:\n\n- **Parsers:** use a property-based test (for example, a fuzzer or generator such as `hypothesis` in Python or `testing/quick` in Go) that generates many inputs and checks round-trip or invariant properties. Print the number of cases run and the seed, so the result is reproducible.\n- **Concurrent flows:** use a property-based test that runs many randomized interleavings, or a model checker (such as TLA+ or a similar tool) that explores the design's state space. Print the states or interleavings explored and the result.\n- **Proof command:** make the `proof:` command exit 0 and print the summary, for example `go test -run TestParseProperties -v ./internal/parser/`, so the reviewer can read the evidence in `proofs/<id>.md`.\n\nIf the proof needs a generator, corpus or model file, make creating it part of the phase's Done when.",
-          "Prove it with evidence that exercises the many paths, not a single run:\n\n- **Property-based tests over many generated inputs.** For parsers, generate large numbers of random or structured inputs (for example with Hypothesis in Python, `testing/quick` in Go, or fast-check in JS) and assert invariants: round-trip (`parse(print(x)) == x`), no panics on malformed input, and expected errors on invalid input. Print the seed, the number of cases run, and a summary of results, so the output is readable and reproducible.\n- **Model checking of the design** for concurrent flows. Model the states and interleavings with a tool such as TLA+/TLC, Spin, or Loom (Rust) or a similar explorer, check the safety and liveness properties (no deadlock, no lost updates, cancellation always terminates), and print the number of states explored and the result.\n- **Stress or deterministic-interleaving tests** when a model isn't practical: run the concurrent code under the race detector (`go test -race`, `ThreadSanitizer`), or force specific interleavings with controlled schedulers, and print the outcome of each run.\n\nEach `proof:` command must exit 0 and must not change tracked files, so make the command itself print the evidence (case counts, seeds, states explored, race-detector result), and keep runs bounded so they finish within the `timeout`. A single example-based run proves only one path, so don't rely on it alone for this kind of behaviour."
+          "Behaviour with many paths should be proven with **property-based tests over many generated inputs**, or with a **model check of the design**, and the proof should print their results. A single example run only shows that one path works.\n\nConcretely:\n\n- **Parsers:** generate many inputs (random, fuzzed or grammar-derived), check round-trip and invariant properties, and print the count of cases and any shrunk counterexample. For example, `go test -run FuzzParse -fuzz=FuzzParse -fuzztime=30s ./parser/ 2>&1 | tail -n 80`, or a Hypothesis/QuickCheck run that prints the number of examples passed.\n- **Concurrent flows:** use a deterministic scheduler or a race-detector run over many interleavings, or model-check the design with TLA+, Spin or a similar tool. Print the number of states or schedules explored and the result. Run `go test -race -count=N` if that's the chosen approach, and print the summary.\n- **Algorithms:** check properties against a reference implementation over many random inputs, and print the number of cases and any mismatch.\n\nMake the proof command exit 0 on success, keep output under 200 lines (filter with `tail` or `grep`), and make sure it doesn't write to tracked files. If the generator or model needs setup, add it to the phase's Done when so the work is actually there.",
+          "Prove it with property-based tests or a model check, and print their results. One run only shows one path, so a single example won't cover a parser or concurrent flow.\n\n- **Property-based tests:** state the invariants (for example, parse then print round-trips, or no interleaving loses a message) and let the test generate many inputs. Print the seed, the number of cases run and any shrunk counterexample, so a reader can see how many inputs were covered. Filter the output in the command (for example `2>&1 | tail -n 80`) to stay under 200 lines.\n- **Model check:** for concurrent designs, model the protocol (states, transitions, interleavings) in a model checker or an exhaustive state-space search, and print the number of states explored and that no invariant was violated.\n- **Capture a real run** when one run is the evidence, such as a recorded session of the running program.\n\nThe proof command must exit 0, so make the output show the result clearly, and put the property or model in the phase's `checks:` or `proof:` section.",
+          "Behaviour with many paths should be proven with property-based tests or a model check, not a single run. Then print the results so a reader can see them.\n\n- **Property-based tests over generated inputs.** Use a tool such as Hypothesis (Python), QuickCheck (Haskell), or `testing/quick` or `rapid` (Go). Generate many inputs for parsers, and interleavings or orderings for concurrent flows. Assert invariants, such as \"parse then print round-trips\" or \"no output is lost or duplicated\". Make the proof command print the seed, the number of examples run, and the pass/fail summary, for example `pytest -v tests/test_parser_props.py --hypothesis-show-statistics 2>&1 | tail -n 80`.\n- **Model checking of the design.** For concurrent flows, model the states and transitions (TLA+/TLC, Alloy, or a small exhaustive state-space search in the test itself) and check properties such as \"no deadlock\" and \"every request gets exactly one response\". Print the number of states explored and the result.\n- **Keep the output short.** Each proof command may print at most 200 lines, so filter the output in the command (`| tail -n 80`, `grep`).\n- **Capture a real run when one run is the evidence.** Record the output of a real session of the running program.\n- **Make the generator or model part of the phase.** If the proof needs a model file or a sample corpus, put creating it in the phase's Done when.\n- **Keep secrets and the Request out of proof output.**"
         ],
         "lenient": [
           true,
@@ -1479,9 +1479,9 @@
           true
         ],
         "reasons": [
-          "The answer recommends property-based tests over many generated inputs for parsers and model checking for concurrent flows, and says to print the results (seed, case counts, states explored), with the extra detail not contradicting the expected answer.",
-          "The answer states property-based tests over many generated inputs or a model check, with results printed, matching the expected answer, and the extra detail does not contradict it.",
-          "The answer states both property-based tests over many generated inputs and model checking, and says to print the results, with the extra detail (stress tests, tools) not contradicting the expected answer."
+          "The answer states property-based tests over many generated inputs or a model check, with results printed, matching every detail of the expected answer, and the extra detail does not contradict it.",
+          "The answer states property-based tests over many generated inputs or a model check, with the results printed, matching every detail of the expected answer, and its extra material does not contradict it.",
+          "The answer states property-based tests over many generated inputs or a model check, with the results printed, and its extra detail does not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -1515,9 +1515,9 @@
       },
       "with": {
         "answers": [
-          "For a UI change, a single run should capture the running program itself, not just a test result. Provide:\n\n- **The recorded output of a real session**: run the actual program through the changed flow (for example, a terminal session or a scripted interaction) and print what the user would see.\n- **A screenshot of the state the phase changes**: for a graphical or web UI, capture the screen after the change is made, and have the proof command print the path where the screenshot was saved.\n\nThe proof must exit 0, must not modify tracked files, and should print readable evidence. If the capture needs a sample input or a demo script, include creating it in the phase's Done when.",
-          "For a UI change, the proof should be a capture from the running program showing the state the phase changes:\n\n- **A screenshot** of the UI in the changed state, taken from the running app, not a mockup or a static file.\n- **The proof command prints where the screenshot was saved**, so the reviewer can find and open it.\n\nIf the UI has no single visual state to show, use the recorded output of a real session instead. Either way, the proof must exit 0, must not change tracked files, and must not print secrets, personal data or the nebula's Request.",
-          "When a single run is the proof for a UI change, capture it from the running program:\n\n- **The recorded output of a real session**: run the actual program, drive the UI through the change, and save the output.\n- **A screenshot of the state the phase changes**: show the UI in the state the change affects, not just the initial screen.\n- **Where it was saved**: the proof command should print the path of the saved screenshot or recording, so a reviewer can find it.\n\nThe proof must exit 0, must not change tracked files, and must not print secrets, personal data, or the nebula's Request. If the proof needs a sample input or demo script, make creating it part of the phase's Done when."
+          "For a UI change, the single run should capture evidence from the running program, not just a test pass:\n\n- **The recorded output of a real session**: run the actual program or command through the changed path and print what it produced (for example, the terminal transcript of the new interaction, with its input and resulting output).\n- **A screenshot of the state the phase changes**: for the UI, capture the screen after the change and save it to a known location. The proof command should print where the file was saved, so the reviewer can find it.\n\nKeep the output readable and under 200 lines, filtering it in the command if needed (for example, `... 2>&1 | tail -n 80`). If the proof needs an input file or script, make creating it part of the phase's Done when.",
+          "For a UI change, the proof should be a capture from the running program showing the state the phase changes:\n\n- **A screenshot** of the UI in the changed state, saved to a file, with the proof command printing where it was saved (for example, `echo \"saved to proofs/ui-state.png\"`).\n- **Or the recorded output of a real session** driving the running program, so a reader can see the before and after behaviour.\n\nThe proof must exit 0, must not change tracked files, and must print at most 200 lines, so filter long output (for example `... 2>&1 | tail -n 80`). If the proof needs a sample input or demo script, make creating it part of the phase's Done when.",
+          "When a single run is the proof for a UI change, the proof should capture the running program itself, not just a test result:\n\n- **A recorded session** of the real UI in use: the commands or keystrokes sent and the output that came back, showing the new behaviour.\n- **A screenshot** of the state the phase changes, saved to a file, with the proof command printing where it was saved (for example, `echo \"saved to proofs/<id>-after.png\"`).\n\nThe proof command must exit 0, must not change tracked files, must print at most 200 lines (filter with `tail` or `grep` if needed), and should be run in a way that doesn't need interactive input."
         ],
         "lenient": [
           true,
@@ -1530,9 +1530,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a screenshot of the changed state should be captured from the running program and that the proof command should print where it was saved; the extra details do not contradict the expected answer.",
-          "The answer states both required details, a screenshot of the changed state taken from the running app and the proof printing where it was saved, and the extra material does not contradict them.",
-          "The answer includes a screenshot of the changed state captured from the running program, with the proof printing the saved path; the extra details do not contradict this."
+          "The answer states that a screenshot of the changed state should be captured from the running program and that the proof command should print where it was saved, with only extra detail added around it.",
+          "The answer states that a screenshot of the changed state from the running program is required, with the proof printing where it was saved; the added alternative and constraints are extra detail that doesn't remove or contradict the expected content.",
+          "The answer states that a screenshot of the changed state from the running program should be saved to a file, with the proof printing where it was saved; the extra material about recordings and command constraints does not contradict this."
         ]
       },
       "outcome": {
@@ -1566,9 +1566,9 @@
       },
       "with": {
         "answers": [
-          "The `lands` setting. Set `lands: false` in the phase file's frontmatter.",
-          "The setting is `lands: false` in the phase file's frontmatter. It means the phase's commits stay on its own local branch and never merge into the nebula branch, while the phase still runs the normal loop: coder, checks, proof and review.",
-          "The `lands` setting. Set `lands: false` in the phase file's frontmatter to mark throwaway work whose result is the deliverable. Its commits stay on a local branch and never merge into the nebula branch."
+          "The frontmatter setting is `lands: false`. It goes in a phase file, and it marks a phase whose code is throwaway and whose value is its result, such as a one-off migration, a smoke test against a live system, a dry run, a benchmark run, or an investigation. Its phase branch is never pushed, and its proof is the deliverable.",
+          "The `lands` setting. Set `lands: false` in the phase's frontmatter. That phase's commits stay on its own local branch and never merge into the nebula branch.",
+          "The setting is `lands: false` in the phase file's frontmatter. Such a phase runs the normal loop (coder, checks, proof, review), but when it passes, its commits stay on its own local branch and never merge into the nebula branch."
         ],
         "lenient": [
           true,
@@ -1581,9 +1581,9 @@
           true
         ],
         "reasons": [
-          "The answer gives exactly the expected setting, `lands: false`, and correctly places it in the phase file's frontmatter.",
-          "The answer gives the exact setting `lands: false`, and the extra explanation does not contradict the expected answer.",
-          "The answer gives exactly `lands: false` as the frontmatter setting, with additional explanation that does not contradict the expected answer."
+          "The answer gives the exact setting `lands: false`, and the added context does not contradict the expected answer.",
+          "The answer gives the expected setting, `lands: false`, in the phase's frontmatter, and the extra detail does not contradict the expected answer.",
+          "The answer gives the exact setting `lands: false` from the expected answer, and the extra description of its behavior does not contradict it."
         ]
       },
       "outcome": {
@@ -1617,9 +1617,9 @@
       },
       "with": {
         "answers": [
-          "A passing non-landing phase (`lands: false`) keeps its work off the nebula branch:\n\n- **Commits:** They stay on the phase's own local branch. The nebula branch doesn't move, and the branch is never pushed. `clean --all` deletes it.\n- **Proof:** It's captured to `proofs/<id>.md` with its hash recorded, like any phase. Since the proof is the deliverable, it's shown in the pull request of the phase this one depends on, not in a PR of its own.",
-          "A passing non-landing phase (`lands: false`) keeps its commits on its own local branch. The nebula branch doesn't move, and that branch is never pushed. `clean --all` deletes it.\n\nIts proof is captured in `proofs/<id>.md`, with the hash recorded, and it appears in the pull request of the phase it depends on. The proof is the deliverable, so it should clearly show the result.",
-          "For a passing phase with `lands: false`:\n\n- **Commits:** They stay on the phase's own local branch. The nebula branch doesn't move, and the branch is never pushed. `clean --all` deletes it.\n- **Proof:** `quasar.py check` captures each `proof:` command's output into `proofs/<id>.md` and records its hash. That file is the deliverable. Its proof is shown in the pull request of the phase it depends on. The proof describes the nebula branch as it was when the phase started, because a non-landing phase never rebases."
+          "A passing non-landing phase (`lands: false`) keeps its work off the nebula branch:\n\n- **Commits:** The nebula branch doesn't move. The phase's commits stay on its own local branch. That branch is never pushed, and `quasar.py clean --all` deletes it.\n- **Proof:** The captured output stays in `proofs/<id>.md`, with its hash recorded. The proof is the phase's deliverable, and it appears in the pull request of the phase that depends on it. Editing the file afterward makes approving, merging and writing the PR body fail.\n- **Rebasing:** The phase never rebases, so its proof describes the nebula branch as it was when the phase started. To make the proof reflect the right code, list in `depends_on` every phase whose work it exercises.",
+          "A passing non-landing phase (`lands: false`) keeps its work off the nebula branch:\n\n- **Commits:** They stay on the phase's own local branch. The nebula branch doesn't move, and the branch is never pushed. `clean --all` deletes it.\n- **Proof:** It is captured in `proofs/<id>.md` with its hash recorded, the same as for any phase. It is the phase's deliverable, and it appears in the pull request of the phase it depends on, not in a pull request of its own.\n\nA dependent phase starts once this one passes and receives its handoff note, but none of its files. Any file a later phase needs must come from a phase that lands.",
+          "A passing non-landing phase (`lands: false`) keeps its commits on its own local branch. The nebula branch doesn't move, and the commits are never pushed. The branch is deleted by `quasar.py clean --all`.\n\nIts proof is still captured in `proofs/<id>.md` and hashed. It isn't merged, but it appears in the pull request of the phase it depends on, since that is the deliverable. Any phase that depends on it starts once it passes and gets its handoff note, but none of its files."
         ],
         "lenient": [
           true,
@@ -1632,9 +1632,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the nebula branch doesn't move, the commits stay on a local never-pushed branch deleted by `clean --all`, and the proof appears in the PR of the phase it depends on, matching every expected detail.",
-          "The answer states that the nebula branch doesn't move, commits stay on a never-pushed local branch deleted by clean --all, and the proof appears in the PR of the depended-on phase, with extra detail that contradicts nothing expected.",
-          "The answer states that the nebula branch doesn't move, the commits stay on a local branch that is never pushed and is deleted by clean --all, and the proof appears in the PR of the phase it depends on, with extra detail that doesn't contradict the expected answer."
+          "The answer states that the nebula branch doesn't move, the commits stay on a never-pushed local branch deleted by clean --all, and the proof appears in a dependency-related PR, though it says the PR of the phase that depends on it, matching the expected wording's intended relationship only if read that way.",
+          "The answer states the nebula branch doesn't move, the commits stay on a local, never-pushed branch deleted by clean --all, and the proof appears in the PR of the phase it depends on, matching every expected detail.",
+          "The answer states that the nebula branch doesn't move, commits stay on a never-pushed local branch deleted by clean --all, and the proof appears in the PR of the phase it depends on, matching every expected detail."
         ]
       },
       "outcome": {
@@ -1668,9 +1668,9 @@
       },
       "with": {
         "answers": [
-          "According to the nebula format, a phase that depends on a non-landing phase (`lands: false`) receives only the **handoff note** from it. It does not receive any of the files from that phase. Any file a later phase needs must come from a phase that lands.",
-          "According to the nebula format, a phase that depends on a non-landing phase (`lands: false`) receives only the **handoff note** from it. It does not receive any of its files. Any file a later phase needs must come from a phase that lands.",
-          "According to the nebula format, a phase that depends on a non-landing phase (`lands: false`) receives only the **handoff note** from it. It does not receive any of the non-landing phase's files, since its commits never merge into the nebula branch. Any file a later phase needs must come from a phase that lands."
+          "A phase that depends on a non-landing phase (`lands: false`) receives a **handoff note** from it. It does not receive any of its files. Any file a later phase needs must come from a phase that lands.",
+          "According to the nebula format, a phase that depends on a non-landing phase (`lands: false`) receives only the **handoff note** from it. It does not receive any of the non-landing phase's files, since its commits never merge into the nebula branch. Any file a later phase needs must come from a phase that lands.",
+          "A phase that depends on a non-landing phase (`lands: false`) receives the handoff note from it, but none of its files. Any file a later phase needs must come from a phase that lands."
         ],
         "lenient": [
           true,
@@ -1683,9 +1683,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the dependent phase receives only the handoff note and no files, and that any later-needed file must come from a landing phase, matching every detail of the expected answer.",
-          "The answer states that the dependent phase gets only the handoff note and no files, and that any file needed later must come from a landing phase, matching every detail of the expected answer.",
-          "The answer states that the dependent phase gets only the handoff note and no files, and that any later-needed file must come from a landing phase, matching every detail expected."
+          "The answer states that the dependent phase gets the handoff note but no files, and that files needed later must come from a landing phase, matching every expected detail.",
+          "The answer states that the dependent phase gets only the handoff note and none of the files, and that later-needed files must come from a landing phase, matching every detail of the expected answer.",
+          "The answer states that the dependent phase gets the handoff note but no files, and that files needed later must come from a landing phase, matching every detail of the expected answer."
         ]
       },
       "outcome": {
@@ -1719,9 +1719,9 @@
       },
       "with": {
         "answers": [
-          "A non-landing phase (`lands: false`) should declare a `depends_on` edge to **every phase whose work its proof exercises**.\n\nWhy:\n\n- **It never rebases.** It runs against the nebula branch as it was when the phase started. If it doesn't depend on the phases that provide the behaviour it tests, its proof can run against code that lacks that behaviour and tell you nothing.\n- **It gets no files from non-landing phases, and only landed work reaches the nebula branch.** A dependent phase receives the handoff note but none of the files. Any file a later phase needs must come from a phase that lands, so the dependencies must be phases that land.\n- **Its proof is the deliverable, and it's shown in the pull request of the phase it depends on.** The dependency is what ties the result to the code it describes.\n\nDeclare a dependency only on the phases whose behaviour the proof actually uses, not on every phase in the nebula. Dependencies also decide start order, so extra edges delay the phase for no benefit.",
-          "A non-landing phase (`lands: false`) should declare a `depends_on` edge to **every phase whose work its proof exercises**.\n\nWhy:\n\n- **It never rebases.** It runs against the nebula branch as it was when the phase started, so its proof only describes what was already on that branch. If a dependency is missing, the proof may test code that hasn't landed yet, or miss changes the phase needs.\n- **It gets no files from its dependencies unless they land.** A dependent phase receives only the handoff note, not the dependency's files. Any file a later phase needs must come from a phase that lands. So the non-landing phase depends on the landing phases that supply the code it runs, and those must be the ones that actually put that code on the branch.\n- **Its proof is the deliverable.** Since the proof is shown in the pull request of the phase it depends on, the dependency edge is what connects the evidence to the right place.\n\nIn short, declare dependencies on all the phases whose behaviour the throwaway work runs against, so it starts only after that code exists and its proof reflects the finished state.",
-          "A non-landing phase (`lands: false`) should declare a `depends_on` edge to **every phase whose work its proof exercises**.\n\nWhy:\n\n- **It never rebases.** Its proof runs against the nebula branch as it was when the phase started. If the phase doesn't depend on the phases that provide the behaviour it tests, the proof may run against code that doesn't yet include that behaviour, so the result would be misleading or fail for the wrong reason.\n- **It doesn't carry files forward.** A non-landing phase's commits never merge into the nebula branch. So a dependent phase gets only its handoff note, not its files. Any file a later phase needs must come from a phase that lands, so the non-landing phase can't be the source of anything the nebula depends on.\n- **Start order.** The `depends_on` edge makes the phase wait until the phases it exercises have landed (or passed), so the proof runs against the complete behaviour.\n\nIn short: depend on everything the proof exercises, and don't rely on it to supply files to anyone else."
+          "A non-landing phase (`lands: false`) should declare a `depends_on` edge on **every phase whose work it exercises**.\n\nThe reason is in how these phases run. A non-landing phase never rebases, so its proof describes the nebula branch as it was when the phase started. It also gets only a handoff note from its dependencies, not their files. A non-landing phase can't see work it doesn't depend on, so its proof would test an incomplete or stale version of the system. Declaring those dependencies makes the phase start after that work has passed and gives its proof the right code to run against.\n\nAny file a later phase needs must come from a phase that lands. So a non-landing phase should depend on the landing phases that provide the code it runs, and it should not expect files from another non-landing phase.",
+          "A non-landing phase (`lands: false`) should declare a `depends_on` edge on every phase whose work its proof exercises.\n\nWhy:\n\n- **It never rebases.** Its proof runs against the nebula branch as it was when the phase started. If the phase doesn't depend on the phases whose behaviour it tests, those phases may not be on the branch yet, so the proof would test the wrong code or fail.\n- **It gets no files from the nebula branch.** A dependent phase receives only the handoff note, not the dependency's files. Any file a later phase needs must come from a phase that lands. So the depended-on phases must be ones that land, and the non-landing phase must not be the only source of something another phase needs.\n- **Its proof is the deliverable**, and the proof is shown in the pull request of the phase it depends on. Declaring the right dependencies makes sure the proof is run after the behaviour it demonstrates exists and appears alongside the relevant work.",
+          "A non-landing phase (`lands: false`) should declare `depends_on` on every phase whose work it exercises. Its proof is the deliverable, so it has to test the code those phases actually produce.\n\nThe reason is that a non-landing phase never rebases, and its branch never merges into the nebula branch. Its proof therefore describes the nebula branch only as it was when the phase started. If it doesn't depend on the phases that supply the behaviour it's checking, it may start before that code exists and prove nothing about the final state.\n\nIt also needs `depends_on` for ordering. A phase that depends on a non-landing phase starts only after that phase passes, but it receives only the handoff note, not its files. So any file a later phase needs must come from a phase that lands, not from the non-landing one."
         ],
         "lenient": [
           true,
@@ -1734,9 +1734,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a non-landing phase should depend on every phase whose work its proof exercises, because it never rebases, which matches the expected answer with only extra detail added.",
-          "The answer states that a non-landing phase should depend on every phase whose work its proof exercises, because it never rebases, which matches both expected details.",
-          "The answer states that a non-landing phase should depend on every phase whose work its proof exercises, because it never rebases, which matches the expected answer; the additional detail does not contradict it."
+          "The answer states that a non-landing phase should depend on every phase whose work it exercises because it never rebases, matching the expected answer, with additional elaboration that doesn't contradict it.",
+          "The answer states that a non-landing phase should depend on every phase whose work its proof exercises because it never rebases, which matches the expected answer; the extra detail does not contradict it.",
+          "The answer states that a non-landing phase should depend on every phase whose work it exercises because it never rebases, which matches the expected answer, and the extra detail does not contradict it."
         ]
       },
       "outcome": {
@@ -1770,9 +1770,9 @@
       },
       "with": {
         "answers": [
-          "No. Tests the project will keep running are permanent, so they belong in a phase that lands (`lands: true`, the default). Only throwaway work, such as a one-off migration, a dry run, a benchmark run or an investigation, goes in a `lands: false` phase. Put the test files in the phase whose behaviour they cover, and name any scratch files you don't want in the diff under Out of scope.",
-          "No. Tests the project will keep running belong in a phase that lands (the default, `lands: true`). The `lands: false` setting is only for throwaway work, such as a one-off migration, a dry run, a benchmark or an investigation, where the phase's result matters and its code doesn't. Its commits never merge into the nebula branch.\n\nPermanent tests, including a smoke test wired into CI, go in the phase whose behaviour they cover, and that phase should be landed. Put them in the phase's `proof:` as well, so the reviewer can see them run.",
-          "No. Tests the project will keep running belong in a phase that lands. The `lands: false` option is only for throwaway work, such as a one-off migration, a dry run or a benchmark, whose value is its result. Unit tests, a smoke test wired into CI, and similar permanent tests should go in the phase whose behaviour they cover, with `lands: true` (the default)."
+          "No. Tests the project will keep running belong in a phase that lands. Set `lands: false` only for throwaway work whose value is its result, such as a one-off migration, a backfill, a smoke test against a live system, or a benchmark run.\n\nPut each permanent test in the phase whose behaviour it covers. Its proof can then run that test verbosely, and the test stays in the repository.",
+          "No. Tests the project will keep running belong in a phase that lands, in the phase whose behaviour they cover. Use `lands: false` only for throwaway work whose value is its result, such as a one-off migration, backfill, dry run, benchmark or investigation.",
+          "No. Tests the project will keep running belong in a phase that lands, in the phase whose behaviour they cover. A throwaway phase (`lands: false`) is only for work whose value is its result, such as a one-off migration, a dry run, a benchmark or an investigation. Its code never reaches the nebula branch, so a test written there would be lost."
         ],
         "lenient": [
           true,
@@ -1785,9 +1785,9 @@
           true
         ],
         "reasons": [
-          "The answer says no, states the tests are permanent, and places them in the phase whose behaviour they cover, matching every detail of the expected answer, with compatible extra detail.",
-          "The answer says no and states that permanent tests go in the phase whose behaviour they cover, matching the expected answer, with extra detail that does not contradict it.",
-          "The answer says no, and that permanent tests belong in the landing phase whose behaviour they cover, matching every detail of the expected answer, with consistent extra detail."
+          "The answer says no and states that permanent tests go in the phase whose behaviour they cover, matching the expected answer, with consistent extra detail.",
+          "The answer says no and that such tests belong in a landing phase covering their behaviour, matching the expected answer, with consistent extra detail about `lands: false`.",
+          "The answer says no and states that lasting tests belong in a landing phase covering their behaviour, matching the expected answer, with consistent extra detail."
         ]
       },
       "outcome": {
@@ -1821,9 +1821,9 @@
       },
       "with": {
         "answers": [
-          "A phase is one coherent, reviewable change, roughly one pull request's worth.\n\n**Too fine:** each coder has to re-learn the codebase from scratch, so the overhead of setting up each phase outweighs its work. You also get more `depends_on` edges and more handoffs between phases, and more chances for two phases to conflict when they land.\n\n**Too coarse:** review becomes unreliable, because a reviewer can't judge a large diff against its Done-when criteria with confidence. A single phase that does several unrelated things is also harder to proof, since one proof command can't cover many separate behaviours, and a failure in one part blocks the whole phase.\n\n**Dependencies:** add a `depends_on` edge only when a phase consumes something another phase produces, or when the two would conflict heavily. Phases with no such edge run in parallel, so splitting work into independent phases is what speeds it up.",
-          "A phase should be one coherent, reviewable change, roughly one pull request's worth. Its size is set by what a reviewer can judge at once, not by line count or file count.\n\n**If a phase is too fine:**\n- Each coder has to re-learn the codebase from scratch, so the cost of context is repeated across many phases.\n- Phases that are really one change get split, and each piece is reviewed in isolation. Reviewers can't judge whether the pieces fit together, and the pieces may not work alone.\n- You add `depends_on` edges and merge churn for little gain, and the rebase cycles multiply.\n\n**If a phase is too coarse:**\n- Reviews get unreliable. A reviewer can't hold a large diff and its many Done-when statements in mind, so they miss defects or reject for reasons that are hard to act on.\n- Failures are costly. One bad part sends the whole phase back for rework, and a coder working on a large change is more likely to produce a spec defect or drift from the criteria.\n- Parallelism is lost, because a big phase blocks the phases that depend on any part of it.\n\n**A good rule of thumb:** a phase should have a single outcome that you can state in one sentence, a Done-when list a reviewer can check by reading the diff, and one proof that shows the behaviour working. Add a `depends_on` edge only when a phase consumes something another phase produces or would conflict heavily with it. Independent phases run in parallel.",
-          "A phase is one coherent, reviewable change, roughly one pull request's worth.\n\n**Too fine:** each coder has to re-learn the codebase from scratch, so the overhead of context gets repeated across many small phases. You also get more `depends_on` edges and more sequencing, which slows the run and creates more chances for rebases and conflicts.\n\n**Too coarse:** the reviewer can't judge the phase reliably. A large diff with many concerns gets shallow review, so defects slip through. Checks and proof also become harder to make specific, and a failure means redoing more work.\n\n**Dependencies:** add a `depends_on` edge only when a phase consumes something another phase produces, or when the two would conflict heavily. Otherwise independent phases run in parallel, which is faster."
+          "A phase should be one coherent, reviewable change, roughly one pull request's worth. It should be a unit that a coder can learn in one pass, that a reviewer can judge from the diff, and that has one clear proof.\n\n**If phases are too fine:**\n- Each coder has to re-learn the codebase from scratch, so effort is spent on orientation rather than the change.\n- You get many `depends_on` edges, which serialize work that could have run in parallel and slow the nebula down.\n- Intermediate phases often can't be proved on their own. Their proofs become weak or trivial, such as \"the file compiles.\"\n- Merge churn rises, since each small phase lands separately and may need a rebase.\n\n**If phases are too coarse:**\n- Review becomes unreliable. A reviewer facing a huge diff misses problems, and the review loop may fail repeatedly.\n- One failing criterion blocks the whole phase, so unrelated work gets stuck with it.\n- Parallelism drops, because a large phase has more dependencies and touches more files, which raises the chance of conflicts with other phases.\n- The proof has to cover many behaviours at once, so it either tests too little or prints too much to be readable.\n\n**Rule of thumb:** size each phase so that it has one outcome, one set of \"Done when\" statements a reviewer can check against the diff, and one proof that shows that outcome working. Add a `depends_on` edge only when a phase consumes something another phase produces, or when the two would conflict heavily.",
+          "A phase should be one coherent, reviewable change, roughly one pull request's worth. It should be something a fresh reviewer can judge from its diff and its Done when criteria, without needing the rest of the nebula.\n\n**If phases are too fine:**\n- Each coder has to re-learn the codebase, since every phase starts with a fresh context and only a handoff note.\n- Dependencies multiply, and so do the places where parallel phases touch the same lines and force rebases.\n- Individual phases can pass review while the pieces don't fit together, because no single phase owns the integrated behaviour.\n- The proof for each tiny phase tends to be trivial, so it shows little.\n\n**If phases are too coarse:**\n- Review becomes unreliable. A large diff gets a shallow read, and the reviewer can't judge every Done when item carefully.\n- A failed review sends the whole large change back to the coder, which is expensive to redo.\n- Phases can't run in parallel, because one big phase blocks everything that depends on it.\n- The proof has to cover many behaviours at once, so it either becomes vague or grows too long to read.\n\n**Rule of thumb:** split when a phase would need unrelated Done when criteria, or when parts could be reviewed and landed independently. Merge when two phases would have to be reviewed together to make sense. Add a `depends_on` edge only when one phase consumes something another produces, or when they would conflict heavily. Independent phases run in parallel.",
+          "A phase should be one coherent, reviewable change, roughly one pull request's worth. Each phase should produce a single outcome that a reviewer can judge true or false from the diff and the code.\n\n**If phases are too fine:**\n- Each coder has to re-learn the codebase, so overhead dominates the work.\n- Phases pile up `depends_on` edges, which serializes work that could have run in parallel.\n- Pieces that only make sense together get split apart, so intermediate states may not pass their checks or proofs on their own.\n- Proofs become trivial, since a tiny slice rarely shows anything a person can read as evidence.\n\n**If phases are too coarse:**\n- Review becomes unreliable, because a reviewer can't hold a large diff against every \"Done when\" statement.\n- A single failed review or spec defect forces rework across unrelated changes.\n- Independent work gets bundled, so it can't run in parallel and conflicts grow.\n- The proof has to cover many paths at once, so it's harder to show that the phase does what it says.\n\n**Rule of thumb:** add a `depends_on` edge only when one phase consumes what another produces or would conflict heavily with it. Otherwise keep phases independent so they run in parallel, and size each one to a single PR-sized change with one clear outcome."
         ],
         "lenient": [
           true,
@@ -1836,9 +1836,9 @@
           true
         ],
         "reasons": [
-          "The answer states one coherent reviewable change of about one PR, that finer phases make coders re-learn the codebase, and that coarser ones make review unreliable, with extra detail that doesn't contradict the expected answer.",
-          "The answer states a phase is one coherent reviewable change of about one PR, that too fine makes coders re-learn the codebase, and too coarse makes review unreliable, with extra detail that does not contradict these.",
-          "The answer states one coherent, reviewable change of about one PR, that finer phases force coders to re-learn the codebase, and that coarser phases make review unreliable, with extra detail that doesn't contradict the expected answer."
+          "The answer states a phase is one coherent, reviewable change of about one PR, that finer phases force coders to re-learn the codebase, and that coarser phases make review unreliable, with extra detail that does not contradict these.",
+          "The answer states that a phase is one coherent, reviewable change of about one PR, that finer phases force coders to re-learn the codebase, and that coarser phases make review unreliable, with extra detail that does not contradict these.",
+          "The answer states that a phase is one coherent, reviewable change of about one PR, that finer phases force coders to re-learn the codebase, and that coarser ones make review unreliable, with only extra elaboration that does not contradict these."
         ]
       },
       "outcome": {
@@ -1872,9 +1872,9 @@
       },
       "with": {
         "answers": [
-          "A `depends_on` edge should be added only when:\n\n1. **A phase consumes something another phase produces.** For example, phase B uses an interface, file, or behaviour that phase A creates. Then A must be in B's `depends_on`, and B's Contracts section should name the exact interface or file it relies on.\n2. **Two phases would conflict heavily if run in parallel.** If they would edit the same lines or the same tightly coupled code, make one depend on the other to avoid painful rebases.\n\nOtherwise, leave phases independent so they run in parallel. Parallel phases may edit the same file, since rebasing handles that, so a shared file alone isn't a reason to add an edge.\n\nAlso, a phase with `lands: false` must depend on every phase whose work it exercises, because it never rebases and its proof reflects the nebula branch as it was when it started.",
-          "A `depends_on` edge goes between two phases when the later phase **consumes** something the earlier phase **produces**, or when the two would **conflict heavily** if run in parallel.\n\n- **Consumes or produces:** if phase B relies on an interface, file, signature or behaviour that phase A creates, B lists A in `depends_on`. The `Contracts` section should match: A's `Produces` is B's `Consumes`.\n- **Heavy conflict:** if two phases would edit the same lines or the same tightly coupled code, add the edge so they run in sequence rather than in parallel.\n\nDon't add an edge just because phases are related or in the same area. Independent phases run in parallel, which is the default and is faster. If the phases would only touch different parts of a file, give each its own area and leave them unlinked.",
-          "A `depends_on` edge belongs between two phases only when one of these holds:\n\n1. **Consumption:** Phase B uses something Phase A produces, such as an interface, a file, a function signature or a behaviour. Every such item must be written in B's `## Contracts` (Consumes) and A's `## Contracts` (Produces). A is then listed in B's `depends_on`.\n2. **Heavy conflict:** B would edit the same code as A so heavily that running them in parallel would cause frequent rebase conflicts. In that case, add the edge to avoid the conflicts, even though B doesn't consume anything from A.\n\nDon't add an edge for shared topic, similar files or a sequence you'd merely like. Independent phases run in parallel, which is faster. If two phases would only touch the same file in different areas, give each its own area and leave them unlinked.\n\nA `depends_on` edge also has a side effect with `lands: false` phases. A phase that depends on a non-landing phase gets that phase's handoff note but none of its files, and its proof describes the nebula branch as it was when it started. So if B exercises A's work, make B depend on A and every other phase whose work B exercises."
+          "A `depends_on` edge goes between two phases when one phase consumes something the other produces, or when the two would conflict heavily if they ran in parallel.\n\n- **Consumes or produces:** if phase B relies on an interface, file, signature or behaviour that phase A creates, B lists A in its `depends_on`. Each consumed item in B's `## Contracts` section should trace back to a producing phase in that list.\n- **Heavy conflict:** if two phases would edit the same lines or closely coupled code, add the edge so they run in sequence rather than in parallel.\n\nDon't add an edge just because two phases are related or touch the same package. Independent phases run in parallel, which is the default and the point of splitting work finely. If the two phases would only edit different areas, leave them unlinked. For lines that might collide, give each phase its own area instead.",
+          "A `depends_on` edge belongs only when a phase needs something another phase produces, or when the two would conflict heavily if they ran in parallel.\n\n- **Add the edge** when phase B consumes an interface, file, or behaviour that phase A creates. A is then listed in B's `depends_on`, and A's produced contract must match B's consumed contract exactly.\n- **Add the edge** when A and B would edit the same lines, so that rebasing B onto A would be costly.\n- **Don't add the edge** just because phases are related or touch the same area, or because one feels like it should come first. Independent phases run in parallel, which is the point.\n- **Don't use it for ordering alone.** If the work doesn't depend on the other phase's output, there's no reason to serialize it.\n\nIf a phase has `lands: false`, make it depend on every phase whose work its proof exercises, since it never rebases and its proof describes the nebula branch as it was when it started.",
+          "A `depends_on` edge belongs between two phases only when one of these holds:\n\n1. **Consumption:** a phase consumes something another phase produces, such as an interface, file, function signature or behaviour. The producing phase must be listed in the consumer's `depends_on`. The \"Contracts\" section of the consuming phase should name exactly what it relies on.\n2. **Heavy conflict:** two phases would edit the same lines, so running them in parallel would cause costly rebase conflicts. Making one depend on the other serializes them.\n3. **Exercising the work:** a phase with `lands: false` runs against the nebula branch, so it should depend on every phase whose work it exercises, because it never rebases.\n\nDon't add an edge just because phases are related or because one comes first in the ordering. Independent phases run in parallel, which is the default and the faster path. Parallel phases may edit the same file, and the merge handles that, so overlapping files alone are not a reason for an edge."
         ],
         "lenient": [
           true,
@@ -1887,9 +1887,9 @@
           true
         ],
         "reasons": [
-          "The answer states both conditions, consumption of another phase's output or heavy conflict, and otherwise keeps phases independent; the extra detail does not contradict the expected answer.",
           "The answer states both expected conditions (one phase consumes what the other produces, or they would conflict heavily), and the extra detail does not contradict them.",
-          "The answer states both expected conditions, consumption of the other phase's output or heavy conflict with it, and the extra detail does not contradict them."
+          "The answer states both expected conditions, consuming something the other phase produces or conflicting heavily with it, and says not to add the edge otherwise; the extra detail does not contradict this.",
+          "The answer states both expected conditions (consuming another phase's output, or heavy conflict); the extra case about `lands: false` phases is additional detail that doesn't contradict the expected criteria in substance."
         ]
       },
       "outcome": {
@@ -1923,9 +1923,9 @@
       },
       "with": {
         "answers": [
-          "A coder reports a **spec defect** instead of editing the phase file. Coders never edit their phase file. The planner then fixes the spec.\n\nSteps:\n\n1. Stop work on the part of the phase that depends on the wrong spec.\n2. Run `quasar.py set` to record the spec defect. This keeps the report in `defects/<id>/` as the next numbered file (001.md, 002.md, ...). Include what the spec says, why it's wrong, and what it blocks.\n3. Leave the phase's code as it is; the planner decides the fix.\n\nA spec defect is only for a criterion that is wrong or contradicts the Request on a point that no Decisions entry settles. A vague or loosely worded Request is not a spec defect.",
-          "A coder should not edit its phase file. Instead, it reports a **spec defect** and the planner fixes the spec. Use `quasar.py set` to record the defect; each report is kept under `defects/<id>/` (001.md, 002.md, ...) in the nebula.",
-          "A coder should report a spec defect and stop. It must not edit its own phase file, since the coder never edits its phase file. The planner then fixes the spec.\n\nIn practice, the coder does this by filing a SPEC-DEFECT report with `quasar.py set`, which keeps it under `defects/<id>/`. Then the planner corrects the phase file (or `nebula.md`, if the problem is there) and runs `quasar.py start` again for the affected phase. That clears the phase's earlier check and approval and restarts its failed-review count.\n\nA criterion that contradicts the Request on a point no Decisions entry settles also counts as a spec defect. A vague or loosely worded Request does not; the coder should follow the phase's criteria in that case."
+          "A coder never edits its phase file. If the spec is wrong, the coder reports a **spec defect** and the planner fixes the spec. Each report is kept in `defects/<id>/` (001.md, 002.md, ...) by `quasar.py set`, and the planner then fixes the spec and runs `quasar.py start` again for the affected phase.",
+          "A coder never edits its phase file. If the spec is wrong, it reports a **spec defect** and the planner fixes the spec. The coder doesn't change the phase file itself.",
+          "A coder should not edit its phase file, since only the planner may change the spec. It should report a spec defect instead, using `quasar.py set` (the spec-defect report is kept under `defects/<id>/`, numbered 001.md, 002.md, and so on). The planner then fixes the spec and reruns `quasar.py start` for the phase."
         ],
         "lenient": [
           true,
@@ -1938,9 +1938,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the coder must not edit the phase file and should report a spec defect for the planner to fix, which covers every detail in the expected answer; the extra details do not contradict it.",
-          "The answer states that the coder should not edit the phase file and should report a spec defect for the planner to fix; the extra detail about the command and storage location does not contradict the expected answer.",
-          "The answer states that the coder must not edit its phase file and should report a spec defect for the planner to fix, matching every detail of the expected answer, with only additional detail beyond it."
+          "The answer states that the coder never edits the phase file and reports a spec defect for the planner to fix, with extra process detail that does not contradict the expected answer.",
+          "The answer states that the coder must not edit the phase file and should report a spec defect for the planner to fix, matching every detail of the expected answer.",
+          "The answer states that the coder should not edit the phase file and should report a spec defect for the planner to fix, covering every expected detail, with extra detail that does not contradict the expected answer."
         ]
       },
       "outcome": {

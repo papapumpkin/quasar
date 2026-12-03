@@ -134,9 +134,10 @@ def parse(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
     return [{k: e[k] for k in ("id", "section", "text", "seen", "line")} for e in entries], errors
 
 
-def check(path: Path, nebula_names: set[str]) -> list[str]:
-    """Every rule the file breaks, as '<path>:<line>: <id or ->: <what to fix>' lines."""
-    entries, errors = parse(path.read_text())
+def check(path: str | Path, nebula_names: set[str]) -> list[str]:
+    """Every rule the file breaks, as '<path>:<line>: <id or ->: <what to fix>' lines,
+    with the path written as given."""
+    entries, errors = parse(Path(path).read_text())
     for e in entries:
         for name in e["seen"]:
             if name not in nebula_names:

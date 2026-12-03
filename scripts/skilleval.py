@@ -214,11 +214,13 @@ def run_claude(model: str, system: str, prompt: str, schema: dict | None) -> dic
 
 
 def call_model(model: str, system: str, prompt: str, schema: dict | None = None, *,
-               cache_dir: Path | None = None, sample: int = 0) -> dict:
+               cache_dir: Path | None = None, sample: int = 0, validate=None) -> dict:
     """Ask a model once, through the cache when cache_dir is given.
 
     Returns {"text", "data", "cost_usd", "cached"}; data is the structured output when
     schema is given, else None. A cached call costs 0.0. Raises ModelError on failure.
+    validate, when given, is called with data and raises ModelError for a reply that
+    fails validation: such a reply is never cached, and a cached one is asked again.
     """
     path = None
     if cache_dir is not None:
@@ -228,12 +230,24 @@ def call_model(model: str, system: str, prompt: str, schema: dict | None = None,
             stored = json.loads(path.read_text())
         except (OSError, ValueError):
             stored = None
-        if isinstance(stored, dict) and "text" in stored:
+        if isinstance(stored, dict) and "text" in stored and _valid(validate, stored.get("data")):
             return {"text": stored["text"], "data": stored.get("data"), "cost_usd": 0.0, "cached": True}
     result = run_claude(model, system, prompt, schema)
+    if validate is not None:
+        validate(result["data"])
     if path is not None:
         write_atomic(path, json.dumps(result))
     return {**result, "cached": False}
+
+
+def _valid(validate, data) -> bool:
+    if validate is None:
+        return True
+    try:
+        validate(data)
+    except ModelError:
+        return False
+    return True
 
 
 def sha256_file(path) -> str:
@@ -325,27 +339,37 @@ def parallel(func, items: list, jobs: int) -> list:
         return list(pool.map(func, items))
 
 
+def atomizer_reply(data: dict) -> None:
+    """Raises ModelError when the atomizer's reply has no 'atoms' list."""
+    if not isinstance(data.get("atoms"), list):
+        raise ModelError("the atomizer's structured output has no 'atoms' list")
+
+
+def leak_reply(data: dict) -> None:
+    """Raises ModelError when the leak check's reply has no boolean 'leaks'."""
+    if not isinstance(data.get("leaks"), bool):
+        raise ModelError(f"the leak check's reply has no bool 'leaks': {json.dumps(data)[:200]}")
+
+
 def atomize(skill: Path, *, count: int, model: str, draw: int, cache_dir: Path | None,
             jobs: int) -> dict:
     """Split a skill file into atoms and drop the malformed and leaking ones; the atoms document."""
     text = skill.read_text()
     line_count = len(text.splitlines())
     first = call_model(model, ATOMIZE_SYSTEM, atomize_prompt(text, count), ATOMIZE_SCHEMA,
-                       cache_dir=cache_dir, sample=draw)
+                       cache_dir=cache_dir, sample=draw, validate=atomizer_reply)
     cost = first["cost_usd"]
-    raw = first["data"].get("atoms")
-    if not isinstance(raw, list):
-        raise ModelError("the atomizer's structured output has no 'atoms' list")
+    raw = first["data"]["atoms"]
     valid = [a for a in raw if atom_problem(a, line_count, need_id=False) is None]
     dropped_invalid = len(raw) - len(valid)
 
     def check(atom):
         return call_model(model, LEAK_SYSTEM, leak_prompt(atom), LEAK_SCHEMA,
-                          cache_dir=cache_dir, sample=draw)
+                          cache_dir=cache_dir, sample=draw, validate=leak_reply)
 
     checks = parallel(check, valid, jobs)
     cost += sum(c["cost_usd"] for c in checks)
-    kept = [a for a, c in zip(valid, checks) if c["data"].get("leaks") is not True]
+    kept = [a for a, c in zip(valid, checks) if not c["data"]["leaks"]]
     kept.sort(key=lambda a: a["lines"][0])
     width = max(2, len(str(len(kept))))
     atoms = [{"id": f"a{i:0{width}d}", "kind": a["kind"], "lines": list(a["lines"]),
@@ -428,9 +452,8 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
     @guarded
     def grade(item):
         atom, n, answer = item
-        r = call_model(judge, JUDGE_SYSTEM, judge_prompt(atom, answer), JUDGE_SCHEMA,
-                       cache_dir=cache_dir, sample=n)
-        return {**r, "data": judge_verdict(r["data"])}
+        return call_model(judge, JUDGE_SYSTEM, judge_prompt(atom, answer), JUDGE_SCHEMA,
+                          cache_dir=cache_dir, sample=n, validate=judge_verdict)
 
     grades = parallel(grade, [(a, n, r["text"]) for (a, _, n), r in zip(asks, answers)], jobs)
     cost = sum(r["cost_usd"] for r in answers) + sum(g["cost_usd"] for g in grades)

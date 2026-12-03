@@ -22,3 +22,9 @@
   who reads it and where it never goes), `defects/<id>/`, and that proof never
   prints the Request. Re-probed: strict 3 / 0 / 34 / 1, no regressions, no
   waivers, $0.6034.
+- run-records and run-prompts (audit-fixes): "Proof" says a proof command may
+  print at most 200 lines and fails the check if it prints more (run-records);
+  "How commands run" again says a pipeline's status is its last command's unless
+  the command starts with `set -o pipefail;` (skill-novelty#1). Re-probed: strict
+  3 / 0 / 33 / 2, $0.5850. a13 waived as a sampling flip on untouched text (see
+  `waivers.json`).
