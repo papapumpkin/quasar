@@ -131,7 +131,8 @@ def code_marked(body: str):
         elif fence is None:
             yield line, False
             continue
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+        elif (m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence)
+              and not line[m.end():].strip()):   # a line with an info string never closes
             fence = None
         yield line, True
 
@@ -556,8 +557,11 @@ def cmd_start(args) -> int:
         # Results for the old spec say nothing about the new one.
         for key in ("checked_sha", "proof_hash", "approved_sha", "fails_since_start"):
             ph.pop(key, None)
+        if "spec_hash" in ph:
+            ph["review_stale"] = True
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
+    ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     neb.save_state(state)
     ledger = _ledger()
@@ -879,15 +883,16 @@ def cmd_review(args) -> int:
     else:
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
-    neb.save_state(state)
-    append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
-                                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                                       "verdict": args.verdict})
     round_ = None
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         round_ = keep_round(neb.reviews_dir / args.phase, saved)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
+        ph["review_stale"] = False
+    neb.save_state(state)
+    append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
+                                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                       "verdict": args.verdict})
     _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
                                "verdict": args.verdict, "round": round_})
     if args.verdict == "pass":
@@ -993,7 +998,9 @@ def cmd_set(args) -> int:
             round_ = keep_round(neb.defects_dir / args.phase, report)
         except OSError as e:
             raise QuasarError(f"cannot keep the spec-defect report: {e}")
-        event["report"] = f"defects/{args.phase}/{round_:03d}.md"
+        event["report"] = ph["defect_report"] = f"defects/{args.phase}/{round_:03d}.md"
+    else:
+        ph.pop("defect_report", None)
     neb.save_state(state)
     _ledger().record(neb.dir, event)
     print(f"ok: {args.phase} -> {args.status}")
@@ -1441,10 +1448,39 @@ def _proof_parts(text: str) -> list:
     return parts
 
 
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _judgement_readable(record) -> bool:
+    """Whether a judgements/<phase>.jsonl record has every key the page and
+    judge.pair_reviews read, with the types they use. A line cut short by a judge
+    killed mid-write, or any other bad line, fails and is skipped."""
+    if not isinstance(record, dict) or not isinstance(record.get("sha"), str):
+        return False
+    if record.get("kind") == "review":
+        return isinstance(record.get("verdict"), str)
+    if record.get("kind") != "judge" or "error" not in record:
+        return False
+    if record["error"] is not None:
+        return True
+    verdict, answers = record.get("verdict"), record.get("answers")
+    return (isinstance(record.get("decision"), str) and isinstance(record.get("model"), str)
+            and isinstance(verdict, dict) and _is_number(verdict.get("accept"))
+            and isinstance(answers, dict) and all(_is_number(p) for p in answers.values()))
+
+
 def _judge_parts(text: str) -> list | None:
     """Parts for a phase's judgements/<phase>.jsonl: the latest shadow judgement,
     compared with the review it was paired with; None when nothing was judged yet."""
-    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    records = []
+    for line in text.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if _judgement_readable(record):
+            records.append(record)
     latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
     if latest is None:
         return None
@@ -1482,10 +1518,11 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
     approval = {"status": approval_status(neb, state), "at": (state.get("approval") or {}).get("at")}
     out: list[dict] = []
+    cards = {f"phase-{pid}" for pid in order}   # view.html finds each card by this exact id
 
     def add(sid: str, kind: str, path: str, parts: list, parent: str | None = None,
-            label: str = "") -> None:
-        taken = {s["id"] for s in out}
+            label: str = "", card: bool = False) -> None:
+        taken = {s["id"] for s in out} | (set() if card else cards)
         unique, n = sid, 2
         while unique in taken:
             unique, n = f"{sid}-{n}", n + 1
@@ -1527,9 +1564,14 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                      "with the button beside them, or ask it to address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
-            reports = round_files(neb.defects_dir / pid)
-            if reports:
-                report = reports[-1].read_text(errors="replace").strip()
+            report_file = phases[pid]["run"].get("defect_report")
+            report = None
+            if report_file:
+                try:
+                    report = (neb.dir / report_file).read_text(errors="replace").strip()
+                except OSError:
+                    report = None
+            if report:
                 needs.append(f"- **{names[pid]} is a spec defect.** The coder reported:\n\n"
                              + textwrap.indent(report, "  "))
             else:
@@ -1566,7 +1608,7 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         counts = run.get("counts") or {}
         kind = {"passed": "Handoff", "spec-defect": "Spec defect"}.get(ph["status"], "Note")
         note = run.get("note") and {"live": f"**{kind}:** {run['note']}"}
-        add(card, "human", names[pid], [
+        add(card, "human", names[pid], card=True, parts=[
             f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
             next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
             any(counts.values()) and {"live": "So far: " + ", ".join(
@@ -1579,6 +1621,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                              ("proof", _proof_parts)):
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
+            if name == "review" and run.get("review_stale"):
+                continue   # a review of the spec as it was, not as it is
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()

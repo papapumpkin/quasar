@@ -4723,6 +4723,173 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertIn("Suggested fix: run <code>python3 setup.py --version</code> instead.", html_needs)
 
 
+class AuditPageDataTests(Fixture):
+    """The page data and section parsing stay right on edge cases real nebulas hit:
+    fences with info strings, phase ids that collide with section slugs, reviews made
+    stale by a spec change, defect reports from an earlier start and bad judge lines."""
+
+    SHA = "c" * 40
+
+    def page(self):
+        return quasar.nebula_page(quasar.Nebula("demo"))["sections"]
+
+    def needs_you(self):
+        return next(s for s in self.page() if s["id"] == "needs-you")["parts"][1]
+
+    def write_file(self, text, name):
+        path = Path(self.tmp.name) / name
+        path.write_text(text)
+        return str(path)
+
+    def test_audit_page_data_info_string_line_does_not_close_fence(self):
+        body = "\n".join(["## Goal", "Show a nested example.", "", "```markdown", "````text",
+                          "## inner", "````", "", "## Real", "This is a real section."])
+        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+        self.assertEqual(re.findall(r"<h2>(.*?)</h2>", view.md_to_html(body)), ["Goal", "Real"])
+        self.assertIn("```markdown\n````text\n## inner\n````", quasar.sections(body)["goal"])
+
+    def test_audit_page_data_bare_longer_fence_still_closes(self):
+        body = "## Goal\n````\n## inner\n`````\n\n## Real\ntext"
+        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+
+    def test_audit_page_data_phase_card_ids_are_reserved_and_stable(self):
+        d = self.write_nebula([phase("api"), phase("api-review")])
+        md = d / "nebula.md"
+        md.write_text(md.read_text() + "\n## Phase api\nA nebula-level heading that slugs to phase-api.\n")
+
+        def layout():
+            sections = self.page()
+            cards = [s["id"] for s in sections
+                     if s["path"] in ("Phase 1: Phase api", "Phase 2: Phase api-review")]
+            parents = {s["path"]: s["parent"] for s in sections if s["parent"]}
+            return cards, parents, sections
+
+        cards, parents, before = layout()
+        self.assertEqual(cards, ["phase-api", "phase-api-review"])
+        self.assertEqual(next(s["id"] for s in before if s["path"] == "Phase api"), "phase-api-2")
+        self.assertEqual(parents["Phase 1: Phase api › Goal"], "phase-api")
+        self.assertEqual(parents["Phase 2: Phase api-review › Goal"], "phase-api-review")
+        quasar.Nebula("demo").reviews_dir.mkdir()
+        (d / "reviews" / "api.md").write_text(f"Verdict: pass at {self.SHA}\n\nVERDICT: PASS\n")
+        cards_after, parents_after, after = layout()
+        self.assertEqual(cards_after, cards)
+        review = next(s for s in after if s["path"] == "Phase 1: Phase api › Review")
+        self.assertEqual((review["id"], review["parent"]), ("phase-api-review-2", "phase-api"))
+        del parents_after["Phase 1: Phase api › Review"]
+        self.assertEqual(parents_after, parents)
+        ids = [s["id"] for s in after]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_audit_page_data_review_hidden_after_spec_change_until_next_review(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.assertFalse(self.phase_state(d, "a").get("review_stale", False))
+        report = self.write_file("VERDICT: FAIL\nBlocking: a.txt is empty\n", "review.md")
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", report)
+        self.assertEqual(code, 0, out)
+        self.assertIn("phase-a-review", [s["id"] for s in self.page()])
+        kept = {p: p.read_text() for p in sorted((d / "reviews").rglob("*.md"))}
+        spec = d / "phases" / "01-a.md"
+        spec.write_text(spec.read_text().replace("- it works", "- it works better"))
+        self.start("a")
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        self.assertNotIn("phase-a-review", [s["id"] for s in self.page()])
+        self.assertEqual({p: p.read_text() for p in sorted((d / "reviews").rglob("*.md"))}, kept)
+        code, out = self.run_cli("findings", "demo", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["rounds_total"], 1)
+        self.start("a")   # unchanged spec: still stale
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        code, out = self.run_cli("review", "demo", "a", sha, "fail")   # no report written
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", report)
+        self.assertEqual(code, 0, out)
+        self.assertIs(self.phase_state(d, "a")["review_stale"], False)
+        self.assertIn("phase-a-review", [s["id"] for s in self.page()])
+
+    def test_audit_page_data_nebula_md_change_also_marks_review_stale(self):
+        d = self.write_nebula([phase("a")])
+        sha = self.commit_in(self.start("a")["worktree"], "a.txt")
+        report = self.write_file("VERDICT: FAIL\n", "review.md")
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "fail", "--report", report)[0], 0)
+        md = d / "nebula.md"
+        md.write_text(md.read_text().replace("Demonstrate the scheduler.", "Demonstrate it better."))
+        self.start("a")
+        self.assertIs(self.phase_state(d, "a")["review_stale"], True)
+        self.assertNotIn("phase-a-review", [s["id"] for s in self.page()])
+
+    def test_audit_page_data_needs_you_ignores_defect_report_from_before_start(self):
+        d = self.write_nebula([phase("a")])
+        self.start("a")
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "old note",
+                                 "--report", self.write_file(DEFECT_REPORT, "defect.md"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "a")["defect_report"], "defects/a/001.md")
+        self.assertIn("Suggested fix: run `python3 setup.py --version` instead.", self.needs_you())
+        self.start("a")
+        self.assertNotIn("defect_report", self.phase_state(d, "a"))
+        code, out = self.run_cli("set", "demo", "a", "spec-defect", "--note", "a newer note")
+        self.assertEqual(code, 0, out)
+        needs = self.needs_you()
+        self.assertIn("- **Phase 1: Phase a is a spec defect.** a newer note", needs)
+        self.assertNotIn("Suggested fix", needs)
+        self.assertTrue((d / "defects" / "a" / "001.md").exists())
+
+    def test_audit_page_data_set_without_report_drops_the_defect_report(self):
+        d = self.write_nebula([phase("a")])
+        self.run_cli("set", "demo", "a", "spec-defect",
+                     "--report", self.write_file(DEFECT_REPORT, "defect.md"))
+        self.assertEqual(self.phase_state(d, "a")["defect_report"], "defects/a/001.md")
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "just a note")
+        self.assertNotIn("defect_report", self.phase_state(d, "a"))
+        self.assertIn("is a spec defect.** just a note", self.needs_you())
+
+    def test_audit_page_data_state_from_before_the_key_shows_the_note(self):
+        d = self.write_nebula([phase("a")])
+        self.run_cli("set", "demo", "a", "spec-defect", "--note", "recorded long ago")
+        (d / "defects" / "a").mkdir(parents=True)
+        (d / "defects" / "a" / "001.md").write_text(DEFECT_REPORT)
+        needs = self.needs_you()
+        self.assertIn("- **Phase 1: Phase a is a spec defect.** recorded long ago", needs)
+        self.assertNotIn("Suggested fix", needs)
+
+    def test_audit_page_data_bad_judgement_lines_are_skipped(self):
+        self.write_nebula([phase("a")])
+        good_judge, good_review = judge_line(self.SHA, 0.91), review_line(self.SHA, "pass")
+        later = "d" * 40
+        bad = [
+            "[1, 2]", '"a string"', "{not json",
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "answers"}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "error"}),
+            json.dumps({**judge_line(later, 0.2), "verdict": {"redo": 0.8}}),
+            json.dumps({**judge_line(later, 0.2), "verdict": None}),
+            json.dumps({**judge_line(later, 0.2), "answers": {"x": "high"}}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "model"}),
+            json.dumps({k: v for k, v in judge_line(later, 0.2).items() if k != "sha"}),
+            json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "verdict"}),
+            json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "sha"}),
+        ]
+        neb = quasar.Nebula("demo")
+        neb.judgements_dir.mkdir()
+        lines = [json.dumps(good_judge), *bad, json.dumps(good_review),
+                 json.dumps(judge_line(later, 0.3))[:40]]   # a judge killed mid-write
+        (neb.judgements_dir / "a.jsonl").write_text("\n".join(lines) + "\n")
+        section = next(s for s in self.page() if s["id"] == "phase-a-judge")
+        self.assertEqual(section["parts"][1]["summary"],
+                         "pass · p(accept)=0.91 · `nimble` · agrees with the reviewer (pass)")
+        doc = view.build_doc(lambda n: quasar.nebula_page(neb, n), [])
+        self.assertIn("phase-a-judge", [s["id"] for s in doc["sections"]])
+
+    def test_audit_page_data_unavailable_judge_line_still_reads(self):
+        self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        neb.judgements_dir.mkdir()
+        (neb.judgements_dir / "a.jsonl").write_text(
+            json.dumps(judge_line(self.SHA, 0.9, error="connection refused")) + "\n")
+        section = next(s for s in self.page() if s["id"] == "phase-a-judge")
+        self.assertEqual(section["parts"][1]["summary"], "judge unavailable: connection refused")
+
+
 def is_running(pid: int) -> bool:
     try:
         os.kill(pid, 0)

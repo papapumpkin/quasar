@@ -400,7 +400,8 @@ nebula.md        request, goal, background, constraints, checks, decision log
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
-reviews/*.md     each phase's latest reviewer report, with its verdict
+reviews/*.md     each phase's latest reviewer report, with its verdict; the review page hides
+                 reviews/<id>.md once the phase's spec changes, until the next review
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...
 defects/<phase>/ every spec-defect report a coder made for the phase, kept as 001.md, 002.md, ...
 judgements/*.jsonl  each phase's fast judge verdicts and reviewer verdicts, one JSON line each
