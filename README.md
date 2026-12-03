@@ -195,9 +195,13 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
    system, a dry run) goes through the same loop and review, but its commits stay
    on a local branch and never merge. Its proof is shown in the pull request of
    the phase it tested.
-6. The work is opened as **stacked pull requests**: one per phase, each built on
-   the one before, in the order the phases landed. Each PR shows its phase's
-   goal, criteria and proof. Set `pr: single` in `nebula.md` for one PR instead.
+6. The work reaches pull requests in the shape `pr:` in `nebula.md` names. By
+   default (`stacked`) it is opened as **stacked pull requests**: one per phase,
+   each built on the one before, in the order the phases landed. Each PR shows
+   its phase's goal, criteria and proof. `pr: single` opens one PR for the whole
+   nebula instead. `pr: none` pushes nothing and opens no PR: the work stays on
+   the nebula branch, `quasar/<nebula>`, which a later nebula can use as its
+   `base:` or you can merge yourself. Changing `pr:` mid-run restarts no phase.
 7. Once the pull requests are open, the scheduler **dreams and hardens**. It runs
    the [dreamer](#dreaming) once, which updates the repository's lessons. When
    the dreamer finds corrections that a check or a guidance change could stop,
@@ -396,7 +400,9 @@ Nebulas are kept out of your repository, under `~/.quasar/<repo>-<hash>/<nebula>
 (set `QUASAR_HOME` to move it):
 
 ```
-nebula.md        request, goal, background, constraints, checks, decision log
+nebula.md        request, goal, background, constraints, checks, decision log, and `pr:`, the
+                 PR shape: stacked (default), single, or none (no push, no PR; the work
+                 stays on the nebula branch)
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
