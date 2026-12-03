@@ -153,14 +153,20 @@ When `quasar status <name>` shows every phase `passed`:
 Run every command here from the repository, not a worktree, and run each one
 separately, so that if one is denied the others still run. If `gh` isn't available
 or can't open PRs for this remote, push the branches and give the user the branch
-names and PR bodies instead.
+names and PR bodies instead (not for `none`, which pushes nothing).
 
-Run `quasar stack <name>`. It prints JSON with `mode`, `base` and `entries`: the
+Run `quasar stack <name>`. It prints JSON with `mode` (the nebula's `pr:`:
+`stacked`, `single` or `none`), `base`, `nebula_branch` and `entries`: the
 phases in the order they landed, each with its `branch`, the `base` its PR
 targets, and its `title`. Phases in `not_landed` passed with `lands: false`.
 They have no entry and no pull request, and their branches are never pushed;
-`quasar summary` puts their proof in the right PR body. If `entries` is empty,
-nothing landed: open no pull request, and report each phase's proof to the user.
+`quasar summary` puts their proof in the right PR body. If `entries` is empty
+and `mode` isn't `none`, nothing landed: open no pull request, and report each
+phase's proof to the user.
+
+If the user asks at any point in the run for another PR shape, change `pr:` as
+"Pull request shape" in the nebula skill says; no phase restarts. The shape is
+read only here, so a change made before this section takes effect.
 
 Before pushing anything, write every PR body with the `quasar summary` commands
 below and read the proof in each one. If a command fails, or the proof shows
@@ -180,6 +186,9 @@ section 7, whose final message tells the user why.
 2. `quasar summary <name> > <scratch>/pr.md`, then
    `gh pr create --base <base> --head quasar/<name> --title "<nebula title>" --body-file <scratch>/pr.md`.
 
+**None** (`pr: none`): the nebula is a stage of work. Push nothing, open no PR
+and write no PR body; `entries` is empty. Its work stays on `nebula_branch`.
+
 Delete each PR body (`rm -f`) once its `gh pr create` succeeds. Keep the bodies
 you hand to the user because `gh` couldn't open the PRs.
 
@@ -198,8 +207,10 @@ didn't land with the local branch each one's work is on (`quasar/<name>--<phase>
 For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
 branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
 rebase-merging keep the stack intact; squash-merging means each next PR needs a
-rebase. If you stopped above because a `summary` failed or proof showed secrets,
-the final message says why instead of giving PR links.
+rebase. For `none`, it names the nebula branch (`nebula_branch`), says the branch is
+kept (cleanup removes worktrees only) and that it can be a later nebula's `base:`
+or be merged by the user. If you stopped above because a `summary` failed or
+proof showed secrets, the final message says why instead of giving PR links.
 
 ## 7. Dream and harden
 
@@ -223,7 +234,10 @@ pull requests, or what section 6 handed the user instead.
    if `quasar list` already shows that name, use `<name>-hardening-2`, then `-3`,
    and so on. Set its `base:` to the base branch
    of the nebula that just ran (`base` in `quasar status <name> --json`), because
-   the hardening work belongs on top of that nebula's merged code. Ask the user
+   the hardening work belongs on top of that nebula's merged code. For `none`
+   there is no merge: set `base:` to the nebula branch (`nebula_branch`,
+   `quasar/<name>`) and `pr: none`, since that branch exists only locally, with a
+   Decisions line saying so. Ask the user
    nothing: decide, and record each choice in its Decisions. Run the planner's
    steps through 7 (validate, spec review, fix the gaps, re-validate). Never run
    it.
@@ -233,7 +247,9 @@ pull requests, or what section 6 handed the user instead.
      the dreamer failed;
    - when a hardening nebula was planned: its name, its phases and the findings
      each addresses, and the offer `/quasar:run <hardening-name>`, telling the user
-     to merge this nebula's pull requests and pull before running it;
+     to merge this nebula's pull requests and pull before running it (for `none`,
+     instead say it builds on the nebula branch, so it can run as is, and the user
+     merges or keeps that branch as they choose);
    - the dreamer's `Notes:` when they are not "none";
    - the first-review pass rate for this nebula and for the repository: the last
      line only of each of `quasar signals <name> | tail -n 1` and

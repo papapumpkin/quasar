@@ -77,7 +77,7 @@ because after a rebase the file also contains other phases' work.
 ---
 title: Make the loop testable
 base: main                # optional; defaults to the branch checked out when the run starts
-pr: stacked               # optional; stacked (one PR per phase, the default) or single
+pr: stacked               # optional; stacked (one PR per phase, the default when absent), single (one PR) or none (no PR)
 setup:                    # optional; prepares each clean checkout, e.g. installs dependencies
   - go mod download
 timeout: 600              # optional; seconds allowed for each command

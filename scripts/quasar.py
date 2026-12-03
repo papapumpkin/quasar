@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 STATUSES = ("pending", "running", "spec-defect", "passed")
-PR_MODES = ("stacked", "single")
+PR_MODES = ("stacked", "single", "none")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 EXIT_FAIL = 1      # checks failed / validation failed / generic error
 EXIT_BEHIND = 3    # phase branch must be rebased onto the nebula branch
@@ -310,8 +310,10 @@ class Nebula:
 
     def nebula_hash(self) -> str:
         """Hash of everything in nebula.md that is fixed while a phase runs. The
-        Decisions log is left out because the planner appends to it mid-run."""
+        Decisions log is left out because the planner appends to it mid-run, and
+        `pr` because the PR shape only matters once every phase has passed."""
         meta, body = parse_frontmatter((self.dir / "nebula.md").read_text())
+        meta = {k: v for k, v in meta.items() if k != "pr"}
         fixed = {k: v for k, v in sections(body).items() if k != "decisions"}
         return hashlib.sha256(json.dumps([meta, fixed], sort_keys=True).encode()).hexdigest()
 
@@ -1072,11 +1074,12 @@ def unlanded_phases(phases: dict[str, dict], state: dict, entries: list[dict]) -
 def cmd_stack(args) -> int:
     neb = Nebula(args.nebula)
     meta, phases, state = neb.require_valid()
-    entries = stack_entries(neb, phases, state)
+    mode = meta.get("pr", "stacked")
+    entries = [] if mode == "none" else stack_entries(neb, phases, state)
     unfinished = [pid for pid, ph in state["phases"].items() if ph["status"] != "passed"]
     not_landed = [pid for pid, ph in state["phases"].items()
                   if ph["status"] == "passed" and not ph.get("landed", True)]
-    print(json.dumps({"mode": meta.get("pr", "stacked"), "base": state.get("base"),
+    print(json.dumps({"mode": mode, "base": state.get("base"),
                       "nebula_branch": neb.branch, "unfinished": unfinished,
                       "not_landed": not_landed,
                       "entries": entries}, indent=2))

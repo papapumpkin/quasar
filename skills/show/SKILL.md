@@ -103,6 +103,9 @@ comments you have already handled are no longer waiting.
      If no scheduler session is running this nebula, tell the user that the
      change takes effect when they next run `/quasar:run <name>`.
    - **A phase has passed:** don't reopen it. Follow "Adding fix-up phases".
+   - **A comment asks for another PR shape:** whatever has run, edit `pr:`, add
+     a Decisions entry and validate, as "Pull request shape" in the nebula skill
+     says. Running phases don't restart.
 5. Add a Decisions entry to `nebula.md` for each change that alters what gets
    built, saying what changed and that it came from review. Also record there
    any comment you decided not to act on, and why.

@@ -21,3 +21,14 @@
   1 / 0 / 34 / 6, $0.7206. a11, a12 and a15 waived as expected answers changed on
   purpose; a02, a26 and a40 waived as sampling flips on untouched text (see
   `waivers.json`).
+- pr-rule (pr-shape): section 6 names `stack`'s `nebula_branch`, gains a
+  `none` branch (push nothing, open no PR, final message names the kept nebula
+  branch as a later `base:` or for the user to merge), and says a mid-run
+  request for another shape is applied as the nebula skill says. Re-probed:
+  strict 1 / 0 / 36 / 4, $0.7224. a30 waived as a sampling flip on untouched
+  text (see `waivers.json`).
+- none-hardening (pr-shape): section 7 step 3 bases a hardening nebula after a
+  `none` run on the nebula branch with `pr: none`, step 4 tells the user it runs
+  as is instead of asking them to merge PRs, and section 6's push fallback says
+  it is not for `none`. Re-probed: strict 1 / 0 / 35 / 5, $0.7305. a40's waiver
+  reworded, since its step is no longer untouched.

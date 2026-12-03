@@ -28,3 +28,6 @@
   the command starts with `set -o pipefail;` (skill-novelty#1). Re-probed: strict
   3 / 0 / 33 / 2, $0.5850. a13 waived as a sampling flip on untouched text (see
   `waivers.json`).
+- pr-rule (pr-shape): the `pr:` line lists `stacked` (the default when
+  absent), `single` and `none`. Re-probed: strict 3 / 0 / 34 / 1, no
+  regressions, $0.5832. a13's existing waiver had nothing to waive.

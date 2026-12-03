@@ -77,6 +77,9 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    request (see "Request" in FORMAT.md). Never paraphrase or tidy them. For every
    part that could be read more than one way, add a Decisions entry saying how
    you read it and why.
+   Choose the PR shape (see "Pull request shape"): write `pr:` in the
+   frontmatter, even for `stacked`, and a one-line Decisions entry giving the
+   shape and why.
 5. **Validate:** `quasar validate <name>`. Fix every error.
 6. **Spec review.** With 3 phases or fewer in total, spawn one `quasar:spec-reviewer`
    that reviews every phase and the whole nebula; with more, spawn one per phase plus
@@ -98,6 +101,30 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    work, not just plan it, continue straight into the `quasar:run` skill; otherwise
    offer `/quasar:run <name>`. A hardening nebula is the exception: always offer it,
    never run it (see "Hardening nebulas").
+
+## Pull request shape
+
+How a nebula's work reaches pull requests is a planning choice. Pick by this rule:
+
+- `stacked` (one PR per phase, each on the one before): the phases are
+  sequential work in this one repository and the whole would be hard to review
+  as one change, so a reviewer gains from seeing each phase on its own.
+- `single` (one PR for the nebula): the phases only make sense together, are
+  small, or are spread so thin that separate PRs would be harder to follow.
+- `none` (no PR): the nebula is a stage of work, not a change to review on its
+  own, for example its result feeds a later nebula (as that nebula's `base:`) or
+  the user will merge it with other work. Its phases land on `quasar/<name>`;
+  nothing is pushed.
+
+A stack doesn't fit work where one part must merge before the next can start, or
+work that spans repositories.
+
+**Changing it.** When the user asks, in chat or in a page comment, for another
+shape, edit `pr:`, append a Decisions entry saying the user asked for it, and
+run `quasar validate <name>`. That is all: running phases ignore `pr:`, so don't
+run `quasar start` or `quasar set` for any phase; nothing restarts or is
+re-reviewed. The run reads the shape only when it opens pull requests, so a
+change made any time before then takes effect.
 
 ## Fixing a spec defect
 

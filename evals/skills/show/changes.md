@@ -9,3 +9,7 @@
   stale and the phase check could not pass. Re-probed: strict 1 / 0 / 24 / 1,
   $0.3953. a11 waived: its expected answer (return to chat) was changed on
   purpose by PR #116 (see `waivers.json`).
+- pr-rule (pr-shape): section 3, step 4 says a comment asking for another PR
+  shape is handled by editing `pr:` with a Decisions entry, and running phases
+  don't restart. Re-probed: strict 1 / 0 / 23 / 2, $0.4004. a10 waived as a
+  sampling flip on untouched text (see `waivers.json`).

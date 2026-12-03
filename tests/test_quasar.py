@@ -459,6 +459,96 @@ class FlowTests(Fixture):
         self.assertEqual(code, 1)
         self.assertIn("'pr' must be one of", out)
 
+    def test_pr_shape_accepts_stacked_single_and_none(self):
+        self.assertEqual(quasar.PR_MODES, ("stacked", "single", "none"))
+        d = self.write_nebula([phase("a")])
+        for mode in quasar.PR_MODES:
+            with self.subTest(mode=mode):
+                self.set_nebula(d, f"pr: {mode}")
+                code, out = self.run_cli("validate", "demo")
+                self.assertEqual(code, 0, out)
+
+    def pr_shape_outputs(self, d, mode, *argv):
+        """Output of `quasar <argv>` with `pr:` set to `mode` (None: no pr key)."""
+        self.set_nebula(d, f"pr: {mode}" if mode else "")
+        code, out = self.run_cli(*argv)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_pr_shape_none_stack_names_the_branch_and_has_no_entries(self):
+        d = self.write_nebula([phase("a"), phase("b", ["a"])])
+        self.pass_phase("a", "a.txt")
+        self.pass_phase("b", "b.txt")
+        stacks = {mode: json.loads(self.pr_shape_outputs(d, mode, "stack", "demo"))
+                  for mode in (None, "stacked", "single", "none")}
+        none = stacks["none"]
+        self.assertEqual(none["mode"], "none")
+        self.assertEqual(none["entries"], [])
+        self.assertEqual(none["nebula_branch"], "quasar/demo")
+        self.assertEqual(self.out("git", "show", "quasar/demo:b.txt"), "x")   # the work is on it
+        # stacked and single are unchanged: the same entries as with no pr key
+        self.assertEqual(stacks[None]["mode"], "stacked")
+        self.assertEqual([e["phase"] for e in stacks[None]["entries"]], ["a", "b"])
+        for mode in ("stacked", "single"):
+            with self.subTest(mode=mode):
+                self.assertEqual(stacks[mode], {**stacks[None], "mode": mode})
+                self.assertEqual(stacks[mode]["nebula_branch"], "quasar/demo")
+
+    def test_pr_shape_none_summary_is_the_single_body(self):
+        d = self.write_nebula([phase("a", proof=("echo proof-a",)), phase("b", ["a"])])
+        self.pass_phase("a", "a.txt", note="a.txt exists")
+        self.pass_phase("b", "b.txt")
+        single = self.pr_shape_outputs(d, "single", "summary", "demo")
+        none = self.pr_shape_outputs(d, "none", "summary", "demo")
+        self.assertEqual(none, single)
+        self.assertIn("## Demo nebula", none)
+        self.assertIn("- [x] **Phase a** (`a`): a.txt exists", none)
+        self.assertIn("proof-a", none)
+        # --phase behaves as today
+        today = self.pr_shape_outputs(d, None, "summary", "demo", "--phase", "b")
+        self.assertEqual(self.pr_shape_outputs(d, "none", "summary", "demo", "--phase", "b"), today)
+        self.assertIn("Part 2 of 2 of **Demo nebula**", today)
+
+    def test_pr_shape_change_does_not_restart_a_running_phase(self):
+        d = self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        before = (neb.nebula_hash(), neb.fingerprint())
+        self.set_nebula(d, "pr: none")
+        self.assertEqual(neb.nebula_hash(), before[0])
+        self.assertNotEqual(neb.fingerprint(), before[1])
+        code, out = self.run_cli("land", "demo", "a", sha)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "a")["status"], "passed")
+
+    def test_pr_shape_other_frontmatter_change_still_restarts_a_running_phase(self):
+        d = self.write_nebula([phase("a")])
+        neb = quasar.Nebula("demo")
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        before = neb.nebula_hash()
+        self.set_nebula(d, "timeout: 900")
+        self.assertNotEqual(neb.nebula_hash(), before)
+        code, out = self.run_cli("land", "demo", "a", sha)
+        self.assertEqual(code, 1, out)
+        self.assertIn("nebula.md changed after the phase started", out)
+        self.assertEqual(self.phase_state(d, "a")["status"], "running")
+
+    def test_pr_shape_clean_all_keeps_the_nebula_branch(self):
+        d = self.write_nebula([phase("a")])
+        self.set_nebula(d, "pr: none")
+        self.pass_phase("a", "a.txt")
+        tip = self.out("git", "rev-parse", "quasar/demo")
+        self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+        self.assertEqual(self.out("git", "branch", "--list", "quasar/demo--*"), "")
+        self.assertEqual(self.out("git", "rev-parse", "quasar/demo"), tip)
+        self.assertEqual(self.out("git", "show", "quasar/demo:a.txt"), "x")
+
     def test_proof_is_required(self):
         self.write_nebula([phase("a", proof=())])
         code, out = self.run_cli("validate", "demo")
