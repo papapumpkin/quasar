@@ -14,3 +14,8 @@
   `defects/<phase>/` report; "Hardening nebulas" quotes the dreamer's `Harden:`
   items as the Request. Re-probed: strict 0 / 0 / 27 / 0, no regressions, no
   waivers, $0.4559.
+- pr-rule (pr-shape): new "Pull request shape" section with the rule for
+  `stacked`, `single` and `none`, and how a user's request to change it is
+  applied (edit `pr:`, Decisions entry, validate; no phase restarts); planning
+  step 4 writes `pr:` and a one-line Decisions entry. Re-probed: strict 0 / 0
+  / 27 / 0, no regressions, no waivers, $0.4328.

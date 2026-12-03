@@ -37,8 +37,9 @@ as a **nebula**: a spec split into phases, each with success criteria that can b
 checked and a proof that shows it working. Then **quasar loops** carry it out:
 for each phase a coder works until the criteria pass, a fresh reviewer judges
 the result, and the loop repeats until the reviewer agrees. Phases run in
-dependency order, in parallel where they can, and the finished work lands as a
-stack of pull requests, one per phase, each with its proof.
+dependency order, in parallel where they can, and the finished work lands in
+pull requests with its proof: a stack of one per phase, a single one, or none,
+as the planner chose for the nebula.
 
 There are four roles:
 
@@ -195,7 +196,9 @@ The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mod
    system, a dry run) goes through the same loop and review, but its commits stay
    on a local branch and never merge. Its proof is shown in the pull request of
    the phase it tested.
-6. The work reaches pull requests in the shape `pr:` in `nebula.md` names. By
+6. The work reaches pull requests in the shape `pr:` in `nebula.md` names,
+   which the planner picks by a rule and records in Decisions, and which you can
+   change by asking or with a page comment. By
    default (`stacked`) it is opened as **stacked pull requests**: one per phase,
    each built on the one before, in the order the phases landed. Each PR shows
    its phase's goal, criteria and proof. `pr: single` opens one PR for the whole
