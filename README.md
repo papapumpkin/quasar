@@ -142,6 +142,28 @@ branch (merged, reverted, or patched by later commits). It only reads.
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 
+An audit's records are kept by `quasar.py audit`, which the audit skill runs:
+
+```bash
+quasar.py audit start [--range A..B] [PATH ...]   # new audit of HEAD (or B); prints {"id", "dir", "sha", "range", "paths"}
+quasar.py audit checkout <id> <name>              # a detached worktree of the audited commit, for a verifier
+quasar.py audit record <id> findings FILE         # one reviewer's findings; prints their ids (<reviewer>-1, ...)
+quasar.py audit record <id> issues FILE           # findings merged into issues I1, I2, ...; each finding in exactly one
+quasar.py audit record <id> verifications FILE    # verifiers' results; a later result for an issue replaces the earlier
+quasar.py audit report <id>                       # write report.md; print its path and the counts
+quasar.py audit clean <id>                        # remove the audit's checkouts; keep its records and report
+```
+
+`record` refuses a file that doesn't match its shape exactly, names the first
+problem and stores nothing. Findings can change until issues are recorded, and
+issues until verifications are. Before storing, it replaces local paths in every
+string: the audit's checkouts become `<checkout>`, the rest of the audit folder
+`<audit>`, the repository `<repo>` and your home directory `~`. Reviewer ids and
+checkout names are lowercase letters, digits and `-`. The report lists confirmed
+issues with their reproductions first, then unconfirmed, refuted, not yet verified
+and nit issues one line each, then each reviewer's lens, its confirmed issues and
+how many of those only it found.
+
 ## How a run works
 
 1. The scheduler lists the phases whose dependencies have passed and starts each
@@ -427,6 +449,19 @@ scratch/         the run's own files (reports and notes it passes to quasar.py),
                  to you (mode 0700)
 ```
 
+Audits are kept beside the nebulas, under `~/.quasar/<repo>-<hash>/audits/<id>/`
+(`<id>` is the start time, `YYYYMMDD-HHMMSS`), so `audits` can't be a nebula's
+name and commands that list nebulas skip it:
+
+```
+scope.json         the audited commit, the range (or null) and the paths ([] for all)
+findings/*.json    each reviewer's findings, with their ids
+issues.json        the merged issues, numbered I1, I2, ...
+verifications.json each verified issue's kind, outcome, files, command, output and explanation
+report.md          the report, written by `quasar.py audit report`
+checkouts/         verifiers' throwaway worktrees, removed by `quasar.py audit clean`
+```
+
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
 `judge.json` (its configuration), and `judge-server.json`, `judge-stop.marker` and
 `ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
@@ -554,6 +589,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
