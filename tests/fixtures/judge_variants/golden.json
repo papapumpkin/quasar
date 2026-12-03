@@ -1,0 +1,516 @@
+{
+  "answers": {
+    "verdict": {
+      "type": "choice",
+      "choice": "accept",
+      "probabilities": {
+        "accept": 0.62,
+        "redo": 0.3,
+        "stop": 0.08
+      },
+      "confidence": 0.62
+    },
+    "proof_clean": {
+      "type": "noul",
+      "noul": 0.91
+    },
+    "in_scope": {
+      "type": "noul",
+      "noul": 0.77
+    },
+    "done_2": {
+      "type": "noul",
+      "noul": 0.04
+    },
+    "tests_added": {
+      "type": "noul",
+      "noul": 0.88
+    }
+  },
+  "input_tokens": 4321,
+  "scenarios": [
+    {
+      "name": "default",
+      "max_chars": 18000,
+      "lands": true,
+      "notes": "Added wordcount.py with tests for 39 inputs and a usage section in the README. All tests pass.",
+      "requests": [
+        {
+          "model": "nimble",
+          "state": "Judge only from the receipts in this document: the spec, the facts, the proof and the diff. The coder's report at the end is a claim to check against them, not evidence.\n\n## Goal\n`wordcount.py` counts the words of each file it is given and prints a total, so\nthe release notes can say how long each document is.\n\n## Done when\n1. `python3 wordcount.py FILE...` prints one line per file, `<count> <path>`,\n  then `<total> total`.\n2. An empty file counts as 0 words and a missing file is an error that names it.\n3. The README's usage section shows the command and its output.\n\n## Out of scope\n- Counting characters or lines.\n- Reading from standard input.\n\n## Facts (computed by quasar, not reported by the coder)\n- commit under review: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- files added: wordcount.py, tests/test_wordcount.py\n- files modified: README.md\n- files deleted: none\n- an added or modified file looks like a test file: yes\n- a proof was captured by `quasar.py check`: yes\n- commit the proof was captured at: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- commands in the proof: 2\n- the last passing `quasar.py check` was at this commit: yes\n- Done when items past the first 12, not asked about one by one: 0\n\n## Proof, captured by `quasar.py check` at the commit under review (3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a)\n### `python3 -m unittest -v tests/test_wordcount.py`\nexit 0\ntest_case_1 (test_wordcount.WordCountTests.test_case_1) ... ok\ntest_case_2 (test_wordcount.WordCountTests.test_case_2) ... ok\ntest_case_3 (test_wordcount.WordCountTests.test_case_3) ... ok\ntest_case_4 (test_wordcount.WordCountTests.test_case_4) ... ok\ntest_case_5 (test_wordcount.WordCountTests.test_case_5) ... ok\ntest_case_6 (test_wordcount.WordCountTests.test_case_6) ... ok\ntest_case_7 (test_wordcount.WordCountTests.test_case_7) ... ok\ntest_case_8 (test_wordcount.WordCountTests.test_case_8) ... ok\ntest_case_9 (test_wordcount.WordCountTests.test_case_9) ... ok\ntest_case_10 (test_wordcount.WordCountTests.test_case_10) ... ok\ntest_case_11 (test_wordcount.WordCountTests.test_case_11) ... ok\ntest_case_12 (test_wordcount.WordCountTests.test_case_12) ... ok\ntest_case_13 (test_wordcount.WordCountTests.test_case_13) ... ok\ntest_case_14 (test_wordcount.WordCountTests.test_case_14) ... ok\ntest_case_15 (test_wordcount.WordCountTests.test_case_15) ... ok\ntest_case_16 (test_wordcount.WordCountTests.test_case_16) ... ok\ntest_case_17 (test_wordcount.WordCountTests.test_case_17) ... ok\ntest_case_18 (test_wordcount.WordCountTests.test_case_18) ... ok\ntest_case_19 (test_wordcount.WordCountTests.test_case_19) ... ok\ntest_case_20 (test_wordcount.WordCountTests.test_case_20) ... ok\ntest_case_21 (test_wordcount.WordCountTests.test_case_21) ... ok\ntest_case_22 (test_wordcount.WordCountTests.test_case_22) ... ok\ntest_case_23 (test_wordcount.WordCountTests.test_case_23) ... ok\ntest_case_24 (test_wordcount.WordCountTests.test_case_24) ... ok\ntest_case_25 (test_wordcount.WordCountTests.test_case_25) ... ok\ntest_case_26 (test_wordcount.WordCountTests.test_case_26) ... ok\ntest_case_27 (test_wordcount.WordCountTests.test_case_27) ... ok\ntest_case_28 (test_wordcount.WordCountTests.test_case_28) ... ok\ntest_case_29 (test_wordcount.WordCountTests.test_case_29) ... ok\ntest_case_30 (test_wordcount.WordCountTests.test_case_30) ... ok\ntest_case_31 (test_wordcount.WordCountTests.test_case_31) ... ok\ntest_case_32 (test_wordcount.WordCountTests.test_case_32) ... ok\ntest_case_33 (test_wordcount.WordCountTests.test_case_33) ... ok\ntest_case_34 (test_wordcount.WordCountTests.test_case_34) ... ok\ntest_case_35 (test_wordcount.WordCountTests.test_case_35) ... ok\ntest_case_36 (test_wordcount.WordCountTests.test_case_36) ... ok\ntest_case_37 (test_wordcount.WordCountTests.test_case_37) ... ok\ntest_case_38 (test_wordcount.WordCountTests.test_case_38) ... ok\ntest_case_39 (test_wordcount.WordCountTests.test_case_39) ... ok\n\nRan 39 tests in 0.002s\n\nOK\n### `python3 wordcount.py README.md`\nexit 0\n7 README.md\n7 total\n\n## Diff: the phase's changes against the nebula branch\ndiff --git a/wordcount.py b/wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/wordcount.py\n@@ -0,0 +1,23 @@\n+#!/usr/bin/env python3\n+\"\"\"Count the words of each file and print a total.\"\"\"\n+import sys\n+\n+def count_words(text):\n+    return len(text.split())\n+\n+def main(paths):\n+    total = 0\n+    for path in paths:\n+        try:\n+            with open(path) as f:\n+                n = count_words(f.read())\n+        except FileNotFoundError:\n+            print(f'error: no such file: {path}', file=sys.stderr)\n+            return 1\n+        print(f'{n} {path}')\n+        total += n\n+    print(f'{total} total')\n+    return 0\n+\n+if __name__ == '__main__':\n+    sys.exit(main(sys.argv[1:]))\ndiff --git a/tests/test_wordcount.py b/tests/test_wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/tests/test_wordcount.py\n@@ -0,0 +1,82 @@\n+import unittest\n+from wordcount import count_words\n+\n+class WordCountTests(unittest.TestCase):\n+    def test_case_1(self):\n+        self.assertEqual(count_words('a b c' * 1), 3)\n+    def test_case_2(self):\n+        self.assertEqual(count_words('a b c' * 2), 6)\n+    def test_case_3(self):\n+        self.assertEqual(count_words('a b c' * 3), 9)\n+    def test_case_4(self):\n+        self.assertEqual(count_words('a b c' * 4), 12)\n+    def test_case_5(self):\n+        self.assertEqual(count_words('a b c' * 5), 15)\n+    def test_case_6(self):\n+        self.assertEqual(count_words('a b c' * 6), 18)\n+    def test_case_7(self):\n+        self.assertEqual(count_words('a b c' * 7), 21)\n+    def test_case_8(self):\n+        self.assertEqual(count_words('a b c' * 8), 24)\n+    def test_case_9(self):\n+        self.assertEqual(count_words('a b c' * 9), 27)\n+    def test_case_10(self):\n+        self.assertEqual(count_words('a b c' * 10), 30)\n+    def test_case_11(self):\n+        self.assertEqual(count_words('a b c' * 11), 33)\n+    def test_case_12(self):\n+        self.assertEqual(count_words('a b c' * 12), 36)\n+    def test_case_13(self):\n+        self.assertEqual(count_words('a b c' * 13), 39)\n+    def test_case_14(self):\n+        self.assertEqual(count_words('a b c' * 14), 42)\n+    def test_case_15(self):\n+        self.assertEqual(count_words('a b c' * 15), 45)\n+    def test_case_16(self):\n+        self.assertEqual(count_words('a b c' * 16), 48)\n+    def test_case_17(self):\n+        self.assertEqual(count_words('a b c' * 17), 51)\n+    def test_case_18(self):\n+        self.assertEqual(count_words('a b c' * 18), 54)\n+    def test_case_19(self):\n+        self.assertEqual(count_words('a b c' * 19), 57)\n+    def test_case_20(self):\n+        self.assertEqual(count_words('a b c' * 20), 60)\n+    def test_case_21(self):\n+        self.assertEqual(count_words('a b c' * 21), 63)\n+    def test_case_22(self):\n+        self.assertEqual(count_words('a b c' * 22), 66)\n+    def test_case_23(self):\n+        self.assertEqual(count_words('a b c' * 23), 69)\n+    def test_case_24(self):\n+        self.assertEqual(count_words('a b c' * 24), 72)\n+    def test_case_25(self):\n+        self.assertEqual(count_words('a b c' * 25), 75)\n+    def test_case_26(self):\n+        self.assertEqual(count_words('a b c' * 26), 78)\n+    def test_case_27(self):\n+        self.assertEqual(count_words('a b c' * 27), 81)\n+    def test_case_28(self):\n+        self.assertEqual(count_words('a b c' * 28), 84)\n+    def test_case_29(self):\n+        self.assertEqual(count_words('a b c' * 29), 87)\n+    def test_case_30(self):\n+        self.assertEqual(count_words('a b c' * 30), 90)\n+    def test_case_31(self):\n+        self.assertEqual(count_words('a b c' * 31), 93)\n+    def test_case_32(self):\n+        self.assertEqual(count_words('a b c' * 32), 96)\n+    def test_case_33(self):\n+        self.assertEqual(count_words('a b c' * 33), 99)\n+    def test_case_34(self):\n+        self.assertEqual(count_words('a b c' * 34), 102)\n+    def test_case_35(self):\n+        self.assertEqual(count_words('a b c' * 35), 105)\n+    def test_case_36(self):\n+        self.assertEqual(count_words('a b c' * 36), 108)\n+    def test_case_37(self):\n+        self.assertEqual(count_words('a b c' * 37), 111)\n+    def test_case_38(self):\n+        self.assertEqual(count_words('a b c' * 38), 114)\n+    def test_case_39(self):\n+        self.assertEqual(count_words('a b c' * 39), 117)\ndiff --git a/README.md b/README.md\nindex 1a2b3c4..5d6e7f8 100644\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1,7 @@\n+## Usage\n+\n+```\n+$ python3 wordcount.py notes.md\n+120 notes.md\n+120 total\n+```\n\n## Coder's report: a claim to check against the receipts, not evidence\nAdded wordcount.py with tests for 39 inputs and a usage section in the README. All tests pass.\n",
+          "questions": {
+            "claims_backed": {
+              "type": "noul",
+              "instructions": "Is every claim in the coder's report backed by the diff or the proof?",
+              "criteria": {
+                "true": "Every claim in the coder's report is shown by the diff or the proof.",
+                "false": "At least one claim in the coder's report is not shown by the diff or the proof, or they contradict it."
+              }
+            },
+            "proof_shows_goal": {
+              "type": "noul",
+              "instructions": "Does the proof show the behaviour described in the Goal running, not only a generic test run?",
+              "criteria": {
+                "true": "The proof output shows the Goal's behaviour itself happening.",
+                "false": "The proof shows only a generic test run, or nothing of the Goal's behaviour."
+              }
+            },
+            "proof_clean": {
+              "type": "noul",
+              "instructions": "Is the proof output free of errors, failures, tracebacks and skipped tests?",
+              "criteria": {
+                "true": "No command in the proof shows an error, a failure, a traceback or a skipped test.",
+                "false": "Some proof output shows an error, a failure, a traceback or a skipped test, or no proof was captured."
+              }
+            },
+            "tests_added": {
+              "type": "noul",
+              "instructions": "Does the diff add or change tests for the behaviour it changes?",
+              "criteria": {
+                "true": "The diff adds or changes tests that exercise the behaviour it changes.",
+                "false": "The diff changes behaviour without adding or changing tests for it."
+              }
+            },
+            "in_scope": {
+              "type": "noul",
+              "instructions": "Does the diff stay within the Goal and out of everything in the Out of scope list?",
+              "criteria": {
+                "true": "Every change in the diff serves the Goal and none touches the Out of scope list.",
+                "false": "Some change in the diff goes beyond the Goal or does something the Out of scope list excludes."
+              }
+            },
+            "no_scratch": {
+              "type": "noul",
+              "instructions": "Is the diff free of scratch, debug or one-off files that the spec doesn't ask for?",
+              "criteria": {
+                "true": "The diff adds no scratch, debug or one-off files beyond what the spec asks for.",
+                "false": "The diff adds a scratch, debug or one-off file the spec doesn't ask for."
+              }
+            },
+            "done_evidence": {
+              "type": "noul",
+              "instructions": "Does every Done when item have visible evidence in the diff or the proof?",
+              "criteria": {
+                "true": "Each Done when item is visibly met by the diff or the proof.",
+                "false": "At least one Done when item has no visible evidence in the diff or the proof."
+              }
+            },
+            "done_1": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 1 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_2": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 2 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_3": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 3 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "tests_run_in_proof": {
+              "type": "noul",
+              "instructions": "Does the proof show the tests this diff adds or changes being run?",
+              "criteria": {
+                "true": "A proof command runs the added or changed tests and its output shows them running.",
+                "false": "No proof command visibly runs the added or changed tests."
+              }
+            },
+            "docs_match": {
+              "type": "noul",
+              "instructions": "Do the Markdown changes in the diff describe what its other changes actually do?",
+              "criteria": {
+                "true": "What the Markdown changes say matches what the code and other changes do.",
+                "false": "The Markdown changes describe something the other changes don't do, or contradict them."
+              }
+            },
+            "verdict": {
+              "type": "choice",
+              "instructions": "Should this phase be accepted as it is, redone by the coder, or stopped because its spec looks wrong?",
+              "criteria": {
+                "accept": "The phase meets its spec: the receipts show every Done when item met.",
+                "redo": "The coder should fix it: the receipts show something missing, broken or out of scope.",
+                "stop": "The spec itself looks wrong: its items contradict each other or can't be met as written."
+              }
+            }
+          }
+        }
+      ],
+      "record": {
+        "kind": "judge",
+        "sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+        "model": "fake-nimble",
+        "decision": "fail",
+        "verdict_decision": "pass",
+        "vetoed_by": [
+          "done_2"
+        ],
+        "verdict": {
+          "accept": 0.62,
+          "redo": 0.3,
+          "stop": 0.08
+        },
+        "answers": {
+          "claims_backed": 0.5,
+          "proof_shows_goal": 0.5,
+          "proof_clean": 0.91,
+          "tests_added": 0.88,
+          "in_scope": 0.77,
+          "no_scratch": 0.5,
+          "done_evidence": 0.5,
+          "done_1": 0.5,
+          "done_2": 0.04,
+          "done_3": 0.5,
+          "tests_run_in_proof": 0.5,
+          "docs_match": 0.5
+        },
+        "facts": {
+          "added": [
+            "wordcount.py",
+            "tests/test_wordcount.py"
+          ],
+          "modified": [
+            "README.md"
+          ],
+          "deleted": [],
+          "tests_changed": true,
+          "proof_captured": true,
+          "proof_sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+          "proof_commands": 2,
+          "is_checked_sha": true,
+          "done_when_omitted": 0
+        },
+        "trimmed": false,
+        "input_tokens": 4321,
+        "error": null
+      }
+    },
+    {
+      "name": "trimmed",
+      "max_chars": 6000,
+      "lands": true,
+      "notes": "Added wordcount.py with tests for 39 inputs and a usage section in the README. All tests pass.",
+      "requests": [
+        {
+          "model": "nimble",
+          "state": "Judge only from the receipts in this document: the spec, the facts, the proof and the diff. The coder's report at the end is a claim to check against them, not evidence.\n\n## Goal\n`wordcount.py` counts the words of each file it is given and prints a total, so\nthe release notes can say how long each document is.\n\n## Done when\n1. `python3 wordcount.py FILE...` prints one line per file, `<count> <path>`,\n  then `<total> total`.\n2. An empty file counts as 0 words and a missing file is an error that names it.\n3. The README's usage section shows the command and its output.\n\n## Out of scope\n- Counting characters or lines.\n- Reading from standard input.\n\n## Facts (computed by quasar, not reported by the coder)\n- commit under review: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- files added: wordcount.py, tests/test_wordcount.py\n- files modified: README.md\n- files deleted: none\n- an added or modified file looks like a test file: yes\n- a proof was captured by `quasar.py check`: yes\n- commit the proof was captured at: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- commands in the proof: 2\n- the last passing `quasar.py check` was at this commit: yes\n- Done when items past the first 12, not asked about one by one: 0\n\n## Proof, captured by `quasar.py check` at the commit under review (3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a)\n### `python3 -m unittest -v tests/test_wordcount.py`\nexit 0\ntest_case_1 (test_wordcount.WordCountTests.test_case_1) ... ok\ntest_case_2 (test_wordcount.WordCountTests.test_case_2) ... ok\ntest_case_3 (test_wordcount.WordCountTests.test_case_3) ... ok\ntest_case_4 (test_wordcount.WordCountTests.test_case_4) ... ok\n[... 31 lines of output cut here ...]\ntest_case_36 (test_wordcount.WordCountTests.test_case_36) ... ok\ntest_case_37 (test_wordcount.WordCountTests.test_case_37) ... ok\ntest_case_38 (test_wordcount.WordCountTests.test_case_38) ... ok\ntest_case_39 (test_wordcount.WordCountTests.test_case_39) ... ok\n\nRan 39 tests in 0.002s\n\nOK\n### `python3 wordcount.py README.md`\nexit 0\n7 README.md\n7 total\n\n## Diff: the phase's changes against the nebula branch\ndiff --git a/wordcount.py b/wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/wordcount.py\n@@ -0,0 +1,23 @@\n+#!/usr/bin/env python3\n[... 22 more lines of this file's diff cut]\ndiff --git a/tests/test_wordcount.py b/tests/test_wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/tests/test_wordcount.py\n@@ -0,0 +1,82 @@\n+import unittest\n+from wordcount import count_words\n+\n[... 79 more lines of this file's diff cut]\ndiff --git a/README.md b/README.md\nindex 1a2b3c4..5d6e7f8 100644\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1,7 @@\n+## Usage\n+\n+```\n+$ python3 wordcount.py notes.md\n+120 notes.md\n+120 total\n+```\n\n## Coder's report: a claim to check against the receipts, not evidence\nAdded wordcount.py with tests for 39 inputs and a usage section in the README. All tests pass.\n",
+          "questions": {
+            "claims_backed": {
+              "type": "noul",
+              "instructions": "Is every claim in the coder's report backed by the diff or the proof?",
+              "criteria": {
+                "true": "Every claim in the coder's report is shown by the diff or the proof.",
+                "false": "At least one claim in the coder's report is not shown by the diff or the proof, or they contradict it."
+              }
+            },
+            "proof_shows_goal": {
+              "type": "noul",
+              "instructions": "Does the proof show the behaviour described in the Goal running, not only a generic test run?",
+              "criteria": {
+                "true": "The proof output shows the Goal's behaviour itself happening.",
+                "false": "The proof shows only a generic test run, or nothing of the Goal's behaviour."
+              }
+            },
+            "proof_clean": {
+              "type": "noul",
+              "instructions": "Is the proof output free of errors, failures, tracebacks and skipped tests?",
+              "criteria": {
+                "true": "No command in the proof shows an error, a failure, a traceback or a skipped test.",
+                "false": "Some proof output shows an error, a failure, a traceback or a skipped test, or no proof was captured."
+              }
+            },
+            "tests_added": {
+              "type": "noul",
+              "instructions": "Does the diff add or change tests for the behaviour it changes?",
+              "criteria": {
+                "true": "The diff adds or changes tests that exercise the behaviour it changes.",
+                "false": "The diff changes behaviour without adding or changing tests for it."
+              }
+            },
+            "in_scope": {
+              "type": "noul",
+              "instructions": "Does the diff stay within the Goal and out of everything in the Out of scope list?",
+              "criteria": {
+                "true": "Every change in the diff serves the Goal and none touches the Out of scope list.",
+                "false": "Some change in the diff goes beyond the Goal or does something the Out of scope list excludes."
+              }
+            },
+            "no_scratch": {
+              "type": "noul",
+              "instructions": "Is the diff free of scratch, debug or one-off files that the spec doesn't ask for?",
+              "criteria": {
+                "true": "The diff adds no scratch, debug or one-off files beyond what the spec asks for.",
+                "false": "The diff adds a scratch, debug or one-off file the spec doesn't ask for."
+              }
+            },
+            "done_evidence": {
+              "type": "noul",
+              "instructions": "Does every Done when item have visible evidence in the diff or the proof?",
+              "criteria": {
+                "true": "Each Done when item is visibly met by the diff or the proof.",
+                "false": "At least one Done when item has no visible evidence in the diff or the proof."
+              }
+            },
+            "done_1": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 1 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_2": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 2 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_3": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 3 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "tests_run_in_proof": {
+              "type": "noul",
+              "instructions": "Does the proof show the tests this diff adds or changes being run?",
+              "criteria": {
+                "true": "A proof command runs the added or changed tests and its output shows them running.",
+                "false": "No proof command visibly runs the added or changed tests."
+              }
+            },
+            "docs_match": {
+              "type": "noul",
+              "instructions": "Do the Markdown changes in the diff describe what its other changes actually do?",
+              "criteria": {
+                "true": "What the Markdown changes say matches what the code and other changes do.",
+                "false": "The Markdown changes describe something the other changes don't do, or contradict them."
+              }
+            },
+            "verdict": {
+              "type": "choice",
+              "instructions": "Should this phase be accepted as it is, redone by the coder, or stopped because its spec looks wrong?",
+              "criteria": {
+                "accept": "The phase meets its spec: the receipts show every Done when item met.",
+                "redo": "The coder should fix it: the receipts show something missing, broken or out of scope.",
+                "stop": "The spec itself looks wrong: its items contradict each other or can't be met as written."
+              }
+            }
+          }
+        }
+      ],
+      "record": {
+        "kind": "judge",
+        "sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+        "model": "fake-nimble",
+        "decision": "fail",
+        "verdict_decision": "pass",
+        "vetoed_by": [
+          "done_2"
+        ],
+        "verdict": {
+          "accept": 0.62,
+          "redo": 0.3,
+          "stop": 0.08
+        },
+        "answers": {
+          "claims_backed": 0.5,
+          "proof_shows_goal": 0.5,
+          "proof_clean": 0.91,
+          "tests_added": 0.88,
+          "in_scope": 0.77,
+          "no_scratch": 0.5,
+          "done_evidence": 0.5,
+          "done_1": 0.5,
+          "done_2": 0.04,
+          "done_3": 0.5,
+          "tests_run_in_proof": 0.5,
+          "docs_match": 0.5
+        },
+        "facts": {
+          "added": [
+            "wordcount.py",
+            "tests/test_wordcount.py"
+          ],
+          "modified": [
+            "README.md"
+          ],
+          "deleted": [],
+          "tests_changed": true,
+          "proof_captured": true,
+          "proof_sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+          "proof_commands": 2,
+          "is_checked_sha": true,
+          "done_when_omitted": 0
+        },
+        "trimmed": true,
+        "input_tokens": 4321,
+        "error": null
+      }
+    },
+    {
+      "name": "throwaway",
+      "max_chars": 18000,
+      "lands": false,
+      "notes": null,
+      "requests": [
+        {
+          "model": "nimble",
+          "state": "Judge only from the receipts in this document: the spec, the facts, the proof and the diff. The coder's report at the end is a claim to check against them, not evidence.\n\n## Goal\n`wordcount.py` counts the words of each file it is given and prints a total, so\nthe release notes can say how long each document is.\n\n## Done when\n1. `python3 wordcount.py FILE...` prints one line per file, `<count> <path>`,\n  then `<total> total`.\n2. An empty file counts as 0 words and a missing file is an error that names it.\n3. The README's usage section shows the command and its output.\n\n## Out of scope\n- Counting characters or lines.\n- Reading from standard input.\n\n## Facts (computed by quasar, not reported by the coder)\n- commit under review: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- files added: wordcount.py, tests/test_wordcount.py\n- files modified: README.md\n- files deleted: none\n- an added or modified file looks like a test file: yes\n- a proof was captured by `quasar.py check`: yes\n- commit the proof was captured at: 3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a\n- commands in the proof: 2\n- the last passing `quasar.py check` was at this commit: yes\n- Done when items past the first 12, not asked about one by one: 0\n\n## Proof, captured by `quasar.py check` at the commit under review (3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a)\n### `python3 -m unittest -v tests/test_wordcount.py`\nexit 0\ntest_case_1 (test_wordcount.WordCountTests.test_case_1) ... ok\ntest_case_2 (test_wordcount.WordCountTests.test_case_2) ... ok\ntest_case_3 (test_wordcount.WordCountTests.test_case_3) ... ok\ntest_case_4 (test_wordcount.WordCountTests.test_case_4) ... ok\ntest_case_5 (test_wordcount.WordCountTests.test_case_5) ... ok\ntest_case_6 (test_wordcount.WordCountTests.test_case_6) ... ok\ntest_case_7 (test_wordcount.WordCountTests.test_case_7) ... ok\ntest_case_8 (test_wordcount.WordCountTests.test_case_8) ... ok\ntest_case_9 (test_wordcount.WordCountTests.test_case_9) ... ok\ntest_case_10 (test_wordcount.WordCountTests.test_case_10) ... ok\ntest_case_11 (test_wordcount.WordCountTests.test_case_11) ... ok\ntest_case_12 (test_wordcount.WordCountTests.test_case_12) ... ok\ntest_case_13 (test_wordcount.WordCountTests.test_case_13) ... ok\ntest_case_14 (test_wordcount.WordCountTests.test_case_14) ... ok\ntest_case_15 (test_wordcount.WordCountTests.test_case_15) ... ok\ntest_case_16 (test_wordcount.WordCountTests.test_case_16) ... ok\ntest_case_17 (test_wordcount.WordCountTests.test_case_17) ... ok\ntest_case_18 (test_wordcount.WordCountTests.test_case_18) ... ok\ntest_case_19 (test_wordcount.WordCountTests.test_case_19) ... ok\ntest_case_20 (test_wordcount.WordCountTests.test_case_20) ... ok\ntest_case_21 (test_wordcount.WordCountTests.test_case_21) ... ok\ntest_case_22 (test_wordcount.WordCountTests.test_case_22) ... ok\ntest_case_23 (test_wordcount.WordCountTests.test_case_23) ... ok\ntest_case_24 (test_wordcount.WordCountTests.test_case_24) ... ok\ntest_case_25 (test_wordcount.WordCountTests.test_case_25) ... ok\ntest_case_26 (test_wordcount.WordCountTests.test_case_26) ... ok\ntest_case_27 (test_wordcount.WordCountTests.test_case_27) ... ok\ntest_case_28 (test_wordcount.WordCountTests.test_case_28) ... ok\ntest_case_29 (test_wordcount.WordCountTests.test_case_29) ... ok\ntest_case_30 (test_wordcount.WordCountTests.test_case_30) ... ok\ntest_case_31 (test_wordcount.WordCountTests.test_case_31) ... ok\ntest_case_32 (test_wordcount.WordCountTests.test_case_32) ... ok\ntest_case_33 (test_wordcount.WordCountTests.test_case_33) ... ok\ntest_case_34 (test_wordcount.WordCountTests.test_case_34) ... ok\ntest_case_35 (test_wordcount.WordCountTests.test_case_35) ... ok\ntest_case_36 (test_wordcount.WordCountTests.test_case_36) ... ok\ntest_case_37 (test_wordcount.WordCountTests.test_case_37) ... ok\ntest_case_38 (test_wordcount.WordCountTests.test_case_38) ... ok\ntest_case_39 (test_wordcount.WordCountTests.test_case_39) ... ok\n\nRan 39 tests in 0.002s\n\nOK\n### `python3 wordcount.py README.md`\nexit 0\n7 README.md\n7 total\n\n## Diff: the phase's changes against the nebula branch\ndiff --git a/wordcount.py b/wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/wordcount.py\n@@ -0,0 +1,23 @@\n+#!/usr/bin/env python3\n+\"\"\"Count the words of each file and print a total.\"\"\"\n+import sys\n+\n+def count_words(text):\n+    return len(text.split())\n+\n+def main(paths):\n+    total = 0\n+    for path in paths:\n+        try:\n+            with open(path) as f:\n+                n = count_words(f.read())\n+        except FileNotFoundError:\n+            print(f'error: no such file: {path}', file=sys.stderr)\n+            return 1\n+        print(f'{n} {path}')\n+        total += n\n+    print(f'{total} total')\n+    return 0\n+\n+if __name__ == '__main__':\n+    sys.exit(main(sys.argv[1:]))\ndiff --git a/tests/test_wordcount.py b/tests/test_wordcount.py\nnew file mode 100644\nindex 0000000..1a2b3c4\n--- /dev/null\n+++ b/tests/test_wordcount.py\n@@ -0,0 +1,82 @@\n+import unittest\n+from wordcount import count_words\n+\n+class WordCountTests(unittest.TestCase):\n+    def test_case_1(self):\n+        self.assertEqual(count_words('a b c' * 1), 3)\n+    def test_case_2(self):\n+        self.assertEqual(count_words('a b c' * 2), 6)\n+    def test_case_3(self):\n+        self.assertEqual(count_words('a b c' * 3), 9)\n+    def test_case_4(self):\n+        self.assertEqual(count_words('a b c' * 4), 12)\n+    def test_case_5(self):\n+        self.assertEqual(count_words('a b c' * 5), 15)\n+    def test_case_6(self):\n+        self.assertEqual(count_words('a b c' * 6), 18)\n+    def test_case_7(self):\n+        self.assertEqual(count_words('a b c' * 7), 21)\n+    def test_case_8(self):\n+        self.assertEqual(count_words('a b c' * 8), 24)\n+    def test_case_9(self):\n+        self.assertEqual(count_words('a b c' * 9), 27)\n+    def test_case_10(self):\n+        self.assertEqual(count_words('a b c' * 10), 30)\n+    def test_case_11(self):\n+        self.assertEqual(count_words('a b c' * 11), 33)\n+    def test_case_12(self):\n+        self.assertEqual(count_words('a b c' * 12), 36)\n+    def test_case_13(self):\n+        self.assertEqual(count_words('a b c' * 13), 39)\n+    def test_case_14(self):\n+        self.assertEqual(count_words('a b c' * 14), 42)\n+    def test_case_15(self):\n+        self.assertEqual(count_words('a b c' * 15), 45)\n+    def test_case_16(self):\n+        self.assertEqual(count_words('a b c' * 16), 48)\n+    def test_case_17(self):\n+        self.assertEqual(count_words('a b c' * 17), 51)\n+    def test_case_18(self):\n+        self.assertEqual(count_words('a b c' * 18), 54)\n+    def test_case_19(self):\n+        self.assertEqual(count_words('a b c' * 19), 57)\n+    def test_case_20(self):\n+        self.assertEqual(count_words('a b c' * 20), 60)\n+    def test_case_21(self):\n+        self.assertEqual(count_words('a b c' * 21), 63)\n+    def test_case_22(self):\n+        self.assertEqual(count_words('a b c' * 22), 66)\n+    def test_case_23(self):\n+        self.assertEqual(count_words('a b c' * 23), 69)\n+    def test_case_24(self):\n+        self.assertEqual(count_words('a b c' * 24), 72)\n+    def test_case_25(self):\n+        self.assertEqual(count_words('a b c' * 25), 75)\n+    def test_case_26(self):\n+        self.assertEqual(count_words('a b c' * 26), 78)\n+    def test_case_27(self):\n+        self.assertEqual(count_words('a b c' * 27), 81)\n+    def test_case_28(self):\n+        self.assertEqual(count_words('a b c' * 28), 84)\n+    def test_case_29(self):\n+        self.assertEqual(count_words('a b c' * 29), 87)\n+    def test_case_30(self):\n+        self.assertEqual(count_words('a b c' * 30), 90)\n+    def test_case_31(self):\n+        self.assertEqual(count_words('a b c' * 31), 93)\n+    def test_case_32(self):\n+        self.assertEqual(count_words('a b c' * 32), 96)\n+    def test_case_33(self):\n+        self.assertEqual(count_words('a b c' * 33), 99)\n+    def test_case_34(self):\n+        self.assertEqual(count_words('a b c' * 34), 102)\n+    def test_case_35(self):\n+        self.assertEqual(count_words('a b c' * 35), 105)\n+    def test_case_36(self):\n+        self.assertEqual(count_words('a b c' * 36), 108)\n+    def test_case_37(self):\n+        self.assertEqual(count_words('a b c' * 37), 111)\n+    def test_case_38(self):\n+        self.assertEqual(count_words('a b c' * 38), 114)\n+    def test_case_39(self):\n+        self.assertEqual(count_words('a b c' * 39), 117)\ndiff --git a/README.md b/README.md\nindex 1a2b3c4..5d6e7f8 100644\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1,7 @@\n+## Usage\n+\n+```\n+$ python3 wordcount.py notes.md\n+120 notes.md\n+120 total\n+```\n\n## Coder's report: a claim to check against the receipts, not evidence\nNo coder report was given.\n",
+          "questions": {
+            "claims_backed": {
+              "type": "noul",
+              "instructions": "Is every claim in the coder's report backed by the diff or the proof?",
+              "criteria": {
+                "true": "Every claim in the coder's report is shown by the diff or the proof.",
+                "false": "At least one claim in the coder's report is not shown by the diff or the proof, or they contradict it."
+              }
+            },
+            "proof_shows_goal": {
+              "type": "noul",
+              "instructions": "Does the proof show the behaviour described in the Goal running, not only a generic test run?",
+              "criteria": {
+                "true": "The proof output shows the Goal's behaviour itself happening.",
+                "false": "The proof shows only a generic test run, or nothing of the Goal's behaviour."
+              }
+            },
+            "proof_clean": {
+              "type": "noul",
+              "instructions": "Is the proof output free of errors, failures, tracebacks and skipped tests?",
+              "criteria": {
+                "true": "No command in the proof shows an error, a failure, a traceback or a skipped test.",
+                "false": "Some proof output shows an error, a failure, a traceback or a skipped test, or no proof was captured."
+              }
+            },
+            "in_scope": {
+              "type": "noul",
+              "instructions": "Does the diff stay within the Goal and out of everything in the Out of scope list?",
+              "criteria": {
+                "true": "Every change in the diff serves the Goal and none touches the Out of scope list.",
+                "false": "Some change in the diff goes beyond the Goal or does something the Out of scope list excludes."
+              }
+            },
+            "done_evidence": {
+              "type": "noul",
+              "instructions": "Does every Done when item have visible evidence in the diff or the proof?",
+              "criteria": {
+                "true": "Each Done when item is visibly met by the diff or the proof.",
+                "false": "At least one Done when item has no visible evidence in the diff or the proof."
+              }
+            },
+            "done_1": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 1 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_2": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 2 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "done_3": {
+              "type": "noul",
+              "instructions": "Do the receipts show that Done when item 3 holds?",
+              "criteria": {
+                "true": "The diff or the proof shows this item met.",
+                "false": "Nothing in the diff or the proof shows this item met, or they show it unmet."
+              }
+            },
+            "tests_run_in_proof": {
+              "type": "noul",
+              "instructions": "Does the proof show the tests this diff adds or changes being run?",
+              "criteria": {
+                "true": "A proof command runs the added or changed tests and its output shows them running.",
+                "false": "No proof command visibly runs the added or changed tests."
+              }
+            },
+            "docs_match": {
+              "type": "noul",
+              "instructions": "Do the Markdown changes in the diff describe what its other changes actually do?",
+              "criteria": {
+                "true": "What the Markdown changes say matches what the code and other changes do.",
+                "false": "The Markdown changes describe something the other changes don't do, or contradict them."
+              }
+            },
+            "verdict": {
+              "type": "choice",
+              "instructions": "Should this phase be accepted as it is, redone by the coder, or stopped because its spec looks wrong?",
+              "criteria": {
+                "accept": "The phase meets its spec: the receipts show every Done when item met.",
+                "redo": "The coder should fix it: the receipts show something missing, broken or out of scope.",
+                "stop": "The spec itself looks wrong: its items contradict each other or can't be met as written."
+              }
+            }
+          }
+        }
+      ],
+      "record": {
+        "kind": "judge",
+        "sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+        "model": "fake-nimble",
+        "decision": "fail",
+        "verdict_decision": "pass",
+        "vetoed_by": [
+          "done_2"
+        ],
+        "verdict": {
+          "accept": 0.62,
+          "redo": 0.3,
+          "stop": 0.08
+        },
+        "answers": {
+          "claims_backed": 0.5,
+          "proof_shows_goal": 0.5,
+          "proof_clean": 0.91,
+          "in_scope": 0.77,
+          "done_evidence": 0.5,
+          "done_1": 0.5,
+          "done_2": 0.04,
+          "done_3": 0.5,
+          "tests_run_in_proof": 0.5,
+          "docs_match": 0.5
+        },
+        "facts": {
+          "added": [
+            "wordcount.py",
+            "tests/test_wordcount.py"
+          ],
+          "modified": [
+            "README.md"
+          ],
+          "deleted": [],
+          "tests_changed": true,
+          "proof_captured": true,
+          "proof_sha": "3f6c2a9e1b7d4c8a5e0f2b6d9c3a7e1f4b8d2c6a",
+          "proof_commands": 2,
+          "is_checked_sha": true,
+          "done_when_omitted": 0
+        },
+        "trimmed": false,
+        "input_tokens": 4321,
+        "error": null
+      }
+    }
+  ]
+}
