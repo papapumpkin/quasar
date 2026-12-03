@@ -167,6 +167,7 @@ for _ in range(2):
     loaded["judge_setup"] = g["_judge_setup"]()
     loaded["audit"] = g["_audit"]()
     loaded["experiment"] = g["_experiment"]()
+    loaded["skilleval"] = g["_skilleval"]()
     with contextlib.redirect_stdout(io.StringIO()):
         g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
 import audit, dream_signals, experiment, judge, lessons
@@ -202,7 +203,7 @@ class AuditLearningLoaderTests(Fixture):
             "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 8)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 9)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -3110,7 +3111,7 @@ class JudgeVerdictCommandTests(Fixture):
         [record] = self.records()
         self.assertEqual(list(record), ["kind", "sha", "at", "model", "decision", "verdict_decision",
                                         "vetoed_by", "verdict", "answers", "facts", "trimmed",
-                                        "input_tokens", "latency_ms", "error"])
+                                        "input_tokens", "latency_ms", "error", "variant", "requests"])
         self.assertEqual({k: record[k] for k in ("kind", "sha", "model", "decision", "verdict_decision",
                                                  "vetoed_by", "trimmed", "input_tokens", "error")},
                          {"kind": "judge", "sha": self.sha, "model": "nimble:latest", "decision": "pass",
@@ -4112,7 +4113,10 @@ class JudgePageDocsTests(unittest.TestCase):
         import judge_setup
         defaults = {"url": f"`{judge.DEFAULT_URL}`", "model": f"`{judge.DEFAULT_MODEL}`", "api_key": "none",
                     "timeout": f"`{judge.DEFAULT_TIMEOUT:g}`", "accept": f"`{judge.DEFAULT_ACCEPT:.2f}`",
-                    "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`"}
+                    "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`",
+                    "questions_per_call": f"`{judge.DEFAULT_QUESTIONS_PER_CALL}`",
+                    "state_mode": f"`{judge.DEFAULT_STATE_MODE}`",
+                    "temperature": f"`{judge.DEFAULT_TEMPERATURE:g}`"}
         self.assertEqual(set(defaults), set(judge.KEYS))
         for key, (var, _) in judge.KEYS.items():
             with self.subTest(key):

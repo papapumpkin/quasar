@@ -6,7 +6,8 @@ repository's nebulas: `cases/<case-id>.json` and `runs/<run-id>/` with
 `experiment.json`, `results.jsonl` and `report.md`. Case kinds, arm kinds and
 scorers are registries, so a new idea needs a new entry, not a new tool. Built in:
 the `review` case kind (cases from the repository's past reviews, plus scripted
-defects), the `fake` arm kind (for tests) and the `gate` and `accuracy` scorers.
+defects), the `judge`, `claude` and `fake` (for tests) arm kinds and the `gate` and
+`accuracy` scorers.
 Everything stored is checked against its shape and has local paths replaced first.
 """
 
@@ -17,18 +18,21 @@ import fcntl
 import hashlib
 import json
 import math
+import os
 import random
 import re
 import statistics
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Callable
 
 import audit
-import judge
 import quasar
 from quasar import QuasarError, git
+
+judge = quasar._judge()
 
 NAME_RE = quasar.NAME_RE
 SOURCES = ("real", "scripted", "written")
@@ -476,6 +480,125 @@ def fake_arm(options: dict, case: dict) -> dict:
 
 
 register_arm("fake", fake_arm)
+
+
+def _arm_result(output=None, latency_ms=None, input_tokens=None, cost_usd=None, error=None) -> dict:
+    return {"output": output, "latency_ms": latency_ms, "input_tokens": input_tokens,
+            "cost_usd": cost_usd, "error": error}
+
+
+JUDGE_ARM_OPTIONS = ("model", "questions_per_call", "state_mode", "temperature")
+
+
+def judge_arm(options: dict, case: dict) -> dict:
+    """The fast judge on a review case, as configured for the user (judge.json and
+    QUASAR_JUDGE_*) with any of JUDGE_ARM_OPTIONS replaced."""
+    unknown = sorted(set(options) - set(JUDGE_ARM_OPTIONS))
+    if unknown:
+        return _arm_result(cost_usd=0, error=f"judge arm: unknown options {', '.join(unknown)} "
+                                             f"(known: {', '.join(JUDGE_ARM_OPTIONS)})")
+    try:
+        config = judge.load_config(quasar.quasar_home(), os.environ)
+        if config is None:
+            return _arm_result(cost_usd=0, error="judge arm: the judge is not configured "
+                                                 "(quasar.py judge-setup, or set QUASAR_JUDGE_URL)")
+        config = judge.with_options(config, options, "judge arm options")
+    except ValueError as e:
+        return _arm_result(cost_usd=0, error=f"judge arm: invalid judge config: {e}")
+    record = judge.judge_case(config, case["data"])
+    if record["error"] is not None:
+        return _arm_result(latency_ms=record["latency_ms"], cost_usd=0, error=record["error"])
+    return _arm_result(output={"p_accept": record["verdict"]["accept"], "answers": record["answers"]},
+                       latency_ms=record["latency_ms"], input_tokens=record["input_tokens"], cost_usd=0)
+
+
+register_arm("judge", judge_arm)
+
+
+CLAUDE_MODEL = "haiku"
+CLAUDE_SYSTEM = """You judge whether a phase of software work meets its spec, from the document you are
+given and nothing else. Answer every question with a probability from 0 to 1:
+for a yes/no question, the probability that the answer is yes (the "true"
+criterion holds); for the verdict, a probability for each option. Reply only with
+the requested JSON."""
+
+
+def claude_request(data: dict) -> tuple[str, list]:
+    """The state and questions the default judge would send for a review case's data:
+    one shared state at the default size."""
+    questions = judge.questions_for(data["phase_file"], data["facts"])
+    state, _ = judge.build_state(data["spec"], data["facts"], data["proof"], data["diff"], data["notes"],
+                                 data["sha"], judge.DEFAULT_MAX_CHARS - judge.question_chars(questions))
+    return state, questions
+
+
+def claude_prompt(state: str, questions: list) -> str:
+    lines = ["# Document", "", state.rstrip(), "", "# Questions", ""]
+    for q in questions:
+        lines.append(f"- `{q.id}` ({'yes/no' if q.type == 'noul' else 'choose one'}): {q.instructions}")
+        lines += [f"  - {option}: {text}" for option, text in q.criteria.items()]
+    return "\n".join(lines) + "\n"
+
+
+def claude_schema(questions: list) -> dict:
+    number = {"type": "number", "minimum": 0, "maximum": 1}
+    props = {}
+    for q in questions:
+        props[q.id] = number if q.type == "noul" else {
+            "type": "object", "properties": {o: number for o in q.criteria},
+            "required": list(q.criteria), "additionalProperties": False}
+    return {"type": "object", "properties": props, "required": [q.id for q in questions],
+            "additionalProperties": False}
+
+
+def claude_output(reply: dict, questions: list) -> dict:
+    """{"p_accept", "answers"} from the structured reply: every value clamped to
+    [0, 1], the verdict normalised to sum to 1. Raises ValueError on a malformed reply."""
+    def p(value, what):
+        if not _is_number(value):
+            raise ValueError(f"{what} is {value!r}, not a number")
+        return min(max(float(value), 0.0), 1.0)
+    answers = {}
+    for q in questions:
+        if q.id not in reply:
+            raise ValueError(f"no answer to {q.id!r}")
+        if q.type == "noul":
+            answers[q.id] = p(reply[q.id], f"the answer to {q.id!r}")
+    raw = reply[judge.VERDICT_QUESTION.id]
+    if not isinstance(raw, dict):
+        raise ValueError("the verdict is not an object")
+    verdict = {o: p(raw.get(o), f"p({o}) in the verdict") for o in judge.VERDICT_OPTIONS}
+    total = sum(verdict.values())
+    if total == 0:
+        raise ValueError("every verdict probability is 0")
+    return {"p_accept": verdict["accept"] / total, "answers": answers}
+
+
+def claude_arm(options: dict, case: dict) -> dict:
+    """A Claude model (option `model`, default haiku) answering the default judge's
+    questions about the same state, with no tools and no repository."""
+    unknown = sorted(set(options) - {"model"})
+    if unknown:
+        return _arm_result(error=f"claude arm: unknown options {', '.join(unknown)} (known: model)")
+    model = options.get("model", CLAUDE_MODEL)
+    skilleval = quasar._skilleval()
+    state, questions = claude_request(case["data"])
+    started = time.monotonic()
+    try:
+        reply = skilleval.run_claude(model, CLAUDE_SYSTEM, claude_prompt(state, questions),
+                                     claude_schema(questions))
+    except skilleval.ModelError as e:
+        return _arm_result(latency_ms=round((time.monotonic() - started) * 1000), error=f"claude arm: {e}")
+    latency_ms = round((time.monotonic() - started) * 1000)
+    try:
+        output = claude_output(reply["data"], questions)
+    except ValueError as e:
+        return _arm_result(latency_ms=latency_ms, cost_usd=reply["cost_usd"],
+                           error=f"claude arm: malformed reply: {e}")
+    return _arm_result(output=output, latency_ms=latency_ms, cost_usd=reply["cost_usd"])
+
+
+register_arm("claude", claude_arm)
 
 
 # --------------------------------------------------------------------------

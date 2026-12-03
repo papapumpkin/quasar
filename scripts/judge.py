@@ -31,6 +31,10 @@ DEFAULT_TIMEOUT = 60.0
 DEFAULT_ACCEPT = 0.30
 DEFAULT_REJECT = 0.05
 DEFAULT_MAX_CHARS = 18000
+DEFAULT_QUESTIONS_PER_CALL = 0   # 0: every question in one request
+DEFAULT_STATE_MODE = "shared"
+DEFAULT_TEMPERATURE = 1.0
+STATE_MODES = ("shared", "per_question")
 CONFIG_FILE = "judge.json"
 ENDPOINT = "/v1/systemone"
 QUESTION_TYPES = ("noul", "choice")
@@ -46,7 +50,16 @@ KEYS = {
     "accept": ("QUASAR_JUDGE_ACCEPT", "number"),
     "reject": ("QUASAR_JUDGE_REJECT", "number"),
     "max_chars": ("QUASAR_JUDGE_MAX_CHARS", "int"),
+    "questions_per_call": ("QUASAR_JUDGE_QUESTIONS_PER_CALL", "int"),
+    "state_mode": ("QUASAR_JUDGE_STATE_MODE", "state_mode"),
+    "temperature": ("QUASAR_JUDGE_TEMPERATURE", "number"),
 }
+DEFAULTS = {"url": DEFAULT_URL, "model": DEFAULT_MODEL, "api_key": None,
+            "timeout": DEFAULT_TIMEOUT, "accept": DEFAULT_ACCEPT, "reject": DEFAULT_REJECT,
+            "max_chars": DEFAULT_MAX_CHARS, "questions_per_call": DEFAULT_QUESTIONS_PER_CALL,
+            "state_mode": DEFAULT_STATE_MODE, "temperature": DEFAULT_TEMPERATURE}
+# The keys that choose how the judge asks, recorded in every judgement as its variant.
+VARIANT_KEYS = ("questions_per_call", "state_mode", "temperature")
 
 
 class JudgeUnavailable(Exception):
@@ -63,6 +76,9 @@ class JudgeConfig:
     reject: float
     max_chars: int
     source: str
+    questions_per_call: int = DEFAULT_QUESTIONS_PER_CALL
+    state_mode: str = DEFAULT_STATE_MODE
+    temperature: float = DEFAULT_TEMPERATURE
 
 
 @dataclass(frozen=True)
@@ -133,6 +149,10 @@ def _check_value(key: str, value, name: str):
         if not isinstance(value, int) or isinstance(value, bool):
             raise ValueError(f"{name} must be an integer")
         return value
+    if kind == "state_mode":
+        if value not in STATE_MODES:
+            raise ValueError(f"{name} must be one of {', '.join(STATE_MODES)}, got {value!r}")
+        return value
     if not _is_number(value):
         raise ValueError(f"{name} must be a number")
     return float(value)
@@ -150,6 +170,8 @@ def _parse_env(key: str, raw: str, name: str):
             return int(raw)
         except ValueError:
             raise ValueError(f"{name} must be an integer, got {raw!r}") from None
+    if kind == "state_mode" and raw not in STATE_MODES:
+        raise ValueError(f"{name} must be one of {', '.join(STATE_MODES)}, got {raw!r}")
     return raw
 
 
@@ -167,9 +189,7 @@ def load_config(home: Path, env: Mapping[str, str]) -> JudgeConfig | None:
     has_file = path.is_file()
     if not has_file and not env.get(KEYS["url"][0]):
         return None
-    values = {"url": DEFAULT_URL, "model": DEFAULT_MODEL, "api_key": None,
-              "timeout": DEFAULT_TIMEOUT, "accept": DEFAULT_ACCEPT, "reject": DEFAULT_REJECT,
-              "max_chars": DEFAULT_MAX_CHARS}
+    values = dict(DEFAULTS)
     names = {key: f"{path}: key '{key}'" for key in KEYS}
     if has_file:
         try:
@@ -190,6 +210,25 @@ def load_config(home: Path, env: Mapping[str, str]) -> JudgeConfig | None:
             names[key] = var
             values[key] = _check_value(key, _parse_env(key, raw, var), var)
             from_env = True
+    _check_ranges(values, names)
+    source = "judge.json + env" if has_file and from_env else "judge.json" if has_file else "env"
+    return JudgeConfig(source=source, **values)
+
+
+def with_options(config: JudgeConfig, options: Mapping, what: str) -> JudgeConfig:
+    """`config` with some keys replaced by `options`, each checked as in judge.json;
+    `what` names where the options come from in an error. Raises ValueError."""
+    values = {key: getattr(config, key) for key in KEYS}
+    names = {key: f"{what}: key '{key}'" for key in KEYS}
+    for key, value in options.items():
+        if key not in KEYS:
+            raise ValueError(f"{what}: unknown key {key!r} (known keys: {', '.join(KEYS)})")
+        values[key] = _check_value(key, value, names[key])
+    _check_ranges(values, names)
+    return JudgeConfig(source=config.source, **values)
+
+
+def _check_ranges(values: dict, names: dict) -> None:
     if values["timeout"] <= 0:
         raise ValueError(f"{names['timeout']} must be greater than 0")
     if values["max_chars"] <= 0:
@@ -201,8 +240,10 @@ def load_config(home: Path, env: Mapping[str, str]) -> JudgeConfig | None:
     if values["reject"] > values["accept"]:
         raise ValueError(f"{names['reject']} ({values['reject']}) must not be greater than "
                          f"{names['accept']} ({values['accept']})")
-    source = "judge.json + env" if has_file and from_env else "judge.json" if has_file else "env"
-    return JudgeConfig(source=source, **values)
+    if values["questions_per_call"] < 0:
+        raise ValueError(f"{names['questions_per_call']} must be 0 or more")
+    if values["temperature"] <= 0:
+        raise ValueError(f"{names['temperature']} must be greater than 0")
 
 
 # --------------------------------------------------------------------------
@@ -757,13 +798,18 @@ def _proof_receipt(proof: str | None):
     return _Receipt([_ProofCommand(c) for c in commands], ("proof command", "proof commands"))
 
 
+RECEIPTS = ("proof", "diff", "report")
+
+
 def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
-                notes: str | None, sha: str, room: int) -> tuple[str, bool]:
+                notes: str | None, sha: str, room: int,
+                receipts: Sequence[str] = RECEIPTS) -> tuple[str, bool]:
     """The document the model judges, at most `room` characters when the spec,
     facts, report and any notes of left-out files or commands fit: the preface that applies to every question, spec (with
     the Done when items numbered) and facts first, then the proof and the diff,
     which are trimmed to share what is left, and the coder's report last, labelled
-    a claim. Returns (state, whether anything was cut or left out)."""
+    a claim. Only the `receipts` named (of proof, diff and report) get a section.
+    Returns (state, whether anything was cut or left out)."""
     head = [PREFACE, ""]
     for heading in ("Goal", "Done when", "Out of scope"):
         text = (spec.get(heading.lower()) or "").strip()
@@ -782,47 +828,132 @@ def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
     else:
         proof_heading = (f"## Proof, captured at another commit ({proof_sha or 'unknown'}), "
                          "not the commit under review\n")
-    diff_heading = "\n## Diff: the phase's changes against the nebula branch\n"
-    report = (f"\n{REPORT_HEADING}\n"
-              + ((notes or "").strip() or "No coder report was given.") + "\n")
-    receipts = (_proof_receipt(proof), _diff_receipt(diff))
-    fixed = [r.text for r in receipts if isinstance(r, _Fixed)]
-    left = room - len(head) - len(proof_heading) - len(diff_heading) - len(report) - len("".join(fixed))
-    sizes = _share(left, [(0, 0) if isinstance(r, _Fixed) else (r.whole, r.least) for r in receipts])
-    (proof_text, proof_cut), (diff_text, diff_cut) = (r.fit(size) for r, size in zip(receipts, sizes))
-    state = head + proof_heading + proof_text + diff_heading + diff_text + report
-    return state, proof_cut or diff_cut
+    sections = {"proof": (proof_heading, _proof_receipt(proof)),
+                "diff": ("## Diff: the phase's changes against the nebula branch\n", _diff_receipt(diff)),
+                "report": (f"{REPORT_HEADING}\n",
+                           _Fixed(((notes or "").strip() or "No coder report was given.") + "\n"))}
+    shown = [name for name in RECEIPTS if name in receipts]
+    headings = [("\n" if i else "") + sections[name][0] for i, name in enumerate(shown)]
+    parts = [sections[name][1] for name in shown]
+    fixed = [r.text for r in parts if isinstance(r, _Fixed)]
+    left = room - len(head) - len("".join(headings)) - len("".join(fixed))
+    sizes = _share(left, [(0, 0) if isinstance(r, _Fixed) else (r.whole, r.least) for r in parts])
+    fitted = [r.fit(size) for r, size in zip(parts, sizes)]
+    state = head + "".join(heading + text for heading, (text, _) in zip(headings, fitted))
+    return state, any(cut for _, cut in fitted)
 
 
 # -- the judgement -----------------------------------------------------------
+
+# The receipts each question is judged from. Every other question (done_evidence,
+# done_N, the verdict) needs the proof and the diff; only claims_backed reads the report.
+EVIDENCE = {
+    "proof_shows_goal": ("proof",), "proof_clean": ("proof",), "tests_run_in_proof": ("proof",),
+    "tests_added": ("diff",), "in_scope": ("diff",), "no_scratch": ("diff",), "docs_match": ("diff",),
+    "claims_backed": ("proof", "diff", "report"),
+}
+PROOF_AND_DIFF = ("proof", "diff")
+
+
+def evidence(question: Question) -> tuple[str, ...]:
+    return EVIDENCE.get(question.id, PROOF_AND_DIFF)
+
+
+def _chunks(questions: list[Question], size: int) -> list[list[Question]]:
+    return [questions[i:i + size] for i in range(0, len(questions), size)] if size else [questions]
+
+
+def plan_requests(questions: Sequence[Question], config: JudgeConfig) -> list[tuple[tuple[str, ...], list[Question]]]:
+    """The requests to make, as (receipts in the state, questions), in order. Shared:
+    one state with every receipt. Per question: one state per evidence group, in the
+    order the groups' first questions come. With questions_per_call N > 0, the verdict
+    goes alone and the other questions in requests of at most N; otherwise the
+    verdict goes with the other proof-and-diff questions."""
+    n = config.questions_per_call
+    verdict = [q for q in questions if q.id == VERDICT_QUESTION.id]
+    rest = [q for q in questions if q.id != VERDICT_QUESTION.id]
+    if config.state_mode == "shared":
+        if not n:
+            return [(RECEIPTS, list(questions))]
+        return [(RECEIPTS, chunk) for chunk in _chunks(rest, n)] + [(RECEIPTS, verdict)]
+    groups: dict[tuple[str, ...], list[Question]] = {}
+    for q in rest if n else questions:
+        groups.setdefault(evidence(q), []).append(q)
+    plan = [(receipts, chunk) for receipts, group in groups.items() for chunk in _chunks(group, n)]
+    return plan + ([(PROOF_AND_DIFF, verdict)] if n else [])
+
+
+def _clamped(p: float) -> float:
+    return min(max(p, 1e-6), 1 - 1e-6)
+
+
+def scale_noul(p: float, temperature: float) -> float:
+    """sigmoid(logit(p) / T), p clamped to [1e-6, 1 - 1e-6]; T = 1 returns p unchanged."""
+    if temperature == 1:
+        return p
+    p = _clamped(p)
+    return 1 / (1 + math.exp(-math.log(p / (1 - p)) / temperature))
+
+
+def scale_choice(probabilities: dict[str, float], temperature: float) -> dict[str, float]:
+    """softmax(log p / T), each p clamped to [1e-6, 1 - 1e-6]; T = 1 returns them unchanged."""
+    if temperature == 1:
+        return dict(probabilities)
+    logs = {o: math.log(_clamped(p)) / temperature for o, p in probabilities.items()}
+    top = max(logs.values())
+    weights = {o: math.exp(v - top) for o, v in logs.items()}
+    total = sum(weights.values())
+    return {o: w / total for o, w in weights.items()}
+
+
+def variant(config: JudgeConfig) -> dict:
+    return {key: getattr(config, key) for key in VARIANT_KEYS}
+
 
 def judge_phase(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: dict,
                 proof: str | None, diff: str, notes: str | None, sha: str) -> dict:
     """Ask the model about one phase commit and return the record to append.
     Never raises JudgeUnavailable: the record carries the error instead."""
     questions = questions_for(phase, facts)
-    state, trimmed = build_state(spec, facts, proof, diff, notes, sha,
-                                 config.max_chars - question_chars(questions))
-    started = time.monotonic()
-    try:
-        answers, error = ask(config, state, questions), None
-    except JudgeUnavailable as e:
-        answers, error = None, str(e)
-    latency_ms = round((time.monotonic() - started) * 1000)
+    requests = [(build_state(spec, facts, proof, diff, notes, sha,
+                             config.max_chars - question_chars(qs), receipts), qs)
+                for receipts, qs in plan_requests(questions, config)]
+    values, tokens, models, error, made, seconds = {}, [], [], None, 0, 0.0
+    for (state, _), qs in requests:
+        made += 1
+        started = time.monotonic()
+        try:
+            answers = ask(config, state, qs)
+        except JudgeUnavailable as e:
+            error = str(e)
+        seconds += time.monotonic() - started
+        if error is not None:
+            break
+        values.update(answers.values)
+        tokens.append(answers.input_tokens)
+        models.append(answers.model)
     record = {"kind": "judge", "sha": sha,
               "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "model": config.model, "decision": "unsure", "verdict_decision": "unsure",
               "vetoed_by": [], "verdict": {}, "answers": {}, "facts": facts,
-              "trimmed": trimmed, "input_tokens": None, "latency_ms": latency_ms,
-              "error": error}
-    if answers is not None:
-        verdict = answers.values[VERDICT_QUESTION.id]
-        yes_no = {q.id: answers.values[q.id] for q in questions if q.type == "noul"}
-        record.update(model=answers.model, decision=decide(verdict, yes_no, config),
+              "trimmed": any(cut for (_, cut), _ in requests), "input_tokens": None,
+              "latency_ms": round(seconds * 1000), "error": error,
+              "variant": variant(config), "requests": made}
+    if error is None:
+        t = config.temperature
+        verdict = scale_choice(values[VERDICT_QUESTION.id], t)
+        yes_no = {q.id: scale_noul(values[q.id], t) for q in questions if q.type == "noul"}
+        record.update(model=models[0], decision=decide(verdict, yes_no, config),
                       verdict_decision=verdict_decision(verdict, config),
                       vetoed_by=vetoes(yes_no, config), verdict=verdict, answers=yes_no,
-                      input_tokens=answers.input_tokens)
+                      input_tokens=None if None in tokens else sum(tokens))
     return record
+
+
+def judge_case(config: JudgeConfig, data: dict) -> dict:
+    """judge_phase on the `data` of an experiment's `review` case."""
+    return judge_phase(config, data["phase_file"], data["spec"], data["facts"], data["proof"],
+                       data["diff"], data["notes"], data["sha"])
 
 
 def result_lines(record: dict, phase_id: str) -> list[str]:

@@ -1778,6 +1778,11 @@ def _judge():
     return _sibling("judge")
 
 
+def _skilleval():
+    """The skill evaluator, whose isolated `claude -p` call the experiments' claude arm reuses."""
+    return _sibling("skilleval")
+
+
 def _judge_setup():
     """The module that sets up and releases the fast judge's local server."""
     return _sibling("judge_setup")

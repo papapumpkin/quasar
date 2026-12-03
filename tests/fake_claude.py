@@ -27,6 +27,11 @@ What it answers is chosen by the top-level property of the --json-schema:
   given answer came from (see below), so different atoms get different outcomes
   and lenient passes whenever strict does.
 
+- "verdict" (the experiments' claude arm). Schema: one property per yes/no question
+  id, a number in [0, 1], plus "verdict": {"accept", "redo", "stop"}. The fake answers
+  1.2 to the first yes/no question (out of range, for the arm to clamp), 0.8 to the
+  others, and the verdict {"accept": 0.6, "redo": 0.3, "stop": 0.3}, which sums to 1.2.
+
 With no --json-schema the call is the probe's answerer. It answers
 "[with skill] ..." when its --system-prompt holds a "<skill>" block, else
 "[without skill] ...", followed by the question from stdin.
@@ -44,8 +49,9 @@ Environment:
   "is_error" reports is_error: true, "no_structured" omits structured_output,
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
   {"lenient": "yes", "reason": ...} (a wrong type and no "strict"), "no_atoms" makes
-  the atomizer reply {"items": []} (no "atoms" list), and "bad_leak" makes the leak
-  check reply {"leaks": "no", "reason": ...} (not a boolean).
+  the atomizer reply {"items": []} (no "atoms" list), "bad_leak" makes the leak
+  check reply {"leaks": "no", "reason": ...} (not a boolean), and "bad_verdict" makes
+  the claude arm's reply give the verdict as the string "accept".
 """
 
 from __future__ import annotations
@@ -114,6 +120,13 @@ def judge(prompt: str, mode: str) -> dict:
             "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
 
 
+def verdict(props: dict, mode: str) -> dict:
+    ids = [k for k in props if k != "verdict"]
+    data = {qid: 1.2 if i == 0 else 0.8 for i, qid in enumerate(ids)}
+    data["verdict"] = "accept" if mode == "bad_verdict" else {"accept": 0.6, "redo": 0.3, "stop": 0.3}
+    return data
+
+
 def cwd_in_git() -> bool:
     proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True,
                           text=True, stdin=subprocess.DEVNULL)
@@ -158,6 +171,8 @@ def main() -> int:
             data = {"leaks": "no", "reason": "malformed on purpose"} if mode == "bad_leak" else leaks(prompt)
         elif "strict" in props:
             data = judge(prompt, mode)
+        elif "verdict" in props:
+            data = verdict(props, mode)
         else:
             data = {}
         out["structured_output"] = data

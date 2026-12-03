@@ -331,8 +331,9 @@ the run goes on exactly as without it.
 
 **It uses a System One decision model**: a model that only returns probabilities
 over fixed answers (yes or no, or one of a few named options) and never writes
-text. Quasar asks every question in one `POST <url>/v1/systemone` call (Jev's wire
-API) and turns the probabilities into `pass`, `fail` or `unsure` itself. The
+text. By default quasar asks every question in one `POST <url>/v1/systemone` call
+(Jev's wire API; see **Variants** below for other ways) and turns the
+probabilities into `pass`, `fail` or `unsure` itself. The
 default is Nimble, a 9B decision model, served by a local Ollama, so nothing
 leaves your machine and nothing costs money.
 
@@ -399,14 +400,33 @@ environment variable overrides the file's key.
 | `url` | `QUASAR_JUDGE_URL` | `http://127.0.0.1:11434` | Server base URL; quasar posts to `<url>/v1/systemone` |
 | `model` | `QUASAR_JUDGE_MODEL` | `nimble` | Model name sent with each request |
 | `api_key` | `QUASAR_JUDGE_API_KEY` | none | Sent as `Authorization: Bearer <key>`, only when set |
-| `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Seconds to wait for the one request |
+| `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Seconds to wait for each request |
 | `accept` | `QUASAR_JUDGE_ACCEPT` | `0.30` | p(accept) at or above this is `pass` |
 | `reject` | `QUASAR_JUDGE_REJECT` | `0.05` | p(accept), or any question's p(yes), at or below this is `fail` |
-| `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Characters of receipts and questions sent |
+| `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Characters of receipts and questions sent in each request |
+| `questions_per_call` | `QUASAR_JUDGE_QUESTIONS_PER_CALL` | `0` | Most questions in one request; 0 asks them all in one. Above 0, the verdict is asked in a request of its own |
+| `state_mode` | `QUASAR_JUDGE_STATE_MODE` | `shared` | `shared`: every request carries the whole state. `per_question`: each request carries only the receipts its questions need |
+| `temperature` | `QUASAR_JUDGE_TEMPERATURE` | `1` | T applied to every returned probability before any decision; 1 changes nothing |
 
 `judge-setup` also reads `QUASAR_JUDGE_SETUP_WAIT` (default `30`: seconds to wait
 for a server it started to answer) and `QUASAR_JUDGE_PLATFORM` (default: the
 detected platform, `darwin` or `linux`; the tests use it to fake a machine).
+
+**Variants.** The last three keys change how the judge asks, not what. With
+`state_mode` `per_question`, the questions are grouped by the receipts they are
+judged from, one request per group: the proof (`proof_shows_goal`,
+`proof_clean`, `tests_run_in_proof`), the diff (`tests_added`, `in_scope`,
+`no_scratch`, `docs_match`), the proof and the diff (`done_evidence`, every
+`done_N` and the verdict), and `claims_backed`, the only one whose state carries
+the coder's report. Every state keeps the spec and the facts, and drops the
+sections it doesn't carry, so each receipt gets more of `max_chars`.
+`questions_per_call` then splits each request (or the one shared request) into
+requests of at most that many questions. `temperature` T is applied by quasar, not
+the server: a yes/no p becomes sigmoid(logit(p) / T) and the verdict's
+probabilities softmax(log p / T), so T above 1 softens the answers and below 1
+sharpens them. Every record says which variant made it (`variant`) and how many
+requests it took (`requests`); its `latency_ms` and `input_tokens` are totals over
+those requests.
 
 **The questions.** Every question is phrased so "yes" means good. Asked about
 every phase:
@@ -530,7 +550,15 @@ is supported when the winner is a candidate.
   `(cases, skip counts)` for `experiment cases`.
 - `register_arm(kind, fn)`: `fn(options, case)` returns `output`, `latency_ms`,
   `input_tokens`, `cost_usd` (null counts as 0) and `error`, and reports a failure
-  in `error` instead of raising. The built-in `fake` arm, for tests, returns
+  in `error` instead of raising. The built-in `judge` arm runs the fast judge on a
+  `review` case with your judge config, any of `model`, `questions_per_call`,
+  `state_mode` and `temperature` replaced by its options; it costs nothing, and an
+  unconfigured or unavailable judge is an `error`. The built-in `claude` arm asks a
+  Claude model (option `model`, default `haiku`) the default judge's questions
+  about the same shared state, through an isolated `claude -p` with no tools; its
+  reply gives each yes/no question a probability and the verdict one per option,
+  clamped to [0, 1] and the verdict normalised, and its `cost_usd` is what the call
+  reports. The built-in `fake` arm, for tests, returns
   p(accept) `pass_p` or `fail_p` by the case's label, `answers` as given, an error
   on every `error_every`th case, or the case's label with `label_from_case`.
 - `register_scorer(name, fn)`: `fn(cases, results, experiment)` gets the cases
