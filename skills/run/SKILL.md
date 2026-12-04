@@ -122,7 +122,8 @@ What each action needs beyond its command:
   SHA must be restored before proceeding.
 - **`rebase`**: ask the live coder to rebase onto the nebula branch, run check
   and report READY. If none is live, recover a replacement coder and give it
-  the same instruction.
+  the same instruction. If the handoff reports `rebase_in_progress: true`, tell
+  it to resolve the conflicts and run `git rebase --continue` before check.
 - **`review-cap`**: read the reviews and the spec as the planner. If a criterion
   is ambiguous or wrong, fix it (section 4). If the spec is right, run
   `quasar set <name> <phase> spec-defect --note "<why>"` and leave its

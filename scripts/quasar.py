@@ -543,6 +543,19 @@ def phase_handoff(neb: Nebula, phase: dict, ph: dict) -> dict:
             "proof": str(neb.proofs_dir / f"{pid}.md"), "scratch": str(neb.scratch_dir)}
 
 
+def rebase_head_name(worktree: Path) -> str | None:
+    """Return the original Git ref of an in-progress rebase."""
+    names = []
+    for directory in ("rebase-merge", "rebase-apply"):
+        path = git("rev-parse", "--path-format=absolute", "--git-path", f"{directory}/head-name",
+                   cwd=worktree)
+        try:
+            names.append(Path(path).read_text(encoding="utf-8", errors="replace").strip())
+        except FileNotFoundError:
+            continue
+    return names[0] if len(names) == 1 else None
+
+
 def cmd_handoff(neb: Nebula, pid: str) -> int:
     _, phases, state, ph = _running_phase(neb, pid)
     if not ph.get("worktree"):
@@ -553,12 +566,16 @@ def cmd_handoff(neb: Nebula, pid: str) -> int:
     wt = Path(ph["worktree"])
     if not _is_repo_worktree(neb.repo, wt):
         raise QuasarError(f"restore the recorded phase worktree at {wt} before recovering the coder")
-    if git("symbolic-ref", "--quiet", "HEAD", cwd=wt, check=False) != branch_ref(ph["branch"]):
+    head = git("symbolic-ref", "--quiet", "HEAD", cwd=wt, check=False)
+    recorded_ref = branch_ref(ph["branch"])
+    rebase_in_progress = not head and rebase_head_name(wt) == recorded_ref
+    if head != recorded_ref and not rebase_in_progress:
         raise QuasarError(f"restore {wt} to its recorded phase branch {ph['branch']} "
                           "before recovering the coder")
     notes = {dep: state["phases"][dep].get("note") for dep in phases[pid]["depends_on"]}
     print(json.dumps({"start": phase_handoff(neb, phases[pid], ph), "dependency_notes": notes,
-                      "review": str(neb.reviews_dir / f"{pid}.md")}, indent=2))
+                      "review": str(neb.reviews_dir / f"{pid}.md"),
+                      "rebase_in_progress": rebase_in_progress}, indent=2))
     return 0
 
 

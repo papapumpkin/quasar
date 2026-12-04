@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -307,6 +308,9 @@ class NextCommandCliTests(Fixture):
         self.assertIn("`quasar agent <name> <phase> coder <agent-id>`", recovery)
         self.assertIn("resolve or preserve its edits", recovery)
         self.assertIn("Wait for its report before trying to land again", recovery)
+        self.assertIn("`rebase_in_progress: true`", recovery)
+        self.assertIn("`git rebase --continue`", recovery)
+        self.assertIn("`git rebase --continue`", flat("agents/coder.md"))
         self.assertIn("A PASS is required for publication", skill_section(skill, "5"))
 
         d = self.write_nebula([phase("prep"), phase("p", deps=["prep"])])
@@ -341,6 +345,7 @@ class NextCommandCliTests(Fixture):
             before = self.snapshot(d)
             handoff = json.loads(cli("status", "demo", "--handoff", "p"))
             self.assertEqual(handoff["start"], started)
+            self.assertFalse(handoff["rebase_in_progress"])
             self.assertEqual(handoff["dependency_notes"], {"prep": "Synthetic dependency handoff"})
             self.assertIn("Restore the synthetic example.", Path(handoff["review"]).read_text())
             line = next_text()
@@ -395,6 +400,66 @@ class NextCommandCliTests(Fixture):
         cli("agent", "demo", "-", "reviewer", "replacement-final")
         self.assertEqual(next_text(), final)
         print(final.strip())
+
+        for backend in ("merge", "apply"):
+            with self.subTest(rebase_backend=backend):
+                name = f"interrupted-rebase-{backend}"
+                folder = self.write_nebula([phase("p"), phase("onto")], name)
+                info = self.start("p", name)
+                wt = Path(info["worktree"])
+
+                def git(*args, code=0):
+                    proc = subprocess.run(["git", *args], cwd=wt, capture_output=True, text=True,
+                                          stdin=subprocess.DEVNULL, timeout=30)
+                    self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+                    return proc.stdout.strip()
+
+                checked = self.commit_in(wt, "README.md", "Phase change.\n")
+                cli("check", name, "p")
+                cli("review", name, "p", checked, "pass")
+                self.pass_phase("onto", "README.md", name=name)
+                cli("land", name, "p", checked, code=quasar.EXIT_BEHIND)
+                pending = cli("next", name)
+                self.assertTrue(pending.startswith("rebase p "))
+                self.assertIn("git rebase --continue", pending)
+
+                git("rebase", f"--{backend}", info["nebula_branch"], code=1)
+                self.assertEqual(git("symbolic-ref", "--quiet", "HEAD", code=1), "")
+                gitdir = Path(git("rev-parse", "--absolute-git-dir"))
+                head_name = gitdir / f"rebase-{backend}" / "head-name"
+                self.assertEqual(head_name.read_text().strip(), f"refs/heads/{info['branch']}")
+                self.assertTrue(git("ls-files", "-u", "--", "README.md"))
+                (wt / "preserve.txt").write_text("Keep this untracked file.\n")
+
+                def rebase_snapshot():
+                    return self.snapshot(wt), self.snapshot(gitdir), self.snapshot(folder)
+
+                before = rebase_snapshot()
+                handoff = json.loads(cli("status", name, "--handoff", "p"))
+                self.assertTrue(handoff["rebase_in_progress"])
+                self.assertEqual(handoff["start"], info)
+                self.assertEqual(cli("next", name), pending)
+                self.assertEqual(rebase_snapshot(), before)
+
+                (wt / "README.md").write_text("Resolved phase and integration edits.\n")
+                git("add", "README.md")
+                git("-c", "core.editor=true", "rebase", "--continue")
+                self.assertEqual(git("symbolic-ref", "HEAD"), f"refs/heads/{info['branch']}")
+                git("switch", "--detach", checked)
+                before = rebase_snapshot()
+                error = cli("status", name, "--handoff", "p", code=1)
+                self.assertIn("recorded phase branch", error)
+                self.assertEqual(rebase_snapshot(), before)
+                unrelated = f"unrelated-{backend}"
+                git("switch", "-c", unrelated)
+                git("rebase", f"--{backend}", info["nebula_branch"], code=1)
+                self.assertEqual(head_name.read_text().strip(), f"refs/heads/{unrelated}")
+                before = rebase_snapshot()
+                error = cli("status", name, "--handoff", "p", code=1)
+                self.assertIn("recorded phase branch", error)
+                self.assertEqual(rebase_snapshot(), before)
+                print(f"rebase --{backend}: handoff left worktree, index and ledger untouched, "
+                      "then rebase --continue restored the phase branch. Unrelated detached states refused.")
 
         for label, legacy, edit, known in (
             ("new shared-spec change", False, "shared", True),

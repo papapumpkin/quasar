@@ -37,7 +37,9 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
                          "the planner, fix the spec and run `quasar start`, or mark it spec-defect."),
     "rebase": (None, "Ask the live coder to rebase onto quasar/{name}, run check and report READY. "
                      "If none is live, use `quasar status {name} --handoff {phase}` and spawn a replacement with "
-                     "that instruction. Record it with `quasar agent {name} {phase} coder <agent-id>`."),
+                     "that instruction. If the handoff reports a rebase in progress, resolve conflicts and "
+                     "run `git rebase --continue`. Record the coder with "
+                     "`quasar agent {name} {phase} coder <agent-id>`."),
     "fix-spec": ("quasar set {name} {phase} pending",
                  "Fix the spec as the planner, then set the phase pending so it can start again."),
     "done": (None, None),

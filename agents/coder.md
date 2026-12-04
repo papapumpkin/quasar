@@ -84,8 +84,10 @@ When resumed with **review findings**, address every blocking finding, then
 repeat steps 2–5. If you believe a finding is mistaken, fix what is genuinely
 wrong and explain your reasoning in Notes; the next reviewer will judge it.
 
-When asked to **rebase**: `git rebase <nebula_branch>` in the worktree, resolve
-any conflicts, run check again, and report. Say whether the rebase was clean.
+When asked to **rebase**, check whether the phase branch already has a rebase
+in progress. If so, resolve conflicts and run `git rebase --continue`. Otherwise
+run `git rebase <nebula_branch>` in the worktree and resolve any conflicts. Run
+check again, report READY and say whether the rebase was clean.
 
 ## Reports
 
