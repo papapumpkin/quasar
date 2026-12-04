@@ -639,27 +639,26 @@ def _is_repo_worktree(repo: Path, worktree: Path) -> bool:
 
 
 @contextlib.contextmanager
-def _start_worktree(neb: Nebula, worktree: Path, branch: str, new_refs: dict[str, str]):
+def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_refs: dict[str, str]):
     """Create refs together and record ownership if Git attaches the worktree."""
     if new_refs:
         git("update-ref", "-m", "quasar start", "--stdin", "-z", cwd=neb.repo,
             stdin="".join(f"create {ref}\0{sha}\0" for ref, sha in new_refs.items()))
-    checkout_error = None
-    if not worktree.exists():
-        try:
+    add_worktree = not worktree.exists()
+    try:
+        if add_worktree:
             # Worktree add selects the local branch by name. A full ref detaches HEAD.
             git("worktree", "add", str(worktree), branch, cwd=neb.repo)
-        except (OSError, QuasarError) as error:
-            if not _is_repo_worktree(neb.repo, worktree):
-                if new_refs:
-                    git("update-ref", "--stdin", "-z", cwd=neb.repo,
-                        stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
-                raise
-            checkout_error = error
-    yield
-    if checkout_error is not None:
-        raise QuasarError(f"{checkout_error}\nWorktree retained at {worktree}. "
-                          "Resolve the checkout error and retry `start`.") from checkout_error
+        yield
+    except (OSError, QuasarError) as error:
+        if add_worktree and _is_repo_worktree(neb.repo, worktree):
+            neb.save_state(state)
+            raise QuasarError(f"{error}\nWorktree retained at {worktree}. "
+                              "Resolve the checkout error and retry `start`.") from error
+        if new_refs:
+            git("update-ref", "--stdin", "-z", cwd=neb.repo,
+                stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
+        raise
 
 
 def spec_changed(previous: dict, current: dict) -> bool:
@@ -757,24 +756,31 @@ def cmd_start(args) -> int:
     if review_reset:
         ph.pop("rejected_shas", None)
         ph.pop("fails_since_start", None)
-    restart = {}
     if recreate:
+        proof_path = neb.proofs_dir / f"{pid}.md"
+        if proof_path.exists():
+            archived_proof = neb.proofs_dir / pid / f"{ph.get('restart_count', 0):03d}.md"
+            archived_proof.parent.mkdir(parents=True, exist_ok=True)
+            proof_path.replace(archived_proof)
         ph.pop("cleaned_branch")
         for key in ("commit", "landed", "merge_index"):
             ph.pop(key, None)
         ph["rejected_shas"] = []
         ph["restart_count"] = ph.get("restart_count", 0) + 1
-        restart["restart_after_cleanup"] = True
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
-    with _start_worktree(neb, worktree, branch, new_refs):
+    with _start_worktree(neb, state, worktree, branch, new_refs):
         neb.save_state(state)
-        ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
-                                "review_reset": review_reset, **checkpoint, **restart,
-                                "guidance_hash": ledger.guidance_hash(worktree)})
+    restart = {}
+    if restart_count := ph.get("restart_count"):
+        restart = {"restart_count": restart_count,
+                   "restart_after_cleanup": restart_count != previous.get("restart_count")}
+    ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
+                            "review_reset": review_reset, **checkpoint, **restart,
+                            "guidance_hash": ledger.guidance_hash(worktree)})
     print(json.dumps(phase_handoff(neb, phases[pid], ph), indent=2))
     return 0
 
@@ -1963,8 +1969,6 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
             if name == "review" and run.get("review_stale"):
-                continue
-            if name == "proof" and run.get("restart_count") and not run.get("proof_hash"):
                 continue
             parts = reader(path.read_text()) if path.exists() else None
             if parts:

@@ -615,6 +615,23 @@ class FlowTests(Fixture):
                 self.assertIn("conflicting ref", cli("start", outcome, "build", expected=1))
                 self.assertEqual(self.branch_head(branch), sha)
                 self.out("git", "branch", "-D", branch)
+                if outcome == "behind":
+                    hooks = d / "fixture-hooks"
+                    hooks.mkdir()
+                    hook = hooks / "post-checkout"
+                    hook.write_text("#!/bin/sh\nexit 1\n")
+                    hook.chmod(0o755)
+                    self.out("git", "config", "core.hooksPath", str(hooks))
+                    ledger = quasar._ledger()
+                    events = ledger.read_ledger(d)
+                    try:
+                        self.assertIn("Worktree retained",
+                                      cli("start", outcome, "build", expected=1))
+                    finally:
+                        self.out("git", "config", "--unset", "core.hooksPath")
+                    self.assertEqual(ledger.read_ledger(d), events)
+                    self.assertEqual(self.branch_head(branch), tip)
+                    evidence.append("Failed restart retained the branch without recording a start")
                 restarted = json.loads(cli("start", outcome, "build"))
                 self.assertEqual(restarted["branch"], branch)
                 self.assertEqual(self.branch_head(branch), tip)
@@ -625,12 +642,14 @@ class FlowTests(Fixture):
                     self.assertNotIn(key, state)
                 self.assertTrue(state["review_stale"])
                 self.assertEqual(state["fails_since_start"], quasar.REVIEW_CAP - 1)
-                self.assertEqual(proof_path.read_bytes(), proof)
+                self.assertFalse(proof_path.exists())
                 self.assertEqual(review_path.read_bytes(), report)
 
                 new_sha = self.commit_in(wt, "build.txt")
                 self.assertIn("run `check` first", cli("land", outcome, "build", new_sha, expected=1))
                 cli("check", outcome, "build")
+                self.assertNotEqual(proof_path.read_bytes(), proof)
+                self.assertEqual((proof_path.parent / "build" / "000.md").read_bytes(), proof)
                 action = next_action(outcome, "build")
                 self.assertEqual((action["action"], action["sha"]), ("review", new_sha))
                 self.assertIn("has not been approved",
@@ -639,7 +658,7 @@ class FlowTests(Fixture):
                 self.assertEqual(next_action(outcome, "build")["action"], "review-cap")
                 self.assertEqual(self.branch_head(integration), tip)
                 evidence.append(f"After {outcome}: restarted at integration tip, recomputed proof, "
-                                "required a new review, and retained the review cap and passed metadata")
+                                "required a new review, and retained the old proof, review cap, and passed metadata")
 
                 cli("clean", outcome)
                 self.out("git", "branch", "-D", branch)
@@ -782,6 +801,8 @@ class FlowTests(Fixture):
         self.assertIn("Worktree retained", out)
         hook.unlink()
         saved = self.phase_state(ignored_dir, "build")
+        self.assertFalse(any(event.get("event") == "start"
+                             for event in quasar._ledger().read_ledger(ignored_dir)))
         self.assertEqual(self.out("git", "check-ignore", "hook-output.txt", cwd=saved["worktree"]),
                          "hook-output.txt")
         self.assertEqual(Path(saved["worktree"], "hook-output.txt").read_text(), "saved\n")
