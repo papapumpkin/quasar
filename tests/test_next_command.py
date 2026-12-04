@@ -716,6 +716,86 @@ class NextCommandCliTests(Fixture):
                     spec_reset = expect_action("review", target)
                     print(f"accepted spec change then behind and check: {spec_reset}")
 
+    def test_restart_land_requires_fresh_review(self):
+        for name in ("cleanup-revoked", "cleanup-pre-fix-state", "cleanup-identical", "legacy"):
+            def cli(*argv, code=0):
+                actual, out = self.run_cli(argv[0], name, *argv[1:])
+                self.assertEqual(actual, code, out)
+                return out if argv[0] != "land" else actual
+
+            def expect_action(expected, sha):
+                action = json.loads(cli("next", "--json"))[0]
+                self.assertEqual((action["phase"], action["action"], action["sha"]),
+                                 ("patch", expected, sha))
+                return action["action"]
+
+            with self.subTest(scenario=name):
+                folder = self.write_nebula([phase("patch"), phase("advance")], name)
+                info = self.start("patch", name)
+                if name != "legacy":
+                    cli("clean", "--all")
+                    info = self.start("patch", name)
+                    boundary = ledger.read_ledger(folder)[-1]
+                    self.assertTrue(boundary["restart_after_cleanup"])
+                wt = info["worktree"]
+                approved = self.commit_in(wt, "patch.txt")
+                cli("check", "patch")
+                cli("review", "patch", approved, "pass")
+                tip = approved
+                if name != "cleanup-identical":
+                    tip = self.commit_in(wt, "changed.txt")
+                    cli("check", "patch")
+                    self.assertEqual(cli("land", "patch", tip, code=quasar.EXIT_REVIEW),
+                                     quasar.EXIT_REVIEW)
+                    self.assertEqual(ledger.read_ledger(folder)[-1]["outcome"], "needs-review")
+                    if name == "legacy":
+                        self.assertEqual(self.phase_state(folder, "patch")["approved_sha"], approved)
+                    else:
+                        self.assertNotIn("approved_sha", self.phase_state(folder, "patch"))
+                advance = self.pass_phase("advance", "advance.txt", name=name)
+                behind = cli("land", "patch", tip, code=quasar.EXIT_BEHIND)
+                integration = info["nebula_branch"]
+                subprocess.run(["git", "reset", "--hard", approved], cwd=wt,
+                               check=True, capture_output=True)
+                subprocess.run(["git", "rebase", integration], cwd=wt,
+                               check=True, capture_output=True)
+                rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                self.assertNotEqual(approved, rebased)
+                neb = quasar.Nebula(name)
+                self.assertEqual(quasar.phase_changes(neb, approved), quasar.phase_changes(neb, rebased))
+                if tip != approved:
+                    self.assertNotEqual(quasar.phase_changes(neb, tip), quasar.phase_changes(neb, rebased))
+                cli("check", "patch")
+
+                if name == "cleanup-pre-fix-state":
+                    # Older land recorded the refusal in the ledger alone.
+                    state_file = folder / "state.json"
+                    state = json.loads(state_file.read_text())
+                    state["phases"]["patch"]["approved_sha"] = approved
+                    state_file.write_text(json.dumps(state))
+
+                if name in ("cleanup-revoked", "cleanup-pre-fix-state"):
+                    before = expect_action("review", rebased)
+                    refused = cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    ph = self.phase_state(folder, "patch")
+                    self.assertEqual(ph["status"], "running")
+                    self.assertNotIn("approved_sha", ph)
+                    self.assertEqual(quasar.git("rev-parse", integration, cwd=wt), advance)
+                    cli("review", "patch", rebased, "pass")
+                    cli("check", "patch")
+                    after = expect_action("land", rebased)
+                    landed = cli("land", "patch", rebased)
+                    print(f"{name}, equivalent patch: behind exit={behind}, next={before}, "
+                          f"land exit={refused}, phase running and integration intact. "
+                          f"Fresh pass: next={after}, land exit={landed}.")
+                else:
+                    action = expect_action("land", rebased)
+                    landed = cli("land", "patch", rebased)
+                    print(f"{name}, equivalent patch: behind exit={behind}, "
+                          f"next={action}, land exit={landed}.")
+                self.assertEqual(self.phase_state(folder, "patch")["status"], "passed")
+                self.assertEqual(quasar.git("rev-parse", integration, cwd=wt), rebased)
+
     def test_next_command_cli_follows_a_run(self):
         d = self.write_nebula([phase("a"), phase("b", deps=["a"])])
         code, out = self.run_cli("next", "demo")
