@@ -556,6 +556,229 @@ class FlowTests(Fixture):
         return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
                               text=True, check=True).stdout.strip()
 
+    def test_audit_restart_after_explicit_cleanup(self):
+        def cli(*argv, expected=0):
+            code, out = self.run_cli(*argv)
+            self.assertEqual(code, expected, out)
+            return out
+
+        def next_action(name, pid):
+            return next(a for a in json.loads(cli("next", name, "--json")) if a["phase"] == pid)
+
+        @contextlib.contextmanager
+        def failing_checkout(d):
+            hooks = d / "fixture-hooks"
+            hooks.mkdir()
+            hook = hooks / "post-checkout"
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+            self.out("git", "config", "core.hooksPath", str(hooks))
+            try:
+                yield
+            finally:
+                self.out("git", "config", "--unset", "core.hooksPath")
+
+        evidence = []
+        for outcome in ("pass", "behind"):
+            with self.subTest(outcome=outcome):
+                d = self.write_nebula([phase("build"), phase("advance"), phase("advance-again"),
+                                       phase("probe", lands="false")], outcome)
+                info = self.start("build", outcome)
+                branch, integration = info["branch"], info["nebula_branch"]
+                wt = Path(info["worktree"])
+                sha = self.commit_in(wt, "build.txt")
+                proof_path = d / "proofs" / "build.md"
+                review_path = d / "reviews" / "build" / "001.md"
+                review_report = d / "fixture-review.md"
+                review_report.write_text("Synthetic passing review.\n")
+                for _ in range(quasar.REVIEW_CAP - 1):
+                    cli("review", outcome, "build", sha, "fail")
+                cli("check", outcome, "build")
+                cli("review", outcome, "build", sha, "pass", "--report", str(review_report))
+                proof = proof_path.read_bytes()
+                report = review_path.read_bytes()
+                tip = self.pass_phase("advance", "advance.txt", name=outcome)
+                self.pass_phase("probe", "probe.txt", name=outcome)
+                if outcome == "behind":
+                    cli("land", outcome, "build", sha, expected=quasar.EXIT_BEHIND)
+                self.assertEqual(next_action(outcome, "build")["action"],
+                                 "land" if outcome == "pass" else "rebase")
+
+                passed = {pid: self.phase_state(d, pid) for pid in ("advance", "probe")}
+                cli("clean", outcome)
+                self.assertFalse(wt.exists())
+                self.assertEqual(self.branch_head(branch), sha)
+                self.assertEqual(self.phase_state(d, "build")["branch"], branch)
+                self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
+                cli("clean", outcome, "--all")
+                self.assertTrue(all(not quasar.branch_exists(self.repo, saved["branch"])
+                                    for saved in passed.values()))
+                for pid, saved in passed.items():
+                    self.assertEqual(self.phase_state(d, pid), saved)
+                entry, = json.loads(cli("stack", outcome))["entries"]
+                self.assertEqual((entry["branch"], entry["commit"]),
+                                 (passed["advance"]["branch"], tip))
+                self.assertIn(passed["probe"]["commit"][:10], cli("status", outcome))
+                self.assertFalse(quasar.branch_exists(self.repo, branch))
+                self.assertEqual(self.phase_state(d, "build")["cleaned_branch"], branch)
+
+                if outcome == "pass":
+                    cli("set", outcome, "build", "pending")
+                    self.assertEqual(next_action(outcome, "build")["action"], "start")
+                self.out("git", "branch", branch, sha)
+                self.assertIn("conflicting ref", cli("start", outcome, "build", expected=1))
+                self.assertEqual(self.branch_head(branch), sha)
+                self.out("git", "branch", "-D", branch)
+                if outcome == "behind":
+                    before = (d / "state.json").read_bytes()
+                    obstruction = f"{branch}/nested"
+                    self.out("git", "branch", obstruction, sha)
+                    self.assertIn("git update-ref", cli("start", outcome, "build", expected=1))
+                    self.assertEqual((d / "state.json").read_bytes(), before)
+                    self.assertEqual(proof_path.read_bytes(), proof)
+                    self.assertFalse((proof_path.parent / "build").exists())
+                    self.out("git", "branch", "-D", obstruction)
+                    evidence.append("Failed ref creation left the saved state and active proof intact")
+
+                    ledger = quasar._ledger()
+                    events = ledger.read_ledger(d)
+                    with failing_checkout(d):
+                        self.assertIn("Worktree retained",
+                                      cli("start", outcome, "build", expected=1))
+                    self.assertEqual(ledger.read_ledger(d), events)
+                    self.assertEqual(self.branch_head(branch), tip)
+                    retained = self.phase_state(d, "build")
+                    self.assertEqual((retained["status"], retained["branch"]), ("pending", branch))
+                    self.assertIn("restart is pending", cli("check", outcome, "build", expected=1))
+                    self.assertEqual(next_action(outcome, "build")["action"], "start")
+                    self.assertEqual(ledger.read_ledger(d), events)
+                    evidence.append("Failed direct restart retained the branch and scheduled a retry before checks")
+                restarted = json.loads(cli("start", outcome, "build"))
+                self.assertEqual(restarted["branch"], branch)
+                self.assertEqual(self.branch_head(branch), tip)
+                self.assertEqual(self.branch_head(integration), tip)
+                self.assertFalse((wt / "build.txt").exists())
+                state = self.phase_state(d, "build")
+                for key in ("checked_sha", "proof_hash", "approved_sha", "commit", "cleaned_branch",
+                            "restart_pending"):
+                    self.assertNotIn(key, state)
+                self.assertTrue(state["review_stale"])
+                self.assertEqual(state["fails_since_start"], quasar.REVIEW_CAP - 1)
+                self.assertEqual(proof_path.read_bytes(), proof)
+                self.assertEqual(review_path.read_bytes(), report)
+
+                new_sha = self.commit_in(wt, "build.txt")
+                self.assertIn("run `check` first", cli("land", outcome, "build", new_sha, expected=1))
+                if outcome == "behind":
+                    tip = self.pass_phase("advance-again", "advance-again.txt", name=outcome)
+                    cli("land", outcome, "build", new_sha, expected=quasar.EXIT_BEHIND)
+                    self.assertEqual(next_action(outcome, "build")["action"], "rebase")
+                    self.out("git", "rebase", quasar.branch_ref(integration), cwd=wt)
+                    new_sha = self.branch_head(branch)
+                    evidence.append("An early land and rebase after restart still required fresh review")
+                cli("check", outcome, "build")
+                self.assertNotEqual(proof_path.read_bytes(), proof)
+                self.assertEqual((proof_path.parent / "build" / "000.md").read_bytes(), proof)
+                action = next_action(outcome, "build")
+                self.assertEqual((action["action"], action["sha"]), ("review", new_sha))
+                self.assertIn("has not been approved",
+                              cli("land", outcome, "build", new_sha, expected=quasar.EXIT_REVIEW))
+                cli("review", outcome, "build", new_sha, "fail", expected=quasar.EXIT_CAP)
+                self.assertEqual(next_action(outcome, "build")["action"], "review-cap")
+                self.assertEqual(self.branch_head(integration), tip)
+                evidence.append(f"After {outcome}: restarted at integration tip, recomputed proof, "
+                                "required a new review, and retained the old proof, review cap, and passed metadata")
+
+                cli("clean", outcome)
+                self.out("git", "branch", "-D", branch)
+                cli("clean", outcome, "--all")
+                cli("set", outcome, "build", "pending")
+                self.assertIn("restore it from the last known phase commit",
+                              cli("start", outcome, "build", expected=1))
+                self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
+        evidence.append("Later out-of-band deletion refused even after another explicit cleanup")
+
+        for change in ("phase", "shared"):
+            with self.subTest(change=change):
+                name = f"changed-{change}"
+                d = self.write_nebula([phase("build")], name)
+                info = self.start("build", name)
+                sha = self.commit_in(info["worktree"], "abandoned.txt")
+                for _ in range(quasar.REVIEW_CAP - 1):
+                    cli("review", name, "build", sha, "fail")
+                accepted = self.phase_state(d, "build")
+                if change == "phase":
+                    spec = d / "phases" / "01-build.md"
+                    spec.write_text(phase("build", done="- revised fixture criterion"))
+                else:
+                    (d / "nebula.md").write_text(NEBULA_MD.replace(
+                        "Demonstrate the scheduler.", "Demonstrate the revised scheduler."))
+                cli("clean", name, "--all")
+                with failing_checkout(d):
+                    self.assertIn("Worktree retained", cli("start", name, "build", expected=1))
+                pending = self.phase_state(d, "build")
+                for key in ("spec_hash", "nebula_hash", "fails_since_start", "rejected_shas"):
+                    self.assertEqual(pending[key], accepted[key])
+                self.assertEqual(next_action(name, "build")["action"], "start")
+
+                restarted = self.start("build", name)
+                new_sha = self.commit_in(restarted["worktree"], "fresh.txt")
+                cli("check", name, "build")
+                self.assertEqual(next_action(name, "build")["action"], "review")
+                for count in range(1, quasar.REVIEW_CAP + 1):
+                    capped = count == quasar.REVIEW_CAP
+                    cli("review", name, "build", new_sha, "fail",
+                        expected=quasar.EXIT_CAP if capped else 0)
+                    self.assertEqual(self.phase_state(d, "build")["fails_since_start"], count)
+                    self.assertEqual(next_action(name, "build")["action"],
+                                     "review-cap" if capped else "fix")
+                evidence.append(f"After a {change} spec edit and checkout retry, CLI and scheduler agreed "
+                                "on every failed review through the new cap")
+
+        name = "retry-dependency"
+        d = self.write_nebula([phase("build")], name)
+        info = self.start("build", name)
+        cli("clean", name, "--all")
+        with failing_checkout(d):
+            self.assertIn("Worktree retained", cli("start", name, "build", expected=1))
+        wt = Path(info["worktree"])
+        retained = self.phase_state(d, "build")
+        head = self.branch_head(info["branch"])
+        marker = wt / "retained.txt"
+        marker.write_text("Retained checkout fixture.\n")
+        (d / "phases" / "01-build.md").write_text(phase("build", ["prerequisite"]))
+        (d / "phases" / "02-prerequisite.md").write_text(phase("prerequisite"))
+        blocked = next_action(name, "build")
+        self.assertEqual(blocked["action"], "blocked")
+        self.assertIn("prerequisite", blocked["say"])
+        self.assertIn("depends on phases that have not passed",
+                      cli("start", name, "build", expected=1))
+        evidence.append("Retained checkout retry reported blocked after an unfinished prerequisite was added")
+        self.pass_phase("prerequisite", "prerequisite.txt", name=name)
+        self.assertEqual(next_action(name, "build")["action"], "start")
+        self.assertEqual(self.phase_state(d, "build"), retained)
+        self.assertEqual(self.branch_head(info["branch"]), head)
+        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=wt), quasar.branch_ref(info["branch"]))
+        self.assertEqual(marker.read_text(), "Retained checkout fixture.\n")
+        evidence.append("After the prerequisite passed, next reported start with the retained branch and worktree intact")
+        restarted = self.start("build", name)
+        self.assertEqual((restarted["branch"], restarted["worktree"]), (info["branch"], info["worktree"]))
+
+        d = self.write_nebula([phase("build")], "failed-delete")
+        info = self.start("build", "failed-delete")
+        branch = info["branch"]
+        self.out("git", "worktree", "lock", info["worktree"])
+        self.assertIn("git branch -D", cli("clean", "failed-delete", "--all"))
+        self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
+        self.assertTrue(quasar.branch_exists(self.repo, branch))
+        self.out("git", "worktree", "unlock", info["worktree"])
+        evidence.append("Locked worktree prevented deletion and granted no restart authorization")
+
+        proof = "\n".join(evidence)
+        self.assertNotIn(self.tmp.name, proof)
+        self.assertNotIn(str(Path(self.tmp.name).resolve()), proof)
+        print(proof)
+
     def test_audit_branch_isolation(self):
         for first, second in (("alpha--build", "alpha"), ("beta", "beta--build")):
             with self.subTest(first=first):
@@ -673,6 +896,8 @@ class FlowTests(Fixture):
         self.assertIn("Worktree retained", out)
         hook.unlink()
         saved = self.phase_state(ignored_dir, "build")
+        self.assertFalse(any(event.get("event") == "start"
+                             for event in quasar._ledger().read_ledger(ignored_dir)))
         self.assertEqual(self.out("git", "check-ignore", "hook-output.txt", cwd=saved["worktree"]),
                          "hook-output.txt")
         self.assertEqual(Path(saved["worktree"], "hook-output.txt").read_text(), "saved\n")
@@ -695,7 +920,8 @@ class FlowTests(Fixture):
                 self.out("git", "branch", "-D", ref)
         fresh = self.start("build", "orphan")
         self.assertEqual(self.phase_state(orphan_dir, "build")["branch"], fresh["branch"])
-        self.assertEqual(self.run_cli("clean", "orphan", "--all")[0], 0)
+        self.assertEqual(self.run_cli("clean", "orphan")[0], 0)
+        self.out("git", "branch", "-D", fresh["branch"])
         refuse(("start", "orphan", "build"), f"recorded phase branch {fresh['branch']} is missing")
         print("Unowned refs and a missing active ref refused with refs, worktrees, and state intact")
 
