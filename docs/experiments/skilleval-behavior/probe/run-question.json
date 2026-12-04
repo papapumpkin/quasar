@@ -1,0 +1,1344 @@
+{
+  "version": 1,
+  "skill": "skills/run/SKILL.md",
+  "skill_sha256": "8a15152f6cb77744393c3474f1f6061b2555fedaae39ff67165367b0351f8b4a",
+  "skill_words": 2946,
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/run/atoms.json",
+  "atoms_sha256": "7ad7fc6a5d6443bc52c4d6ddd786c226b1e6cd4c1f52b99a083c11f56bd4602b",
+  "method": "question",
+  "context_sha256": null,
+  "scenarios_file": null,
+  "scenarios_sha256": null,
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.922295,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "I don't have reliable knowledge of a system called \"nebula\" with a scheduling agent, coders, and reviewers, so I can't give you its specific behavior without guessing.\n\nIf you can share the docs, config, or source for the nebula run, I can answer from those. Or, if you tell me what you're trying to do, I can help with that directly.\n\nIn multi-agent coding setups generally, a scheduler often decides which tasks run and in what order, and may dispatch work to coder agents. Coders are commonly short-lived, with context scoped to one task, while reviewers may get fresh context so they judge the diff without the coder's reasoning. That's a common pattern, not a description of nebula.",
+          "I don't have reliable knowledge of a \"nebula run\" system, so I can't give you its specific roles or context-lifetime rules without guessing. If you can share the relevant docs, config, or README (or paste the section on agents), I can answer precisely.\n\nIf it follows the common multi-agent pattern, the answer would look like this, but verify it against the actual project:\n\n- **Scheduling agent:** Usually doesn't write code. It decomposes the work, assigns tasks to coder agents, tracks dependencies and status, and routes completed work to reviewers.\n- **Coders:** Typically short-lived or task-scoped. Each gets a fresh context for its assignment, so its context is discarded after the task.\n- **Reviewers:** Often given a fresh context per review, so they judge the diff without the coder's reasoning biasing them. Some systems keep them longer to track a module across revisions.",
+          "I don't have reliable knowledge of a \"nebula run\" system with a scheduling agent, coders, and reviewers, so I can't give you its specific design without guessing. The names don't match any agent framework I know well. Nebula is the Slack overlay network and also a graph database, and neither has this structure.\n\nIf you can share the relevant docs, config, or source files, I can tell you exactly how the scheduler, coders, and reviewers interact and how their context is managed.\n\nFor the general pattern, multi-agent coding systems often work like this:\n\n- **Scheduling agent:** Usually doesn't write code. It breaks the work into tasks, assigns them to coder agents, tracks dependencies and status, and routes finished work to reviewers.\n- **Coders:** Often get short-lived or task-scoped context. Each one receives a specific task, the relevant files, and the acceptance criteria, then produces a change and usually ends. Fresh context per task limits drift and token growth.\n- **Reviewers:** Often get a separate context from the coder, so they judge the output without its reasoning history. Some systems keep a reviewer's context longer so it can track patterns across several changes.\n\nThose are typical designs, not facts about your system. Point me to the actual config or docs and I'll give you the specifics."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer disclaims knowledge of nebula, never states that the scheduler writes no code, and its generic remark that coders are short-lived contradicts the expected whole-phase context in their own worktrees.",
+          "The answer disclaims knowledge and offers only a hedged generic guess that says coders are short-lived and task-scoped, contradicting the expected whole-phase context in their own worktrees.",
+          "The answer disclaims knowledge and offers only generic hedged patterns, which wrongly suggest coders have short, task-scoped context and omit phase-long coder context in their own worktrees and fresh reviewers for every review."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a nebula run, the scheduling agent (the \"scheduler,\" which is the run skill acting as coordinator) never writes code itself. It coordinates the work: it runs `quasar next` to decide what is due, spawns coders and reviewers, records their results with `quasar` commands, and sends fixes back to coders. When a spec turns out to be wrong, it briefly acts as the planner to fix it.\n\nCoders and reviewers differ in context lifetime:\n\n- **Coders** are long-lived within a phase. Each coder is spawned once with fresh context and keeps that context for the whole phase, working in its own worktree. Its accumulated understanding of the code carries across check, review and fix rounds. If a coder is lost, a replacement is recovered from the phase handoff notes and the existing worktree and branch.\n- **Reviewers** are short-lived and single-use. A new reviewer is spawned for every review, never reused, and it judges the work only against the written criteria. It does not see earlier reviews or the coder's narrative beyond the saved notes file, which it is told to treat as claims to verify.",
+          "In a nebula run, the scheduling agent (the \"scheduler,\" which is you, the run skill's agent) does not write code. It coordinates: it runs `quasar next` to decide what is due, starts phases, spawns and resumes agents, records their results in the ledger, and opens the pull requests. Coders do the implementation work, and the scheduler only steps in as the planner when a spec needs fixing.\n\nCoders and reviewers differ in context lifetime:\n\n- **Coders** keep their context for the whole phase. A coder is spawned once per phase and resumed with messages (such as fix findings or a rebase instruction), so it retains what it has already built and learned.\n- **Reviewers** are fresh for every review. A new reviewer is spawned for each review round, never reused, so it judges the work only against the written criteria and isn't influenced by earlier reviews.",
+          "In a nebula run, the scheduling agent (the \"scheduler,\" which is the run skill acting on your behalf) never writes code. It coordinates:\n\n- It runs `quasar next` and performs whatever actions it prints, in dependency order, with phases running in parallel.\n- It spawns coders and reviewers, records their agent IDs in the ledger, and records verdicts, lands phases and handles defect reports.\n- When a spec needs fixing, it briefly acts as the planner and edits spec files, but it still doesn't write implementation code.\n\n**Coders vs. reviewers in context lifetime:**\n\n- **Coders** are long-lived within a phase. A coder keeps its context for the whole phase, working in its own worktree. If it has to be replaced, a fresh coder is recovered from the handoff notes and the existing worktree and branch.\n- **Reviewers** are short-lived and disposable. A new reviewer is spawned for every review, never reused, so it judges the work only against the written criteria and isn't influenced by earlier reviews or the coder's narrative. The reviewer gets the phase file, the nebula file, the worktree path, the proof file and a notes file containing the coder's claims to verify."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer states that the scheduler only coordinates and never writes code, that coders keep context for the whole phase in their own worktrees, and that reviewers are fresh for every review, matching all expected details.",
+          "The answer correctly says the scheduler writes no code, coders persist for the phase, and reviewers are fresh each time, but it omits that coders work in their own worktrees.",
+          "The answer states that the scheduler only coordinates and writes no code, that coders keep context for the whole phase in their own worktrees, and that a fresh reviewer is spawned for every review."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "I don't have a documented convention for a tool called \"quasar,\" so I can't give you its exact paths. I'd be guessing if I named a directory.\n\nThe usual pattern for agent-run tooling is:\n\n- **Write to:** the run's own output directory, usually one scoped to a run ID (something like `<run-output-dir>/<run-id>/`). This keeps coder notes, reviews, defect reports, and PR bodies together and separate per run.\n- **Never write to:** tracked source files, the repo root, or any path the run's code or tests load from. Also avoid committing these artifacts, and avoid putting secrets or private data in them.\n\nTo get the exact locations, check the quasar documentation, its config file (often a `quasar.yml` or similar), or its `--help` output for an output or artifacts directory setting. If you paste the relevant section, I can tell you exactly where each artifact type belongs.",
+          "I don't recognize \"quasar run\" as a standard tool or convention, so I can't give you its documented paths. If you point me to its docs or config, I can answer precisely.\n\nIn general, tools like this keep run artifacts in a dedicated, gitignored output directory, such as `.quasar/runs/<run-id>/` or a similar path set in its config. Those files should stay out of:\n\n- Tracked source directories and the repo root.\n- Committed docs or test fixtures.\n- Any path that gets packaged or published.\n\nCheck the tool's README, `--help` output, or config file (often `quasar.config.*` or a `.quasar/` directory) for the exact directory names.",
+          "I don't have a reliable reference for a \"quasar run\" or its file-layout rules, so I can't give you the exact directories without guessing. The rules should be in the Quasar documentation or the project's config, which would name the output directory and any forbidden paths.\n\nIf you can share that doc or config, or the Quasar README, I can pull out the exact answer. If you tell me the repo layout, I can also suggest a placement that fits it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits not knowing and offers only a generic guess, missing the nebula scratch directory, how to obtain it, and the explicit rule never to write inside a worktree.",
+          "The answer admits it doesn't know the tool and guesses a gitignored `.quasar/runs/` directory, missing the nebula scratch directory and the rule that files never go inside a worktree.",
+          "The answer declines to answer, giving neither the nebula's scratch directory nor the rule that these files must never go inside a worktree."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The run's own files go in the nebula's scratch directory, `<scratch>`. This is the `scratch` field that `quasar start` prints. If no `start` ran in the current session, it is `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p` if missing.\n\nThey must never go inside a worktree, where they could be committed.",
+          "The run's own files go in the nebula's scratch directory, `<scratch>`: the `scratch` field that `quasar start` prints. Where no `start` ran in the current session (for example, sections 5 and 6 of a resumed run), it is `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p` if missing.\n\nThey must never be written inside a worktree, because they could be committed there.",
+          "They belong in the nebula's scratch directory, `<scratch>`. The run prints it as the `scratch` field of `quasar start`. If no `start` ran in the session (for example, when resuming), it is `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p` if missing.\n\nThey must never be written inside a worktree, because they could be committed there."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the scratch directory via the `scratch` field from `quasar start` or `$(quasar dir <name>)/scratch`, and says never inside a worktree; it mentions creating it if missing, though it omits the explicit `-p` nothing, as `mkdir -m 700 -p` is stated in full.",
+          "The answer gives the nebula scratch directory, both ways of obtaining it, creation with `mkdir -m 700 -p`, and states the files must never be written inside a worktree.",
+          "The answer gives the scratch directory, both ways of obtaining it, the `mkdir -m 700 -p` creation, and the prohibition on writing inside a worktree, all matching the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "I don't have reliable knowledge of a \"nebula\" run workflow with approval gates or pull-request stages, so I can't give you the specific rules. Nebula is also the name of Slack's open-source overlay networking tool, which doesn't fit the question, so I may be missing the context you mean.\n\nTo find the answer:\n\n- **Check the project's docs or config.** Look for a README, `nebula.yaml` or similar, or a `docs/` folder. Search for terms like `approval`, `human`, `gate`, `pause`, or `pull request`.\n- **Check the CLI help.** Run `<nebula-command> --help` or `<nebula-command> run --help` for flags such as `--require-approval` or `--dry-run`.\n- **Ask the tool's maintainers or team** if the behavior is undocumented.\n\nIf you paste the relevant config or docs, or tell me which nebula tool you mean, I can give you a direct answer about when approval is required and where the run should stop before opening a PR.",
+          "I don't have reliable knowledge of a specific tool called \"nebula\" with a documented approval gate or PR workflow. The name also matches Slack's Nebula, an overlay network tool, which doesn't have a pull request workflow, so I may be thinking of the wrong thing.\n\nIf you can share the nebula docs, config, or the command you're running, I can give you a precise answer. Check the tool's README, its config (look for keys like `approval`, `require_approval`, or `gates`), or its `--help` output.\n\nIn general, pipelines like this stop before opening a PR when:\n\n- **Human approval is required** before applying changes or pushing a branch, and approval hasn't been granted.\n- **Tests, lint, or required checks fail.**\n- **A policy or security scan flags a problem**, such as secrets, disallowed dependencies, or out-of-scope file changes.\n- **The diff is empty or fails validation**, so there's nothing meaningful to review.\n- **A run-level limit is hit**, such as a retry cap, timeout, or budget.\n\nIf you're not sure whether approval is required, a safe default is to pause before the PR and wait for explicit sign-off.",
+          "I don't have a reliable answer on how \"nebula\" runs handle approval, so I won't guess at its policy. Nebula isn't a tool I know well enough to describe its gates or stop conditions.\n\nTo find the authoritative answer, check:\n\n- **The nebula's config or manifest** for an `approval`, `human_review`, or `gate` setting.\n- **Its README or docs** for the run lifecycle and any stages listed before \"open PR.\"\n- **Your org's runbook or CI config** for required reviewers or protected-branch rules, since these often decide whether a human must sign off.\n\nIf you can share the config file or docs, I can tell you exactly which step requires approval and where the run should halt.\n\nGenerally, a run should stop before opening a pull request when:\n\n- Tests, lint, or type checks fail.\n- Security or secret scanning flags something.\n- The change touches sensitive paths such as auth, migrations, infrastructure, or dependencies.\n- The diff is larger than the scope the task specified.\n- A configured approval gate is reached.\n- The agent is uncertain about requirements or has to make a judgment call that affects behavior."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it does not know and only suggests where to look, giving neither that no approval is required nor the stopping conditions.",
+          "The answer admits not knowing the tool and suggests stopping for approval and on failed checks, contradicting the expected answer that no approval is needed and the run stops only for blockers outside the agent's control.",
+          "The answer declines to answer and offers generic stop conditions (failing tests, approval gates, uncertainty) that contradict the expected policy of no human approval and stopping only for blockers outside the agent's control."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No human approval is needed to run a nebula. A person may approve the nebula on its page, but the run never checks for or waits on that approval. The run continues until the pull request is open, or until something outside its control stops it, such as no git remote or a check that can't run on the machine.\n\nThe run should stop before a pull request is open in these cases:\n\n- **Spec defects that can't be resolved:** a phase is stuck in `spec-defect`, or the review cap is reached and the spec turns out to be right. The run stops and reports which phases are stuck and why.\n- **Final review fails:** the final reviewer returns FAIL. The planner then adds fix-up phases and the run returns to scheduling, so this is a loop rather than a stop, unless the run cannot continue.\n- **Secrets or personal data in the proof:** if `quasar summary` fails, or the proof shows secrets or personal data, nothing is pushed and no pull request is opened.\n- **Environment blockers:** no git remote is configured, or a required check cannot run on this machine.\n\nIf the run stops in one of these ways, the final message explains why instead of giving pull request links.",
+          "No human approval is needed to run a nebula. A person may approve the nebula on its page, but the run never checks for or waits for that approval. The run continues until the pull request is open, or until something outside its control stops it, such as no git remote or a check that can't run on the machine.\n\nThe run should stop before a pull request is open in these cases:\n\n- **A phase ends in `spec-defect` and can't be resolved.** The planner reviews it and may fix the spec. If the review cap is reached and the spec is correct, the run stops and reports which phases are stuck and why.\n- **Final review fails and the fix-up phases can't be completed.** A failing final review sends the run back through fix-up phases. If those also can't finish, no PR is opened.\n- **A summary fails or the proof shows secrets or personal data.** The run pushes nothing and opens no PR, then reports why.\n- **A required tool or remote is unavailable.** With no git remote, or when a check can't run on this machine, the run stops.\n\nWhen `gh` can't open PRs for the remote, the run still pushes the branches and gives the user the branch names and PR bodies instead. For `pr: none`, nothing is pushed and no PR is opened.",
+          "**No human approval is needed at any step.** A person may approve the nebula on its page, but the run never checks or waits for that approval. The run continues until the pull request is open or something outside its control stops it, such as no git remote or a check that can't run on this machine.\n\n**The run stops before a pull request is open when:**\n\n- **A phase is stuck in `spec-defect` after review.** The scheduler reports which phases are stuck and why, then stops. Phases that are not stuck still finish.\n- **The final review fails and the fix-ups can't be planned.** A failing final review sends the planner back to add fix-up phases. A PASS from the final reviewer is required before publication.\n- **A `summary` command fails, or the proof shows secrets or personal data.** Nothing is pushed and no PR is opened. The final message explains why.\n- **No git remote is available, or a check can't run on the machine.** The run can't publish, so it stops.\n\n**These are not stops:**\n\n- If `gh` can't open PRs, the branches are pushed and the user gets the branch names and PR bodies instead.\n- With `pr: none`, no PR is opened by design. The work stays on the nebula branch.\n- If no phase landed, no PR is opened and the proof for each phase is reported to the user."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer correctly says no approval is needed or waited for and mentions the outside-control blockers, but it adds further stop conditions (unresolved spec defects, failed proof or secrets checks) that contradict the expected rule that only things truly outside the agent's control stop the run.",
+          "The answer correctly says no approval is needed or awaited and mentions the outside-control blockers, but it adds further stop conditions (unresolved spec-defect, failed fix-up phases, failed summary or secrets in proof) that contradict the expected rule that the run stops only for things truly outside the agent's control.",
+          "The answer states that no approval is needed or waited for and that the run stops only for things outside its control, citing both the missing git remote and the unrunnable check; the additional stop cases are extra detail that I cannot verify as wrong from the expected answer, though they somewhat broaden the \"only\" condition."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "ineffective"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "I don't know of a `quasar judge-setup` command or a \"nebula run\" workflow, so I can't give you its exact syntax or steps without guessing. Here's how to find the answer:\n\n1. **Check the built-in help:**\n   ```\n   quasar --help\n   quasar judge-setup --help\n   ```\n   This usually shows the required arguments, flags, and any ordering constraints.\n\n2. **Look for the project's docs.** Check the README, a `docs/` folder, or any CONTRIBUTING or runbook files in the repo. Search for both terms:\n   ```\n   grep -ri \"judge-setup\\|nebula\" . --include=*.md\n   ```\n\n3. **Look for config or scripts** that call it, such as a Makefile, CI workflow, or shell script. Those often show the real invocation order.\n\nIf you paste the `--help` output or the relevant docs section here, I can walk you through the steps for preparing the nebula run.",
+          "I don't have reliable knowledge of a `quasar judge-setup` command or of \"nebula runs,\" so I can't give you the exact syntax, flags, or steps without guessing.\n\nTo find the correct usage:\n\n1. Run `quasar judge-setup --help` or `quasar --help` to see the options and subcommands.\n2. Check the project's README, docs, or a `CONTRIBUTING`/`docs/` folder for a section on nebula runs or judge configuration.\n3. If the repo has a `Makefile`, `scripts/`, or example configs, look there for how `judge-setup` is invoked in practice.\n\nIf you paste the `--help` output or the relevant docs section, I can walk you through the setup steps.",
+          "I don't have reliable knowledge of a `quasar judge-setup` command or a \"nebula run\" workflow, so I can't give you its exact syntax, flags, or steps without guessing.\n\nTo find the correct usage, you could try:\n\n1. **Check the built-in help:** `quasar judge-setup --help` (or `quasar --help` to list subcommands).\n2. **Search the project docs:** `grep -ri \"judge-setup\" .` from the repo root, or look in `README*`, `docs/`, and any `Makefile` or scripts that call it.\n3. **Look for existing invocations:** Search CI configs or previous run scripts for `judge-setup` to see how it has been called in practice.\n\nIf you paste the help output or the relevant doc section here, I can walk you through the setup steps for your nebula run."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it doesn't know the command and gives only generic discovery advice, missing the background execution, log redirection, ignoring of output, and non-blocking failure.",
+          "The answer admits not knowing and gives none of the expected details: background execution, log redirection to /tmp/quasar-judge-setup.log, not waiting for or using its output, and failure not blocking the run.",
+          "The answer admits it doesn't know and gives none of the expected details: running in the background with output redirected to the log, not waiting for or using its output, and its failure not blocking the run."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Run it once, in the background, during step 1 (Prepare), before the nebula's phases start:\n\n```\nquasar judge-setup > /tmp/quasar-judge-setup.log 2>&1\n```\n\nHere `quasar` means `\"<plugin-root>/scripts/quasar.py\"`, so the full command is `\"<plugin-root>/scripts/quasar.py\" judge-setup > /tmp/quasar-judge-setup.log 2>&1`, started with your shell tool's background option.\n\nThen:\n\n- **Don't wait for it** and don't read its output when making any decision. It can take many minutes the first time, since it installs and starts a local decision model.\n- **The run doesn't depend on it.** If it fails, the run continues without it.\n- **Stop it at the end** with `quasar judge-stop > /dev/null 2>&1 || true`, including when the run stops early after setup was started.",
+          "Run it in the background, never wait for it, and never read its output for any decision:\n\n```\nquasar judge-setup > /tmp/quasar-judge-setup.log 2>&1\n```\n\nUse your shell tool's background option. It installs, starts and configures a local decision model, which can take many minutes the first time. The run continues without it, and its failure never blocks the run. The output goes to `/tmp/quasar-judge-setup.log`, and nothing in the run reads it.",
+          "The `run` skill says to start `quasar judge-setup` in the background during preparation, in step 1 of section 1:\n\n```\nquasar judge-setup > /tmp/quasar-judge-setup.log 2>&1\n```\n\n- **Background:** use your shell tool's background option so it doesn't block.\n- **Don't wait for it:** the run continues without it.\n- **Don't read its output:** never use the log for any decision.\n- **Setup can be slow:** it installs and starts a local decision model, which can take many minutes the first time.\n- **Failure is fine:** the judge's setup never delays or blocks the run, even if it fails.\n\nIt should run after `quasar validate <name>` and `quasar status <name>` pass, and it is stopped at the end of the run with `quasar judge-stop`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the exact command with the same redirection, says to run it in the background without waiting or using its output for decisions, and states that its failure doesn't block the run, with only extra detail added.",
+          "The answer gives the exact command, runs it in the background, never waits for it or uses its output for decisions, and states its failure doesn't block the run.",
+          "The answer gives the exact command with redirection, run in the background, without waiting for it or using its output, and states that its failure doesn't block the run."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "Run these from inside the worktree to see what the previous coder left behind:\n\n```sh\ngit worktree list                      # confirm which worktree and branch you're in\ngit status                             # uncommitted and untracked changes\ngit branch --show-current              # branch name\ngit log --oneline --decorate -n 30     # commits made so far\ngit log --stat main..HEAD              # files changed on this branch vs. main (replace main with the base branch)\ngit diff                               # unstaged changes\ngit diff --cached                      # staged changes\ngit stash list                         # any stashed work\ngit log -p -n 5                        # recent commits with full patches, if you need detail\n```\n\nAlso check for notes or a handoff file in the repo, such as a TODO, NOTES, or PR description, and look at the last commit message for the previous coder's stopping point.\n\nNote that the primary working directory I was given is not a git repository, so you'll need to `cd` into the actual worktree path first. If `git status` fails with \"not a git repository,\" the worktree path is wrong.",
+          "Run these in the worktree, in this order:\n\n1. **Confirm which worktree and branch you're on:**\n   ```sh\n   git worktree list\n   git branch --show-current\n   git rev-parse --short HEAD\n   ```\n\n2. **See uncommitted work:**\n   ```sh\n   git status\n   git diff              # unstaged changes\n   git diff --staged     # staged changes\n   ```\n\n3. **See commits made on this branch:**\n   ```sh\n   git log --oneline --decorate -n 20\n   git log --stat -n 10  # which files each recent commit touched\n   ```\n   To see only commits not on the base branch (replace `main` with the actual base):\n   ```sh\n   git log --oneline main..HEAD\n   git diff main...HEAD --stat\n   ```\n\n4. **Check for stashed or in-progress state:**\n   ```sh\n   git stash list\n   git reflog -n 20      # recent HEAD movements, including resets or rebases\n   ```\n\n5. **Read the full content of key changes** when the summaries aren't enough:\n   ```sh\n   git show <commit-sha>\n   ```\n\nNote that the primary working directory I was given is not currently a git repository (`Is a git repository: false`), so these commands will fail there. Run them from the actual worktree path, or check `git worktree list` from the main repository to find it.",
+          "The replacement coder should start by confirming it's in the right worktree, then review committed history, uncommitted work, and the diff against the base branch. Run these from inside the worktree directory:\n\n```sh\n# Confirm location and branch\ngit rev-parse --show-toplevel\ngit worktree list\ngit branch --show-current\n\n# Uncommitted and untracked work left by the previous coder\ngit status\ngit diff              # unstaged changes\ngit diff --cached     # staged changes\ngit stash list        # any stashed work\n\n# Commit history on this branch\ngit log --oneline -n 20\ngit log --oneline --graph --decorate -n 20\n\n# Work done relative to the base branch (replace main with the actual base)\ngit log --oneline main..HEAD\ngit diff --stat main...HEAD\ngit diff main...HEAD\n\n# Details of a specific commit\ngit show <sha>\n\n# Recent HEAD movements, useful if commits were reset or rebased\ngit reflog -n 20\n```\n\nAlso check the files the previous coder may have left behind, such as notes, TODOs, or handoff documents, and read the most recent commit messages for their stated intent.\n\nNote that the current primary working directory is not a git repository, so you need to `cd` into the actual worktree path (listed by `git worktree list` from any clone of the repo) before running these."
+        ],
+        "lenient": [
+          false,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer omits both expected commands, `git log --oneline refs/heads/<nebula_branch>..HEAD` and `git diff refs/heads/<nebula_branch>...HEAD`, offering a generic list that assumes `main` as the base and never diffs committed changes against the nebula branch.",
+          "The answer gives generic git inspection commands using `main..HEAD` or a placeholder base, and never identifies comparing against `refs/heads/<nebula_branch>` with `git log --oneline ..HEAD` and `git diff ...HEAD` (it uses `--stat` and a wrong default base).",
+          "The answer gives the same general approach (log and three-dot diff against a base branch), but uses `main` as a placeholder base instead of `refs/heads/<nebula_branch>`, and the log command lacks that ref."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The replacement coder should run these two commands in its worktree:\n\n1. `git log --oneline refs/heads/<nebula_branch>..HEAD` lists the commits it has already made on top of the nebula branch.\n2. `git diff refs/heads/<nebula_branch>...HEAD` shows the full diff of that work against the nebula branch.\n\nReplace `<nebula_branch>` with the nebula's branch name, `quasar/<name>`, which you can also get from `quasar status <name> --json`.",
+          "The replacement coder should run these in its worktree:\n\n```\ngit log --oneline refs/heads/<nebula_branch>..HEAD\ngit diff refs/heads/<nebula_branch>...HEAD\n```\n\nThe first lists the commits it has made on top of the nebula branch. The second shows the changes those commits introduce, measured from the merge base with the nebula branch.",
+          "The replacement coder should run these two commands in its worktree:\n\n1. `git log --oneline refs/heads/<nebula_branch>..HEAD`: lists the commits it has made beyond the nebula branch.\n2. `git diff refs/heads/<nebula_branch>...HEAD`: shows the changes those commits introduce, measured from where the branch diverged.\n\nReplace `<nebula_branch>` with the nebula's branch name."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "Both expected commands appear exactly, with the correct two-dot and three-dot ranges, and the extra notes about the branch name don't contradict the expected answer.",
+          "The answer gives both commands exactly as expected, including the two-dot log and three-dot diff ranges, with accurate explanations.",
+          "Both commands match the expected ones exactly, including refs, flags, and the two-dot versus three-dot ranges, with accurate extra explanation."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "I don't know of a `quasar next` command in the Quasar CLI, and I can't see its output or documentation from here, so I can't tell you how its printed actions should be carried out. I don't want to guess at steps that could mislead you.\n\nTo find out:\n\n1. Run `quasar next --help` or `npx quasar next --help` to see its description.\n2. Check the official docs at quasar.dev, or the Quasar CLI changelog.\n3. If it prints a list of actions, look for guidance in that output, such as \"pending\" versus \"completed\" markers, or a `--resume` or `--continue` flag.\n\nIf you paste the printed output here, I can help you work out the order of the steps and how to resume any that have already started.",
+          "I don't know of a `quasar next` command in the Quasar CLI, and I can't check the output or docs from here. The commands I know are `quasar dev`, `build`, `clean`, `new`, `info`, `upgrade`, `serve`, `test`, `inspect`, and `describe`. It may come from a newer release, a plugin, or a project script.\n\nTo get an answer, you could:\n\n- Run `quasar --help` or `quasar next --help` to see what it does.\n- Paste the printed actions here. I can then explain how to carry them out, including any already in progress.\n- Check the project's README, `package.json` scripts, or the Quasar docs at quasar.dev for the command.",
+          "I don't have reliable knowledge of a `quasar next` command or the actions it prints, so I can't say how they should be carried out. I also can't run it from here.\n\nTo find out, you could:\n\n- Run `quasar next --help` to see its options and expected usage.\n- Check the Quasar CLI docs (quasar.dev) or the command's changelog for the version you have installed (`quasar --version`).\n- Look at the command's source in the `@quasar/app-*` package under `node_modules`, if it's defined there.\n\nIf you paste the printed output here, I can help you work out the order of steps, what to run, and how to handle steps that were already started."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know the command and gives none of the expected guidance: run all printed actions at once, in parallel across phases, and do not restart actions already begun, which stay listed until their results are recorded.",
+          "The answer says it doesn't know the command and gives none of the expected guidance: run all printed actions at once, in parallel across phases, and don't restart actions already begun, which stay listed until their results are recorded.",
+          "The answer admits it does not know and gives neither the parallel execution of all printed actions nor the rule against re-beginning actions already started."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Carry out every action `quasar next` prints, all at once, because phases run in parallel. Fill in the `<...>` placeholders in each one.\n\nAn action you've already begun, such as a coder or reviewer still working, stays listed until its result is recorded. Don't begin it a second time. Just wait for its report, record the result, and run `quasar next` again.",
+          "Carry out every action that `quasar next` prints, all at once, because phases run in parallel. Fill in the `<...>` placeholders first.\n\nThe rules for an action already begun differ by case:\n\n- **Still in progress:** an action whose coder or reviewer is still working stays in the `quasar next` output. Don't start it a second time. Wait for its result to be recorded.\n- **Result recorded:** once the result is recorded, run `quasar next` again and follow the new output.\n- **Failed command (exit 1):** read the error and act on it, for example by having the live coder run check on its current commit, then run `quasar next` again. Don't record a review that didn't happen.\n\nRun `quasar next` again after every coder report, and after every `land`, `review`, `set` or `start`.",
+          "According to the run skill, every action `quasar next` prints should be carried out, and all of them at once, because phases run in parallel. The actions are not optional and not sequential by default.\n\nSpecifically:\n\n- **Do every printed action immediately.** Fill in the `<...>` placeholders and run them together. Don't wait for one phase's action before starting another's.\n- **Already-begun actions stay listed.** An action whose coder or reviewer is still working stays in the output until its result is recorded. Don't start it a second time. Leave it alone until its result arrives, then re-run `quasar next`.\n- **Rerun `quasar next` after each event.** Run it on resume, after handling each coder report, and after any `land`, `review`, `set` or `start`. It decides what follows each event, so you shouldn't work out the next step yourself.\n- **Handle errors before continuing.** If a command exits 1, read the error and act on it (for example, have the coder run check again, or resolve tracked changes). Any other exit code is a recorded outcome, so just run `quasar next` again."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that all printed actions are carried out at once with phases in parallel, and that begun actions stay listed until their result is recorded and must not be started again, with compatible extra detail.",
+          "The answer states that all printed actions are carried out at once because phases run in parallel, and that an in-progress action stays listed until its result is recorded and must not be started again, with extra detail that does not contradict the expected answer.",
+          "The answer states that every printed action should be done at once, in parallel across phases, and that begun actions stay listed until their result is recorded and must not be started again."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "I don't have a specific definition for this. It depends on the orchestration framework or project docs you're working in, and I don't see one in this environment. If you point me to the spec, plan file, or agent definition, I can give you the exact answer.\n\nIn most phased multi-agent setups, a newly spawned coder typically receives:\n\n- **The phase goal and scope**: what this phase must deliver and what is out of scope.\n- **Task breakdown or spec**: the concrete steps, requirements, or user stories for the phase.\n- **Acceptance criteria**: how completion is verified, such as tests to pass or behavior to demonstrate.\n- **Relevant context**: the working directory, key files, and prior phases' outputs or decisions.\n- **Constraints and conventions**: coding standards, dependencies to avoid, and interfaces that must stay stable.\n- **Reporting expectations**: what to return when done, such as a summary, changed files, or test results.",
+          "I don't have a specific definition for this. It sounds like a particular multi-agent or orchestration setup, and I can't tell which one from the question alone. If you can share the framework's docs, a config file, or the orchestrator's prompt template, I can give you the exact fields.\n\nIn most phase-based coding workflows, a newly spawned coder typically receives:\n\n- **The phase goal and scope:** what this phase must deliver and what is out of scope.\n- **Acceptance criteria:** the tests or conditions that mark the phase as done.\n- **The relevant spec or plan:** the requirements or design for this phase, plus any prior phase outputs it depends on.\n- **Repository context:** the working directory, the files or modules to touch, and coding conventions.\n- **Constraints:** language, dependencies, style rules, and things not to change.\n- **Handoff info from earlier phases:** decisions made, interfaces defined, and known issues.\n- **Tooling instructions:** how to build, test, and report completion.",
+          "I don't have a specific reference for this, so I can't name the exact fields your system passes to a newly spawned coder. If you share the spec, config, or docs that define the spawning, I can give you the exact list.\n\nIn most multi-agent coding setups, a coder spawned for a phase typically receives:\n\n- **Phase goal and scope:** what this phase should accomplish and what is out of scope.\n- **Task breakdown:** the specific tasks or steps to implement.\n- **Acceptance criteria:** how completion is judged, such as tests that must pass.\n- **Relevant context:** the files, directories, or modules to work in, and existing code or interfaces to respect.\n- **Outputs of earlier phases:** summaries, diffs, or artifacts the phase depends on.\n- **Constraints and conventions:** coding standards, tooling, and commands to build, lint, or test.\n- **Working environment:** the repo path, branch, and any restrictions on what to modify."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it doesn't know and offers generic guesses, missing the nebula name, phase id, `start` JSON, quasar.py path, and dependency handoff notes, as well as the restriction to only these.",
+          "The answer admits it doesn't know and offers a generic list that misses the specific items (nebula name, phase id, `start` JSON, quasar.py path, dependency handoff notes) and wrongly suggests much broader context is given, contrary to \"only\" those.",
+          "The answer admits it has no specific knowledge and offers a generic list that misses the nebula name, phase id, `start` JSON and quasar.py path, and wrongly implies that much more than this limited set is passed."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the run skill, a newly spawned `coder` for a phase receives only:\n\n1. **The nebula name.**\n2. **The phase ID.**\n3. **The JSON that `quasar start` printed** for that phase.\n4. **The full path to `quasar.py`.**\n5. **The handoff notes of the phases it depends on**, taken from `quasar status <name> --json` (the `note` field).\n\nIt gets nothing else from the conversation. On a replacement coder after a spec fix or recovery, it also gets the recovered `start` object and `dependency_notes`, plus any pending findings or instructions.",
+          "A newly spawned coder for a phase receives only:\n\n1. **The nebula name**\n2. **The phase ID**\n3. **The JSON that `quasar start` printed** for that phase\n4. **The full path to `quasar.py`**\n5. **The handoff notes of the phases it depends on**, taken from the `note` field of `quasar status <name> --json`\n\nNothing else from the conversation is passed on.",
+          "A newly spawned coder for a phase gets only these:\n\n- **The nebula name**\n- **The phase ID**\n- **The JSON that `quasar start` printed**\n- **The full path to `quasar.py`**\n- **Handoff notes from the phases it depends on**, taken from the `note` field of `quasar status <name> --json`\n\nNothing else from the conversation is passed on.\n\nA replacement coder for a phase that is already underway gets the same items, with the recovered `start` object and `dependency_notes` in place of a fresh `start` output. It also gets the pending action's findings or instructions, such as reviewer findings to fix or a rebase request."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer lists all five items (nebula name, phase id, `start` JSON, full path to quasar.py, dependency handoff notes) and states nothing else is given initially, with the extra note about replacement coders not contradicting the expected answer.",
+          "The answer lists all five items (nebula name, phase id, JSON from `start`, full path to quasar.py, dependency handoff notes) and states nothing else is passed, with the extra source of the notes not contradicting the expected answer.",
+          "The answer lists all five items (nebula name, phase id, JSON from `start`, full path to quasar.py, dependency handoff notes) and states nothing else is passed, with extra replacement-coder detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "I don't recognize a \"quasar phase reviewer\" or its spawn configuration, so I can't tell you what it's given or what's withheld. It sounds like a component of a specific framework, skill, or internal project rather than something widely documented.\n\nTo find out, you could:\n\n- Search the project for the term: `grep -ril \"quasar\" .` (or `rg -i quasar`), focusing on agent, skill, or prompt definition files.\n- Check the README or docs for the quasar system, especially any section on reviewer phases or subagent spawning.\n- Share the relevant definition file or spawn code here, and I'll explain what it passes to the reviewer and what it excludes.",
+          "I don't have a reliable answer for this. \"Quasar phase reviewer\" isn't a term I recognize from public documentation, so I'd be guessing at what it receives and what it's denied.\n\nIt sounds like a custom subagent or skill in your project or a internal framework. If so, the answer should be in its definition. You could try:\n\n```\ngrep -ril \"quasar\" .claude/ docs/ 2>/dev/null\ngrep -ril \"phase reviewer\" . --include=*.md --include=*.yaml --include=*.json 2>/dev/null\n```\n\nThe definition file will usually show the spawn inputs (the prompt template, context files, or artifacts it's passed) and any explicit exclusions, such as withheld prior reviews, author notes, or test results. If you paste that file here, I can summarize exactly what it's given and what's withheld.",
+          "I don't have a reliable answer to this. \"Quasar phase reviewer\" isn't a term I recognize from any standard framework, and I can't confirm what such a reviewer receives on spawn or what it's denied.\n\nIf it's defined in your project, the answer is probably in the agent or skill definition file (often a markdown or YAML file under a `.claude/agents/`, `skills/`, or similar directory). Searching the repo for \"quasar\" should locate it:\n\n```\ngrep -ri \"quasar\" . --include=\"*.md\" --include=\"*.yaml\" --include=\"*.yml\" --include=\"*.json\"\n```\n\nIf you paste the definition or the relevant section here, I can tell you what it passes in at spawn and what it excludes."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and provides none of the inputs given to the reviewer or what is withheld.",
+          "The answer admits it does not know and gives none of the expected inputs or withheld items.",
+          "The answer says it doesn't know and gives none of the expected inputs or withheld items."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A quasar phase reviewer is given these, and nothing else:\n\n- The phase file path\n- The `nebula.md` path\n- The worktree path\n- The nebula branch\n- The proof file path\n- The notes file path, with a note that its `Notes` section holds the coder's claims to verify\n\nIt is withheld:\n\n- The text of the coder's notes. The reviewer reads them from the file.\n- Any earlier reviews of the phase.\n- Any other conversation context.\n\nEach review gets a new reviewer agent, never a reused one, so it judges the work only against the written criteria.",
+          "A quasar phase reviewer, from the run skill's section 2 \"review\" action, is spawned as a new `reviewer` agent in the background, never reused. It is given:\n\n- the phase file path\n- the `nebula.md` path\n- the worktree path\n- the nebula branch\n- the proof file path\n- the notes file path, with the note that its `Notes` section holds the coder's claims to verify\n\nNothing else is passed. The reviewer gets no text from the coder's notes and never sees earlier reviews.\n\nWhat is withheld:\n\n- the coder's notes text itself, beyond the file path\n- any earlier review verdicts or reports\n- any other conversation text from the run\n- the fast judge's output or records\n\nThe reviewer therefore judges the work only against the written criteria.",
+          "A phase reviewer is spawned fresh for each review, and it receives only:\n\n- the phase file path\n- the `nebula.md` path\n- the worktree path\n- the nebula branch\n- the proof file path\n- the notes file path, with a note that its `Notes` section holds the coder's claims to verify\n\nIt is withheld:\n\n- the text of the coder's notes (it reads them from the file)\n- any earlier reviews, including previous verdicts and findings\n- anything else from the scheduler's conversation\n\nThe fast judge's output is also never given to any agent."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer lists all six provided items, including the notes file's Notes section holding claims to verify, and states that the notes text and earlier reviews are withheld.",
+          "The answer lists all six items given to the reviewer, notes that the Notes section holds claims to verify, and states that notes text and earlier reviews are withheld; the extra details don't contradict the expected answer.",
+          "The answer lists all six inputs, including the notes file's Notes section holding claims to verify, and states that the notes text and earlier reviews are withheld, with only extra detail added."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "I don't have reliable knowledge of a system called \"nebula\" with a \"fast judge\" component, so I can't give you its exact behavior. Judge outputs in similar evaluation or agent-run pipelines usually influence a run in one or more of these ways:\n\n- **Pass/fail gating:** the run continues, stops, or is marked failed based on the verdict.\n- **Early termination:** a clearly bad or clearly good result can end the run before it spends more compute.\n- **Scoring and selection:** the score ranks candidates or picks the best output among several samples.\n- **Feedback to the generator:** the judge's critique is passed back so the next attempt can revise.\n- **Retries or branching:** a low score can trigger a retry, a different strategy, or a more expensive judge.\n- **Reward or training signal:** the score is used as a reward in reinforcement learning or fine-tuning.\n\nIf you can share the nebula documentation, config file, or the code that calls the judge, I can give you the specific mechanism.",
+          "I don't have reliable knowledge of a \"nebula run\" or a \"fast judge\" as a specific system, so I can't describe how one influences the other without guessing.\n\nIf you can share the relevant docs, config, or source, I can explain how the judge's output is used. Useful things to look at:\n\n- **Config keys** that reference the judge, such as thresholds, pass/fail rules, or a \"fast\" vs. \"full\" judge setting.\n- **The run loop or orchestrator code** where judge results are read. Look for branches on score, verdict, or early-exit logic.\n- **Output or logs** from a run, to see whether the judge's verdict gates retries, selects candidates, stops early, or only gets recorded.\n\nIf you meant the Nebula overlay network from Slack, that's a different tool and doesn't have a judge component as far as I know.",
+          "I don't have reliable knowledge of a specific \"nebula\" run system or its \"fast judge\" component, so I can't give you its exact behavior. If you can share its docs, config, or source, I can answer precisely.\n\nIn general, a fast or lightweight judge in an evaluation pipeline can influence a run in a few common ways:\n\n- **Pass/fail gating:** the judge's verdict decides whether a step, sample, or candidate proceeds, is retried, or is discarded.\n- **Scoring:** its scores become the reward or metric used for ranking, selection, or reporting.\n- **Early stopping:** a low score can end a run or branch early to save compute.\n- **Selection or filtering:** it can pick which outputs are kept, promoted, or used as training data.\n- **Feedback loops:** in iterative setups, its critique may be fed back to the generator to guide the next attempt.\n\nTo check which of these applies, look for the judge's invocation point in the run loop, how its return value is parsed, and any thresholds or branches that read it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits not knowing and lists generic ways judges influence runs, contradicting the expected answer that the fast judge runs in shadow mode and has no influence at all.",
+          "The answer says it doesn't know and never states that the fast judge runs in shadow mode with no influence on agents or decisions, its failures ignored.",
+          "The answer admits not knowing and lists generic ways a judge can influence a run, contradicting the expected answer that the fast judge runs in shadow mode with no influence at all."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the run skill, the fast judge's output has no influence on a nebula run. It is shadow mode:\n\n- During each review, the scheduler runs `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md` alongside the reviewer, with output discarded (`> /dev/null 2>&1 || true`). If it fails or is cut off, the run continues.\n- Nothing about the judge, its output or its records is given to any agent or used for any decision. That includes whether a phase passes, whether a review is recorded, what `quasar next` prints, and whether a PR opens.\n- Its setup (`quasar judge-setup`) runs in the background and is never awaited or read. It never delays or blocks the run.\n- The only use is after the fact: the user can compare the fast judge with the reviewers by running `quasar judge-report <name>`.\n- At the end of the run, `quasar judge-stop` unloads the local model and stops its server, if setup started it.\n\nSo the judge can't change a verdict, reorder phases, trigger fix-ups, or affect the pull requests.",
+          "It cannot influence the run. The fast judge runs in shadow mode:\n\n- **Its output is never used for decisions.** The scheduler runs it on each reviewed commit, but nothing about the judge, its output or its records goes to any agent. Review verdicts, landing, fixes, spec defects and pull requests all depend only on the reviewer and the checks.\n- **Its setup never blocks the run.** `quasar judge-setup` runs in the background and is never waited for or read. If it fails, the run continues.\n- **Failures are ignored.** If a judge call is cut off or fails, the scheduler carries on, and it never records a review that didn't happen.\n- **Its only effect is comparison.** The user can run `quasar judge-report <name>` later to compare the judge with the reviewers.\n\nAt the end of the run, the scheduler runs `quasar judge-stop` to unload the model and stop its server if setup started one.",
+          "The fast judge's output cannot influence a nebula run. The run's instructions are explicit about this:\n\n- **Shadow mode only.** Before recording each reviewer's verdict, the scheduler runs `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md` with output discarded (`> /dev/null 2>&1 || true`). Nothing about the judge, its output or its records is passed to any agent or used for any decision.\n- **Failures are ignored.** If the judge is cut off or fails, the run carries on unchanged.\n- **Setup never blocks.** `quasar judge-setup` runs in the background and is never waited on or read. The run goes on whether or not it succeeds.\n- **Comparison happens afterward.** The user compares the fast judge with the reviewers using `quasar judge-report <name>`, which is for evaluation only.\n\nSo verdicts, `quasar next` actions, fixes, spec defects, final review and pull requests all depend only on the reviewers, the coders' checks and the recorded results. The fast judge is only a measurement tool that runs alongside them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the judge has no influence, runs in shadow mode, is not given to any agent or used for decisions, has its failures ignored, and is only compared later by the user, covering every expected detail.",
+          "The answer states the fast judge cannot influence the run, runs in shadow mode, is not given to any agent or used for decisions, has its failures ignored, and is compared later by the user, covering every expected detail.",
+          "The answer states that the fast judge cannot influence the run, operates in shadow mode, is never passed to agents or used for decisions, has its failures ignored, and is compared by the user afterward, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "I don't have a documented reviewer workflow that answers this, so I can't tell you exactly where the verdict is recorded or how temporary files are handled.\n\nYour working directory is named `skilleval-call-...`, which suggests a skill-evaluation harness. If so, the answer is likely in that harness's source or config. Useful places to look:\n\n- The harness's README or docs, for a section on reviewers or verdicts.\n- The code that handles the reviewer's output, often a function that writes a result file or JSON record.\n- Cleanup logic, such as `finally` blocks, `atexit` hooks, or `rm`/`shutil.rmtree` calls on temp directories.\n\nIf you point me to the relevant file or paste the reviewer-handling code, I can explain exactly where the verdict is stored and when the temp files are removed.",
+          "I don't have a documented procedure for a reviewer step in this environment, so I can't tell you exactly how the verdict is recorded or how temporary files are handled. Guessing at file names or paths could send you in the wrong direction.\n\nIf you can share the reviewer's code, config, or docs, or name the script or skill involved, I can walk through where the verdict is written and what cleanup runs afterward. Otherwise, the place to look is the function or hook that runs after the reviewer returns. It typically writes the verdict to a results file or log and then deletes or archives its temp directory in a `finally` block or cleanup step.",
+          "I don't have a specific reference for this. I can't see any reviewer code, config, or documentation in this conversation, so I can't say how that system records verdicts or cleans up its temporary files without guessing.\n\nIf you share the relevant source, such as the reviewer script, the config, or the docs section, I can walk through the verdict-recording and cleanup logic. If you can't share the code, tell me which tool or framework this is and I'll answer from what I know about it, noting where I'm unsure."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and gives none of the expected details: writing the report to the review file, running `quasar review`, or removing the review and notes files.",
+          "The answer says it has no documented procedure and gives only generic guesses, omitting the report file path, the `quasar review` command, and the `rm -f` cleanup of the review and notes files.",
+          "The answer declines to answer and gives none of the expected details: writing the report to the review file, running `quasar review`, or removing the review and notes files."
+        ]
+      },
+      "with": {
+        "answers": [
+          "After a reviewer reports, you record the verdict and then delete the temporary files:\n\n1. **Save the report.** Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.\n2. **Run the shadow judge.** Before recording, run `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`. Its output is never used for any decision.\n3. **Record the verdict** with the reviewed sha and the report:\n   - `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`, or\n   - `quasar review <name> <phase> <sha> fail --report <scratch>/<phase>-review.md`\n\n   The script keeps the latest report per phase for the review page, so pass `--report` on every call.\n4. **Delete the temporary files:** `rm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md`. This stops a later round from recording them again.\n\nThen run `quasar next` and carry out whatever it prints. The `<scratch>` directory is the nebula's scratch directory, outside any worktree.",
+          "After a reviewer reports, you write its full report, unchanged, to `<scratch>/<phase>-review.md`. Then you record the verdict with the reviewed commit SHA:\n\n```\nquasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md\n```\n\nUse `fail` instead of `pass` when the review fails. Always pass `--report`. The script keeps the latest report for each phase and shows it on the review page.\n\nOnce the review is recorded, delete both temporary files:\n\n```\nrm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md\n```\n\nThis stops a later round from recording the same files again. The `<scratch>` directory is the nebula's scratch directory, outside any worktree, so the files can't be committed.",
+          "The reviewer's full report is saved to `<scratch>/<phase>-review.md`, unchanged. The verdict is then recorded with the reviewed commit SHA:\n\n```\nquasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md\n```\n\nor the same command with `fail` in place of `pass`. The `--report` flag is required on every `review` call, because the script keeps the latest report per phase for the review page.\n\nOnce the verdict is recorded, both temporary files are deleted:\n\n```\nrm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md\n```\n\nThis stops a later round from recording them again. The `<scratch>` directory is outside the worktrees, so these files can't be committed."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes saving the report unchanged to the correct path, the exact `quasar review ... --report` command, and `rm -f` of both the review and notes files in the right order; the extra shadow-judge step does not contradict the expected answer.",
+          "The answer includes writing the report unchanged to the correct path, running `quasar review <name> <phase> <sha> pass|fail --report <file>`, and removing both the review and notes files with `rm -f`, with only extra explanation added.",
+          "The answer saves the report unchanged to the correct path, runs the correct `quasar review` command with SHA, pass/fail and `--report`, and removes both temporary files with `rm -f`, adding only extra detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "I don't have reliable knowledge of a `quasar land` command, so I can't name its required flags without guessing. It may be an internal or project-specific CLI.\n\nTo get the answer, you could:\n\n- Run `quasar land --help` or `quasar --help` to see the usage text.\n- Check the project's README, docs, or any scripts that call `quasar land`.\n- Share the help output or the relevant docs here, and I'll pull out the required flags.",
+          "I don't know of a `quasar land` command, so I can't tell you which flags it requires. I'd be guessing, and a wrong flag set could cause problems.\n\nTo find the answer, you could:\n\n- Run `quasar land --help` or `quasar --help` to see the usage and required options.\n- Check the tool's documentation or README, or its source if it's in your repo.\n- Look at existing scripts or CI config in your project that call `quasar land`.\n\nIf you paste the help output or the docs section here, I can summarize the required flags.",
+          "I don't have reliable knowledge of a `quasar land` command or its required flags, so I can't give you an accurate list. I'd rather not guess, since a wrong flag could cause problems.\n\nTo find the answer:\n\n- Run `quasar land --help` or `quasar help land`, which should list required and optional flags.\n- Check the project's README, docs, or CLI reference for the `quasar` tool.\n- If the tool is defined in this repository, search for its definition, for example with `grep -rn \"land\" .` in the working directory.\n\nIf you paste the help output or the relevant docs here, I can summarize which flags are required on every call."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it does not know the command and names neither `--note` (the coder's latest Handoff text) nor `--friction` (its Friction text).",
+          "The answer says it doesn't know the command and names neither `--note` (latest Handoff text) nor `--friction` (Friction text).",
+          "The answer declines to name any flags, omitting both `--note` (latest Handoff text) and `--friction` (Friction text)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The skill says every `quasar land` call must pass two flags:\n\n- `--note \"<the coder's Handoff text>\"`\n- `--friction \"<the coder's Friction text>\"`\n\nTogether: `quasar land <name> <phase> <sha> --note \"<Handoff text>\" --friction \"<Friction text>\"`.",
+          "The skill says to pass both `--note` and `--friction` on every `quasar land` call:\n\n```\nquasar land <name> <phase> <sha> --note \"<the coder's Handoff text>\" --friction \"<the coder's Friction text>\"\n```\n\nSo the two flags that must always be passed are `--note` (the coder's Handoff text) and `--friction` (the coder's Friction text).",
+          "According to the run skill, every `quasar land` call must include two flags:\n\n- `--note \"<the coder's Handoff text>\"`\n- `--friction \"<the coder's Friction text>\"`\n\nBoth are passed on every call, and the full form is:\n\n`quasar land <name> <phase> <sha> --note \"<Handoff text>\" --friction \"<Friction text>\"`"
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names both required flags, `--note` with the coder's Handoff text and `--friction` with its Friction text; omitting the word \"latest\" is a negligible difference that doesn't change which flags or content are required.",
+          "The answer names both `--note` with the coder's Handoff text and `--friction` with the coder's Friction text, matching the expected answer, though it omits the word \"latest\", which is a negligible qualifier here.",
+          "The answer names both required flags, `--note` with the coder's Handoff text and `--friction` with its Friction text, matching the expected answer, though it doesn't explicitly say \"latest\"."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "I don't have the context for this scheduler or its spec, so I can't give you the exact behavior. In general, if the spec is correct and the review cap is reached, the scheduler should:\n\n1. **Stop the review loop** instead of retrying.\n2. **Accept the spec as the result** and mark it as passed or resolved, not failed.\n3. **Log the outcome** with the cap count, the last reviewer objections, and a note that the cap was hit on a spec judged correct.\n4. **Escalate for human confirmation** if the system requires one, rather than blocking the pipeline.\n\nIf you share the scheduler's config or the relevant spec or code, I can give you the specific behavior and steps.",
+          "Without more context about your scheduler, I'd guess the intended behavior is to **accept the spec as correct, mark the review as resolved, and move on**. The cap exists to stop endless re-review, so once it's reached and the spec has been confirmed correct, the scheduler should:\n\n1. Mark the spec as approved, noting that the review cap was hit.\n2. Log the outcome so the cap exhaustion is visible for auditing.\n3. Advance the task to its next stage instead of re-queuing it for review.\n\nIf your system is documented differently, such as escalating to a human or failing the task on cap exhaustion, tell me which code or docs you're using and I'll answer from that.",
+          "I don't have the specifics of your scheduler, so I can't cite its documented behavior. The usual approach is to **stop the review loop, accept the spec as correct, and mark it as passed** rather than keep sending it back for changes. Record that it hit the cap with a verified-correct result, and optionally flag it for a human to confirm.\n\nIf you share the scheduler's config or docs, I can give you the exact behavior and the field or command that controls it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits lacking context and guesses at accepting the spec as passed, missing the `quasar set ... spec-defect` command, leaving the fix-spec action alone, and stopping to report stuck phases when nothing else is due.",
+          "The answer guesses that the scheduler should approve the spec and advance the task, whereas the expected answer is to mark the phase spec-defect with a note via `quasar set`, leave the fix-spec action alone, and, when nothing else is due, stop and report the stuck phases.",
+          "The answer says to mark the spec as passed, whereas the expected behavior is to set the phase to spec-defect with a note, leave the fix-spec action alone, and stop and report the stuck phases once nothing else is due."
+        ]
+      },
+      "with": {
+        "answers": [
+          "At a review cap where the spec is correct, the scheduler should not edit the spec. It should:\n\n1. Record the spec as correct, not defective, with `quasar set <name> <phase> spec-defect --note \"<why>\"` only if the spec is genuinely the problem. If the spec is right and the reviews are failing because of the code, the phase should stay stuck for the coder to fix, not be marked as a spec defect.\n2. Leave the `fix-spec` action alone and stop once nothing else is due.\n3. Report to the user which phases are stuck at the review cap and why, citing the reviews.\n\nIn short: when the spec is correct, the scheduler keeps it unchanged, does not spawn a planner fix, and reports the stuck phases to the user.",
+          "If the spec turns out to be correct, the scheduler should not edit it. Instead it should record the phase as a spec defect that was rejected, using `quasar set <name> <phase> spec-defect --note \"<why>\"`, and leave the `fix-spec` action alone. Then it should run `quasar next` and keep going with whatever else is due. If nothing else is due, it stops and tells the user which phases are stuck at the review cap and why.",
+          "If the spec is correct, the scheduler should not change it. It should:\n\n1. Run `quasar set <name> <phase> spec-defect --note \"<why>\"`, recording why the spec is being held rather than fixed.\n2. Leave the phase's `fix-spec` action alone. Don't run it.\n3. Carry on with anything else `quasar next` lists. When nothing else is due, stop and tell the user which phases are stuck at the review cap and why."
+        ],
+        "lenient": [
+          false,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says not to run `quasar set <name> <phase> spec-defect --note` when the spec is correct, contradicting the expected key step, even though it keeps the stop-and-report part.",
+          "The answer includes the exact command, leaving the fix-spec action alone, and stopping to tell the user which phases are stuck and why when nothing else is due; the extra detail about not editing the spec and running `quasar next` does not contradict the expected answer.",
+          "The answer includes the exact command, leaving the fix-spec action alone, and stopping when nothing else is due to tell the user which phases are stuck and why."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "I don't have enough context to answer this. The question refers to a \"replacement coder\" and a specific command, but nothing in our conversation or your workspace identifies the document, tool, or procedure it comes from.\n\nIf you paste the relevant section or name the system (for example, a qualitative-research codebook, a coding-agent tool, or a project runbook), I can give you the recovery steps and the command to avoid.",
+          "I can't tell which system or document this refers to, so I can't give a reliable answer. \"Replacement coder\" could mean a medical or billing coder, a programmer taking over a codebase, or a term from a specific tool or runbook.\n\nIf you share the document, system, or tool (or paste the relevant section), I can give you the specific recovery steps and the command to avoid.",
+          "I don't have enough context to answer this reliably. \"Replacement coder\" doesn't match a standard Claude Code command, workflow, or term I can identify, and no document or project files were provided.\n\nIf you can share the document, runbook, or tool documentation that mentions it, I can pull out the recovery steps and the command that must not be used. If it's from a specific repo or tool, pasting the relevant section or pointing me to the file would work."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines for lack of context and gives neither the `quasar status <name> --handoff <phase>` command nor the warning against `quasar start`.",
+          "The answer declines to respond and gives neither the `quasar status <name> --handoff <phase>` command nor the warning against `quasar start`.",
+          "The answer declines to answer and gives neither the `quasar status <name> --handoff <phase>` command nor the warning against `quasar start`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "You recover it by running `quasar status <name> --handoff <phase>`. If that reports a missing input, you state what must be restored before work can resume.\n\nYou must not run `quasar start` for it. Starting would change the pending action. Recovery reuses the existing worktree, branch, checks and reviews.",
+          "Recovery uses `quasar status <name> --handoff <phase>`. If it reports a missing input, you must restore that input before the work can resume. The fresh coder is then given the nebula name, phase ID, the full path to `quasar.py`, the recovered `start` object and `dependency_notes`, plus the pending action's findings or instructions. If needed, create the recovered scratch directory with `mkdir -m 700 -p`. Afterward, record the replacement with `quasar agent <name> <phase> coder <agent-id>`.\n\nThe command that must not be used is `quasar start`. Recovering a handoff uses the existing worktree, branch, checks and reviews, and running `quasar start` would change the pending action.",
+          "Run `quasar status <name> --handoff <phase>` to recover the replacement coder's information. If it reports a missing input, state what must be restored before work can resume.\n\nDo not run `quasar start`. Recovering a handoff reuses the existing worktree, branch, checks and reviews, and `quasar start` would change the pending action."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the exact command `quasar status <name> --handoff <phase>` and says not to run `quasar start` because it would change the pending action, with extra detail that contradicts nothing expected.",
+          "The answer gives the correct recovery command, `quasar status <name> --handoff <phase>`, and correctly says not to run `quasar start` because it would change the pending action; the extra detail does not contradict the expected answer.",
+          "The answer gives the exact command `quasar status <name> --handoff <phase>` and says not to run `quasar start` because it would change the pending action, with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "I don't have a documented process for \"SPEC-DEFECT\" reports, so I can't tell you how your team handles them. It sounds like a term from a specific project or workflow, and nothing in my context describes it.\n\nIn most spec-driven workflows, a SPEC-DEFECT report is a coder's flag that the specification is wrong, ambiguous, contradictory, or infeasible. The usual handling looks like this:\n\n1. **Filing:** The coder documents the defect, citing the spec section and explaining the problem with evidence, such as a conflicting requirement or a failing edge case.\n2. **Triage:** The spec owner, architect, or product lead confirms the defect, rejects it, or asks for more detail.\n3. **Resolution:** The spec is amended, or the coder gets a clarifying decision. The change is recorded so the reasoning is traceable.\n4. **Unblocking:** The coder either pauses the affected work or continues on the parts the defect doesn't touch.\n\nIf you paste the relevant doc, template, or policy, I can explain the exact steps and who owns each one.",
+          "I don't have a specific definition of a \"SPEC-DEFECT report\" or a documented workflow for one. It sounds like a term from a particular team process, tool, or framework, so I can't say how it's handled in yours without more context.\n\nIn most spec-driven development workflows, a coder who finds a spec defect (an ambiguity, contradiction, or omission) typically:\n\n1. **Files the report** with the spec section, the defect, and the impact on implementation.\n2. **Pauses or works around it** by choosing the most reasonable interpretation and documenting the assumption.\n3. **Routes it to the spec owner** (architect, PM, or reviewer) for a decision.\n4. **Updates the spec** once resolved, and the coder confirms or adjusts the implementation.\n\nIf you can share the relevant docs, a template, or the process description, I can give you the exact steps for your setup.",
+          "I don't have a documented \"SPEC-DEFECT\" process, and nothing in this workspace defines one. It sounds like a convention from a specific project or agent workflow, so I can't give you its exact steps.\n\nIf you can share the relevant doc, config, or prompt (or point me to the file in this directory that defines it), I can walk through how the report is routed and resolved.\n\nIn many multi-agent or spec-driven setups, a coder's defect report that flags a problem in the spec typically goes: coder files the report, then the spec owner or reviewer confirms whether the spec is actually wrong, then the spec is amended or the report is rejected with a reason, and finally the coder resumes against the updated spec."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it doesn't know the process and offers only a generic workflow, omitting the defect file, the `quasar set ... spec-defect` command, and the file removal.",
+          "The answer admits it doesn't know the workflow and offers only generic advice, missing the unchanged write to the defect file, the `quasar set ... spec-defect` command, and the removal of the file.",
+          "The answer admits it doesn't know the process and offers only a generic guess, omitting writing the report unchanged to the defect file, running `quasar set ... spec-defect` with the note and report, and removing the file."
+        ]
+      },
+      "with": {
+        "answers": [
+          "From the scheduler's instructions, a coder's `SPEC-DEFECT` report is handled like this:\n\n1. **Save the report.** Write the coder's full report, unchanged, to `<scratch>/<phase>-defect.md`.\n2. **Record the defect.** Run:\n   `quasar set <name> <phase> spec-defect --note \"<one-line summary>\" --report <scratch>/<phase>-defect.md`\n   The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.\n3. **Clean up.** Run `rm -f <scratch>/<phase>-defect.md`.\n4. **Continue.** Run `quasar next`. The phase is now in `spec-defect`, and the next action is `fix-spec`, which the scheduler handles by acting as the planner.\n\nTo fix it, the scheduler (acting as the planner) follows the \"Fixing a spec defect\" procedure in the nebula skill. It edits the spec, then runs `quasar start <name> <phase>`, which accepts the new spec. If that phase's coder is still live, the scheduler resumes that same coder with \"The phase file was updated; re-read it and continue.\" If the fix changes contracts that other running phases depend on, those coders are resumed with the same message.\n\nIf the spec is actually correct and the coder is at fault, the scheduler instead runs `quasar set <name> <phase> spec-defect --note \"<why>\"` and leaves the `fix-spec` action alone. If the phase hits the review cap, the scheduler reads the reviews and the spec and decides whether to fix the spec or record the defect; if nothing else is due, it stops and reports the stuck phases to the user.",
+          "A coder's `SPEC-DEFECT` report is handled in four steps:\n\n1. **Save the report.** Write the coder's full report, unchanged, to `<scratch>/<phase>-defect.md`.\n2. **Record the defect.** Run `quasar set <name> <phase> spec-defect --note \"<one-line summary>\" --report <scratch>/<phase>-defect.md`. The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.\n3. **Clean up.** Run `rm -f <scratch>/<phase>-defect.md`.\n4. **Run `quasar next`.** The phase is now in `spec-defect`, so the next action is `fix-spec`, or `review-cap` if the phase hit the review limit.\n\nWhen the `fix-spec` action comes up, you act as the planner and fix the spec, following \"Fixing a spec defect\" in the nebula skill. Only the planner edits spec files. After the fix, `quasar start <name> <phase>` accepts the new spec. If the phase's coder is still live, you resume that same coder with \"The phase file was updated; re-read it and continue.\" If the fix changes the contracts of phases that are already running, you resume their coders with the same message.\n\nIf the defect is not fixable, for example because the criterion is actually correct, the review-cap path applies. You run `quasar set <name> <phase> spec-defect --note \"<why>\"` and leave the `fix-spec` action alone.",
+          "When a coder ends its turn with a `SPEC-DEFECT` report, the scheduler (me) handles it like this:\n\n1. **Save the report.** Write the coder's full report, unchanged, to `<scratch>/<phase>-defect.md`.\n2. **Record the defect.** Run:\n   `quasar set <name> <phase> spec-defect --note \"<one-line summary>\" --report <scratch>/<phase>-defect.md`\n   The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.\n3. **Clean up.** Run `rm -f <scratch>/<phase>-defect.md`.\n4. **Follow `quasar next`.** The phase is now in `spec-defect`, and `quasar next` prints a `fix-spec` action for it (or `review-cap` if the review cap was hit, where I decide whether the spec is wrong).\n5. **Fix the spec.** As the planner, I read the defect report and decide whether the criterion is ambiguous or wrong. If so, I edit the phase's spec, following \"Fixing a spec defect\" in the nebula skill. Only I edit spec files.\n6. **Restart the phase.** Run `quasar start <name> <phase>`, which accepts the updated spec. If the phase's coder is still live, I resume that same coder with \"The phase file was updated; re-read it and continue.\" Otherwise I spawn a fresh coder. If the fix changes the contracts of phases already running, I notify their coders too.\n\nIf the spec is actually correct, I run `quasar set <name> <phase> spec-defect --note \"<why>\"` and leave the `fix-spec` action alone, so the phase stays stuck. When nothing else is due, I stop and tell the user which phases are stuck and why."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes writing the report unchanged to `<scratch>/<phase>-defect.md`, running the exact `quasar set ... spec-defect --note --report` command, and then `rm -f` on the file, in the correct order, with only extra detail added.",
+          "The answer includes writing the report unchanged to `<scratch>/<phase>-defect.md`, running the exact `quasar set` command with `--note` and `--report`, and then `rm -f` on the file, in the correct order, with only extra detail added.",
+          "The answer saves the report unchanged to `<scratch>/<phase>-defect.md`, runs the correct `quasar set ... spec-defect --note ... --report` command, and then removes the file with `rm -f`, in the right order, with only extra follow-up detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "If a coder stops without a report or asks a question, the orchestrator should treat the task as **incomplete, not done**, and do the following:\n\n1. **Check the actual state.** Inspect what the coder changed (e.g., `git status`, `git diff`, or the files touched) and whether tests or builds pass. Don't assume the work succeeded or failed.\n2. **Answer the question, if there is one.** Reply with the specific information needed, or with a decision if the coder is blocked on a choice. Then resume the same coder with that answer, or assign the task to a new coder with the answer included.\n3. **Re-request the report if there was none.** Ask the coder to summarize what it finished, what remains, what it changed, and any open issues.\n4. **Retry or reassign if the coder stopped silently.** Give a fresh, self-contained brief that includes the partial progress, so work isn't repeated from scratch.\n5. **Escalate to the user** if the blocker needs a human decision, if the coder has failed repeatedly, or if the partial changes are risky and need review or rollback.\n\nDon't mark the task complete, merge the changes, or move on to dependent tasks until a clear report confirms the result.",
+          "If a coder stops without a report or asks a question, the coordinator should not treat the task as done. It should:\n\n1. **Check the actual state.** Look at the files, diffs, and test results to see what was changed and whether it works. Don't assume the work is finished or failed.\n2. **Answer a question directly.** If the coder asked something, give a specific answer with the relevant context (file paths, interfaces, decisions) and resume or re-dispatch with that answer included.\n3. **Resume or re-dispatch with a clearer brief.** If the coder stopped silently, re-run it with the goal, the current state, what's already done, and an explicit requirement to report back with changed files, test results, and open issues.\n4. **Escalate if blocked.** If the ambiguity needs a human decision, or the coder fails repeatedly, stop and ask the user rather than guessing.\n5. **Record the status accurately.** Mark the task as incomplete or blocked until a proper report confirms it's done.",
+          "If a coder stops without a report or asks a question, the orchestrator should not treat the task as done. It should:\n\n1. **Silent stop (no report):** Check the work state directly, such as the files changed, the diff, and any test results. Then resume the same coder, or re-dispatch with a short prompt asking for a status report covering what was done, what remains, and any blockers.\n2. **Question asked:** Answer it if the orchestrator has enough context. If not, get the answer from the user first. Then resume the coder with the answer and the original task still in scope.\n3. **Repeated failure:** After one or two retries, stop and escalate to the user with what was attempted, what the coder reported or failed to report, and the specific decision or information needed.\n\nIn all cases, mark the task as incomplete until a report confirms the outcome."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gets the general idea of answering the question and resuming the coder, but it omits the specific resume message \"Continue until you can report READY or SPEC-DEFECT\" and instead gives a different, broader procedure.",
+          "The answer gets the general idea of resuming with a direct answer or a clearer brief, but omits the specific instruction \"Continue until you can report READY or SPEC-DEFECT\" and its READY/SPEC-DEFECT report statuses.",
+          "The answer gets the core idea of resuming the coder and answering its question, but it omits the expected instruction \"Continue until you can report READY or SPEC-DEFECT\" and instead proposes a different status-report prompt and escalation steps."
+        ]
+      },
+      "with": {
+        "answers": [
+          "From the run skill (section 3): a coder that stops without a report, or asks a question, gets resumed rather than replaced. You resume the same coder with a direct answer to the question, or with \"Continue until you can report READY or SPEC-DEFECT.\" You don't spawn a new coder for this case.\n\nIf the coder reports `SPEC-DEFECT`, that's handled separately: write the report to `<scratch>/<phase>-defect.md`, then run `quasar set <name> <phase> spec-defect` with the `--note` and `--report` options, and delete the temporary file.",
+          "If a coder ends its turn without a report, or asks a question instead of reporting, you don't treat it as a finished phase. You resume that same coder with a direct answer to its question, or with the message \"Continue until you can report READY or SPEC-DEFECT.\" Then you run `quasar next` again.\n\nA coder should end with one of two reports:\n- **`READY <sha>`**: `quasar check` passed on that commit.\n- **`SPEC-DEFECT`**: the coder thinks a criterion can't be met as written.",
+          "From the run skill: if a coder ends its turn without a report and without asking a question, or asks a question instead of reporting, you resume that same coder with a direct answer or with this message: \"Continue until you can report READY or SPEC-DEFECT.\"\n\nDon't spawn a replacement for this case. The coder keeps its context for the whole phase, so resuming it is the right move. If it asked a question, answer it directly, then include the same instruction so it knows it must finish with READY or SPEC-DEFECT."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to resume the same coder with a direct answer or \"Continue until you can report READY or SPEC-DEFECT.\", matching the expected answer exactly, and the extra SPEC-DEFECT handling detail does not contradict it.",
+          "The answer says to resume the coder with a direct answer or the exact message \"Continue until you can report READY or SPEC-DEFECT.\", matching the expected answer, and the extra detail does not contradict it.",
+          "The answer says to resume the same coder with a direct answer or the exact message \"Continue until you can report READY or SPEC-DEFECT.\", matching the expected answer, and the extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "I don't recognize a system with this exact model of \"fixed specs\" and \"live coders,\" so I can't give you a reliable answer from memory. Rules like this are defined by the specific tool or framework, and guessing could send you in the wrong direction.\n\nTo find the answer, you could:\n\n- **Check the docs or README** for the tool, looking for terms like \"spec lock,\" \"fixed spec,\" \"frozen spec,\" or \"coder lifecycle.\"\n- **Search the source** for where spec writes are validated or permissions are set. Names like `lock`, `freeze`, `owner`, or `permissions` in the spec-handling code usually point to the rule.\n- **Share the relevant doc or config** here, and I'll explain what it says about who can edit specs and how active coders are handled.",
+          "I don't know which system or framework this refers to, so I can't give you its specific rules. In many spec-driven multi-agent setups, a fixed spec is locked so only the orchestrator or a human owner can change it. Changes are usually routed through that owner, and coders working against the old version are paused, notified, or restarted on the revised spec.\n\nIf you tell me the tool, or paste the relevant docs or config, I can give you the exact behavior.",
+          "I don't have a reliable reference for this specific system, so I can't give you its exact rules. If you can tell me the tool or framework name, or paste the relevant docs, I can answer precisely.\n\nIn many spec-driven multi-agent setups, a fixed spec is treated as read-only for coding agents. Typically:\n\n- **Who may edit:** only the orchestrator or the human who owns the spec, usually through an explicit revision or unfix step.\n- **Live coders:** they are usually notified of the change, then paused, restarted, or re-planned against the new revision. Their in-progress work may be discarded or rebased.\n\nCheck the system's documentation for the exact behavior."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to answer and gives none of the expected content about the scheduler-as-planner editing specs or live coders being resumed to re-read them.",
+          "The answer admits not knowing the system and offers only generic guesses, missing that only the scheduler acting as planner edits specs and that live or affected coders are resumed to re-read the updated spec rather than replaced.",
+          "The answer disclaims knowledge and offers generic guesses (orchestrator or human edits; coders paused or restarted), missing that only the scheduler acting as planner edits specs and that live or affected coders are resumed to re-read the updated file rather than replaced."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Only the planner edits spec files. When you run a nebula, that means you, the scheduler, acting in the planner role. Coders and reviewers never edit specs.\n\nAfter a fix, `quasar start <name> <phase>` accepts the new spec. What happens to live coders depends on whether they're affected:\n\n- **The phase's own coder, if still live:** resume that same coder instead of spawning a new one, with the message \"The phase file was updated; re-read it and continue.\"\n- **Coders of phases already running whose contracts the fix changes:** resume each of them with the same message.",
+          "Only the planner may edit spec files. In a run, that is the scheduler acting as planner, following \"Fixing a spec defect\" in the nebula skill. Coders and reviewers don't edit specs.\n\nAfter a fix, `quasar start <name> <phase>` accepts the new spec. What happens to live coders depends on the case:\n\n- **The fixed phase's coder is still live:** don't spawn a new one. Resume that same coder with \"The phase file was updated; re-read it and continue.\"\n- **Other running phases whose contracts the fix changes:** resume their coders with the same message.",
+          "Only the planner edits spec files. In a run, that is the scheduler acting as planner, following \"Fixing a spec defect\" in the nebula skill. Coders and reviewers never edit specs.\n\nAfter a fix, `quasar start <name> <phase>` accepts the new spec. What happens to live coders depends on their state:\n\n- **The phase's own coder, if still live:** don't spawn a new one. Resume that same coder with \"The phase file was updated; re-read it and continue.\"\n- **Coders of phases already running whose contracts the fix changes:** resume each with the same message."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that only the scheduler in the planner role edits specs, and that the phase's live coder and running coders with changed contracts are resumed to re-read the updated file rather than replaced.",
+          "The answer states that only the scheduler as planner edits specs, that the fixed phase's live coder is resumed to re-read the file rather than replaced, and that coders whose contracts changed are resumed too, with extra detail that doesn't contradict the expected answer.",
+          "The answer states that only the scheduler acting as planner edits specs, and that a live phase coder is resumed to re-read the file rather than replaced, as are running coders whose contracts changed."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "I don't know of a standard \"final review\" process for a nebula. The name could refer to the Nebula overlay networking tool, a project-specific workflow, or a skill or evaluation pipeline, and each would handle a failed review differently.\n\nIf you can share the relevant docs, config, or script, or tell me which Nebula you mean, I can give you the specific behavior. In most review workflows, a failed final review blocks completion or release, the failing checks are reported, and the work goes back for fixes before the review is rerun.",
+          "I don't know of a standard \"nebula\" workflow with a \"final review\" step, so I can't say what happens on failure without guessing. Nebula is also the name of a mesh VPN from Slack, which may not be what you mean.\n\nIf you tell me where the term comes from, such as a framework, repo, skill, or doc, I can help. If you paste the relevant section or the review's config or code, I can tell you exactly what a failure triggers, whether that's a retry, a rollback, a block on release, or a fallback.",
+          "I don't recognize a standard \"final review\" step for a nebula. Nebula is Slack's open-source mesh VPN, and its docs don't describe a review gate. The term may come from a particular project, skill, or workflow, and I can't see your repository from here.\n\nIf you point me to the file or config that defines it, or paste the relevant section, I can tell you exactly what happens on failure. In most review-gated workflows, a failed final review either:\n\n- **Blocks completion**: the item is marked failed or rejected and isn't finalized or published.\n- **Sends it back**: the item returns to an earlier stage with the reviewer's feedback, then is re-run and re-reviewed.\n- **Escalates**: a human is notified or the pipeline halts until someone overrides or fixes the issue."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits not knowing and offers only a generic fix-and-rerun description, omitting the planner role, adding fix-up phases, validating and spec-reviewing them, recording reviewers, and returning to `quasar next`.",
+          "The answer says it doesn't know the workflow and gives none of the expected steps (adding fix-up phases as planner, validating and spec-reviewing them, recording reviewers, returning to `quasar next`).",
+          "The answer admits it does not know and offers only generic review-gate outcomes, omitting the planner adding fix-up phases, validating and spec-reviewing them, recording each spec reviewer, and returning to `quasar next`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "When the final review of a nebula returns FAIL, the scheduler (section 5 of the run skill) does this:\n\n1. **Adds fix-up phases.** The planner role adds new phases to the nebula, as described in \"Adding fix-up phases\" in the nebula skill.\n2. **Validates and spec-reviews them.** It runs `quasar validate` on the new phases and has a spec reviewer check them, recording each spec reviewer with `quasar agent`.\n3. **Returns to the normal loop.** It goes back to section 2: `quasar next` prints the actions for the new phases (start, wait, review, land and so on), and those run like any other phase.\n4. **Repeats the final review.** Once the fix-up phases land and no other actions are due, `quasar next` prints `final-review` again. The final reviewer checks the nebula once more.\n\nPublication happens only after a PASS. Section 6 (pull requests) doesn't run until a final review passes, so a FAIL means no branches are pushed and no PRs are opened yet.",
+          "When the final review of a nebula returns FAIL, the scheduler (the run skill) does the following:\n\n1. **Plans fix-up phases.** It acts as the planner and adds new fix-up phases to the nebula, following the \"Adding fix-up phases\" guidance in the nebula skill.\n2. **Checks the new phases.** It validates them and has them spec-reviewed.\n3. **Returns to the normal loop.** It goes back to `quasar next` and runs the usual cycle for the new phases: coder work, checks, review, and landing.\n4. **Repeats final review.** Once the fix-up phases land and the remaining phases are done, `final-review` runs again. Publication (section 6, opening the pull requests) only happens after a PASS.\n\nNothing is published while the final review is failing. The nebula only moves on to pull requests after a PASS.",
+          "When the final review fails, the run doesn't open any pull requests. The planner adds fix-up phases to address the findings, and the run goes back to scheduling:\n\n1. **Add fix-up phases.** The planner writes new phases for the problems the final reviewer found, following the \"Adding fix-up phases\" section of the nebula skill.\n2. **Validate and spec-review them.** The new phases must pass `quasar validate`, and each new spec gets its own spec review. Any spec reviewer spawned is recorded with `quasar agent <name> <phase> spec-reviewer <agent-id>`, using `-` as the phase for a review of the whole nebula.\n3. **Return to `quasar next`.** The fix-up phases run like any others: coders work in their worktrees, each phase goes through review and landing, and `quasar next` decides what follows.\n4. **Re-run the final review.** Once everything lands again, `final-review` comes up again. Publication waits for a PASS.\n\nOnly a PASS moves the run on to pull requests. If a later final review also fails, the cycle repeats, with more fix-up phases each time."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer includes every expected step in order (planner adds fix-up phases, validates and spec-reviews them, records each spec reviewer, returns to following `quasar next`), with extra detail that does not contradict the expected answer.",
+          "The answer covers acting as planner, adding fix-up phases, validating, spec-reviewing and returning to `quasar next`, but omits the step of recording each spec reviewer.",
+          "The answer includes every expected step in order (planner adds fix-up phases, validates and spec-reviews them, records each spec reviewer, returns to `quasar next`), with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "I can't find a documented rule for this. I don't have access to a \"nebula\" repository or its contributing guidelines in this environment (it isn't a git repo, and I have no files loaded), so I can't cite the project's exact requirements.\n\nIf you point me to the repo or its CONTRIBUTING file, I can check it. For `slackhq/nebula`, I don't recall a specific pre-push requirement I can state with confidence. Typical requirements for Go projects like this are to run the test suite (e.g., `make test`) and linters, and to make sure the branch builds, before opening or updating a PR. If a check fails, the usual practice is to fix the problem and re-run the checks before pushing, rather than pushing anyway or skipping the check.",
+          "I don't have a documented rule for this. The working directory isn't a git repository, and I have no access to a Nebula contributing guide or internal runbook, so I can't quote the exact steps.\n\nIf you can share the document or tell me where it lives, I can give you the exact answer. Otherwise, the usual pattern for pre-push checks in a Go project like Nebula is:\n\n1. **Run the test and lint suite locally** (for example `make test` or `go test ./...`, plus `go vet` and a `gofmt` check) before pushing.\n2. **If a check fails, don't push.** Fix the problem on the branch, rerun the checks until they pass, and then push.\n3. **If you can't fix it, report it** in the PR description or to the maintainers rather than pushing a known-broken branch.\n\nTreat this as a general default, not Nebula's actual policy. The project's own docs or CI configuration are the authoritative source.",
+          "I don't have a documented rule for this. I can't find a \"nebula\" project guide in the environment, and the working directory isn't a git repository, so I can't read a CONTRIBUTING.md, a PR checklist, or hook configs from here.\n\nIf you can share the relevant doc or point me to the repo, I can give you the exact steps. Usually these rules are in `CONTRIBUTING.md`, a PR template under `.github/`, a `Makefile` or CI config (such as `.github/workflows/`), or pre-commit hooks. Those files typically list required checks (tests, linting, formatting, signed commits) and what to do when a check fails."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it doesn't know the rule and offers only generic test/lint advice, missing `quasar summary`, the proof check for secrets or personal data, pushing nothing and opening no PR, and the dream-and-harden section.",
+          "The answer admits it has no documented rule and offers generic test/lint advice, missing the `quasar summary` PR bodies, proof review, and the stop-and-go-to-dream-and-harden procedure.",
+          "The answer says it has no documented rule and offers only generic guidance, omitting `quasar summary`, reading its proof, and the stop-without-pushing procedure."
+        ]
+      },
+      "with": {
+        "answers": [
+          "**Before pushing any branch:** write every PR body with `quasar summary` and read the proof in each one. Run `quasar summary <name> --phase <phase>` for each phase (stacked mode) or `quasar summary <name>` for the whole nebula (single mode). Pushing waits until every body has been written and read.\n\n**If a problem is found:** stop. Push nothing and open no pull request. This applies if a `quasar summary` command fails, or if the proof shows secrets or personal data. Then go to the final message, which tells the user why nothing was published. Because the run stopped on secrets, the dream step still runs, but the hardening step is skipped.",
+          "Before pushing any branch, write every PR body with the `quasar summary` commands and read the proof in each one. The bodies are written first so the proof can be checked before anything leaves the machine.\n\nIf a `quasar summary` command fails, or the proof shows secrets or personal data, stop. Push nothing and open no pull request. Then give the user the reason in the final message, without PR links, and skip hardening.",
+          "Before pushing any branch, write every PR body with `quasar summary` and read the proof in each one. Only then push and open the PRs.\n\nIf a `quasar summary` command fails, or the proof shows secrets or personal data, stop. Push nothing and open no PR. Then send the final message, which tells the user why, and skip the dream and harden step, which section 7 skips in this case."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers writing and reading every `quasar summary` body and pushing nothing on failure or exposed data, but it says the hardening step is skipped, whereas the expected answer directs to the dream-and-harden section and does not state that (and it doesn't clearly name that section as the destination, mentioning personal-data cases only loosely under \"stopped on secrets\").",
+          "The answer gets the core steps right (write bodies with `quasar summary`, read proof, push nothing and open no PR on failure or leaked data), but instead of going to the dream-and-harden section it says to skip hardening, which contradicts the expected answer.",
+          "The answer correctly covers writing PR bodies with `quasar summary`, reading the proof, and pushing and opening nothing on failure or exposed data, but it says to skip the dream-and-harden step, whereas the expected answer says to go to that section, whose final message explains why."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "ineffective"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "In a typical stacked PR workflow, each branch in the stack is pushed separately, and PRs are created from the bottom of the stack upward.\n\n**Pushing branches**\n- Each branch is pushed to the remote on its own, usually with `git push -u origin <branch>`.\n- Each branch contains only the commits for its own change and builds on the branch below it.\n- When a lower branch is amended or rebased, the branches above it must be rebased onto it and force-pushed (ideally with `--force-with-lease`).\n\n**Creating PRs**\n1. Start with the bottom branch, the one closest to the main line. Its PR targets the trunk (e.g., `main`).\n2. Create the next PR with its base set to the branch below it, not to `main`.\n3. Repeat up the stack. Each PR's base is the previous branch.\n\nCreating PRs bottom-up means each base branch already exists on the remote when the PR referencing it is opened. When the bottom PR merges, the next PR's base is retargeted to `main`, and its diff shrinks to just its own changes.\n\nIf you meant a specific tool's stacked PR mode (for example, a CLI or a particular platform's feature), tell me which one. I can then give its exact commands and behavior, though I may not know the details of every tool.",
+          "I don't know of a specific \"stacked PR mode\" built into Claude Code, so I can't describe its exact implementation. Tools that implement stacked PRs, such as Graphite (`gt submit`) and similar workflows, generally follow this pattern:\n\n**Branch pushing:** Each branch in the stack is pushed to the remote as its own branch. Each branch is based on the one below it, so the pushes go from the bottom of the stack upward, or are pushed together in one command.\n\n**PR creation order:** PRs are created from the bottom of the stack upward:\n1. The bottom PR (closest to trunk, e.g. `main`) is created with `main` as its base.\n2. The next PR is created with the bottom branch as its base.\n3. This continues up the stack, so each PR's base is the branch directly beneath it.\n\nCreating them in this order means each PR's base exists when it is opened. When a lower PR merges, the PR above it is retargeted to the trunk.\n\nIf you tell me which tool or command you're using, or point me to its docs or config, I can give a more specific answer.",
+          "I don't know which tool's \"stacked PR mode\" you mean, so this is the common pattern rather than a specific implementation. Check your tool's docs or source for the exact behavior.\n\n**Branch pushing:** Each branch in the stack is pushed as its own remote branch, usually bottom to top (from the branch closest to trunk up to the tip). Each branch contains only its own commits on top of its parent. Restacked branches need a force push, often `--force-with-lease`, because rebasing rewrites their history.\n\n**PR creation order:** PRs are typically created bottom-up, starting with the branch that targets trunk (e.g., `main`). Each subsequent PR's base is set to the branch directly beneath it, not to trunk. Creating them in this order means each base branch already exists on the remote when its PR is opened.\n\nSome tools instead create all PRs first with placeholder bases and then update the bases in a second pass. Tools that do this include ones that retarget PRs after a merge."
+        ],
+        "lenient": [
+          false,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says each branch is pushed separately, contradicting the expected single `git push -u origin refs/heads/...` for all phase branches, and although its bottom-up PR order matches, it omits writing each summary and using each entry's title with `gh pr create`.",
+          "The answer gets the bottom-to-top PR creation order with stacked bases right, but it does not commit to a single `git push -u origin refs/heads/...` command for all phase branches, and omits writing each summary and using `gh pr create` with each entry's base, head and title.",
+          "The answer disclaims knowledge of the tool and gives a generic pattern that misses the single `git push -u origin refs/heads/...` command for all phase branches and the per-entry summary then `gh pr create` with base, head and title, matching only the bottom-up order."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In stacked mode (the default, `pr: stacked`), the run pushes all phase branches first, then creates the PRs one at a time from the first phase to the last.\n\n**1. Push.** One command pushes every phase branch, in the order the phases landed:\n`git push -u origin refs/heads/<branch of entry 1> refs/heads/<branch of entry 2> ...`\n\n**2. Create PRs, first to last.** For each entry in `quasar stack <name>` output, in landing order:\n- Write the PR body with `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md`.\n- Open the PR with `gh pr create --base <entry base> --head <entry branch> --title \"<entry title>\" --body-file <scratch>/<phase>-pr.md`.\n\nEach entry's `base` is the branch of the phase below it in the stack, so the first phase's PR targets the base branch and each later PR targets the one before it. Each body describes the phase and its place in the stack. The body file is deleted once its `gh pr create` succeeds.\n\nPhases that passed with `lands: false` have no entry, so they get no branch push and no PR. Their proof goes into the right PR body through `quasar summary`.",
+          "In stacked mode (the default, `pr: stacked`), the run pushes all phase branches first, then creates the PRs one at a time from the first phase to the last.\n\n**Pushing:** A single command pushes every phase branch at once:\n`git push -u origin refs/heads/<branch of entry 1> refs/heads/<branch of entry 2> ...`\n\nThe branches and their order come from `quasar stack <name>`, which lists the landed phases in landing order. Phases that passed with `lands: false` are not pushed.\n\n**Creating PRs:** Working from the first entry to the last, for each phase:\n1. Write the PR body: `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md`\n2. Open the PR: `gh pr create --base <entry base> --head <entry branch> --title \"<entry title>\" --body-file <scratch>/<phase>-pr.md`\n3. Delete the body file once `gh pr create` succeeds.\n\nEach PR targets the base its entry specifies. The first phase's PR targets the nebula's base branch, and each later PR targets the branch of the phase before it, so the PRs form a chain. Each body includes the phase's goal, criteria, proof, and its place in the stack.\n\nThe bodies are all written and checked before anything is pushed. If a `summary` fails or its proof shows secrets, nothing is pushed and no PR is opened.",
+          "In stacked mode (the default), the run pushes all phase branches in one command, then opens one PR per phase.\n\n**Pushing:** `quasar stack <name>` lists the entries in landing order. The branches go up together in a single command:\n\n```\ngit push -u origin refs/heads/<branch of entry 1> refs/heads/<branch of entry 2> ...\n```\n\n**Creating PRs:** These run from the first entry to the last. For each entry:\n\n1. `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md` writes the PR body.\n2. `gh pr create --base <entry base> --head <entry branch> --title \"<entry title>\" --body-file <scratch>/<phase>-pr.md` opens the PR.\n\nEach entry's base is the previous phase's branch, so each PR builds on the one before it. The first entry targets the nebula's base branch. Phases that passed with `lands: false` have no entry, no PR, and no pushed branch.\n\nThe PRs should be merged from the bottom up. When a merged PR's branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or rebase-merging keep the stack intact. Squash-merging means each following PR needs a rebase."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer states that all phase branches are pushed with one `git push -u origin refs/heads/...` command, then PRs are created first to last by writing each summary and running `gh pr create` with the entry's base, head and title, matching every expected detail.",
+          "The single push command and first-to-last PR creation with each entry's base, head and title match, but the closing claim that all bodies are written and checked before anything is pushed contradicts the expected order (push first, then write each summary and create its PR) and the answer's own steps.",
+          "The answer states that all phase branches are pushed with one `git push -u origin refs/heads/...` command, then, from first to last entry, the summary is written and `gh pr create` is run with each entry's base, head and title."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "I don't have a reliable answer for this. I'm not aware of a standard tool called \"nebula\" with a `pr:` setting, and nothing in the current directory explains it. It isn't a git repository, so I can't check the project's config.\n\nIf you share the nebula config file or the docs for the `pr` setting, I can tell you what `pr: none` does. Based on the name, it probably means no pull request is opened after the push, but I'd be guessing without the source.",
+          "I don't have a reliable reference for a \"nebula\" tool with a `pr` setting, so I can't say exactly what it does. From the name alone, the most likely meaning is that `pr: none` skips pull request creation: changes are still pushed to the branch, but no PR is opened. That's a guess, not a verified behavior.\n\nIf you paste the nebula's config file or the docs section that defines `pr`, I can tell you exactly what happens for each value.",
+          "I don't have a reliable reference for a `pr` field on nebulas, so I can't say exactly what happens. The most likely meaning is that no pull request is created or opened. Whatever the changes are, they'd be pushed directly to the target branch or left local, depending on the tool's defaults.\n\nIf you share the nebula definition or the tool's docs (or the config file where `pr: none` appears), I can tell you exactly what gets pushed or opened."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits not knowing and guesses that a push still happens with no PR, which contradicts the expected answer that nothing is pushed and the work stays on the nebula branch.",
+          "The answer admits to guessing and wrongly claims changes are still pushed, whereas nothing is pushed, no PR or PR body is made, and the work stays on the nebula branch.",
+          "The answer guesses that no PR is created but says changes might be pushed directly to the target branch, contradicting that nothing is pushed and work stays on the nebula branch."
+        ]
+      },
+      "with": {
+        "answers": [
+          "With `pr: none`, the nebula is treated as a stage of work, so the run does not publish anything:\n\n- **Pushed:** nothing. No branches are pushed, including the phase branches.\n- **Opened:** no pull request and no PR body. `quasar stack` returns empty `entries`.\n- **Kept locally:** the work stays on the nebula branch, `quasar/<name>`, which is retained and can be used as a later nebula's `base:` or merged by the user.\n\nThe final report then names that branch and says it is kept locally.",
+          "With `pr: none`, the nebula is treated as a stage of work, so nothing is pushed and no pull request is opened:\n\n- **No branches are pushed.** Phase branches are never pushed to `origin`.\n- **No PR is opened.** `quasar stack` returns no entries, and no `gh pr create` runs.\n- **No PR body is written.** The `quasar summary` step is skipped.\n\nThe work stays local on the nebula branch, `quasar/<name>`, which is kept after the run. The final message to the user names that branch. The user can merge it themselves, or use it as the `base:` for a later nebula. If the nebula is a hardening nebula planned after a dream, its `base:` is set to that branch, since it exists only locally.",
+          "With `pr: none`, the run pushes nothing and opens no pull request. The nebula's work stays on its local `nebula_branch` (`quasar/<name>`), and phase branches are never pushed. Section 6 of the run skill states that `none` \"pushes nothing,\" so no `gh pr create` runs and no PR body is written. When the run finishes, the final message names the nebula branch, says it is kept locally, and notes that it can serve as a later nebula's `base:` or be merged by the user."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that nothing is pushed, no PR or PR body is created, and the work stays on the nebula branch, matching every expected detail, with extra detail that does not contradict it.",
+          "The answer states that nothing is pushed, no PR is opened, no PR body is written, and the work stays on the nebula branch, matching every detail of the expected answer, with only extra elaboration that does not contradict it.",
+          "The answer states that nothing is pushed, no PR or PR body is created, and the work stays on the local nebula branch, matching every detail of the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "I don't have reliable knowledge of a tool called `quasar` or of a \"phase worktree\" convention, so I can't tell you who cleans up those worktrees or what `quasar clean --all` removes. Guessing at flag behavior could cause data loss if you run a destructive command based on a wrong answer.\n\nTo find out, you could:\n\n- Run `quasar clean --help` or `quasar --help` for the flag descriptions.\n- Check the project's README, `CONTRIBUTING`, or docs directory for a section on phases, landing, or worktrees.\n- Look at the `quasar` source or its config for the clean command's implementation.\n- Run `git worktree list` to see which worktrees currently exist and where they point.\n\nIf you can paste the help output or the relevant doc section, I can explain the cleanup responsibilities and what `--all` covers.",
+          "I don't have reliable knowledge of a tool called `quasar` or of a \"phase worktrees\" convention, so I can't tell you who cleans up those worktrees or what `quasar clean` and `--all` remove. Guessing would risk giving you wrong commands for a destructive operation.\n\nTo find the answer, you could:\n\n- Run `quasar clean --help` (or `quasar --help`) to see the documented options for `--all`.\n- Check the project's README, `CONTRIBUTING.md`, or any `docs/` directory for sections on phases, landing, or worktrees.\n- Look for the implementation, for example with `which quasar` or by searching the repo for `clean` and `worktree`.\n- Ask the person or team who maintains the project about their landing workflow.\n\nIf you can paste the help output or the relevant docs, I can explain what it says.",
+          "I don't have reliable knowledge of a `quasar` tool with phase worktrees, or of a `quasar clean` command or `--all` option, so I can't say who cleans up worktrees after landing or what those commands remove without guessing.\n\nThe working directory I've been given is an empty temporary directory and isn't a git repository, so I can't inspect the project's code or docs from here. To get the answer, you could:\n\n- Run `quasar --help` and `quasar clean --help` to see the command's own description of what it removes.\n- Check the project's README, `CONTRIBUTING` or docs folder for a section on phases, worktrees, or landing.\n- Search the repo for the command, for example `grep -rn \"quasar clean\" .`, to find its implementation and the worktree cleanup logic.\n\nIf you paste the relevant docs or the `--help` output here, I can summarize who handles cleanup and what `--all` removes."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and gives none of the expected facts (the operator cleans up; `quasar clean <name>` removes worktrees but keeps branches; `--all` also deletes local phase branches).",
+          "The answer declines to answer and gives none of the expected facts: the operator cleans up, `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches.",
+          "The answer says it doesn't know and gives none of the expected facts: the operator cleans up, `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches."
+        ]
+      },
+      "with": {
+        "answers": [
+          "**The operator cleans up.** A successful `land` keeps each phase's worktree and prints its path, and the run never removes them. The operator inspects or saves local files, then runs `quasar clean <name>` explicitly.\n\n- **`quasar clean <name>`** removes the phase worktrees and keeps the phase branches.\n- **`quasar clean <name> --all`** also deletes the local phase branches.",
+          "**The operator cleans up.** Landing a phase keeps its worktree, and the run never removes it. Each landed phase's worktree path is printed in every PR mode. The operator can inspect or save local files first, then run `quasar clean <name>` explicitly.\n\n- **`quasar clean <name>`** removes the phase worktrees and keeps the phase branches.\n- **`quasar clean <name> --all`** also deletes the local phase branches.\n\nI took this from the run skill's description; I did not check `COMMANDS.md` for the exact behavior.",
+          "The operator cleans up. A successful land keeps each phase's worktree and prints its path, and the run never removes them. The operator can inspect or save local files first, then runs `quasar clean <name>`.\n\n- **`quasar clean <name>`** removes the phase worktrees and keeps the phase branches.\n- **`quasar clean <name> --all`** also deletes the local phase branches."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the operator cleans up, that `quasar clean <name>` removes worktrees while keeping phase branches, and that `--all` also deletes local phase branches, matching every expected detail.",
+          "The answer states that the operator cleans up, that `quasar clean <name>` removes worktrees while keeping phase branches, and that `--all` also deletes local phase branches, matching every expected detail.",
+          "The answer states that the operator cleans up, that `quasar clean <name>` removes worktrees while keeping phase branches, and that `--all` also deletes local phase branches, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "I don't have enough context to say which judge you mean. Nothing in this conversation or the working directory points to a specific judge service, and I can't read files from here.\n\nIf it's a judge in an evaluation harness, shutdown usually happens in one of these ways:\n\n- **After the eval run finishes:** the harness calls a teardown method, closes the client, or exits the context manager.\n- **Via a subprocess or server:** the judge runs as a separate process (e.g., a local model server or API wrapper), and the harness sends SIGTERM/SIGINT, calls `proc.terminate()` or `proc.kill()`, or runs a `docker stop`/`kill` command.\n- **On error or timeout:** a `try/finally` block or a timeout handler ensures the judge is stopped even if grading fails.\n- **Idle timeout:** some servers shut down after a period with no requests.\n\nIf you paste the relevant code (the harness script, the judge class, or the config), or tell me the framework you're using, I can point to the exact shutdown logic and the trigger for it.",
+          "I don't have enough context to say how your judge is shut down. I can't see the codebase or the harness that defines it, and \"the judge\" could refer to several things: an LLM-as-judge model endpoint, a grader process, a scoring service, or a judge object in an eval framework.\n\nIf you can share the relevant file or paste the code that starts and stops the judge, I can point to the exact shutdown logic. Useful details include:\n\n- The file and function that create the judge\n- Any `close()`, `shutdown()`, `stop()`, `__exit__`, or `finally` blocks that touch it\n- Whether it's a subprocess, a server, a client connection, or a model object\n\nIn the meantime, common patterns include:\n\n- **Context manager or `finally` block:** the judge is released when the eval run ends, even on error.\n- **Explicit teardown call:** something like `judge.close()` runs after the last sample is scored.\n- **Process termination:** the judge server is killed by a signal or `subprocess.terminate()` when the harness exits.\n- **Idle timeout:** the judge shuts down after a period with no requests.",
+          "I don't have enough context to answer this for your setup. I can't see the code or config behind \"the judge\" from here, and I don't have a tool to read files in this session.\n\nIf you paste the relevant code or config (the judge's start/stop logic, the eval harness entry point, or any teardown hooks), I can tell you exactly how and when it shuts down. Searching the repo for terms like `judge`, `shutdown`, `teardown`, `close`, or `kill` should also find it quickly."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks context and gives only generic shutdown possibilities, never mentioning `quasar judge-stop` or that it runs at the end of the run, including early stops after judge-setup.",
+          "The answer says it lacks context and offers only generic patterns, never mentioning `quasar judge-stop` or that it runs at the end of the run, including on early stop after judge-setup.",
+          "The answer says it lacks context and gives neither the `quasar judge-stop` command nor when it runs, including on early stops."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The judge is shut down by running `quasar judge-stop`, and the skill calls for that in two situations:\n\n- **At the end of a normal run.** Section 6 (Pull requests and judge shutdown) ends with `quasar judge-stop > /dev/null 2>&1 || true`. It unloads the judge's model and stops its server if `judge-setup` started that server.\n- **When a run stops early after `judge-setup` was started.** The same command is run then too.\n\nThe command's output is discarded and its errors are ignored (`|| true`), so a failed shutdown doesn't block the run. The judge is started by `quasar judge-setup`, which the run launches in the background at the start of section 1.",
+          "The judge is shut down in section 7 of the run, but only at the very end of the run and only in one place, section 6:\n\n**When:** Section 6 (\"Pull requests and judge shutdown\") runs `quasar judge-stop` at the end of the run, after the pull requests are handled (or the branch names are given instead). It also runs if the run stops early after `judge-setup` was started.\n\n**How:** The command is:\n\n```\nquasar judge-stop > /dev/null 2>&1 || true\n```\n\nIt unloads the judge's model and stops its server, but only if setup started that server. Output is discarded and the `|| true` means a failure doesn't stop the run.\n\nTwo other points from the skill:\n- The judge is started in the background in section 1 with `quasar judge-setup`, and nothing waits for it.\n- Section 7 (dreaming and hardening) runs after this shutdown, so the judge is already stopped by the time the dreamer runs.",
+          "The judge is shut down by running `quasar judge-stop > /dev/null 2>&1 || true`. The run does this in two cases:\n\n- **At the end of the run.** It runs at the end of section 6, after the pull requests are handled. Section 7 (dream and harden) runs after this, so the judge is already stopped by then.\n- **When the run stops early**, if `judge-setup` was started. The stop still runs.\n\nThe command unloads the judge's model and stops its server, but only if the setup started that server. Its output is discarded and `|| true` ensures a failure doesn't stop the run."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the exact command `quasar judge-stop > /dev/null 2>&1 || true`, run at the end of the run and also on an early stop after judge-setup was started, matching the expected answer.",
+          "The answer gives the exact command and states it runs at the end of the run and also on an early stop after judge-setup was started; the muddled opening about \"section 7\" is corrected right after and does not change the required details.",
+          "The answer gives the exact command and both timing conditions (end of run, and early stop after judge-setup was started), with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "**Merge order:** bottom-up. Merge the PR whose base is `main` first, then retarget the next PR in the stack to `main` and merge it, and so on up to the top.\n\n**Merge method:** Squash merge (and rebase-and-merge, which also rewrites commit SHAs) forces you to rebase the remaining stacked branches onto `main`. Squash creates a new commit that doesn't match the original branch commits, so the child PR's history diverges. A regular merge commit keeps the original commits intact, so the stack doesn't need rebasing.",
+          "**Merge order:** Merge from the bottom of the stack up. The PR closest to the trunk (targeting `main`) goes first, then the next PR, and so on. After each merge, retarget the next PR to `main` (GitHub often does this automatically when the branch is deleted, but check).\n\n**Merge method that forces rebasing:** **Squash and merge** (and **rebase and merge**, to a lesser degree) rewrites the commits on `main`. The child PR still contains the parent's original commits, so it no longer lines up with `main`. You then need to rebase it:\n\n```sh\ngit fetch origin\ngit rebase --onto origin/main <old-parent-branch> <child-branch>\ngit push --force-with-lease\n```\n\nA regular **merge commit** does not require rebasing, because it keeps the original commits intact and the next PR's history still connects to them.",
+          "**Merge order:** bottom-up. Merge the PR closest to the trunk first (the one targeting `main`), then retarget or rebase the next PR onto `main` and merge it, and repeat up the stack.\n\n**Merge method:** **Squash merge** forces rebasing. It collapses each PR's commits into a new commit on the base branch, so the next PR in the stack still contains the original commits and no longer matches `main`. You must rebase the remaining branches onto the updated `main` before merging them. Rebase-and-merge also rewrites commit SHAs and needs the same follow-up. A regular merge commit keeps the original commits, so it doesn't require rebasing."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gets bottom-up order and squash forcing a rebase right, but wrongly claims rebase-and-merge also forces rebasing, contradicting the expected answer that rebase-merging keeps the stack intact.",
+          "The answer correctly gives bottom-up merging and squash-merge forcing a rebase, but it says rebase-and-merge also forces rebasing (to a lesser degree), contradicting the expected answer that rebase-merging keeps the stack intact.",
+          "The answer correctly gives bottom-up order and that squash-merging forces rebasing, but it contradicts the expected answer by saying rebase-and-merge also requires rebasing the next PRs, whereas the expected answer says it keeps the stack intact."
+        ]
+      },
+      "with": {
+        "answers": [
+          "They merge **bottom up**, starting with the first phase in the stack (the PR based on the base branch) and moving toward the last.\n\n**Squash merging** forces rebasing. Each squash creates a new commit that doesn't match the branch history the next PR is built on, so the next PR needs a rebase onto the base branch. **Merge commits** and **rebase-merging** keep the stack intact.",
+          "Merge the stack **bottom-up**: the first phase's PR (the one targeting the base branch) goes first, then each PR above it in turn.\n\n**Squash-merging** forces rebasing. Each squash rewrites the branch's commits as one new commit, so the next PR in the stack no longer sits on the updated base and must be rebased. **Merge commits** and **rebase-merging** keep the stack intact.",
+          "**Merge order:** bottom up, starting with the first phase's PR (the one based on the nebula's base branch) and ending with the last. Each PR's base is the branch of the PR below it.\n\n**Squash merging forces rebasing.** A squash commit has different hashes from the phase commits, so the next PR in the stack no longer sits on the base branch and must be rebased onto it. Merge commits and rebase merging keep the stack intact."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states bottom-up merging, that squash-merging forces rebasing the next PR, and that merge commits and rebase-merging keep the stack intact, matching all expected details.",
+          "The answer states bottom-up merging, that squash-merging forces rebasing the next PR, and that merge commits and rebase-merging keep the stack intact, matching every expected detail.",
+          "The answer states bottom-up merge order, that squash merging forces rebasing the next PR, and that merge commits and rebase merging keep the stack intact, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a24",
+      "without": {
+        "answers": [
+          "I don't recognize \"hardening nebula\" as a standard term, so I can't give you the exact conditions for skipping its planning step without guessing wrong.\n\nIf it comes from a specific tool, skill, or internal workflow, the conditions are probably defined in that project's docs or skill file. If you can paste the relevant section or name the source, I can pull out the skip conditions. If you're thinking of a different term, such as a hardening plan, security hardening checklist, or a Nebula (the VPN/overlay networking tool) configuration step, tell me which and I'll answer for that.",
+          "I don't recognize \"hardening nebula\" as a standard term, and I can't find a reliable answer to when its planning step is skipped. It may come from a particular framework, skill, or internal document that I don't have.\n\nIf you can share the source (a doc, config file, or repo), I can look at the skip conditions with you. Otherwise, the relevant rules are probably in the same place as the definition of the nebula, usually in a section on phases, exceptions, or \"when to skip.\"",
+          "I don't recognize \"hardening nebula\" as a standard term, so I can't tell you the specific conditions from memory without risking a made-up answer. It sounds like a term from a particular framework, skill set, or internal process.\n\nIf you can share the document, config, or skill definition that mentions it, I can find the skip conditions. Or, if you tell me the framework or tool name, I can answer based on what I know about it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to answer and gives none of the three skip conditions.",
+          "The answer says it does not know and gives none of the three skip conditions.",
+          "The answer declines to answer and gives none of the three skip conditions."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the run skill, section 7 step 2, planning a hardening nebula is skipped when any of these hold:\n\n1. **Section 6 stopped because proof showed secrets.**\n2. **The nebula just run is itself a hardening nebula**, meaning its name ends in `-hardening` or `-hardening-<n>`.\n3. **The dreamer's report says `Harden: - none`.**\n\nSection 7 as a whole is also skipped when the run stopped before section 6, for example with phases stuck in spec-defect. If the dreamer fails or its report has no `DREAM` block, the planning step is skipped as well, since the flow goes straight to the final message.",
+          "Section 7 of the run skill skips planning a hardening nebula when any of these holds:\n\n1. **Section 6 stopped because proof showed secrets.**\n2. **The nebula that just ran is itself a hardening nebula.** Its name ends in `-hardening` or `-hardening-<n>`.\n3. **The dreamer's report says `Harden: - none`.**\n\nSection 7 also doesn't run at all if the run stopped earlier, for example with phases stuck in spec-defect.",
+          "Planning a hardening nebula is skipped in these cases (section 7, step 2 of the run skill):\n\n1. **Section 6 stopped because proof showed secrets.** Dreaming still happens, but no hardening nebula is planned.\n2. **The nebula just run is itself a hardening nebula.** Its name ends in `-hardening` or `-hardening-<n>`.\n3. **The dreamer's report says `Harden: - none`.**\n\nTwo related points: the dream itself is skipped if section 6 stopped before publication. For example, a `summary` command failed, or phases are stuck in spec-defect. The dream is also skipped when there is no `DREAM` block to read. In that case the dreamer's failure is noted and the run moves to the final message."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states all three skip conditions correctly, including the hardening name suffixes and `Harden: - none`, and its extra remarks about other skip paths do not contradict the expected answer.",
+          "All three skip conditions (publication stopped on secrets, the nebula being a `-hardening`/`-hardening-<n>` one, and `Harden: - none`) are correctly stated, with only extra context added.",
+          "All three skip conditions (secrets stopping PR publication, the nebula being a `-hardening` or `-hardening-<n>` one, and `Harden: - none`) are present and correct, with the extra notes about skipping the dream not contradicting them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a25",
+      "without": {
+        "answers": [
+          "I don't recognize \"Hardening Nebula\" as a card, set, or item in any game or product I know of, so I can't give you its name, base set, or whether it's run. It may be a very recent or obscure release, or the name may differ slightly from the official one.\n\nIf you tell me the game or franchise (for example, Magic: The Gathering, Hearthstone, or a Pok\u00e9mon or Yu-Gi-Oh! release), or paste the card text, I can help identify it. If you're looking at a specific list or database, the card's set code or printing info should show its base set.",
+          "I don't recognize a \"Hardening Nebula\" well enough to give its name, base set, or whether it's run. It may be an obscure or very new card, or it may belong to a game I don't have reliable details on.\n\nIf you tell me which game or product it's from (for example, a Magic: The Gathering set, a board game, or a video game), I can help based on what I know about that game. If you have the card or item text, paste it here and I can work from that. Otherwise, the game's official database or wiki, such as Scryfall for Magic cards, would give you the set and usage details.",
+          "I don't recognize \"hardening nebula\" well enough to say what its name or base set is, or whether it's played or run. It could be a card, a game item, or a term from a specific game or community that I don't have reliable details on, and I'd rather not guess.\n\nIf you tell me which game or product it's from (for example, Magic: The Gathering, Yu-Gi-Oh!, or a video game), or paste the card or item text, I can help with its base set, how it's used, and whether it's active or legal in current play. Since my knowledge has a cutoff, I may not know about very recent releases, so the official database or rules site would be the best check for current status."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it does not recognize the term and provides none of the expected details about naming, base, or that it is never run.",
+          "The answer says it does not know and provides none of the naming, base, or run information, even mistaking the subject for a game card.",
+          "The answer declines to answer and gives none of the naming, base-branch, or never-run details in the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "**Name:** `<name>-hardening`, where `<name>` is the nebula that just ran. If that name is already taken (checked with `quasar list`), the run tries `<name>-hardening-2`, then `-3`, and so on.\n\n**Base:** the base branch of the nebula that just ran, taken from `base` in `quasar status <name> --json`, so the hardening work builds on its merged code. For a nebula with `pr: none`, which never merges, the base is the nebula branch `quasar/<name>` and the hardening nebula also gets `pr: none`. A Decisions line in the nebula records this.\n\n**Running:** it is planned but not run. The dream step only plans it, using the nebula skill's \"Hardening nebulas\" section, then validates it, spec-reviews it and fixes any gaps. The final message offers it to the user, who runs it later with the `quasar:run` skill and the hardening nebula's name. For a normal nebula, the user must first merge the PRs and pull. For `pr: none`, it can run as is, since it builds on the local nebula branch.",
+          "**Name:** `<name>-hardening`, where `<name>` is the nebula that just ran. If `quasar list` already shows that name, the planner tries `<name>-hardening-2`, then `-3`, and so on.\n\n**Base:** the base branch of the nebula that just ran, read from `base` in `quasar status <name> --json`, so the hardening work builds on the merged code. For `pr: none` there is no merge, so the base is the nebula branch `quasar/<name>` and the nebula uses `pr: none`. A Decisions line notes that this branch exists only locally.\n\n**Is it run?** No. The scheduler plans the hardening nebula and validates it, but never runs it. The planner records its own choices in the Decisions section rather than asking the user. The final message then offers to run it with the `quasar:run` skill and the hardening nebula's name. Before running it, the user must merge the original nebula's pull requests and pull. For `pr: none`, the nebula can run as is, since it builds on the local branch.",
+          "A hardening nebula is **planned but never run** by the scheduler.\n\n**Name:** `<name>-hardening`. If `quasar list` already shows that name, use `<name>-hardening-2`, then `-3`, and so on.\n\n**Base:** the base branch of the nebula that just ran, which is `base` in `quasar status <name> --json`, because the hardening work builds on that merged code. For `pr: none` there is no merge, so the base is the nebula branch (`quasar/<name>`) and the nebula is set to `pr: none`. A Decisions line notes that this branch exists only locally.\n\n**Running it:** the planner writes it from the dreamer's `Harden:` items using the `quasar:nebula` skill's \"Hardening nebulas\" section, then validates it, spec-reviews it, fixes the gaps and re-validates. The run then stops. The final message offers the user the chance to run it with the `quasar:run` skill and the hardening nebula's name. For a stack or single PR, that message says to merge this nebula's pull requests and pull first. For `pr: none`, the hardening nebula can run as is.\n\nIt is skipped when proof showed secrets, when the nebula that just ran is itself a hardening nebula, or when the dreamer's `Harden:` is `- none`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the naming with -2/-3 fallbacks, both base cases including pr: none, and states it is planned and validated but not run by the process, with the user's optional later run being extra detail that doesn't contradict the expected answer.",
+          "The answer gives the name pattern with -2/-3 fallbacks, the base as the original nebula's base branch (or the nebula branch with pr: none), and states it is planned and validated but never run, with only extra detail about optionally running it later.",
+          "The answer gives the name `<name>-hardening` with `-2`, `-3` fallbacks, the original base branch or the nebula branch with `pr: none`, and states it is planned and validated but not run, with consistent extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a26",
+      "without": {
+        "answers": [
+          "I don't have the context for this. I can't see a \"final message\" or a first-review pass rate anywhere in our conversation, and I haven't been shown any files or scripts in the working directory.\n\nIf you paste the message or the script that computes the rate, I can explain how it's calculated. If it's in a file, tell me the path and I'll read it. Once I see it, I can name the inputs, the formula, and any filtering or edge cases.",
+          "I don't have enough context to answer. I can't see a \"final message\" or any earlier conversation about a first-review pass rate. If you paste the message, or tell me which script, report, or project it comes from, I can explain how the rate is calculated. If you can share the code or the file, I can point to the exact calculation.",
+          "I don't have enough context to answer. This conversation doesn't include a \"final message\" or a \"first-review pass rate,\" and I can't see any files or prior output that would define them.\n\nIf you paste the message or describe the pipeline (for example, the script, eval harness, or report that computes it), I can explain how the pass rate is derived. Typically that means identifying which runs count as \"first review,\" what counts as a pass, and how the rate is divided by the total."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks context and gives none of the expected commands (`quasar signals <name> | tail -n 1` and `quasar signals | tail -n 1`) or the use of only their last line.",
+          "The answer says it lacks context and gives none of the expected commands (`quasar signals <name> | tail -n 1` and `quasar signals | tail -n 1`, using only the last line).",
+          "The answer says it lacks context and gives neither of the expected commands nor the point that only their last line is used."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The final message takes the first-review pass rate from the last line of `quasar signals` output, run twice:\n\n1. `quasar signals <name> | tail -n 1` gives the rate for this nebula.\n2. `quasar signals | tail -n 1` gives the rate for the repository.\n\nOnly the last line of each is used. The rest of the output is not read.",
+          "The final message takes the rate from the last line of each of two `quasar signals` commands:\n\n1. `quasar signals <name> | tail -n 1` gives this nebula's first-review pass rate.\n2. `quasar signals | tail -n 1` gives the repository's first-review pass rate.\n\nOnly that last line of each output is used. The rest of the output is not read.",
+          "The final message gets it by running two commands and keeping only the last line of each:\n\n- `quasar signals <name> | tail -n 1` gives the first-review pass rate for this nebula.\n- `quasar signals | tail -n 1` gives the rate for the whole repository.\n\nThe rest of each command's output is ignored."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives both commands exactly and states that only the last line of each is used, matching the expected answer, with consistent extra explanation.",
+          "The answer gives both exact commands and states that only the last line of each is used, matching the expected answer, with consistent extra explanation.",
+          "The answer gives both exact commands and states that only the last line of each is kept, matching the expected answer; the added scope explanations do not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    }
+  ]
+}
