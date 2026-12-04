@@ -610,7 +610,7 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "review" and e.get("verdict") == "fail":
         if nk == "check":
             return "fix"
-        return "review-cap" if nk in ("start", "set") and scheduler.failed_reviews(own) >= quasar.REVIEW_CAP else None
+        return "review-cap" if nk in ("start", "set") and quasar.failed_reviews(own) >= quasar.REVIEW_CAP else None
     if kind == "land" and e.get("outcome") == "behind":
         return "rebase" if nk == "check" else None
     if kind == "land" and e.get("outcome") == "needs-review":

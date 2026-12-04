@@ -86,22 +86,6 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
             for p in sorted(phases.values(), key=lambda p: p["file"])]
 
 
-def failed_reviews(events: list[dict]) -> int:
-    """Replay failed reviews across spec changes and a legacy count checkpoint."""
-    fails, previous = 0, {}
-    for event in events:
-        if event.get("event") == "start":
-            if quasar.spec_changed(previous, event):
-                fails = 0
-            checkpoint = event.get("review_count")
-            if type(checkpoint) is int and checkpoint >= 0:
-                fails = checkpoint
-            previous = event
-        elif event.get("event") == "review" and event.get("verdict") == "fail":
-            fails += 1
-    return fails
-
-
 def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     """The action for one phase from its own events, before dependencies are
     considered: "start" here means the phase is pending."""
@@ -130,7 +114,7 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     if kind == "review":
         if last.get("verdict") == "pass":
             return action("land", pid, sha, name)
-        fails = failed_reviews(events)
+        fails = quasar.failed_reviews(events)
         if fails >= quasar.REVIEW_CAP:
             return action("review-cap", pid, sha, name, fails=fails)
         return action("fix", pid, sha, name)

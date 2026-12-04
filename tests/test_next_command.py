@@ -461,14 +461,17 @@ class NextCommandCliTests(Fixture):
                 print(f"rebase --{backend}: handoff left worktree, index and ledger untouched, "
                       "then rebase --continue restored the phase branch. Unrelated detached states refused.")
 
-        for label, legacy, edit, known in (
-            ("new shared-spec change", False, "shared", True),
-            ("new unchanged restart", False, "same", True),
-            ("new Decisions-only edit", False, "decisions", True),
-            ("legacy shared-spec change", True, "shared", True),
-            ("legacy unchanged restart", True, "same", True),
-            ("legacy Decisions-only edit", True, "decisions", True),
-            ("legacy unknown baseline", True, "shared", False),
+        for label, legacy, edit, missing in (
+            ("new shared-spec change", False, "shared", ()),
+            ("new unchanged restart", False, "same", ()),
+            ("new Decisions-only edit", False, "decisions", ()),
+            ("legacy shared-spec change", True, "shared", ()),
+            ("legacy unchanged restart", True, "same", ()),
+            ("legacy Decisions-only edit", True, "decisions", ()),
+            ("legacy unknown shared hash and count", True, "shared", ("nebula_hash", "fails_since_start")),
+            ("legacy unknown phase hash and count", True, "same", ("spec_hash", "fails_since_start")),
+            ("legacy unknown hashes and count", True, "same", ("spec_hash", "nebula_hash", "fails_since_start")),
+            ("legacy changed phase without state hash or count", True, "phase", ("spec_hash", "fails_since_start")),
         ):
             with self.subTest(label=label):
                 name = label.lower().replace(" ", "-")
@@ -484,28 +487,39 @@ class NextCommandCliTests(Fixture):
                     events[0].pop("nebula_hash")
                     events[0].pop("review_reset")
                     path.write_text("".join(json.dumps(e) + "\n" for e in events))
-                if not known:
+                if missing:
                     path = folder / "state.json"
                     state = json.loads(path.read_text())
-                    state["phases"]["p"].pop("nebula_hash")
+                    for key in missing:
+                        state["phases"]["p"].pop(key)
                     path.write_text(json.dumps(state))
                 spec = folder / "nebula.md"
                 if edit == "shared":
                     spec.write_text(spec.read_text().replace("Demonstrate the scheduler.", "New shared guidance."))
                 elif edit == "decisions":
                     spec.write_text(spec.read_text() + "\n- A synthetic decision.\n")
+                elif edit == "phase":
+                    phase_spec = Path(info["spec"])
+                    phase_spec.write_text(phase_spec.read_text().replace("Do p.", "Updated phase goal."))
                 self.start("p", name)
                 self.assertEqual(json.loads(cli("next", name, "--json"))[0]["action"], "wait")
-                reset = edit == "shared" and known
-                if reset or not known:
+                reset = edit == "phase" or (edit == "shared" and "nebula_hash" not in missing)
+                baseline = self.phase_state(folder, "p").get("fails_since_start", 0)
+                self.assertEqual(baseline, 0 if reset else quasar.REVIEW_CAP - 1)
+                if reset or missing:
                     self.assertNotIn("checked_sha", self.phase_state(folder, "p"))
                     cli("check", name, "p")
-                cli("review", name, "p", sha_, "fail", code=0 if reset else quasar.EXIT_CAP)
+                review_output = cli("review", name, "p", sha_, "fail", code=0 if reset else quasar.EXIT_CAP)
+                reported = f"failed review 1 of {quasar.REVIEW_CAP}" if reset else (
+                    f"failed review {quasar.REVIEW_CAP} times")
+                self.assertIn(reported, review_output)
                 events = ledger.read_ledger(folder)
                 restart = next(e for e in reversed(events) if e["event"] == "start")
                 self.assertIs(restart["review_reset"], reset)
+                if legacy and not reset:
+                    self.assertEqual(restart["review_count"], baseline)
                 action = json.loads(cli("next", name, "--json"))[0]["action"]
-                fails = scheduler.failed_reviews(events)
+                fails = quasar.failed_reviews(events)
                 expected = ("fix", 1) if reset else ("review-cap", quasar.REVIEW_CAP)
                 self.assertEqual((action, fails), expected)
                 self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
@@ -540,14 +554,35 @@ class NextCommandCliTests(Fixture):
         self.assertFalse(checkpoint["review_reset"])
         self.assertEqual(checkpoint["review_count"], 0)
         action = json.loads(cli("next", name, "--json"))[0]["action"]
-        self.assertEqual((action, scheduler.failed_reviews(events)), ("fix", 1))
+        self.assertEqual((action, quasar.failed_reviews(events)), ("fix", 1))
         cases, _ = experiment.ledger_next_cases(name, [P("p")], events + [check("p", B)])
         (migration,) = [case for case in cases if case["label"] == "fix"]
         self.assertIsNone(experiment.case_problem(migration))
         self.assertIn("review_count=0", migration["data"]["prompt"])
-        self.assertEqual(scheduler.failed_reviews(migration["data"]["events"]), 1)
+        self.assertEqual(quasar.failed_reviews(migration["data"]["events"]), 1)
         self.assertEqual(experiment.ARMS["next"]({}, migration)["output"], {"label": "fix"})
         print("legacy previously accepted shared edit: wait -> fix, failed reviews=1, replay=fix")
+
+        for reset, expected in ((False, 2), (True, 1)):
+            if reset:
+                spec.write_text(spec.read_text().replace("Accepted shared guidance.", "Later shared guidance."))
+                self.start("p", name)
+                self.assertTrue(ledger.read_ledger(folder)[-1]["review_reset"])
+            path = folder / "state.json"
+            state = json.loads(path.read_text())
+            for key in ("spec_hash", "nebula_hash", "fails_since_start"):
+                state["phases"]["p"].pop(key, None)
+            path.write_text(json.dumps(state))
+            self.start("p", name)
+            self.assertEqual(self.phase_state(folder, "p").get("fails_since_start", 0), expected - 1)
+            cli("check", name, "p")
+            self.assertIn(f"failed review {expected} of {quasar.REVIEW_CAP}",
+                          cli("review", name, "p", checked, "fail"))
+            action = json.loads(cli("next", name, "--json"))[0]["action"]
+            fails = quasar.failed_reviews(ledger.read_ledger(folder))
+            self.assertEqual((action, fails), ("fix", expected))
+            boundary = "recorded reset" if reset else "migration checkpoint"
+            print(f"mixed history recovered from {boundary}: wait -> {action}, failed reviews={fails}")
 
         # Classify and sanitize replay cases using the same spec boundaries.
         specs = [P("p")]
@@ -563,7 +598,7 @@ class NextCommandCliTests(Fixture):
             saved = case["data"]["events"]
             self.assertNotIn("private", saved[0])
             self.assertEqual(saved[0]["nebula_hash"], "shared-1")
-            self.assertEqual(scheduler.failed_reviews(saved), fails)
+            self.assertEqual(quasar.failed_reviews(saved), fails)
             self.assertEqual(experiment.ARMS["next"]({}, case)["output"], {"label": label})
         self.assertIn(second, by_label["fix"]["data"]["events"])
         print("experiment replay: shared hashes and reset retained, review-cap=5, fix=1")

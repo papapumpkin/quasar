@@ -668,6 +668,22 @@ def spec_changed(previous: dict, current: dict) -> bool:
         and previous[key] != current[key] for key in ("spec_hash", "nebula_hash"))
 
 
+def failed_reviews(events: list[dict]) -> int:
+    """Replay failed reviews across spec changes and a legacy count checkpoint."""
+    fails, previous = 0, {}
+    for event in events:
+        if event.get("event") == "start":
+            if spec_changed(previous, event):
+                fails = 0
+            checkpoint = event.get("review_count")
+            if type(checkpoint) is int and checkpoint >= 0:
+                fails = checkpoint
+            previous = event
+        elif event.get("event") == "review" and event.get("verdict") == "fail":
+            fails += 1
+    return fails
+
+
 @locked
 def cmd_start(args) -> int:
     neb = Nebula(args.nebula)
@@ -712,14 +728,19 @@ def cmd_start(args) -> int:
     # Legacy start events omit the shared hash. Prefer the accepted phase state,
     # using a recorded hash where the corresponding state field is missing.
     accepted = {key: ph[key] for key in hashes if ph.get(key) is not None}
-    previous = next((e for e in reversed(ledger.read_ledger(neb.dir))
-                     if e.get("event") == "start" and e.get("phase") == pid), {}) if recorded else {}
+    history = [e for e in ledger.read_ledger(neb.dir) if e.get("phase") == pid] if recorded else []
+    previous = next((e for e in reversed(history) if e.get("event") == "start"), {})
     review_reset = spec_changed({**previous, **accepted}, hashes)
     checkpoint = {}
-    if previous and "nebula_hash" not in previous and not review_reset:
-        # Legacy starts could reset the persisted count without a replayable
-        # record of the shared spec change.
-        if "fails_since_start" in ph or len(accepted) == len(hashes):
+    if previous and not review_reset:
+        legacy = "nebula_hash" not in previous
+        if "fails_since_start" not in ph and (not legacy or len(accepted) < len(hashes)):
+            replayed_count = failed_reviews(history)
+            if replayed_count:
+                ph["fails_since_start"] = replayed_count
+        if legacy:
+            # A legacy start could reset the persisted count without recording
+            # the shared spec change. Complete accepted state supplies that count.
             checkpoint["review_count"] = ph.get("fails_since_start", 0)
     if any(ph.get(key) != value for key, value in hashes.items()):
         # A check or approval requires both accepted hashes to match.
