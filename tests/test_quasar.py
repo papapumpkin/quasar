@@ -658,6 +658,37 @@ class FlowTests(Fixture):
         self.assertIn(f"`{legacy}` at `{original[:10]}`", out)
         print(f"After cleanup removed {legacy}, stack and summary used its recorded branch and commit")
 
+        self.write_nebula([phase("build"), phase("next", ["build"])], "tagged")
+        tagged_neb = quasar.Nebula("tagged")
+        tagged_branch = tagged_neb.phase_branch("build")
+        for branch in (tagged_neb.branch, tagged_branch):
+            self.out("git", "tag", branch, main)
+        info = self.start("build", "tagged")
+        self.assertEqual(info["branch"], tagged_branch)
+        sha = self.commit_in(info["worktree"], "build.txt")
+        self.assertEqual(self.run_cli("clean", "tagged")[0], 0)
+        self.assertFalse(Path(info["worktree"]).exists())
+        resumed = self.start("build", "tagged")
+        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=resumed["worktree"]),
+                         f"refs/heads/{tagged_branch}")
+        self.assertEqual(self.out("git", "rev-parse", "HEAD", cwd=resumed["worktree"]), sha)
+        for command in (("check", "tagged", "build"), ("review", "tagged", "build", tagged_branch, "pass"),
+                        ("land", "tagged", "build", tagged_branch)):
+            code, out = self.run_cli(*command)
+            self.assertEqual(code, 0, out)
+        following = self.start("next", "tagged")
+        self.assertTrue(Path(following["worktree"], "build.txt").is_file())
+        self.assertEqual(self.branch_head(f"refs/heads/{tagged_neb.branch}"), sha)
+        next_sha = self.pass_phase("next", "next.txt", name="tagged")
+        self.assertEqual(self.branch_head(f"refs/heads/{tagged_neb.branch}"), next_sha)
+        self.write_nebula([phase("build")], "linked")
+        code, out = self.run_cli("start", "linked", "build", "--base", tagged_neb.branch)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.branch_head(json.loads(out)["branch"]), next_sha)
+        for branch in (tagged_neb.branch, tagged_branch):
+            self.assertEqual(self.branch_head(f"refs/tags/{branch}"), main)
+        print("Same-name tags left untouched: phase resumed on its branch, landed, and seeded the next phase")
+
     def test_a_phase_that_does_not_land_passes_without_changing_the_nebula_branch(self):
         d = self.write_nebula([phase("feature"), phase("smoke", ["feature"], lands="false")])
         feature_sha = self.pass_phase("feature", "feature.txt")
