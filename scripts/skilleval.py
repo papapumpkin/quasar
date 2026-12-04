@@ -6,7 +6,8 @@ the skill implies). Later stages ask a small model each question without and
 with the skill in context and judge both answers, so every atom is classified
 as redundant, harmful, novel or ineffective. Atoms can also be asked as
 scenarios: a moment in an agent's work where the atom's rule should apply,
-judged by the action the model proposes.
+judged by the action the model proposes. Mutation tests check the eval itself:
+they break an atom's lines on purpose and count how often a probe notices.
 
 Models are called through the Claude Code CLI in print mode (`claude -p`), and
 every call is cached on disk. Only the Python standard library is used. Run
