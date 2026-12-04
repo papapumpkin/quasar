@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -154,6 +155,15 @@ class ExperimentFixture(Fixture):
 
 
 class ExperimentRunnerCaseTests(ExperimentFixture):
+    """The review case kind's building, with only its builder registered."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(experiment.CASE_BUILDERS,
+                                  {"review": experiment.CASE_BUILDERS["review"]}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_experiment_runner_builds_review_cases_from_past_nebulas(self):
         self.past_nebulas()
         out = json.loads(self.ok("experiment", "cases"))
@@ -361,8 +371,8 @@ class ExperimentRunnerRunTests(ExperimentFixture):
         self.assertIn("# Experiment second", report)
         self.assertIn("- Winner: oracle", report)
         self.assertIn("- Hypothesis supported", report)
-        self.assertIn("| oracle | 6/6 (100%) | 0 | yes |", report)
-        self.assertIn("| broken | n/a | 12 | no: no scored test case |", report)
+        self.assertIn("| oracle | 6/6 (100%) | 12/12 (100%) | 0 | yes |", report)
+        self.assertIn("| broken | n/a | 0/12 (0%) | 12 | no: no scored test case |", report)
 
 
 class ExperimentRunnerRuleTests(unittest.TestCase):
@@ -705,6 +715,258 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertIn("- Winner: claude", report)
         self.assertNotIn(str(Path.home()), report)
         print("--- quasar experiment report quizzes (claude arms, Claude faked) ---")
+        print(report)
+
+
+def ev(event, phase, **fields):
+    """A ledger event as `record` writes it, with the keys the next kind drops."""
+    return {"ts": "2026-12-03T10:00:00Z", "event": event, "phase": phase, **fields,
+            **({"quasar_version": "2.13.0"} if event == "start" else {})}
+
+
+REPLAY_PHASES = (phase("one"), phase("two", deps=("one",)), phase("three", deps=("one",)),
+                 phase("four", deps=("two", "three", "five")), phase("five", deps=("one",)))
+REPLAY_LEDGER = [
+    ev("start", "one", spec_hash="one-1"),                                   # 1
+    ev("agent", "one", role="coder", agent_id="a1"),                         # 2
+    ev("check", "one", sha="1" * 40, ok=True, failed=None),                  # 3
+    ev("agent", "one", role="reviewer", agent_id="a2"),                      # 4
+    ev("review", "one", sha="1" * 40, verdict="pass", round=1),              # 5
+    ev("land", "one", sha="1" * 40, outcome="landed"),                       # 6
+    ev("start", "two", spec_hash="two-1"),                                   # 7
+    ev("start", "three", spec_hash="three-1"),                               # 8
+    ev("check", "two", sha="2" * 40, ok=False, failed="tests"),              # 9
+    ev("check", "three", sha="3" * 40, ok=True, failed=None),                # 10
+    ev("check", "two", sha="4" * 40, ok=True, failed=None),                  # 11
+    ev("review", "three", sha="3" * 40, verdict="pass", round=1),            # 12
+    ev("review", "two", sha="4" * 40, verdict="fail", round=1),              # 13
+    ev("land", "three", sha="3" * 40, outcome="behind"),                     # 14
+    ev("check", "two", sha="5" * 40, ok=True, failed=None),                  # 15
+    ev("check", "three", sha="6" * 40, ok=True, failed=None),                # 16
+    ev("land", "three", sha="6" * 40, outcome="needs-review"),               # 17
+    ev("review", "two", sha="5" * 40, verdict="pass", round=2),              # 18
+    ev("review", "three", sha="6" * 40, verdict="pass", round=2),            # 19
+    ev("land", "two", sha="5" * 40, outcome="landed"),                       # 20
+    ev("land", "three", sha="6" * 40, outcome="landed"),                     # 21
+    ev("start", "four", spec_hash="four-1"),                                 # 22
+    ev("set", "four", status="spec-defect", note="needs phase five"),        # 23
+    ev("set", "four", status="pending", note="spec fixed"),                  # 24
+    ev("start", "five", spec_hash="five-1"),                                 # 25: added mid-run
+    ev("check", "five", sha="7" * 40, ok=True, failed=None),                 # 26
+    ev("review", "five", sha="7" * 40, verdict="pass", round=1),             # 27
+    ev("land", "five", sha="7" * 40, outcome="landed"),                      # 28
+    ev("start", "four", spec_hash="four-2"),                                 # 29
+    ev("check", "four", sha="8" * 40, ok=True, failed=None),                 # 30
+    ev("review", "four", sha="8" * 40, verdict="fail", round=1),             # 31
+    ev("start", "four", spec_hash="four-3"),                                 # 32: a spec fix
+    ev("check", "four", sha="9" * 40, ok=True, failed=None),                 # 33
+    ev("review", "four", sha="9" * 40, verdict="pass", round=2),             # 34
+    ev("land", "four", sha="9" * 40, outcome="landed"),                      # 35
+    ev("agent", "-", role="reviewer", agent_id="a3"),                        # 36
+    ev("agent", "-", role="dreamer", agent_id="a4"),                         # 37
+]
+REPLAY_LABELS = {
+    "one-0": "start", "one-1": "wait", "one-3": "review", "one-5": "land",
+    "two-6": "start", "three-6": "start",
+    "two-7": "wait", "three-8": "wait", "two-9": "wait", "three-10": "review", "two-11": "review",
+    "three-12": "land", "two-13": "fix", "three-14": "rebase", "two-15": "review", "three-16": "land",
+    "three-17": "review", "two-18": "land", "three-19": "land",
+    "four-21": "start", "four-23": "fix-spec", "four-24": "blocked",
+    "five-25": "wait", "five-26": "review", "five-27": "land",
+    "four-29": "wait", "four-30": "review", "four-32": "wait", "four-33": "review", "four-34": "land",
+    "replay-35": "final-review",
+}
+
+
+class NextCasesTests(ExperimentFixture):
+    """The `next` case kind, its scripted cases, the `next` arm and the accuracy
+    scorer's all-cases comparison."""
+
+    def ledger_nebula(self, name, phases, events):
+        d = self.write_nebula(list(phases), name)
+        (d / "ledger.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        return d
+
+    def next_case(self, cid="next-mine-1", label="wait", **data):
+        """A written next case; `data` replaces fields of its data after the prompt is made."""
+        case = experiment.next_case(cid, "mine", "written", [{"id": "a", "depends_on": [], "lands": True}],
+                                    [{"event": "start", "phase": "a", "spec_hash": "h"}], "a", label)
+        case["data"].update(data)
+        return case
+
+    def test_next_cases_real_rules(self):
+        self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
+        cases, skipped = experiment.real_next_cases(self.repo, [])
+        got = {c["id"]: c for c in cases}
+        self.assertEqual({cid: c["label"] for cid, c in got.items()},
+                         {f"next-replay-{k}": v for k, v in REPLAY_LABELS.items()})
+        self.assertEqual(dict(skipped), {"next: start then set spec-defect": 1,
+                                         "next: review fail then start": 1})
+        for c in cases:
+            self.assertIsNone(experiment.case_problem(c), c["id"])
+            self.assertEqual((c["group"], c["source"], c["defect"]), ("replay", "real", None))
+            self.assertTrue(experiment.NAME_RE.match(c["id"]), c["id"])
+        empty = got["next-replay-one-0"]["data"]
+        self.assertEqual(empty["events"], [])
+        self.assertEqual([p["id"] for p in empty["phases"]], ["one", "two", "three", "four"])
+        self.assertEqual(empty["phases"][3]["depends_on"], ["two", "three"])   # five came later
+        fix = got["next-replay-two-13"]["data"]
+        self.assertEqual(len(fix["events"]), 11)   # 13 events less the two coder/reviewer agents
+        self.assertEqual(fix["events"][-1], {"event": "review", "phase": "two", "sha": "4" * 40,
+                                             "verdict": "fail", "round": 1})
+        self.assertEqual(fix["events"][0], {"event": "start", "phase": "one", "spec_hash": "one-1"})
+        self.assertEqual(fix["focus"], "two")
+        blocked = got["next-replay-four-24"]["data"]
+        self.assertIn("five", [p["id"] for p in blocked["phases"]])
+        self.assertEqual(blocked["phases"][3]["depends_on"], ["two", "three", "five"])
+        final = got["next-replay-replay-35"]["data"]
+        self.assertEqual(final["focus"], "-")
+        self.assertEqual(final["events"][-1]["event"], "land")
+        whole = got["next-replay-four-34"]["data"]
+        self.assertNotIn("agent", [e["event"] for e in whole["events"]])
+        cut = experiment.ledger_next_cases("replay", [{"id": p, "depends_on": [], "lands": True}
+                                                      for p in ("one", "two", "three", "four", "five")],
+                                           REPLAY_LEDGER + [ev("start", "six", spec_hash="x")])[1]
+        self.assertEqual(cut["next: an event of a phase not in the spec"], 1)
+
+    def test_next_cases_build_real(self):
+        self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
+        self.ledger_nebula("plain", (phase("solo"),), [
+            ev("start", "solo", spec_hash="s"), ev("check", "solo", sha="a" * 40, ok=True),
+            ev("review", "solo", sha="a" * 40, verdict="pass", round=1),
+            ev("land", "solo", sha="a" * 40, outcome="landed"), ev("agent", "-", role="reviewer")])
+        self.ledger_nebula("running", (phase("busy"),), [ev("start", "busy", spec_hash="b")])
+        self.write_nebula([phase("idle")], "quiet")   # no ledger: skipped without error
+        self.ok("experiment", "cases")
+        cases = [c for c in self.cases().values() if c["kind"] == "next"]
+        real = [c for c in cases if c["source"] == "real"]
+        self.assertEqual(Counter(c["group"] for c in real), {"replay": 31, "plain": 5, "running": 1})
+        skipped = {k: v for k, v in json.loads((self.root / "skipped.json").read_text()).items()
+                   if k.startswith("next: ")}
+        self.assertEqual(skipped, {"next: start then set spec-defect": 1,
+                                   "next: review fail then start": 1,
+                                   "next: start then the end of the ledger": 1})
+        print("--- next cases from fixture ledgers: labels of real cases, then skips ---")
+        print(json.dumps(dict(sorted(Counter(c["label"] for c in real).items()))))
+        print(json.dumps(skipped))
+        out = json.loads(self.ok("experiment", "cases", "--rebuild", "--exclude", "replay"))
+        self.assertEqual(out["by_kind"]["next"], 6 + len(experiment.scripted_next_cases()))
+
+    def test_next_cases_scripted(self):
+        scripted = experiment.scripted_next_cases()
+        by_path = Counter(c["id"].removeprefix("next-scripted-").rsplit("-", 1)[0] for c in scripted)
+        self.assertEqual(set(by_path), {"fix", "review-cap", "cap-reset", "rebase",
+                                        "land-after-rebase", "needs-review", "fix-spec",
+                                        "set-pending", "blocked", "start-after-passed-no-land"})
+        self.assertTrue(all(n >= 2 for n in by_path.values()), by_path)
+        self.assertEqual(len({c["group"] for c in scripted}), len(scripted))
+        expected = {"fix": "fix", "review-cap": "review-cap", "cap-reset": "fix", "rebase": "rebase",
+                    "land-after-rebase": "land", "needs-review": "review", "fix-spec": "fix-spec",
+                    "set-pending": "start", "blocked": "blocked", "start-after-passed-no-land": "start"}
+        for c in scripted:
+            path = c["id"].removeprefix("next-scripted-").rsplit("-", 1)[0]
+            self.assertEqual((c["label"], c["source"]), (expected[path], "scripted"), c["id"])
+            self.assertIsNone(experiment.case_problem(c), c["id"])
+        cap = next(c for c in scripted if c["id"] == "next-scripted-cap-reset-2")["data"]["events"]
+        self.assertEqual(sum(e.get("verdict") == "fail" for e in cap), quasar.REVIEW_CAP + 2)
+        prompt = scripted[0]["data"]["prompt"]
+        for kind in experiment.NEXT_LABELS:
+            self.assertIn(f"- {kind}: ", prompt)
+        self.assertNotIn("check-state", prompt)
+        self.assertIn('{"label": "<action kind>"}', prompt)
+        self.assertIn("for phase a?", prompt)
+        self.assertIn("3. review a sha=111111111111 verdict=fail round=1", prompt)
+        self.assertNotIn("/", prompt)
+
+    def test_next_cases_check_rejects_bad_shapes(self):
+        good = self.next_case()
+        self.assertIsNone(experiment.case_problem(good))
+        phases = good["data"]["phases"]
+        bad = [
+            {**good, "label": "check-state"},
+            {**good, "defect": "planted"},
+            {**good, "data": {k: v for k, v in good["data"].items() if k != "prompt"}},
+            {**good, "data": {**good["data"], "extra": 1}},
+            self.next_case(focus="b"),
+            self.next_case(focus=3),
+            self.next_case(prompt=""),
+            self.next_case(phases=[{"id": "a", "depends_on": []}]),
+            self.next_case(phases=[{"id": "a", "depends_on": ["z"], "lands": True}]),
+            self.next_case(phases=phases + phases),
+            self.next_case(phases="a"),
+            self.next_case(events=[{"event": "start", "phase": "a", "ts": "now"}]),
+            self.next_case(events=[{"event": "launch", "phase": "a"}]),
+            self.next_case(events=[{"event": "agent", "phase": "-", "role": "dreamer"}]),
+            self.next_case(events=[{"event": "start"}]),
+        ]
+        for case in bad:
+            self.assertIsNotNone(experiment.case_problem(case), case)
+            self.assertIn("error", self.refused("experiment", "add-case", self.file(case)))
+        final = self.next_case(focus="-", label="final-review",
+                               events=[{"event": "agent", "phase": "-", "role": "reviewer"}])
+        self.assertIsNone(experiment.case_problem(final))
+
+    def test_next_cases_next_arm_on_scripted(self):
+        print("--- the next arm on every scripted case: id, label, answer ---")
+        for c in experiment.scripted_next_cases():
+            r = experiment.ARMS["next"]({}, c)
+            self.assertEqual(set(r), set(experiment.RESULT_KEYS))
+            self.assertEqual((r["cost_usd"], r["error"]), (0, None))
+            self.assertIn(r["output"]["label"], experiment.NEXT_LABELS)
+            print(c["id"], c["label"], r["output"]["label"])
+        done = self.next_case(focus="-", label="done")
+        self.assertEqual(experiment.ARMS["next"]({}, done)["output"], {"label": "done"})
+
+    def test_next_cases_experiment_end_to_end(self):
+        cache = Path(self.tmp.name) / "cache"
+        env = mock.patch.dict(os.environ, {"QUASAR_SKILLEVAL_CACHE": str(cache)})
+        env.start()
+        self.addCleanup(env.stop)
+        calls = []
+
+        def fake_claude(model, system, prompt, schema):
+            calls.append(system)
+            if "ok=false\n\nWhich one action is due now for phase two?" in prompt:
+                raise skilleval.ModelError("claude exited 1: overloaded")
+            return {"text": "", "data": {"label": "wait"}, "cost_usd": 0.05}
+
+        self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
+        self.ok("experiment", "cases")
+        events = [{"event": "start", "phase": "a", "spec_hash": "h"},
+                  {"event": "check", "phase": "a", "sha": "f" * 40, "ok": True}]
+        wrong = experiment.next_case("next-mislabelled-1", "mine", "written",
+                                     [{"id": "a", "depends_on": [], "lands": True}], events, "a", "wait")
+        self.ok("experiment", "add-case", self.file(wrong))
+        (self.repo / "run-skill.md").write_text("# Running a nebula\n")
+        exp = {"name": "next-vs-claude", "hypothesis": "quasar next decides as well as a model "
+                                                       "reading the run skill.",
+               "case_kind": "next", "scorer": "accuracy", "baseline": "claude",
+               "arms": [{"name": "claude", "kind": "claude", "options": {"system_file": "run-skill.md"}},
+                        {"name": "script", "kind": "next", "options": {}}],
+               "budget_usd": 15}
+        with mock.patch.object(skilleval, "run_claude", side_effect=fake_claude):
+            self.ok("experiment", "run", self.file(exp))
+        self.assertEqual(set(calls), {"# Running a nebula\n"})
+        n = len(self.cases())
+        report = self.ok("experiment", "report", "next-vs-claude")
+        self.assertIn("| script | ", report)
+        self.assertIn(f"| {n - 1}/{n} (", report.split("| script | ")[1])
+        self.assertIn("- script wrong where the baseline claude is right (1): next-mislabelled-1",
+                      report)
+        self.assertIn("- script right where the baseline claude is wrong (", report)
+        self.assertNotIn(str(Path.home()), report)
+        scorer = experiment.SCORERS["accuracy"]
+        cases = experiment.load_cases(self.root, "next")
+        results = {a: {r["case"]: r for r in self.results("next-vs-claude") if r["arm"] == a}
+                   for a in ("claude", "script")}
+        arms = scorer(cases, results, exp)["arms"]
+        errored = [cid for cid, r in results["claude"].items() if r["error"]]
+        self.assertEqual(errored, ["next-replay-two-9"])
+        self.assertIn(errored[0], arms["script"]["better_than_baseline"])
+        self.assertEqual(arms["script"]["worse_than_baseline"], ["next-mislabelled-1"])
+        self.assertEqual(arms["claude"]["correct_all"], sum(c["label"] == "wait" for c in cases) - 1)
+        self.assertNotIn("worse_than_baseline", arms["claude"])
+        print("--- quasar experiment report next-vs-claude (Claude faked) ---")
         print(report)
 
 

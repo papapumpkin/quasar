@@ -517,7 +517,7 @@ experiment's hypothesis is supported. Past experiments and what they found are
 written up in [docs/experiments/](docs/experiments/). Run it from the root of any repository:
 
 ```bash
-quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past reviews; print counts as JSON
+quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past runs; print counts as JSON
 quasar.py experiment cases --summary                        # the same counts, without building
 quasar.py experiment add-case FILE                          # check, scrub and store a written case
 quasar.py experiment run FILE [--limit N]                   # run every arm on every case; prints the run id
@@ -548,6 +548,25 @@ from the same half) and `scratch_file` (a debug script added). Real and scripted
 cases together are capped at 120, real first; written cases come on top. Building
 keeps the stored cases unless `--rebuild`, and never removes written ones.
 
+The built-in `next` kind is one decision of the scheduler: `label` is the action
+due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `review-cap`, `rebase`,
+`fix-spec`, `done` or `final-review`), `defect` is null, and `data` has exactly
+`phases` (`[{"id", "depends_on", "lands"}]`), `events` (the ledger so far, each
+event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `outcome`,
+`status`, `spec_hash` and `role`, with no `agent` event but the nebula-level
+reviewer's), `focus` (a phase, or `-` for the nebula as a whole) and `prompt`
+(the phases, the events and the action kinds, asking for the focus's action).
+`experiment cases` replays each nebula's ledger: after each event of a phase, the
+label is what the phase's next event shows the scheduler did (`next-<nebula>-<phase>-<event>`);
+a phase gets a `start` case at the empty ledger and after each land when it
+started next, and the nebula a `final-review` case when every phase had passed
+and the nebula reviewer came next. A phase that a spec fix added mid-run is left
+out of the prefixes before that fix. Points whose next event maps to no single
+action are skipped and counted (`next: <event> then <event>`). Scripted cases
+(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, the
+review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
+`blocked` phases and starts after a `passed-no-land` dependency.
+
 **Experiments.** FILE is `{"name", "hypothesis", "case_kind", "scorer",
 "baseline", "candidates", "arms": [{"name", "kind", "options"}], "budget_usd"}`;
 `candidates` is optional (default: every arm but the baseline), and arms that are
@@ -573,7 +592,10 @@ passing test cases than the baseline (zero when the baseline doesn't qualify),
 otherwise the baseline wins, or no arm. The report also shows the expected
 calibration error on the test half and a temperature fitted on the fit half, for
 information. `accuracy` reads `output.label` and scores the share of test cases
-predicted right, with the same error limit, margin and tie-break. The hypothesis
+predicted right, with the same error limit, margin and tie-break. It also reports
+each arm's accuracy over all cases, an error counting as wrong, and for each arm
+but the baseline the cases it got wrong where the baseline was right
+(`worse_than_baseline`) and the reverse (`better_than_baseline`). The hypothesis
 is supported when the winner is a candidate.
 
 **Arms.** The `claude` arm kind asks a model the case's `data.prompt`, for any
@@ -588,12 +610,17 @@ skill-eval cache (`QUASAR_SKILLEVAL_CACHE`), so a repeated question costs nothin
 or system file, an even `samples`, a failed call or a reply without a string
 `label` is an error, which keeps the cost of the samples already answered.
 
+The `next` arm kind (no options) answers a `next` case with `quasar next`'s
+decision, made from the case's phases and events: the focus phase's action, or for
+`-` the nebula's (`done` when it has none). It costs nothing.
+
 **Extending it.** Case kinds, arm kinds and scorers are registries in
 `scripts/experiment.py`, so a new idea is a new entry:
 
-- `register_case_kind(kind, check, build=None)`: `check(data)` raises
-  `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
-  `(cases, skip counts)` for `experiment cases`.
+- `register_case_kind(kind, check, build=None, labels=None)`: `check(data)`
+  raises `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
+  `(cases, skip counts)` for `experiment cases`; `labels`, if given, are the
+  kind's only labels, and its cases' `defect` must be null.
 - `register_arm(kind, fn)`: `fn(options, case)` returns `output`, `latency_ms`,
   `input_tokens`, `cost_usd` (null counts as 0) and `error`, and reports a failure
   in `error` instead of raising. The built-in `fake` arm, for tests, returns
