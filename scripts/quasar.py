@@ -1224,7 +1224,8 @@ def cmd_land(args) -> int:
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "behind"})
         print(f"behind: {ph['branch']} does not contain the latest {neb.branch}. "
-              f"Rebase it onto {neb.branch}, run `check` again, then land the new commit.")
+              f"Run `git rebase {integration_ref}` in the phase worktree, "
+              f"run `check` again, then land the new commit.")
         return EXIT_BEHIND
     if ph.get("checked_sha") != head:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")

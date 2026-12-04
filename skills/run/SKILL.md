@@ -51,8 +51,8 @@ check that cannot run on this machine).
   the judge's setup never delays or blocks the run, even if it fails.
 - **Resuming:** track which coders and reviewers are live in this session using
   the host's agent tools. Ledger agent IDs record who worked on a phase.
-  Tell each replacement coder to read `git log` and
-  `git diff <nebula_branch>...HEAD` in its worktree to see what was already done.
+  Tell each replacement coder to run `git log --oneline refs/heads/<nebula_branch>..HEAD`
+  and `git diff refs/heads/<nebula_branch>...HEAD` in its worktree to see what was already done.
 
 ## 2. Follow `quasar next`
 
@@ -120,9 +120,10 @@ What each action needs beyond its command:
   findings from the saved review path. If the review is missing or belongs to a
   different verdict or commit, report that the failing review at the indicated
   SHA must be restored before proceeding.
-- **`rebase`**: ask the live coder to rebase onto the nebula branch, run check
-  and report READY. If none is live, recover a replacement coder and give it
-  the same instruction. If the handoff reports `rebase_in_progress: true`, tell
+- **`rebase`**: ask the live coder to run `git rebase refs/heads/<nebula_branch>`
+  in its worktree, run check and report READY. If none is live, recover a
+  replacement coder and give it the same instruction. If the handoff reports
+  `rebase_in_progress: true`, tell
   it to resolve the conflicts and run `git rebase --continue` before check.
 - **`review-cap`**: read the reviews and the spec as the planner. If a criterion
   is ambiguous or wrong, fix it (section 4). If the spec is right, run

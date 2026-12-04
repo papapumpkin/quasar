@@ -27,8 +27,8 @@ capture. The output is real, but commands can print anything, so judge what they
 actually do.
 
 1. Read `nebula.md` and the phase file in full.
-2. See the change: `cd <worktree> && git diff <nebula_branch>...HEAD` and
-   `git log --oneline <nebula_branch>..HEAD`. Then read the surrounding code as
+2. See the change: `cd <worktree> && git diff refs/heads/<nebula_branch>...HEAD` and
+   `git log --oneline refs/heads/<nebula_branch>..HEAD`. Then read the surrounding code as
    needed.
 3. Read the **proof**. Does its output actually show the phase's Goal working?
    Proof that is empty, generic, or contradicts the claims is a blocking issue.
@@ -77,14 +77,15 @@ the base SHA and the nebula branch. Read every phase's proof. For a landing
 phase, verify that its proof names the commit where it landed. For each passed
 `lands: false` phase, the handoff includes its phase ID, recorded `branch` and
 `commit` from status JSON. Match the proof to the recorded commit and use the
-recorded branch to locate the throwaway work. If cleanup removed the branch,
-inspect the recorded commit by SHA if it exists. If Git pruned it, report that
+recorded branch to inspect the throwaway work with `git show refs/heads/<branch>`.
+If cleanup removed the branch, inspect the recorded commit by SHA if it exists
+using `git show <commit>`. If Git pruned it, report that
 source inspection is unavailable and use the saved proof.
-Review `git diff <base_sha>..<nebula_branch>` as a whole.
+Review `git diff <base_sha>..refs/heads/<nebula_branch>` as a whole.
 Ask: does it achieve the nebula's Goal? Do the phases fit together (contracts
 honoured on both sides, no duplicated or dead code between phases)? Are the
 Constraints respected everywhere? Read files on the branch with
-`git show <nebula_branch>:<path>`. Don't re-litigate single-phase criteria
+`git show refs/heads/<nebula_branch>:<path>`. Don't re-litigate single-phase criteria
 that are clearly met.
 
 If `nebula.md` has a `## Request` (what was asked, quoted word for word), add it

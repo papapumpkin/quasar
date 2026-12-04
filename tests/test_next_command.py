@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -191,7 +192,7 @@ class NextCommandRuleTests(unittest.TestCase):
             "review-cap": ([start(pid)] + [review(pid, A, "fail")] * quasar.REVIEW_CAP, None,
                            "spec-defect"),
             "rebase": ([start(pid), check(pid, A), review(pid, A, "pass"), land(pid, A, "behind")],
-                       None, "rebase onto quasar/neb"),
+                       None, "git rebase refs/heads/quasar/neb"),
             "fix-spec": ([setst(pid, "spec-defect")], "quasar set neb p pending", "set the phase pending"),
             "done": (passed(pid), None, None),
         }
@@ -341,7 +342,7 @@ class NextCommandCliTests(Fixture):
             path.write_text(accepted)
         print("handoff: unaccepted phase and nebula specs refused with fix unchanged")
 
-        for kind, instruction in (("fix", "reviews/p.md"), ("rebase", "rebase onto quasar/demo")):
+        for kind, instruction in (("fix", "reviews/p.md"), ("rebase", "git rebase refs/heads/quasar/demo")):
             before = self.snapshot(d)
             handoff = json.loads(cli("status", "demo", "--handoff", "p"))
             self.assertEqual(handoff["start"], started)
@@ -677,10 +678,100 @@ def skill_section(text: str, number: str) -> str:
     return text[start:end if end != -1 else None]
 
 
-class RunSkillNextTests(unittest.TestCase):
+class RunSkillNextTests(Fixture):
     """The run skill takes the next action from `quasar next` instead of its own prose."""
 
     skill = flat(RUN_SKILL)
+
+    def test_workflow_qualifies_same_name_tag_refs(self):
+        def cli(*args, code=0):
+            actual, output = self.run_cli(*args)
+            self.assertEqual(actual, code, output)
+            return output
+
+        def git(*args, cwd=None, code=0):
+            result = subprocess.run(["git", *args], cwd=cwd or self.repo, stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, code, result.stderr)
+            return result.stdout.strip()
+
+        def documented(text, prefix, **values):
+            commands = [command.removeprefix("cd <worktree> && ")
+                        for command in re.findall(r"`([^`]+)`", text)]
+            commands = [command for command in commands if command.startswith(prefix)]
+            self.assertEqual(len(commands), 1, prefix)
+            command = commands[0]
+            for key, value in values.items():
+                command = command.replace(f"<{key}>", value)
+            return command.split()[1:]
+
+        folder = self.write_nebula([phase("patch"), phase("advance"), phase("trial", lands=False)])
+        started = self.start("patch")
+        wt = started["worktree"]
+        nebula_branch = started["nebula_branch"]
+        base_sha = git("rev-parse", "HEAD")
+        original = self.commit_in(wt, "patch.txt")
+        trial_sha = self.pass_phase("trial", "trial.txt")
+        trial_branch = self.phase_state(folder, "trial")["branch"]
+        for name in (nebula_branch, trial_branch):
+            git("tag", name, base_sha)
+        tags = git("for-each-ref", "refs/tags")
+        advanced = self.pass_phase("advance", "advance.txt", note="Synthetic branch advance")
+        self.assertEqual(git("rev-parse", f"refs/heads/{nebula_branch}"), advanced)
+
+        behind = cli("land", "demo", "patch", original, code=quasar.EXIT_BEHIND)
+        action, = [action for action in json.loads(cli("next", "demo", "--json"))
+                   if action["action"] == "rebase"]
+        recovery = json.loads(cli("status", "demo", "--handoff", "patch"))
+        self.assertEqual(recovery["start"], started)
+        self.assertFalse(recovery["rebase_in_progress"])
+        self.assertIn("`git rebase --continue`", action["say"])
+        run = skill_section(self.skill, "2")
+        rebase_instructions = (
+            ("CLI land guidance", behind),
+            ("scheduler live and replacement coder guidance", action["say"]),
+            ("run skill rebase instructions", run),
+            ("coder prompt", flat("agents/coder.md")),
+        )
+        for label, instructions in rebase_instructions:
+            with self.subTest(instructions=label):
+                git("reset", "--hard", original, cwd=wt)
+                cmd = documented(instructions, "git rebase refs/", nebula_branch=nebula_branch)
+                git(*cmd, cwd=wt)
+                git("merge-base", "--is-ancestor", advanced, "HEAD", cwd=wt)
+                self.assertEqual(git("rev-parse", "HEAD^", cwd=wt), advanced)
+                print(f"{label}: git {' '.join(cmd)} rebased onto the advanced integration tip")
+
+        reviewer = flat("agents/reviewer.md")
+        phase_review, nebula_review = reviewer.split("## Nebula mode", 1)
+        for label, instructions in (
+            ("Replacement coder", skill_section(self.skill, "1")),
+            ("Phase reviewer", phase_review),
+        ):
+            diff = documented(instructions, "git diff ", nebula_branch=nebula_branch)
+            log = documented(instructions, "git log ", nebula_branch=nebula_branch)
+            self.assertEqual(git(*diff, "--name-only", cwd=wt), "patch.txt")
+            self.assertEqual(git(*log, cwd=wt), git("log", "-1", "--oneline", cwd=wt))
+            print(f"{label}: git {' '.join(diff)} and git {' '.join(log)} select only the phase change")
+
+        diff = documented(nebula_review, "git diff ", nebula_branch=nebula_branch, base_sha=base_sha)
+        show = documented(nebula_review, "git show refs/heads/<nebula_branch>",
+                          nebula_branch=nebula_branch, path="advance.txt")
+        self.assertEqual(git(*diff, "--name-only"), "advance.txt")
+        self.assertEqual(git(*show), "x")
+        print(f"Nebula reviewer: git {' '.join(diff)} and git {' '.join(show)} select the advanced source")
+
+        show_trial = documented(nebula_review, "git show refs/heads/<branch>", branch=trial_branch)
+        self.assertEqual(git(*show_trial, "--format=%H", "--no-patch"), trial_sha)
+        self.assertIn("+++ b/trial.txt", git(*show_trial))
+        cli("clean", "demo", "--all")
+        git("show-ref", "--verify", "--quiet", f"refs/heads/{trial_branch}", code=1)
+        show_commit = documented(nebula_review, "git show <commit>", commit=trial_sha)
+        self.assertEqual(git(*show_commit, "--format=%H", "--no-patch"), trial_sha)
+        self.assertIn("+++ b/trial.txt", git(*show_commit))
+        self.assertEqual(git("for-each-ref", "refs/tags"), tags)
+        print(f"Nebula reviewer: git {' '.join(show_trial)} selects the recorded throwaway branch")
+        print("After cleanup, the recorded SHA still selects the same throwaway source. Tags are unchanged.")
 
     def test_run_skill_next_names_quasar_next(self):
         self.assertIn("## 2. Follow `quasar next`", self.skill,
