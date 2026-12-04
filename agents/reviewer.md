@@ -73,10 +73,14 @@ by its most reasonable reading and say so.
 ## Nebula mode
 
 You receive `nebula.md`, the `phases/` and `proofs/` folders, the repository path,
-the base sha and the nebula branch. Read every phase's proof, not just the last
-one. Each proof should name the commit where its phase merged. A phase with
-`lands: false` in its file never merged: its proof names a commit on its own
-branch, `quasar/<nebula>--<phase>`, and its code is rightly absent from the diff. Review `git diff <base_sha>..<nebula_branch>` as a whole.
+the base SHA and the nebula branch. Read every phase's proof. For a landing
+phase, verify that its proof names the commit where it landed. For each passed
+`lands: false` phase, the handoff includes its phase ID, recorded `branch` and
+`commit` from status JSON. Match the proof to the recorded commit and use the
+recorded branch to locate the throwaway work. If cleanup removed the branch,
+inspect the recorded commit by SHA if it exists. If Git pruned it, report that
+source inspection is unavailable and use the saved proof.
+Review `git diff <base_sha>..<nebula_branch>` as a whole.
 Ask: does it achieve the nebula's Goal? Do the phases fit together (contracts
 honoured on both sides, no duplicated or dead code between phases)? Are the
 Constraints respected everywhere? Read files on the branch with

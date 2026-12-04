@@ -154,8 +154,10 @@ that are already running, resume their coders with the same message.
 When `quasar next` prints `final-review`:
 
 1. Spawn one `reviewer` agent with fresh context, in **nebula mode**. Give it
-   only the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
-   branch (both from `quasar status <name> --json`). Then run
+   the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path,
+   and the base SHA and nebula branch from `quasar status <name> --json`. For
+   each passed `lands: false` phase, include its phase ID, recorded `branch`
+   and `commit` from the same status JSON. Then run
    `quasar agent <name> - reviewer <agent-id>`.
 2. `PASS`: go to section 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
