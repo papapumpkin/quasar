@@ -105,7 +105,13 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     if kind == "check":
         if last.get("ok") is not True:
             return action("wait", pid, name=name)
-        last_verdict = next((e for e in reversed(events) if e.get("event") in ("land", "review")), None)
+        last_verdict = None
+        for event in reversed(events):
+            if event.get("event") in ("land", "review"):
+                last_verdict = event
+                break
+            if event.get("event") == "start" and event.get("restart_after_cleanup") is True:
+                break
         # A rebased commit after a pass or a `behind` lands again with no review.
         rebased = last_verdict is not None and (
             (last_verdict.get("event") == "land" and last_verdict.get("outcome") == "behind")

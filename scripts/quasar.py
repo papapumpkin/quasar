@@ -639,26 +639,27 @@ def _is_repo_worktree(repo: Path, worktree: Path) -> bool:
 
 
 @contextlib.contextmanager
-def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_refs: dict[str, str]):
+def _start_worktree(neb: Nebula, worktree: Path, branch: str, new_refs: dict[str, str]):
     """Create refs together and record ownership if Git attaches the worktree."""
     if new_refs:
         git("update-ref", "-m", "quasar start", "--stdin", "-z", cwd=neb.repo,
             stdin="".join(f"create {ref}\0{sha}\0" for ref, sha in new_refs.items()))
-    add_worktree = not worktree.exists()
-    try:
-        if add_worktree:
+    checkout_error = None
+    if not worktree.exists():
+        try:
             # Worktree add selects the local branch by name. A full ref detaches HEAD.
             git("worktree", "add", str(worktree), branch, cwd=neb.repo)
-        yield
-    except (OSError, QuasarError) as error:
-        if add_worktree and _is_repo_worktree(neb.repo, worktree):
-            neb.save_state(state)
-            raise QuasarError(f"{error}\nWorktree retained at {worktree}. "
-                              "Resolve the checkout error and retry `start`.") from error
-        if new_refs:
-            git("update-ref", "--stdin", "-z", cwd=neb.repo,
-                stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
-        raise
+        except (OSError, QuasarError) as error:
+            if not _is_repo_worktree(neb.repo, worktree):
+                if new_refs:
+                    git("update-ref", "--stdin", "-z", cwd=neb.repo,
+                        stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
+                raise
+            checkout_error = error
+    yield
+    if checkout_error is not None:
+        raise QuasarError(f"{checkout_error}\nWorktree retained at {worktree}. "
+                          "Resolve the checkout error and retry `start`.") from checkout_error
 
 
 def spec_changed(previous: dict, current: dict) -> bool:
@@ -703,8 +704,13 @@ def cmd_start(args) -> int:
     branch = recorded or neb.phase_branch(pid)
     neb.require_branch_owner(claims, branch, pid, allow_new=not recorded)
     worktree = Path(ph.get("worktree") or neb.worktrees_dir / pid)
+    recreate = bool(recorded and ph.get("cleaned_branch") == recorded)
     if recorded:
-        if not branch_exists(neb.repo, branch):
+        exists = branch_exists(neb.repo, branch)
+        if recreate and exists:
+            raise QuasarError(f"cleaned phase branch {branch} already exists; "
+                              "verify its history and remove the conflicting ref before retrying")
+        if not recreate and not exists:
             raise QuasarError(f"recorded phase branch {branch} is missing; "
                               "restore it from the last known phase commit before running `start` again")
     else:
@@ -712,7 +718,7 @@ def cmd_start(args) -> int:
         if legacy not in claims and branch_exists(neb.repo, legacy):
             neb.require_branch_owner(claims, legacy, pid)
     if worktree.exists():
-        if (not recorded or not _is_repo_worktree(neb.repo, worktree)
+        if (not recorded or recreate or not _is_repo_worktree(neb.repo, worktree)
                 or git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False) != branch_ref(branch)):
             raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
                               "recover the phase worktree before running `start` again")
@@ -721,7 +727,7 @@ def cmd_start(args) -> int:
     new_refs = {}
     if not initialized:
         new_refs[branch_ref(neb.branch)] = tip
-    if not recorded:
+    if not recorded or recreate:
         new_refs[branch_ref(branch)] = tip
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
     ledger = _ledger()
@@ -742,25 +748,33 @@ def cmd_start(args) -> int:
             # A legacy start could reset the persisted count without recording
             # the shared spec change. Complete accepted state supplies that count.
             checkpoint["review_count"] = ph.get("fails_since_start", 0)
-    if any(ph.get(key) != value for key, value in hashes.items()):
-        # A check or approval requires both accepted hashes to match.
+    if recreate or any(ph.get(key) != value for key, value in hashes.items()):
+        # Checks and approvals belong to the accepted spec and the current attempt.
         for key in ("checked_sha", "proof_hash", "approved_sha"):
             ph.pop(key, None)
-        if "spec_hash" in ph:
+        if recreate or "spec_hash" in ph:
             ph["review_stale"] = True
     if review_reset:
         ph.pop("rejected_shas", None)
         ph.pop("fails_since_start", None)
+    restart = {}
+    if recreate:
+        ph.pop("cleaned_branch")
+        for key in ("commit", "landed", "merge_index"):
+            ph.pop(key, None)
+        ph["rejected_shas"] = []
+        ph["restart_count"] = ph.get("restart_count", 0) + 1
+        restart["restart_after_cleanup"] = True
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
-    with _start_worktree(neb, state, worktree, branch, new_refs):
+    with _start_worktree(neb, worktree, branch, new_refs):
         neb.save_state(state)
-    ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
-                            "review_reset": review_reset, **checkpoint,
-                            "guidance_hash": ledger.guidance_hash(worktree)})
+        ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
+                                "review_reset": review_reset, **checkpoint, **restart,
+                                "guidance_hash": ledger.guidance_hash(worktree)})
     print(json.dumps(phase_handoff(neb, phases[pid], ph), indent=2))
     return 0
 
@@ -786,6 +800,8 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
     if not branch:
         raise QuasarError(f"phase {pid} has no recorded branch; recover its ownership record before retrying")
     neb.require_branch_owner(claims, branch, pid)
+    if ph.get("cleaned_branch") == branch:
+        raise QuasarError(f"phase {pid} was explicitly cleaned; run `start` again")
     return meta, phases, state, ph
 
 
@@ -896,6 +912,8 @@ def cmd_check(args) -> int:
         _, _, state, ph = _running_phase(neb, args.phase)
         if any(ph.get(k) != started.get(k) for k in ("spec_hash", "nebula_hash")):
             raise QuasarError("the spec changed while checks were running; run `check` again")
+        if ph.get("restart_count") != started.get("restart_count"):
+            raise QuasarError("the phase restarted while checks were running; run `check` again")
         count(ph, "checks")
         event = {"event": "check", "phase": args.phase, "sha": head, "ok": proof is not None,
                  "failed": failed, "seconds": seconds}
@@ -1945,7 +1963,9 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
             if name == "review" and run.get("review_stale"):
-                continue   # a review of the spec as it was, not as it is
+                continue
+            if name == "proof" and run.get("restart_count") and not run.get("proof_hash"):
+                continue
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()
@@ -2384,18 +2404,31 @@ def cmd_clean(args) -> int:
     for pid, ph in state["phases"].items():
         if branch := ph.get("branch"):
             neb.require_branch_owner(claims, branch, pid)
+            if args.all and ph.get("cleaned_branch") == branch and branch_exists(neb.repo, branch):
+                raise QuasarError(f"cleaned phase branch {branch} already exists; "
+                                  "verify its history and remove the conflicting ref before retrying")
         elif ph.get("worktree"):
             raise QuasarError(f"phase {pid} has no recorded branch; recover its ownership record before cleanup")
+    failed = False
     for ph in state["phases"].values():
         if ph.get("worktree") and Path(ph["worktree"]).exists():
             git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         branch = ph.get("branch")
         if args.all and branch and branch_exists(neb.repo, branch):
-            git("branch", "-D", branch, cwd=neb.repo, check=False)
+            try:
+                git("branch", "-D", branch, cwd=neb.repo)
+            except QuasarError as error:
+                print(error, file=sys.stderr)
+                failed = True
+                continue
+            if ph["status"] != "passed":
+                ph["cleaned_branch"] = branch
+                neb.save_state(state)
     shutil.rmtree(neb.checkouts_dir, ignore_errors=True)   # left by interrupted checks
     git("worktree", "prune", cwd=neb.repo, check=False)
-    print("ok: worktrees and phase branches removed" if args.all else
-          "ok: worktrees removed; phase branches kept")
+    if not failed:
+        print("ok: worktrees and phase branches removed" if args.all else
+              "ok: worktrees removed; phase branches kept")
     return 0
 
 
