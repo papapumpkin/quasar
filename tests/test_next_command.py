@@ -620,7 +620,8 @@ class NextCommandCliTests(Fixture):
                 return action["action"]
 
             with self.subTest(scenario=name):
-                self.write_nebula([phase("patch"), phase("advance")], name)
+                self.write_nebula([phase("patch"), phase("advance"),
+                                   phase("advance-again")], name)
                 self.start("patch", name)
                 cli("clean", "--all")
                 info = self.start("patch", name)
@@ -659,9 +660,26 @@ class NextCommandCliTests(Fixture):
                     cli("land", "patch", changed, code=quasar.EXIT_REVIEW)
                     cli("check", "patch")
                     needs_review = expect_action("review", changed)
-                    cli("review", "patch", changed, "pass")
+                    self.pass_phase("advance-again", "advance-again.txt", name=name)
+                    cli("land", "patch", changed, code=quasar.EXIT_BEHIND)
+                    first_behind = expect_action("rebase", changed)
+                    cli("land", "patch", changed, code=quasar.EXIT_BEHIND)
+                    repeated_behind = expect_action("rebase", changed)
+                    subprocess.run(["git", "rebase", info["nebula_branch"]], cwd=wt,
+                                   check=True, capture_output=True)
+                    changed_rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                    self.assertNotEqual(changed, changed_rebased)
                     cli("check", "patch")
-                    renewed = expect_action("land", changed)
+                    still_needs_review = expect_action("review", changed_rebased)
+                    self.start("patch", name)
+                    same_spec_start = ledger.read_ledger(neb.dir)[-1]
+                    self.assertEqual(same_spec_start["event"], "start")
+                    self.assertFalse(same_spec_start["review_reset"])
+                    cli("check", "patch")
+                    after_start = expect_action("review", changed_rebased)
+                    cli("review", "patch", changed_rebased, "pass")
+                    cli("check", "patch")
+                    renewed = expect_action("land", changed_rebased)
 
                     # Return to the original approval, then reject its rebased target
                     # before another behind event can obscure that rejection.
@@ -669,19 +687,23 @@ class NextCommandCliTests(Fixture):
                         subprocess.run(["git", "reset", "--hard", sha], cwd=wt,
                                        check=True, capture_output=True)
 
+                    target = quasar.git("rev-parse", "HEAD^", cwd=wt)
+                    self.assertEqual(quasar.phase_changes(neb, source), quasar.phase_changes(neb, target))
                     reset(source)
                     cli("check", "patch")
                     cli("review", "patch", source, "pass")
-                    reset(rebased)
-                    cli("review", "patch", rebased, "fail")
+                    reset(target)
+                    cli("review", "patch", target, "fail")
                     reset(source)
                     cli("land", "patch", source, code=quasar.EXIT_BEHIND)
-                    reset(rebased)
+                    reset(target)
                     cli("check", "patch")
-                    rejected = expect_action("review", rebased)
-                    cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    rejected = expect_action("review", target)
+                    cli("land", "patch", target, code=quasar.EXIT_REVIEW)
                     print(f"{name}: {before_behind} -> {behind} -> {reusable}")
-                    print(f"needs-review then check, followed by fresh approval: {needs_review} -> {renewed}")
+                    print(f"needs-review, two behind outcomes, rebase/check, same-spec start/check, fresh pass/check: "
+                          f"{needs_review} -> {first_behind} -> {repeated_behind} -> "
+                          f"{still_needs_review} -> {after_start} -> {renewed}")
                     print(f"rejected landing SHA with approved source: {rejected}")
 
                     spec = Path(info["spec"])
@@ -689,9 +711,9 @@ class NextCommandCliTests(Fixture):
                     self.start("patch", name)
                     reset(source)
                     cli("land", "patch", source, code=quasar.EXIT_BEHIND)
-                    reset(rebased)
+                    reset(target)
                     cli("check", "patch")
-                    spec_reset = expect_action("review", rebased)
+                    spec_reset = expect_action("review", target)
                     print(f"accepted spec change then behind and check: {spec_reset}")
 
     def test_next_command_cli_follows_a_run(self):

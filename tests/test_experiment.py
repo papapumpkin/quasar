@@ -936,6 +936,20 @@ class NextCasesTests(ExperimentFixture):
         revoked = attempt + [revoke, behind, checked]
         rejected_target = attempt + [behind, checked, reject_target, behind, checked]
         needs_review = ev("land", pid, sha=rebased, outcome="needs-review")
+        changed, changed_rebased = ("d" * 40, "e" * 40)
+        changed_behind = ev("land", pid, sha=changed, outcome="behind")
+        same_spec = ev("start", pid, spec_hash="same-spec", restart_after_cleanup=False,
+                       restart_count=1)
+        changed_checked = ev("check", pid, sha=changed_rebased, ok=True)
+        changed_pass = ev("review", pid, sha=changed_rebased, verdict="pass")
+        changed_landed = ev("land", pid, sha=changed_rebased, outcome="landed")
+        changed_attempt = attempt + [
+            ev("check", pid, sha=changed, ok=True),
+            ev("land", pid, sha=changed, outcome="needs-review"),
+            changed_behind,
+        ]
+        repeated_behind = changed_attempt + [changed_behind, changed_checked]
+        restarted_attempt = changed_attempt + [same_spec, changed_checked]
         changed_spec = ev("start", pid, spec_hash="new-spec", review_reset=True,
                           restart_after_cleanup=False, restart_count=1)
         histories = {
@@ -948,6 +962,13 @@ class NextCasesTests(ExperimentFixture):
             "needs-review-restored": (
                 attempt + [behind, checked, needs_review, checked, approved, checked], landed, "land"
             ),
+            "needs-review-rebase": (changed_attempt + [changed_checked], changed_pass, "review"),
+            "needs-review-repeated-behind": (repeated_behind, changed_pass, "review"),
+            "needs-review-same-spec-start": (restarted_attempt, changed_pass, "review"),
+            "needs-review-rebase-restored": (
+                restarted_attempt + [changed_pass, changed_checked], changed_landed, "land"
+            ),
+            "needs-review-rebase-false-land": (restarted_attempt, changed_landed, None),
             "changed-spec": (attempt + [changed_spec, behind, checked], approved, "review"),
             "approved-rebase": (attempt + [behind, checked], landed, "land"),
             "legacy-rebase": ([ev("start", pid, spec_hash="same-spec"), *initial,
@@ -976,9 +997,10 @@ class NextCasesTests(ExperimentFixture):
                     for event in prefix
                 ])
                 replay = experiment.ARMS["next"]({}, case)["output"]["label"]
-                self.assertEqual((case["label"], replay), (expected, expected))
-                print(f"{name}: labelled={case['label']} replay={replay}")
-        self.assertEqual(skipped["next: check ok then land landed"], 2)
+                live = scheduler.next_actions(case["data"]["phases"], prefix)[0]["action"]
+                self.assertEqual((live, case["label"], replay), (expected, expected, expected))
+                print(f"{name}: live={live} labelled={case['label']} replay={replay}")
+        self.assertEqual(skipped["next: check ok then land landed"], 3)
 
     def test_next_cases_build_real(self):
         self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
