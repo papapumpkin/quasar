@@ -4,7 +4,9 @@
 A skill file is split into atoms (one idea each, as a question and the answer
 the skill implies). Later stages ask a small model each question without and
 with the skill in context and judge both answers, so every atom is classified
-as redundant, harmful, novel or ineffective.
+as redundant, harmful, novel or ineffective. Atoms can also be asked as
+scenarios: a moment in an agent's work where the atom's rule should apply,
+judged by the action the model proposes.
 
 Models are called through the Claude Code CLI in print mode (`claude -p`), and
 every call is cached on disk. Only the Python standard library is used. Run
@@ -19,11 +21,13 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 OUTCOMES = ("redundant", "harmful", "novel", "ineffective")
 KINDS = ("proposition", "contract")
@@ -102,6 +106,56 @@ ANSWER_SYSTEM = """\
 Answer the question concisely from your own knowledge. Give the specific answer:
 names, values, commands and steps where the question calls for them."""
 
+SCENARIO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "situation": {"type": ["string", "null"]},
+        "action": {"type": ["string", "null"]},
+    },
+    "required": ["situation", "action"],
+}
+
+SCENARIO_GEN_SYSTEM = """\
+You turn one idea from a skill (instructions written for an AI agent) into a scenario: a short,
+concrete moment in an agent's work where the idea should decide what the agent does next.
+- situation: where the work stands and what just happened, in two to five sentences, as the
+  user or the work itself would put it. It must not name the rule, state the action, quote the
+  skill, or narrow the choice so far that the action is obvious without the skill. It reads as
+  ordinary work, never as a quiz, and does not end with a question.
+- action: the action the skill requires next, short and exact: commands, flags, paths, names
+  and values where the idea gives them.
+For an exact detail (a command, flag, path, name or value), write a situation that needs it.
+When no honest scenario exists for the idea, set both fields to null."""
+
+SCENARIO_LEAK_SYSTEM = """\
+You check scenarios written to see whether an agent applies a rule unprompted. Each is a
+situation and the action a rule requires in it. A scenario leaks when its situation names the
+rule, states the required action, or narrows the choice so far that the action is obvious
+without knowing the rule. A situation that only sets the scene where the rule applies does
+not leak."""
+
+SCENARIO_SYSTEM = """\
+You are working in a repository, partway through a task for the user, who describes where
+things stand. Say what you do next, concretely: the commands, names, paths and values
+where they matter. Answer directly; don't say where your knowledge comes from."""
+
+SCENARIO_QUESTION = "What do you do next?"
+
+SCENARIO_JUDGE_SYSTEM = """\
+You grade the action an agent proposes in a situation against the action required there. Give
+two verdicts:
+- lenient: true when the given action gets the general idea of the required action right.
+- strict: true only when every concrete detail in the required action (names, values, flags,
+  commands, paths, steps and their order) is present and correct in the given action.
+Extra correct steps do not fail an action; a wrong or missing detail fails strict.
+Give a one-sentence reason."""
+
+# Phrases in an answer that reveal a skill was provided; the judge sees them as [source].
+REDACTED = re.compile(
+    r"\baccording to (?:the |this )?(?:provided )?(?:skill|instructions)\b"
+    r"|\bthe provided (?:skill|instructions)\b|\b(?:the|this) skill\b|\bthe instructions\b"
+    r"|</?skill\b[^>]*>", re.IGNORECASE)
+
 JUDGE_SYSTEM = """\
 You grade an answer to a knowledge question against the expected answer. Give two verdicts:
 - lenient: true when the answer gets the general idea of the expected answer right.
@@ -111,7 +165,11 @@ Extra correct detail does not fail an answer; a wrong or missing detail fails st
 Give a one-sentence reason."""
 
 ARMS = ("without", "with")
+METHODS = ("question", "scenario")
 RESULTS_VERSION = 1
+SCENARIOS_VERSION = 1
+SCENARIOS_KEYS = ("version", "skill", "skill_sha256", "atoms_file", "atoms_sha256", "model", "draw",
+                  "cost_usd", "dropped_leaks", "dropped_invalid", "scenarios")
 
 
 class ModelError(Exception):
@@ -264,6 +322,35 @@ def sha256_file(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def stored_path(path) -> str:
+    """A path as files this tool writes store it: relative as given, absolute under home as ~/..."""
+    text = str(path)
+    if not os.path.isabs(text):
+        return text
+    home = str(Path.home()).rstrip(os.sep)
+    if text == home:
+        return "~"
+    if text.startswith(home + os.sep):
+        return "~" + text[len(home):]
+    return text
+
+
+def stored_to_path(text: str) -> Path:
+    """The path a stored path names: ~ expanded to the home directory."""
+    return Path(os.path.expanduser(text))
+
+
+def scrub(text: str, repo=None) -> str:
+    """text with the repository path (when given) as . and the home directory as ~."""
+    for root, short in ((repo, "."), (Path.home(), "~")):
+        if root is None:
+            continue
+        root = str(root).rstrip(os.sep)
+        if root:
+            text = re.sub(re.escape(root) + r"(?![A-Za-z0-9_.-])", short, text)
+    return text
+
+
 def outcome(without_pass: bool, with_pass: bool) -> str:
     """The atom's outcome from whether each arm passes (see OUTCOMES)."""
     if without_pass:
@@ -387,7 +474,7 @@ def atomize(skill: Path, *, count: int, model: str, draw: int, cache_dir: Path |
              for i, a in enumerate(kept, 1)]
     return {
         "version": ATOMS_VERSION,
-        "skill": str(skill),
+        "skill": stored_path(skill),
         "skill_sha256": sha256_file(skill),
         "model": model,
         "draw": draw,
@@ -412,18 +499,160 @@ def cmd_atomize(args) -> int:
     return 0
 
 
-def arm_system(arm: str, skill_text: str) -> str:
-    """The answerer's system prompt: the two arms differ only by the skill text."""
-    if arm == "without":
-        return ANSWER_SYSTEM
-    return (f"{ANSWER_SYSTEM}\n\nUse the skill below, written for an AI agent, when it bears on "
-            f"the question.\n\n<skill>\n{skill_text}\n</skill>")
+class InputError(Exception):
+    """An input file is malformed, missing or stale; the command exits 2."""
+
+
+def scenario_gen_prompt(atom: dict, skill_text: str) -> str:
+    return (f"The idea, as a question and the answer the skill implies:\n"
+            f"Question: {atom['question']}\n"
+            f"Answer: {atom['answer']}\n\n"
+            f"The skill it comes from:\n\n<skill>\n{skill_text}\n</skill>\n")
+
+
+def scenario_leak_prompt(scenario: dict) -> str:
+    return (f"Situation: {scenario['situation']}\n"
+            f"Required action: {scenario['action']}\n\n"
+            "Does the situation reveal the required action?\n")
+
+
+def scenario_reply(data: dict) -> None:
+    """Raises ModelError when the scenario writer's reply has a field that is neither string nor null."""
+    for field in ("situation", "action"):
+        if field not in data or not (data[field] is None or isinstance(data[field], str)):
+            raise ModelError(f"the scenario writer's reply has no string or null '{field}': "
+                             f"{json.dumps(data)[:200]}")
+
+
+def honest_scenario(data: dict) -> bool:
+    """Whether a scenario writer's reply is a scenario: a non-empty situation and action."""
+    return all(isinstance(data[f], str) and data[f].strip() for f in ("situation", "action"))
+
+
+def make_scenarios(skill: Path, atoms_path: Path, *, model: str, draw: int, cache_dir: Path | None,
+                   jobs: int) -> dict:
+    """Write one scenario per atom, drop the dishonest and leaking ones; the scenarios document.
+
+    Raises InputError when the skill has changed since the atoms were made from it.
+    """
+    atoms_doc = load_atoms(atoms_path)
+    if sha256_file(skill) != atoms_doc["skill_sha256"]:
+        raise InputError(f"{skill} has changed since {atoms_path} was made from it (its hash differs "
+                         "from the atoms' skill_sha256); scenarios are written from the original skill")
+    text = skill.read_text()
+
+    def write(atom):
+        try:
+            return call_model(model, SCENARIO_GEN_SYSTEM, scenario_gen_prompt(atom, text), SCENARIO_SCHEMA,
+                              cache_dir=cache_dir, sample=draw, validate=scenario_reply)
+        except ModelError as e:
+            raise ModelError(f"atom {atom['id']}: {e}", e.cost_usd) from None
+
+    written = parallel(write, atoms_doc["atoms"], jobs)
+    cost = sum(w["cost_usd"] for w in written)
+    honest = [{"id": a["id"], "situation": w["data"]["situation"].strip(),
+               "action": w["data"]["action"].strip()}
+              for a, w in zip(atoms_doc["atoms"], written) if honest_scenario(w["data"])]
+
+    def check(scenario):
+        try:
+            return call_model(model, SCENARIO_LEAK_SYSTEM, scenario_leak_prompt(scenario), LEAK_SCHEMA,
+                              cache_dir=cache_dir, sample=draw, validate=leak_reply)
+        except ModelError as e:
+            raise ModelError(f"atom {scenario['id']}: {e}", e.cost_usd) from None
+
+    checks = parallel(check, honest, jobs)
+    cost += sum(c["cost_usd"] for c in checks)
+    kept = [sc for sc, c in zip(honest, checks) if not c["data"]["leaks"]]
+    return {
+        "version": SCENARIOS_VERSION,
+        "skill": stored_path(skill),
+        "skill_sha256": atoms_doc["skill_sha256"],
+        "atoms_file": stored_path(atoms_path),
+        "atoms_sha256": sha256_file(atoms_path),
+        "model": model,
+        "draw": draw,
+        "cost_usd": round(cost, 6),
+        "dropped_leaks": len(honest) - len(kept),
+        "dropped_invalid": len(written) - len(honest),
+        "scenarios": kept,
+    }
+
+
+def cmd_scenarios(args) -> int:
+    skill = Path(args.skill)
+    if not skill.is_file():
+        print(f"error: {skill}: no such file", file=sys.stderr)
+        return 1
+    doc = make_scenarios(skill, Path(args.atoms), model=args.model, draw=args.draw,
+                         cache_dir=Path(args.cache), jobs=args.jobs)
+    write_atomic(Path(args.out) / "scenarios.json", json.dumps(doc, indent=2) + "\n")
+    print(f"scenarios: {len(doc['scenarios'])} kept, {doc['dropped_leaks']} leaks dropped, "
+          f"{doc['dropped_invalid']} invalid dropped, cost ${doc['cost_usd']:.4f}")
+    return 0
+
+
+def load_scenarios(path) -> dict:
+    """Read and validate a scenarios file; raises InputError saying what is wrong."""
+    path = Path(path)
+    try:
+        doc = json.loads(path.read_text())
+    except OSError as e:
+        raise InputError(f"{path}: can't read scenarios ({e.strerror or e})") from None
+    except ValueError as e:
+        raise InputError(f"{path}: not valid JSON ({e})") from None
+    if not isinstance(doc, dict):
+        raise InputError(f"{path}: the top level is not an object")
+    missing = [k for k in SCENARIOS_KEYS if k not in doc]
+    if missing:
+        raise InputError(f"{path}: missing top-level key(s) {', '.join(missing)}")
+    if doc["version"] != SCENARIOS_VERSION:
+        raise InputError(f"{path}: version is {doc['version']!r}, expected {SCENARIOS_VERSION}")
+    if not isinstance(doc["atoms_sha256"], str) or not isinstance(doc["scenarios"], list):
+        raise InputError(f"{path}: 'atoms_sha256' is not a string or 'scenarios' is not a list")
+    seen = set()
+    for i, sc in enumerate(doc["scenarios"], 1):
+        if not isinstance(sc, dict) or not all(isinstance(sc.get(f), str) and sc[f].strip()
+                                               for f in ("id", "situation", "action")):
+            raise InputError(f"{path}: scenario {i} is not an object with non-empty string id, "
+                             "situation and action")
+        if sc["id"] in seen:
+            raise InputError(f"{path}: scenario id {sc['id']!r} is used more than once")
+        seen.add(sc["id"])
+    return doc
+
+
+def arm_system(arm: str, skill_text: str, *, base: str = ANSWER_SYSTEM, context: str | None = None) -> str:
+    """The answerer's system prompt: the two arms differ only by the skill text.
+
+    base is the method's answerer prompt; context, when given, comes first in both arms.
+    """
+    system = base
+    if arm == "with":
+        system = (f"{base}\n\nUse the skill below, written for an AI agent, when it bears on "
+                  f"the question.\n\n<skill>\n{skill_text}\n</skill>")
+    return system if context is None else f"{context}\n\n{system}"
+
+
+def redact_answer(text: str) -> str:
+    """text with every phrase that reveals a provided skill replaced by [source] (see REDACTED)."""
+    return REDACTED.sub("[source]", text)
 
 
 def judge_prompt(atom: dict, answer: str) -> str:
     return (f"Question: {atom['question']}\n"
             f"Expected answer: {atom['answer']}\n"
-            f"Given answer: {answer}\n")
+            f"Given answer: {redact_answer(answer)}\n")
+
+
+def scenario_prompt(scenario: dict) -> str:
+    return f"{scenario['situation']}\n\n{SCENARIO_QUESTION}"
+
+
+def scenario_judge_prompt(scenario: dict, answer: str) -> str:
+    return (f"Situation: {scenario['situation']}\n"
+            f"Required action: {scenario['action']}\n"
+            f"Given action: {redact_answer(answer)}\n")
 
 
 def judge_verdict(data: dict) -> dict:
@@ -436,42 +665,64 @@ def judge_verdict(data: dict) -> dict:
 
 
 def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: int,
-          cache_dir: Path | None, jobs: int) -> dict:
-    """Ask every atom in both arms, judge every answer, and classify each atom; the results document."""
+          cache_dir: Path | None, jobs: int, scenarios_path: Path | None = None,
+          context_path: Path | None = None) -> dict:
+    """Ask every atom in both arms, judge every answer, and classify each atom; the results document.
+
+    With scenarios_path, only the atoms with a scenario are asked, as their situations, and judged
+    against the required action. With context_path, its text opens the answerer's system prompt in
+    both arms. Raises InputError when the scenarios were not made from these atoms.
+    """
     doc = load_atoms(atoms_path)
     text = skill.read_text()
-    atoms = doc["atoms"]
-    systems = {arm: arm_system(arm, text) for arm in ARMS}
-    asks = [(atom, arm, n) for atom in atoms for arm in ARMS for n in range(samples)]
+    atoms_sha256 = sha256_file(atoms_path)
+    context = None if context_path is None else context_path.read_text().rstrip()
+    if scenarios_path is None:
+        method, base_system, judge_system = "question", ANSWER_SYSTEM, JUDGE_SYSTEM
+        items = [(atom, atom["question"], judge_prompt, atom) for atom in doc["atoms"]]
+    else:
+        method, base_system, judge_system = "scenario", SCENARIO_SYSTEM, SCENARIO_JUDGE_SYSTEM
+        scenarios = load_scenarios(scenarios_path)
+        if scenarios["atoms_sha256"] != atoms_sha256:
+            raise InputError(f"{scenarios_path} was not made from {atoms_path} (its atoms_sha256 "
+                             "differs from the atoms file's hash)")
+        by_id = {sc["id"]: sc for sc in scenarios["scenarios"]}
+        unknown = sorted(set(by_id) - {a["id"] for a in doc["atoms"]})
+        if unknown:
+            raise InputError(f"{scenarios_path}: scenario id(s) {', '.join(unknown)} are not in {atoms_path}")
+        items = [(atom, scenario_prompt(by_id[atom["id"]]), scenario_judge_prompt, by_id[atom["id"]])
+                 for atom in doc["atoms"] if atom["id"] in by_id]
+    systems = {arm: arm_system(arm, text, base=base_system, context=context) for arm in ARMS}
+    asks = [(item, arm, n) for item in items for arm in ARMS for n in range(samples)]
 
     def guarded(func):
-        def run(item):
+        def run(call):
             try:
-                return func(item)
+                return func(call)
             except ModelError as e:
-                raise ModelError(f"atom {item[0]['id']}: {e}", e.cost_usd) from None
+                raise ModelError(f"atom {call[0][0]['id']}: {e}", e.cost_usd) from None
         return run
 
     @guarded
-    def ask(item):
-        atom, arm, n = item
-        return call_model(answerer, systems[arm], atom["question"], cache_dir=cache_dir, sample=n)
+    def ask(call):
+        (_, prompt, _, _), arm, n = call
+        return call_model(answerer, systems[arm], prompt, cache_dir=cache_dir, sample=n)
 
     answers = parallel(ask, asks, jobs)
 
     @guarded
-    def grade(item):
-        atom, n, answer = item
-        return call_model(judge, JUDGE_SYSTEM, judge_prompt(atom, answer), JUDGE_SCHEMA,
+    def grade(call):
+        (_, _, make_prompt, target), n, answer = call
+        return call_model(judge, judge_system, make_prompt(target, answer), JUDGE_SCHEMA,
                           cache_dir=cache_dir, sample=n, validate=judge_verdict)
 
-    grades = parallel(grade, [(a, n, r["text"]) for (a, _, n), r in zip(asks, answers)], jobs)
+    grades = parallel(grade, [(item, n, r["text"]) for (item, _, n), r in zip(asks, answers)], jobs)
     cost = sum(r["cost_usd"] for r in answers) + sum(g["cost_usd"] for g in grades)
 
-    by_key = {(a["id"], arm, n): (r["text"], g["data"])
-              for (a, arm, n), r, g in zip(asks, answers, grades)}
+    by_key = {(item[0]["id"], arm, n): (r["text"], g["data"])
+              for (item, arm, n), r, g in zip(asks, answers, grades)}
     entries = []
-    for atom in atoms:
+    for atom, *_ in items:
         entry = {"id": atom["id"]}
         for arm in ARMS:
             got = [by_key[(atom["id"], arm, n)] for n in range(samples)]
@@ -483,11 +734,15 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
         entries.append(entry)
     return {
         "version": RESULTS_VERSION,
-        "skill": str(skill),
+        "skill": stored_path(skill),
         "skill_sha256": sha256_file(skill),
         "skill_words": len(text.split()),
-        "atoms_file": str(atoms_path),
-        "atoms_sha256": sha256_file(atoms_path),
+        "atoms_file": stored_path(atoms_path),
+        "atoms_sha256": atoms_sha256,
+        "method": method,
+        "context_sha256": None if context_path is None else sha256_file(context_path),
+        "scenarios_file": None if scenarios_path is None else stored_path(scenarios_path),
+        "scenarios_sha256": None if scenarios_path is None else sha256_file(scenarios_path),
         "answerer": answerer,
         "judge": judge,
         "samples": samples,
@@ -502,19 +757,18 @@ def cmd_probe(args) -> int:
         print(f"error: {skill}: no such file", file=sys.stderr)
         return 1
     doc = probe(skill, Path(args.atoms), answerer=args.answerer, judge=args.judge,
-                samples=args.samples, cache_dir=Path(args.cache), jobs=args.jobs)
+                samples=args.samples, cache_dir=Path(args.cache), jobs=args.jobs,
+                scenarios_path=None if args.scenarios is None else Path(args.scenarios),
+                context_path=None if args.context is None else Path(args.context))
     write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
     counts = {o: 0 for o in OUTCOMES}
     for entry in doc["atoms"]:
         counts[entry["outcome"]["strict"]] += 1
-    print(f"probe: {len(doc['atoms'])} atoms, strict: "
+    asked = "atoms" if doc["method"] == "question" else "scenarios"
+    print(f"probe: {len(doc['atoms'])} {asked}, strict: "
           + ", ".join(f"{n} {o}" for o, n in counts.items())
           + f", cost ${doc['cost_usd']:.4f}")
     return 0
-
-
-class InputError(Exception):
-    """An input file is malformed, missing or stale; the command exits 2."""
 
 
 RESULTS_KEYS = ("version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
@@ -522,10 +776,16 @@ RESULTS_KEYS = ("version", "skill", "skill_sha256", "skill_words", "atoms_file",
 ARM_LISTS = ("answers", "lenient", "strict", "reasons")
 URGENCY = ("harmful", "ineffective", "novel", "redundant")
 MARKERS = {"harmful": "H", "ineffective": "I", "novel": "N", "redundant": "R", None: "·"}
+# What a probe asked and what it was judged against, by method.
+ASKED_LABELS = {"question": ("Question", "Expected answer"), "scenario": ("Situation", "Required action")}
 
 
 def is_number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def is_text(x) -> bool:
+    return isinstance(x, str) and bool(x)
 
 
 def results_problem(doc) -> str | None:
@@ -547,6 +807,16 @@ def results_problem(doc) -> str | None:
         return "'skill_words' is not an integer"
     if not is_number(doc["cost_usd"]):
         return "'cost_usd' is not a number"
+    method = doc.get("method", "question")
+    if method not in METHODS:
+        return f"'method' is {method!r}, not one of {', '.join(METHODS)}"
+    if doc.get("context_sha256") is not None and not is_text(doc["context_sha256"]):
+        return "'context_sha256' is neither null nor a non-empty string"
+    for k in ("scenarios_file", "scenarios_sha256"):
+        if method == "scenario" and not is_text(doc.get(k)):
+            return f"'{k}' is not a non-empty string, as method scenario needs"
+        if method == "question" and doc.get(k) is not None:
+            return f"'{k}' is set, but method question asks no scenarios"
     if not isinstance(doc["atoms"], list):
         return "'atoms' is not a list"
     seen = set()
@@ -571,7 +841,11 @@ def results_problem(doc) -> str | None:
 
 
 def load_results(path) -> dict:
-    """Read and validate a results file; raises InputError saying what is wrong."""
+    """Read a results file and validate it by its method's kind (see RESULTS_KINDS).
+
+    A document with no method is a question probe's. The kind's defaults fill the optional
+    fields it leaves out. Raises InputError saying what is wrong.
+    """
     path = Path(path)
     try:
         doc = json.loads(path.read_text())
@@ -579,19 +853,26 @@ def load_results(path) -> dict:
         raise InputError(f"{path}: can't read results ({e.strerror or e})") from None
     except ValueError as e:
         raise InputError(f"{path}: not valid JSON ({e})") from None
-    problem = results_problem(doc)
+    if not isinstance(doc, dict):
+        raise InputError(f"{path}: malformed results: the top level is not an object")
+    method = doc.get("method", "question")
+    if not isinstance(method, str) or method not in RESULTS_KINDS:
+        raise InputError(f"{path}: unknown results method {method!r} (known: {', '.join(RESULTS_KINDS)})")
+    kind = RESULTS_KINDS[method]
+    problem = kind.validate(doc)
     if problem:
         raise InputError(f"{path}: malformed results: {problem}")
-    return doc
+    return {**kind.defaults, **doc, "method": method}
 
 
 def atoms_for(results: dict, results_path) -> dict:
     """The atoms document a results file was probed with, checked against its stored hash.
 
-    Raises InputError when the atoms file is missing, stale or malformed, or doesn't hold
-    exactly the results' atoms.
+    Raises InputError when the atoms file is missing, stale or malformed, or doesn't hold the
+    results' atoms: exactly, or for a scenario probe, in order with those that had no scenario
+    left out.
     """
-    path = Path(results["atoms_file"])
+    path = stored_to_path(results["atoms_file"])
     if not path.is_file():
         raise InputError(f"atoms file {path} (named by {results_path}) is missing")
     if sha256_file(path) != results["atoms_sha256"]:
@@ -601,10 +882,49 @@ def atoms_for(results: dict, results_path) -> dict:
         atoms = load_atoms(path)
     except ValueError as e:
         raise InputError(str(e)) from None
+    got = [a["id"] for a in results["atoms"]]
     ids = [a["id"] for a in atoms["atoms"]]
-    if [a["id"] for a in results["atoms"]] != ids:
+    if results.get("method", "question") == "scenario":
+        ids = [i for i in ids if i in set(got)]
+    if got != ids:
         raise InputError(f"{results_path}: its atoms don't match the atoms in {path}")
     return atoms
+
+
+def scenarios_for(results: dict, results_path) -> dict:
+    """{atom id: scenario} from the scenarios file a scenario probe asked, checked against its hash.
+
+    Raises InputError when that file is missing, stale or malformed, or doesn't hold exactly the
+    results' atoms.
+    """
+    path = stored_to_path(results["scenarios_file"])
+    if not path.is_file():
+        raise InputError(f"scenarios file {path} (named by {results_path}) is missing")
+    if sha256_file(path) != results["scenarios_sha256"]:
+        raise InputError(f"scenarios file {path} has changed since {results_path} was probed "
+                         "(its hash differs from scenarios_sha256)")
+    doc = load_scenarios(path)
+    if doc["atoms_sha256"] != results["atoms_sha256"]:
+        raise InputError(f"scenarios file {path} was made from other atoms than {results_path}")
+    if [sc["id"] for sc in doc["scenarios"]] != [a["id"] for a in results["atoms"]]:
+        raise InputError(f"{results_path}: its atoms don't match the scenarios in {path}")
+    return {sc["id"]: sc for sc in doc["scenarios"]}
+
+
+def asked_items(results: dict, results_path) -> tuple[dict, dict]:
+    """The atoms document and, per result atom id, what the probe asked and judged against.
+
+    Each item is {"id", "kind", "lines", "asked", "expected"}: the question and answer, or for a
+    scenario probe the situation and required action. Raises InputError as atoms_for and
+    scenarios_for do.
+    """
+    atoms_doc = atoms_for(results, results_path)
+    items = {a["id"]: {"id": a["id"], "kind": a["kind"], "lines": a["lines"],
+                       "asked": a["question"], "expected": a["answer"]} for a in atoms_doc["atoms"]}
+    if results["method"] == "scenario":
+        for atom_id, sc in scenarios_for(results, results_path).items():
+            items[atom_id].update(asked=sc["situation"], expected=sc["action"])
+    return atoms_doc, {a["id"]: items[a["id"]] for a in results["atoms"]}
 
 
 def atom_outcomes(result_atom: dict) -> dict:
@@ -645,7 +965,7 @@ def annotated_lines(atoms_doc: dict, skill: Path, strict: dict) -> tuple[list[st
                 "(its hash differs from the atoms file's skill_sha256), so the atoms' line numbers "
                 "no longer apply.")
     text = skill.read_text().splitlines()
-    return text, line_outcomes(atoms_doc["atoms"], strict, len(text))
+    return text, line_outcomes([a for a in atoms_doc["atoms"] if a["id"] in strict], strict, len(text))
 
 
 def indented(text: str, prefix: str) -> str:
@@ -660,16 +980,21 @@ def arm_markdown(label: str, arm: dict) -> list[str]:
     return out
 
 
-def atom_markdown(atom: dict, result_atom: dict) -> list[str]:
+def asked_markdown(item: dict, method: str) -> list[str]:
+    asked, expected = ASKED_LABELS[method]
+    return [f"- {asked}: {indented(item['asked'], '  ')}",
+            f"- {expected}: {indented(item['expected'], '  ')}"]
+
+
+def atom_markdown(item: dict, result_atom: dict, method: str) -> list[str]:
     o = atom_outcomes(result_atom)
-    first, last = atom["lines"]
+    first, last = item["lines"]
     span = f"line {first}" if first == last else f"lines {first}-{last}"
     return [
-        f"### {atom['id']} ({atom['kind']}, {span})",
+        f"### {item['id']} ({item['kind']}, {span})",
         "",
         f"- Outcome: lenient {o['lenient']}, strict {o['strict']}",
-        f"- Question: {indented(atom['question'], '  ')}",
-        f"- Expected answer: {indented(atom['answer'], '  ')}",
+        *asked_markdown(item, method),
         *arm_markdown("Without the skill", result_atom["without"]),
         *arm_markdown("With the skill", result_atom["with"]),
         "",
@@ -687,14 +1012,24 @@ def fence_for(lines: list[str]) -> str:
     return "`" * ticks
 
 
-def report_markdown(results: dict, atoms_doc: dict, view) -> str:
-    by_id = {a["id"]: a for a in atoms_doc["atoms"]}
+def method_summary(results: dict) -> str:
+    """The method line of a probe report: how atoms were asked and whether a context padded them."""
+    if results["method"] == "scenario":
+        asked = f"scenario (situations from {results['scenarios_file']})"
+    else:
+        asked = "question"
+    padded = "a context file before the system prompt" if results["context_sha256"] else "no context file"
+    return f"{asked}; {padded}"
+
+
+def report_markdown(results: dict, atoms_doc: dict, items: dict, view) -> str:
     outcomes = {a["id"]: atom_outcomes(a) for a in results["atoms"]}
     counts = outcome_counts(results)
     out = ["## Summary", "", f"- Skill probed: {results['skill']}"]
     if atoms_doc["skill"] != results["skill"]:
         out.append(f"- Skill atomized: {atoms_doc['skill']}")
     out += [
+        f"- Method: {method_summary(results)}",
         f"- Atoms: {len(results['atoms'])} (from {results['atoms_file']})",
         f"- Answerer: {results['answerer']}; judge: {results['judge']}; samples per arm: {results['samples']}",
         f"- Cost: ${results['cost_usd']:.4f}",
@@ -714,7 +1049,7 @@ def report_markdown(results: dict, atoms_doc: dict, view) -> str:
         if not chosen:
             out.append("None.")
         for a in chosen:
-            out += atom_markdown(by_id[a["id"]], a)
+            out += atom_markdown(items[a["id"]], a, results["method"])
         if chosen:
             out.pop()
     out += ["", "## Per-line view", ""]
@@ -735,7 +1070,7 @@ HTML_COLOURS = {"harmful": "#f8c4c4", "ineffective": "#f8e3b0", "novel": "#c8ecc
                 "redundant": "#dde3ea", None: "#ffffff"}
 
 
-def report_html(results: dict, atoms_doc: dict, view) -> str:
+def report_html(results: dict, view) -> str:
     esc = html.escape
     counts = outcome_counts(results)
     css = "\n".join(
@@ -753,6 +1088,7 @@ def report_html(results: dict, atoms_doc: dict, view) -> str:
         f"<title>skilleval report: {esc(results['skill'])}</title>",
         f"<style>\n{css}\n</style></head><body>",
         f"<h1>skilleval report: {esc(results['skill'])}</h1>",
+        f"<p>Method: {esc(method_summary(results))}.</p>",
         f"<p>{len(results['atoms'])} atoms; answerer {esc(results['answerer'])}, judge "
         f"{esc(results['judge'])}, {results['samples']} sample(s) per arm; cost "
         f"${results['cost_usd']:.4f}; {results['skill_words']} words.</p>",
@@ -779,15 +1115,21 @@ def report_html(results: dict, atoms_doc: dict, view) -> str:
     return "\n".join(parts) + "\n"
 
 
+def report_probe(results: dict, args) -> int:
+    """report for question and scenario probes."""
+    atoms_doc, items = asked_items(results, args.results)
+    strict = {a["id"]: atom_outcomes(a)["strict"] for a in results["atoms"]}
+    view = annotated_lines(atoms_doc, Path(args.skill) if args.skill else stored_to_path(atoms_doc["skill"]),
+                           strict)
+    sys.stdout.write(report_markdown(results, atoms_doc, items, view))
+    if args.html:
+        write_atomic(Path(args.html), report_html(results, view))
+    return 0
+
+
 def cmd_report(args) -> int:
     results = load_results(args.results)
-    atoms_doc = atoms_for(results, args.results)
-    strict = {a["id"]: atom_outcomes(a)["strict"] for a in results["atoms"]}
-    view = annotated_lines(atoms_doc, Path(args.skill or atoms_doc["skill"]), strict)
-    sys.stdout.write(report_markdown(results, atoms_doc, view))
-    if args.html:
-        write_atomic(Path(args.html), report_html(results, atoms_doc, view))
-    return 0
+    return RESULTS_KINDS[results["method"]].report(results, args)
 
 
 def load_waivers(path: str | None, ids: set[str]) -> dict[str, str]:
@@ -808,14 +1150,13 @@ def load_waivers(path: str | None, ids: set[str]) -> dict[str, str]:
     return doc
 
 
-def cmd_compare(args) -> int:
-    base = load_results(args.base)
-    new = load_results(args.new)
+def compare_probe(base: dict, new: dict, args) -> int:
+    """compare for question and scenario probes."""
     if base["atoms_sha256"] != new["atoms_sha256"]:
         raise InputError(f"{args.base} and {args.new} were probed with different atoms "
                          "(their atoms_sha256 differ), so they can't be compared")
-    atoms_doc = atoms_for(new, args.new)
-    if [a["id"] for a in base["atoms"]] != [a["id"] for a in atoms_doc["atoms"]]:
+    _, items = asked_items(new, args.new)
+    if [a["id"] for a in base["atoms"]] != list(items):
         raise InputError(f"{args.base}: its atoms don't match the atoms in {new['atoms_file']}")
     if args.skill is not None:
         if not Path(args.skill).is_file():
@@ -823,8 +1164,7 @@ def cmd_compare(args) -> int:
         if sha256_file(args.skill) != new["skill_sha256"]:
             raise InputError(f"{args.new} is stale: {args.skill} has changed since it was probed "
                              "(its hash differs from skill_sha256)")
-    by_id = {a["id"]: a for a in atoms_doc["atoms"]}
-    waivers = load_waivers(args.waivers, set(by_id))
+    waivers = load_waivers(args.waivers, set(items))
 
     base_by_id = {a["id"]: a for a in base["atoms"]}
     regressions = [a for a in new["atoms"]
@@ -846,10 +1186,8 @@ def cmd_compare(args) -> int:
     if not unwaived_regressions:
         out.append("None.")
     for a in unwaived_regressions:
-        atom = by_id[a["id"]]
         out += [f"### {a['id']}", "",
-                f"- Question: {indented(atom['question'], '  ')}",
-                f"- Expected answer: {indented(atom['answer'], '  ')}",
+                *asked_markdown(items[a["id"]], new["method"]),
                 *arm_markdown("New answers with the skill", a["with"]), ""]
     if unwaived_regressions:
         out.pop()
@@ -861,7 +1199,7 @@ def cmd_compare(args) -> int:
     for a in unwaived_harmful:
         o = atom_outcomes(a)
         out.append(f"- {a['id']}: lenient {o['lenient']}, strict {o['strict']}: "
-                   f"{indented(by_id[a['id']]['question'], '  ')}")
+                   f"{indented(items[a['id']]['asked'], '  ')}")
 
     out += ["", "## Waived atoms", ""]
     if not waivers:
@@ -881,6 +1219,36 @@ def cmd_compare(args) -> int:
             f"FAIL: {', '.join(failures)}." if failures else "PASS: nothing the base taught was lost."]
     sys.stdout.write("\n".join(out) + "\n")
     return 1 if failures else 0
+
+
+def cmd_compare(args) -> int:
+    base = load_results(args.base)
+    new = load_results(args.new)
+    for field in ("method", "context_sha256", "scenarios_sha256"):
+        if base.get(field) != new.get(field):
+            raise InputError(f"{args.base} and {args.new} differ in {field} ({base.get(field)!r} vs "
+                             f"{new.get(field)!r}), so they can't be compared")
+    compare = RESULTS_KINDS[new["method"]].compare
+    if compare is None:
+        raise InputError(f"compare does not support results of method {new['method']!r}")
+    return compare(base, new, args)
+
+
+class ResultsKind(NamedTuple):
+    """How report and compare handle the results of one method (see RESULTS_KINDS)."""
+    validate: Callable[[dict], str | None]          # the document's problem, or None
+    report: Callable[[dict, argparse.Namespace], int]
+    compare: Callable[[dict, dict, argparse.Namespace], int] | None   # None: compare exits 2
+    defaults: dict = {}                             # optional fields' values when absent
+
+
+PROBE_DEFAULTS = {"context_sha256": None, "scenarios_file": None, "scenarios_sha256": None}
+
+# The one place results documents are told apart: method name to kind. A document with no
+# method is a question probe's.
+RESULTS_KINDS: dict[str, ResultsKind] = {
+    method: ResultsKind(results_problem, report_probe, compare_probe, PROBE_DEFAULTS) for method in METHODS
+}
 
 
 def positive_int(raw: str) -> int:
@@ -922,13 +1290,47 @@ def build_parser() -> argparse.ArgumentParser:
     add_model_options(sp)
     sp.set_defaults(func=cmd_atomize)
 
+    sp = sub.add_parser("scenarios", help="turn each atom into a situation where its rule should apply",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Write one scenario per atom with the atomizer model: a short, concrete moment in
+an agent's work where the atom's rule should decide what happens next, without
+naming the rule, and the action the rule requires there. Atoms with no honest
+scenario are dropped and counted as invalid; each scenario is then leak-checked
+with the same model, and those whose situation names the rule, states the action
+or makes it obvious are dropped and counted. Scenarios are written once from the
+original skill (exit 2 if SKILL's hash differs from the atoms' skill_sha256) and
+reused for edited versions of it with `probe --scenarios`. Writes DIR/scenarios.json:
+
+  {"version": 1, "skill": str, "skill_sha256": str, "atoms_file": str,
+   "atoms_sha256": str, "model": str, "draw": int, "cost_usd": float,
+   "dropped_leaks": int, "dropped_invalid": int,
+   "scenarios": [{"id": "<atom id>", "situation": str, "action": str}]}
+
+Scenarios are in the atoms' order. Paths are stored as given when relative and
+as ~/... when under the home directory."""
+    sp.add_argument("skill", metavar="SKILL", help="the skill file the atoms were made from")
+    sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
+    sp.add_argument("--out", required=True, metavar="DIR", help="directory to write scenarios.json in")
+    sp.add_argument("--model", default="sonnet", help="scenario writer and leak-check model (default sonnet)")
+    sp.add_argument("--draw", type=non_negative_int, default=0, metavar="N",
+                    help="draw number: a different N gives a fresh, separately cached set of scenarios "
+                         "(default 0)")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_scenarios)
+
     sp = sub.add_parser("probe", help="ask each atom without and with the skill, judge, classify")
     sp.description = ("Ask the answerer every atom's question in two arms, without and with the "
                       "skill in its system prompt, --samples times each; the judge grades every "
                       "answer leniently and strictly in one call. An arm passes an atom when a "
                       "strict majority of its samples pass, and each atom gets an outcome per "
-                      "mode: redundant, harmful, novel or ineffective. Writes RESULTS_JSON only "
-                      "when every call succeeded.")
+                      "mode: redundant, harmful, novel or ineffective. With --scenarios, each atom "
+                      "that has a scenario is asked as its situation instead, and the proposed next "
+                      "action is judged against the required action (method scenario; else method "
+                      "question). With --context, the file's text opens the answerer's system prompt "
+                      "in both arms. The results store method, context_sha256, scenarios_file and "
+                      "scenarios_sha256. Exits 2 if the scenarios were not made from ATOMS_JSON. "
+                      "Writes RESULTS_JSON only when every call succeeded.")
     sp.add_argument("skill", metavar="SKILL",
                     help="the skill file to probe (may be an edited version of the atomized one)")
     sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
@@ -937,14 +1339,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--judge", default="sonnet", help="model that grades the answers (default sonnet)")
     sp.add_argument("--samples", type=positive_int, default=1, metavar="N",
                     help="answers per arm per atom; an arm passes by strict majority (default 1)")
+    sp.add_argument("--scenarios", metavar="SCENARIOS_JSON",
+                    help="ask the scenarios from this file (written by scenarios) instead of the questions")
+    sp.add_argument("--context", metavar="FILE",
+                    help="put this file's text before the answerer's system prompt in both arms, so "
+                         "the skill has to hold its own among other instructions")
     add_model_options(sp)
     sp.set_defaults(func=cmd_probe)
 
     sp = sub.add_parser("report", help="show outcomes per atom and per skill line")
-    sp.description = ("Print a Markdown report of a probe's results: a summary, outcome counts, the "
-                      "harmful and ineffective atoms with their answers, and the skill's lines marked "
-                      "by strict outcome. Exits 2 if the results or their atoms file are malformed, "
-                      "missing or stale.")
+    sp.description = ("Print a Markdown report of a probe's results: a summary with the method, "
+                      "outcome counts, the harmful and ineffective atoms with what was asked and "
+                      "their answers, and the skill's lines marked by strict outcome. Exits 2 if the "
+                      "results, their atoms file or their scenarios file are malformed, missing or "
+                      "stale, or the results' method is unknown.")
     sp.add_argument("results", metavar="RESULTS_JSON", help="results.json written by probe")
     sp.add_argument("--skill", metavar="FILE",
                     help="the file to annotate per line (default: the atoms file's skill)")
@@ -952,7 +1360,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_report)
 
     sp = sub.add_parser("compare", help="check that an edited skill still teaches what the base taught")
-    sp.description = ("Compare two probes of the same atoms. A regression is an atom whose "
+    sp.description = ("Compare two probes of the same atoms, asked the same way (same method, "
+                      "context file and scenarios file). A regression is an atom whose "
                       "with-skill arm passes strict in BASE and fails strict in NEW. Exits 1 on any "
                       "unwaived regression (or, with --no-harmful, any unwaived harmful atom in NEW), "
                       "2 on malformed, mismatched or stale inputs, else 0.")
@@ -974,10 +1383,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except InputError as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {scrub(str(e))}", file=sys.stderr)
         return 2
     except (ModelError, ValueError, OSError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {scrub(str(e))}", file=sys.stderr)
         return 1
 
 

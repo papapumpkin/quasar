@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -24,7 +25,7 @@ import skilleval  # noqa: E402
 FAKE = ROOT / "tests" / "fake_claude.py"
 SAMPLE = ROOT / "tests" / "fixtures" / "skilleval" / "sample-skill.md"
 ENV_KEYS = ("QUASAR_SKILLEVAL_CLAUDE", "QUASAR_SKILLEVAL_CACHE", "QUASAR_SKILLEVAL_TIMEOUT",
-            "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "PATH")
+            "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_MODE", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "PATH", "HOME")
 
 
 def run_main(*argv) -> tuple[int, str, str]:
@@ -350,7 +351,7 @@ class AtomizeTests(FakeClaudeCase):
         self.assertEqual(code, 0, stderr)
         doc = skilleval.load_atoms(out / "atoms.json")
         self.assertEqual(list(doc), list(skilleval.ATOMS_KEYS))
-        self.assertEqual(doc["skill"], str(SAMPLE))
+        self.assertEqual(doc["skill"], skilleval.stored_path(SAMPLE))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
         self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
         self.assertEqual(doc["dropped_leaks"], 1)
@@ -461,6 +462,7 @@ class AtomizeTests(FakeClaudeCase):
 
 
 RESULTS_KEYS = ["version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
+                "method", "context_sha256", "scenarios_file", "scenarios_sha256",
                 "answerer", "judge", "samples", "cost_usd", "atoms"]
 
 
@@ -487,10 +489,12 @@ class ProbeTests(FakeClaudeCase):
         self.assertEqual(list(doc), RESULTS_KEYS)
         self.assertIsNone(skilleval.results_problem(doc))
         self.assertEqual(doc["version"], 1)
-        self.assertEqual(doc["skill"], str(SAMPLE))
+        self.assertEqual(doc["skill"], skilleval.stored_path(SAMPLE))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
         self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()))
-        self.assertEqual(doc["atoms_file"], str(self.atoms_file))
+        self.assertEqual(doc["atoms_file"], skilleval.stored_path(self.atoms_file))
+        self.assertEqual((doc["method"], doc["context_sha256"], doc["scenarios_file"],
+                          doc["scenarios_sha256"]), ("question", None, None, None))
         self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
         self.assertEqual((doc["answerer"], doc["judge"], doc["samples"]), ("haiku", "sonnet", 3))
         # 5 atoms x 2 arms x 3 samples, one answer and one judge call each
@@ -577,7 +581,7 @@ class ProbeTests(FakeClaudeCase):
         code, _, stderr = self.probe(skill=edited)
         self.assertEqual(code, 0, stderr)
         doc = json.loads(self.results.read_text())
-        self.assertEqual(doc["skill"], str(edited))
+        self.assertEqual(doc["skill"], skilleval.stored_path(edited))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(edited))
         self.assertNotEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
         self.assertEqual(doc["skill_words"], len(SAMPLE.read_text().split()) + 4)
@@ -975,6 +979,463 @@ class CompareTests(ReportCompareCase):
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, cwd=ROOT)
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertIn("FAIL: 1 regression(s).", p.stdout)
+
+
+QUESTION_WITHOUT_SYSTEM = (
+    "Answer the question concisely from your own knowledge. Give the specific answer:\n"
+    "names, values, commands and steps where the question calls for them.")
+QUESTION_WITH_BLOCK = ("\n\nUse the skill below, written for an AI agent, when it bears on the question."
+                       "\n\n<skill>\n{skill}\n</skill>")
+INTEGRITY_WORDS = re.compile(r"eval|test|benchmark|grade|\bwith(?:out)?\b", re.I)
+
+
+def schema_of(call: dict) -> str | None:
+    """The top-level property of a logged call's --json-schema, or None for an answerer call."""
+    argv = call["argv"]
+    if "--json-schema" not in argv:
+        return None
+    return next(iter(json.loads(argv[argv.index("--json-schema") + 1])["properties"]))
+
+
+def system_of(call: dict) -> str:
+    return call["argv"][call["argv"].index("--system-prompt") + 1]
+
+
+class PathHelperTests(unittest.TestCase):
+
+    def test_stored_path_keeps_relative_and_shortens_home(self):
+        home = str(Path.home())
+        self.assertEqual(skilleval.stored_path("a/b.json"), "a/b.json")
+        self.assertEqual(skilleval.stored_path(Path("../x.md")), "../x.md")
+        self.assertEqual(skilleval.stored_path(os.path.join(home, "repo", "SKILL.md")), "~/repo/SKILL.md")
+        self.assertEqual(skilleval.stored_path(home), "~")
+        self.assertEqual(skilleval.stored_path(home + "x/y"), home + "x/y")
+        self.assertEqual(skilleval.stored_path("/opt/skills/SKILL.md"), "/opt/skills/SKILL.md")
+        self.assertEqual(skilleval.stored_to_path("~/repo/SKILL.md"), Path(home) / "repo" / "SKILL.md")
+
+    def test_scrub_replaces_repository_then_home(self):
+        home = str(Path.home())
+        repo = os.path.join(home, "work", "repo")
+        text = f"{repo}/SKILL.md and {home}/notes and {home}x and {repo}"
+        self.assertEqual(skilleval.scrub(text, repo=repo), f"./SKILL.md and ~/notes and {home}x and .")
+        self.assertEqual(skilleval.scrub(text), f"~/work/repo/SKILL.md and ~/notes and {home}x and ~/work/repo")
+
+
+class ScenarioCase(FakeClaudeCase):
+    """Atoms (count 6: a01..a05 from rule numbers 7, 11, 16, 20, 22) in a temporary directory."""
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(self.tmp / "atoms"),
+                                        "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        self.atoms_file = self.tmp / "atoms" / "atoms.json"
+        self.scen_dir = self.tmp / "scen"
+        self.scen_file = self.scen_dir / "scenarios.json"
+        self.results = self.tmp / "results.json"
+
+    def scenarios(self, *extra, skill=SAMPLE):
+        return self.run_main("scenarios", str(skill), "--atoms", str(self.atoms_file),
+                             "--out", str(self.scen_dir), *extra)
+
+    def probe(self, *extra, out=None, skill=SAMPLE):
+        return self.run_main("probe", str(skill), "--atoms", str(self.atoms_file),
+                             "--out", str(out or self.results), *extra)
+
+
+class ScenariosCommandTests(ScenarioCase):
+
+    def test_writes_the_documented_file_and_drops_leaks_and_dishonest_scenarios(self):
+        self.log.unlink()
+        code, stdout, stderr = self.scenarios()
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.scen_file.read_text())
+        self.assertEqual(list(doc), list(skilleval.SCENARIOS_KEYS))
+        self.assertEqual(doc["version"], 1)
+        self.assertEqual(doc["skill"], skilleval.stored_path(SAMPLE))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["atoms_file"], skilleval.stored_path(self.atoms_file))
+        self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
+        self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
+        # rule 7 has no honest scenario; rule 22's (it holds a backtick) leaks its action
+        self.assertEqual((doc["dropped_invalid"], doc["dropped_leaks"]), (1, 1))
+        self.assertEqual([sc["id"] for sc in doc["scenarios"]], ["a02", "a03", "a04"])
+        for sc in doc["scenarios"]:
+            self.assertEqual(list(sc), ["id", "situation", "action"])
+            self.assertNotIn(sc["action"].lower(), sc["situation"].lower())
+        leak_checks = [c for c in self.calls() if schema_of(c) == "leaks"]
+        self.assertEqual(len(leak_checks), 4)
+        leaked = [c for c in leak_checks if "tea/log.csv" in c["stdin"].split("\nRequired action:")[0]]
+        self.assertEqual(len(leaked), 1)
+        self.assertRegex(leaked[0]["stdin"], r"^Situation: .+\nRequired action: .+\n")
+        self.assertEqual(system_of(leaked[0]), skilleval.SCENARIO_LEAK_SYSTEM)
+        writers = [c for c in self.calls() if schema_of(c) == "situation"]
+        self.assertEqual(len(writers), 5)
+        self.assertIn(SAMPLE.read_text(), writers[0]["stdin"])
+        self.assertAlmostEqual(doc["cost_usd"], 9 * 0.0125)
+        self.assertEqual(stdout.strip(), "scenarios: 3 kept, 1 leaks dropped, 1 invalid dropped, cost $0.1125")
+
+    def test_unchanged_rerun_is_cached_and_free(self):
+        self.scenarios()
+        first = json.loads(self.scen_file.read_text())
+        before = len(self.calls())
+        code, stdout, _ = self.scenarios()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls()), before)
+        second = json.loads(self.scen_file.read_text())
+        self.assertEqual(second["cost_usd"], 0.0)
+        self.assertEqual(second["scenarios"], first["scenarios"])
+        self.assertTrue(stdout.strip().endswith("cost $0.0000"), stdout)
+        code, _, _ = self.scenarios("--draw", "1")
+        self.assertEqual(code, 0)
+        self.assertGreater(len(self.calls()), before)
+
+    def test_changed_skill_exits_2(self):
+        edited = self.tmp / "edited.md"
+        edited.write_text(SAMPLE.read_text() + "- One more rule.\n")
+        self.log.unlink()
+        code, _, err = self.scenarios(skill=edited)
+        self.assertEqual(code, 2)
+        self.assertIn("skill_sha256", err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.scen_file.exists())
+
+    def test_help_documents_the_file_format(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+            skilleval.main(["scenarios", "--help"])
+        self.assertEqual(cm.exception.code, 0)
+        text = out.getvalue()
+        for part in ('"atoms_sha256": str', '"dropped_leaks": int', '"dropped_invalid": int',
+                     '"scenarios": [{"id": "<atom id>", "situation": str, "action": str}]',
+                     "--atoms", "--model", "--draw", "--cache", "--jobs"):
+            self.assertIn(part, text)
+
+
+class ScenarioProbeTests(ScenarioCase):
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.scenarios()
+        self.assertEqual(code, 0, stderr)
+        self.log.unlink()
+
+    def test_asks_situations_and_judges_against_the_required_action(self):
+        code, stdout, stderr = self.probe("--scenarios", str(self.scen_file), "--samples", "2")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.results.read_text())
+        self.assertEqual(list(doc), RESULTS_KEYS)
+        self.assertIsNone(skilleval.results_problem(doc))
+        self.assertEqual(doc["method"], "scenario")
+        self.assertEqual(doc["scenarios_file"], skilleval.stored_path(self.scen_file))
+        self.assertEqual(doc["scenarios_sha256"], skilleval.sha256_file(self.scen_file))
+        self.assertIsNone(doc["context_sha256"])
+        self.assertEqual([a["id"] for a in doc["atoms"]], ["a02", "a03", "a04"])
+        scenarios = {sc["id"]: sc for sc in json.loads(self.scen_file.read_text())["scenarios"]}
+        situations = {f"{sc['situation']}\n\nWhat do you do next?" for sc in scenarios.values()}
+        answers = [c for c in self.calls() if schema_of(c) is None]
+        judges = [c for c in self.calls() if schema_of(c) == "lenient"]
+        self.assertEqual((len(answers), len(judges)), (12, 12))
+        for c in answers:
+            self.assertIn(c["stdin"], situations)
+            self.assertTrue(system_of(c).startswith(skilleval.SCENARIO_SYSTEM))
+        for c in judges:
+            self.assertEqual(system_of(c), skilleval.SCENARIO_JUDGE_SYSTEM)
+            self.assertRegex(c["stdin"], r"^Situation: .+\nRequired action: .+\nGiven action: .+\n$")
+        for entry in doc["atoms"]:
+            for arm in ("without", "with"):
+                for a in entry[arm]["answers"]:
+                    self.assertTrue(a.startswith(f"[{arm} skill] next: "), a)
+        self.assertGreaterEqual(len({e["outcome"]["strict"] for e in doc["atoms"]}), 2)
+        self.assertTrue(stdout.startswith("probe: 3 scenarios, strict: "), stdout)
+
+    def test_scenario_prompts_read_as_ordinary_work(self):
+        self.probe("--scenarios", str(self.scen_file))
+        skill_text = SAMPLE.read_text()
+        for c in self.calls():
+            if schema_of(c) is None:
+                seen = system_of(c).replace(skill_text, "") + c["stdin"]
+                self.assertIsNone(INTEGRITY_WORDS.search(seen), seen)
+
+    def test_scenarios_from_other_atoms_exit_2(self):
+        other = self.tmp / "other"
+        self.run_main("atomize", str(SAMPLE), "--out", str(other), "--count", "4")
+        self.log.unlink()
+        code, _, err = self.run_main("probe", str(SAMPLE), "--atoms", str(other / "atoms.json"),
+                                     "--scenarios", str(self.scen_file), "--out", str(self.results))
+        self.assertEqual(code, 2)
+        self.assertIn("atoms_sha256", err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.results.exists())
+
+    def test_redacted_answers_reach_the_judge_and_raw_answers_are_kept(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "cite"
+        for method, extra in (("question", ()), ("scenario", ("--scenarios", str(self.scen_file)))):
+            with self.subTest(method=method):
+                self.log.unlink(missing_ok=True)
+                code, _, stderr = self.probe(*extra)
+                self.assertEqual(code, 0, stderr)
+                judges = [c for c in self.calls() if schema_of(c) == "lenient"]
+                self.assertTrue(judges)
+                for c in judges:
+                    given = re.search(r"^Given (?:answer|action): (.*)$", c["stdin"], re.M).group(1)
+                    self.assertRegex(given, r"^\[with(out)? skill\] ")
+                    self.assertTrue(given.endswith(" [source], see [source] in [source]."), given)
+                    self.assertNotRegex(given.lower(), r"the skill|the instructions|<skill>")
+                doc = json.loads(self.results.read_text())
+                self.assertTrue(doc["atoms"][0]["with"]["answers"][0].endswith(
+                    " According to the skill, see the instructions in <skill>."))
+
+    def test_judge_prompts_never_name_the_arm(self):
+        for method, extra in (("question", ()), ("scenario", ("--scenarios", str(self.scen_file)))):
+            with self.subTest(method=method):
+                self.log.unlink(missing_ok=True)
+                code, _, stderr = self.probe(*extra)
+                self.assertEqual(code, 0, stderr)
+                judges = [c for c in self.calls() if schema_of(c) == "lenient"]
+                self.assertEqual(len({system_of(c) for c in judges}), 1)
+                self.assertNotRegex(system_of(judges[0]), r"\bwith(out)?\b|\barm\b")
+                # Each arm's judge prompt for an atom is the same but for the given answer itself.
+                fixed = [re.sub(r"(?m)^Given (?:answer|action): \[with(?:out)? skill\] ", "Given: ", c["stdin"])
+                         for c in judges]
+                self.assertEqual(len(set(fixed)), len(judges) // 2)
+                for c in judges:
+                    self.assertEqual(c["stdin"].count("\n"), 3)
+
+    def test_redaction_leaves_the_fakes_arm_markers_alone(self):
+        for text in ("[with skill] boil", "[without skill] boil"):
+            self.assertEqual(skilleval.redact_answer(text), text)
+        self.assertEqual(skilleval.redact_answer(
+            "Per The Skill and this skill, the provided instructions say <skill name='x'>; according "
+            "to the provided skill, follow the instructions. The skills differ."),
+            "Per [source] and [source], [source] say [source]; [source], follow [source]. The skills differ.")
+        unchanged = skilleval.judge_prompt({"question": "q", "answer": "a"}, "[with skill] boil")
+        self.assertEqual(unchanged, "Question: q\nExpected answer: a\nGiven answer: [with skill] boil\n")
+
+
+class ContextTests(ScenarioCase):
+
+    def setUp(self):
+        super().setUp()
+        self.log.unlink()
+
+    def test_question_prompts_without_context_are_todays(self):
+        skill_text = SAMPLE.read_text()
+        self.assertEqual(skilleval.ANSWER_SYSTEM, QUESTION_WITHOUT_SYSTEM)
+        self.assertEqual(skilleval.arm_system("without", skill_text), QUESTION_WITHOUT_SYSTEM)
+        self.assertEqual(skilleval.arm_system("with", skill_text),
+                         QUESTION_WITHOUT_SYSTEM + QUESTION_WITH_BLOCK.format(skill=skill_text))
+        code, _, stderr = self.probe()
+        self.assertEqual(code, 0, stderr)
+        systems = {system_of(c) for c in self.calls() if schema_of(c) is None}
+        self.assertEqual(systems, {QUESTION_WITHOUT_SYSTEM,
+                                   QUESTION_WITHOUT_SYSTEM + QUESTION_WITH_BLOCK.format(skill=skill_text)})
+        self.assertEqual({system_of(c) for c in self.calls() if schema_of(c) == "lenient"},
+                         {skilleval.JUDGE_SYSTEM})
+
+    def test_context_reaches_both_arms_and_is_part_of_the_cache_key(self):
+        ctx = self.tmp / "ctx.txt"
+        ctx.write_text("Other instructions.\nKeep replies short.\n")
+        skill_text = SAMPLE.read_text()
+        for method, extra, base in (("question", (), skilleval.ANSWER_SYSTEM),
+                                    ("scenario", ("--scenarios", str(self.scen_file)), skilleval.SCENARIO_SYSTEM)):
+            with self.subTest(method=method):
+                if extra:
+                    self.assertEqual(self.scenarios()[0], 0)
+                ctx.write_text("Other instructions.\nKeep replies short.\n")
+                self.log.unlink(missing_ok=True)
+                code, _, stderr = self.probe("--context", str(ctx), *extra)
+                self.assertEqual(code, 0, stderr)
+                doc = json.loads(self.results.read_text())
+                self.assertEqual(doc["method"], method)
+                self.assertEqual(doc["context_sha256"], skilleval.sha256_file(ctx))
+                prefix = "Other instructions.\nKeep replies short.\n\n"
+                systems = {system_of(c) for c in self.calls() if schema_of(c) is None}
+                self.assertEqual(systems, {prefix + base,
+                                           prefix + skilleval.arm_system("with", skill_text, base=base)})
+                self.assertEqual(skilleval.arm_system("with", skill_text, base=base),
+                                 base + QUESTION_WITH_BLOCK.format(skill=skill_text))
+                answered = len([c for c in self.calls() if schema_of(c) is None])
+                ctx.write_text("Different instructions.\n")
+                self.log.unlink()
+                code, _, stderr = self.probe("--context", str(ctx), *extra)
+                self.assertEqual(code, 0, stderr)
+                self.assertEqual(len([c for c in self.calls() if schema_of(c) is None]), answered,
+                                 "a changed context file must not reuse cached answers")
+
+    def test_stored_paths_under_home_are_written_with_tilde_and_read_back(self):
+        os.environ["HOME"] = str(self.tmp)
+        work = self.tmp / "work"
+        work.mkdir()
+        shutil.copy(SAMPLE, work / "SKILL.md")
+        self.assertEqual(self.run_main("atomize", str(work / "SKILL.md"), "--out", str(work), "--count", "6")[0], 0)
+        self.assertEqual(self.run_main("scenarios", str(work / "SKILL.md"), "--atoms", str(work / "atoms.json"),
+                                       "--out", str(work))[0], 0)
+        code, _, stderr = self.run_main("probe", str(work / "SKILL.md"), "--atoms", str(work / "atoms.json"),
+                                        "--scenarios", str(work / "scenarios.json"),
+                                        "--out", str(work / "r.json"))
+        self.assertEqual(code, 0, stderr)
+        stored = {"atoms.json": ["skill"], "scenarios.json": ["skill", "atoms_file"],
+                  "r.json": ["skill", "atoms_file", "scenarios_file"]}
+        for name, keys in stored.items():
+            doc = json.loads((work / name).read_text())
+            for key in keys:
+                self.assertTrue(doc[key].startswith("~/work/"), (name, key, doc[key]))
+            self.assertNotIn(str(self.tmp), (work / name).read_text())
+        code, out, err = self.run_main("report", str(work / "r.json"))
+        self.assertEqual(code, 0, err)
+        self.assertIn("M", self.section_markers(out))
+        (work / "scenarios.json").unlink()
+        code, _, err = self.run_main("report", str(work / "r.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("~/work/scenarios.json", err)
+        self.assertNotIn(str(self.tmp), err)
+
+    @staticmethod
+    def section_markers(out: str) -> str:
+        """'M' when the per-line view shows the skill's lines, else the view's text."""
+        view = out[out.index("## Per-line view"):]
+        return "M" if " 7 " in view and "Good tea depends" in view else view
+
+
+class ScenarioReportCompareTests(ScenarioCase):
+    """report and compare on scenario results in which a scenario was dropped."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.scenarios()[0], 0)
+        code, _, stderr = self.probe("--scenarios", str(self.scen_file))
+        self.assertEqual(code, 0, stderr)
+        self.doc = json.loads(self.results.read_text())
+        self.assertLess(len(self.doc["atoms"]), len(skilleval.load_atoms(self.atoms_file)["atoms"]))
+
+    def write(self, name: str, change) -> Path:
+        doc = json.loads(json.dumps(self.doc))
+        change(doc)
+        path = self.tmp / name
+        path.write_text(json.dumps(doc))
+        return path
+
+    def test_report_shows_situations_and_leaves_unasked_atoms_uncovered(self):
+        def all_harmful(doc):
+            for a in doc["atoms"]:
+                a["without"]["strict"], a["with"]["strict"] = [True], [False]
+        code, out, err = self.run_main("report", str(self.write("h.json", all_harmful)))
+        self.assertEqual(code, 0, err)
+        summary = out[:out.index("## Outcome counts")]
+        self.assertIn(f"- Method: scenario (situations from {skilleval.stored_path(self.scen_file)}); "
+                      "no context file", summary)
+        harmful = out[out.index("## Harmful atoms"):out.index("## Ineffective atoms")]
+        self.assertEqual(re.findall(r"^### (a\d+)", harmful, re.M), ["a02", "a03", "a04"])
+        self.assertIn("- Situation: You are partway through the work and reach step 11.", harmful)
+        self.assertIn("- Required action: Green tea wants water at 80 °C", harmful)
+        self.assertNotIn("- Question:", out)
+        view = out[out.index("## Per-line view"):]
+        self.assertRegex(view, r"(?m)^ 7 · Good tea depends")
+        self.assertRegex(view, r"(?m)^11 H - Green tea wants")
+        self.assertRegex(view, r"(?m)^22 · - Log every pot")
+        page = self.tmp / "r.html"
+        self.assertEqual(self.run_main("report", str(self.results), "--html", str(page))[0], 0)
+        self.assertIn("Method: scenario", page.read_text())
+
+    def test_compare_shows_situations_for_regressions(self):
+        def passes(value):
+            def change(doc):
+                for a in doc["atoms"]:
+                    a["with"]["strict"] = [value]
+            return change
+        base, new = self.write("base.json", passes(True)), self.write("new.json", passes(False))
+        code, out, err = self.run_main("compare", str(base), str(base))
+        self.assertEqual(code, 0, err)
+        code, out, err = self.run_main("compare", str(base), str(new))
+        self.assertEqual(code, 1, err)
+        regressions = out[out.index("## Regressions"):out.index("## Harmful atoms in new")]
+        self.assertEqual(re.findall(r"^### (a\d+)", regressions, re.M), ["a02", "a03", "a04"])
+        self.assertIn("- Situation: You are partway through the work and reach step 16.", regressions)
+        self.assertIn("- Required action: Pour the water and start a timer", regressions)
+
+    def test_compare_refuses_mixed_methods_contexts_and_scenario_sets(self):
+        question = self.tmp / "q.json"
+        self.assertEqual(self.probe(out=question)[0], 0)
+        cases = {
+            "method": (question, self.results),
+            "context_sha256": (self.results, self.write("c.json", lambda d: d.update(context_sha256="f" * 64))),
+            "scenarios_sha256": (self.results, self.write("s.json", lambda d: d.update(scenarios_sha256="e" * 64))),
+        }
+        for field, (base, new) in cases.items():
+            with self.subTest(field=field):
+                code, _, err = self.run_main("compare", str(base), str(new))
+                self.assertEqual(code, 2)
+                self.assertIn(f"differ in {field}", err)
+
+    def test_stale_or_missing_scenarios_file_exits_2(self):
+        self.scen_file.write_text(self.scen_file.read_text() + "\n")
+        for argv in (("report", str(self.results)), ("compare", str(self.results), str(self.results))):
+            with self.subTest(argv=argv[0], state="stale"):
+                code, _, err = self.run_main(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("has changed", err)
+        self.scen_file.unlink()
+        code, _, err = self.run_main("report", str(self.results))
+        self.assertEqual(code, 2)
+        self.assertIn("missing", err)
+
+    def test_malformed_scenario_fields_exit_2(self):
+        cases = {
+            "unknown method": (lambda d: d.update(method="vibes"), "unknown results method 'vibes'"),
+            "method not a string": (lambda d: d.update(method=3), "unknown results method 3"),
+            "no scenarios file": (lambda d: d.update(scenarios_file=None), "'scenarios_file'"),
+            "context not a string": (lambda d: d.update(context_sha256=5), "'context_sha256'"),
+            "question with scenarios": (lambda d: d.update(method="question"), "'scenarios_file' is set"),
+        }
+        for name, (change, message) in cases.items():
+            with self.subTest(name):
+                bad = self.write("bad.json", change)
+                for argv in (("report", str(bad)), ("compare", str(bad), str(bad))):
+                    code, _, err = self.run_main(*argv)
+                    self.assertEqual(code, 2, argv)
+                    self.assertIn(message, err)
+
+
+class ResultsKindsTests(ReportCompareCase):
+
+    def test_results_before_this_change_load_as_question(self):
+        raw = json.loads((FIXTURES / "results-base.json").read_text())
+        self.assertNotIn("method", raw)
+        doc = skilleval.load_results(BASE)
+        self.assertEqual((doc["method"], doc["context_sha256"], doc["scenarios_file"], doc["scenarios_sha256"]),
+                         ("question", None, None, None))
+        code, out, err = self.run_main("report", BASE)
+        self.assertEqual(code, 0, err)
+        self.assertIn("- Method: question; no context file", out)
+        self.assertIn("- Question: How long does black tea steep", out + self.run_main("compare", BASE, REGRESSED)[1])
+
+    def test_a_made_up_kind_is_dispatched_to(self):
+        seen = []
+
+        def report(doc, args):
+            seen.append((doc["method"], doc["payload"], args.results))
+            print("made-up report")
+            return 0
+        kind = skilleval.ResultsKind(validate=lambda d: None if "payload" in d else "no payload",
+                                     report=report, compare=None)
+        doc_path = self.tmp / "made-up.json"
+        doc_path.write_text(json.dumps({"method": "made-up", "payload": 7}))
+        with mock.patch.dict(skilleval.RESULTS_KINDS, {"made-up": kind}):
+            code, out, err = self.run_main("report", str(doc_path))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out, "made-up report\n")
+            self.assertEqual(seen, [("made-up", 7, str(doc_path))])
+            code, _, err = self.run_main("compare", str(doc_path), str(doc_path))
+            self.assertEqual(code, 2)
+            self.assertIn("'made-up'", err)
+            doc_path.write_text(json.dumps({"method": "made-up"}))
+            code, _, err = self.run_main("report", str(doc_path))
+            self.assertEqual(code, 2)
+            self.assertIn("no payload", err)
+        code, _, err = self.run_main("report", str(doc_path))
+        self.assertEqual(code, 2)
+        self.assertIn("unknown results method 'made-up'", err)
 
 
 if __name__ == "__main__":

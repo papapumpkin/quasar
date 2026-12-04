@@ -15,21 +15,32 @@ What it answers is chosen by the top-level property of the --json-schema:
   spread, in reverse file order. The first atom's question contains its answer, so
   the leak check drops it. Two malformed atoms follow: one with an unknown kind and
   one whose line range runs past the end of the file.
-- "leaks" (the leak check, one call per atom). Schema:
+- "leaks" (the leak check, one call per atom or scenario). Schema:
     {"leaks": bool, "reason": str}
-  The prompt holds "Question: ..." and "Expected answer: ..." lines; the fake says
-  the question leaks when it contains the answer (case ignored).
+  For an atom the prompt holds "Question: ..." and "Expected answer: ..." lines;
+  for a scenario it holds "Situation: ..." and "Required action: ..." lines. The
+  fake says it leaks when the question or situation contains the answer or action
+  (case ignored).
+- "situation" (the scenario writer, one call per atom). Schema:
+    {"situation": str | null, "action": str | null}
+  The prompt holds "Question: ..." and "Answer: ..." lines. The action is the
+  answer. When the question names a rule number N ("rule number N"), the situation
+  is "You are partway through the work and reach step N."; both fields are null
+  when N is a multiple of 7 (no honest scenario), and the situation ends with
+  "; <answer>" when the answer holds a backtick, so the leak check drops it.
 
 - "strict" (the probe's judge, one call per answer). Schema:
     {"lenient": bool, "strict": bool, "reason": str}
   The prompt holds "Question: ...", "Expected answer: ..." and "Given answer: ..."
-  lines. The verdicts are a fixed function of the question and of the arm the
-  given answer came from (see below), so different atoms get different outcomes
-  and lenient passes whenever strict does.
+  lines, or for a scenario "Situation: ...", "Required action: ..." and
+  "Given action: ...". The verdicts are a fixed function of the question or
+  situation and of the arm the given answer came from (see below), so different
+  atoms get different outcomes and lenient passes whenever strict does.
 
 With no --json-schema the call is the probe's answerer. It answers
 "[with skill] ..." when its --system-prompt holds a "<skill>" block, else
-"[without skill] ...", followed by the question from stdin.
+"[without skill] ...", followed by the question from stdin, or for a scenario
+(stdin ends "What do you do next?") by "next: " and the situation's first line.
 
 Later phases add their own schemas here by their top-level property.
 
@@ -44,8 +55,10 @@ Environment:
   "is_error" reports is_error: true, "no_structured" omits structured_output,
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
   {"lenient": "yes", "reason": ...} (a wrong type and no "strict"), "no_atoms" makes
-  the atomizer reply {"items": []} (no "atoms" list), and "bad_leak" makes the leak
-  check reply {"leaks": "no", "reason": ...} (not a boolean).
+  the atomizer reply {"items": []} (no "atoms" list), "bad_leak" makes the leak
+  check reply {"leaks": "no", "reason": ...} (not a boolean), and "cite" makes the
+  answerer end every answer with " According to the skill, see the instructions
+  in <skill>." (an answer that reveals its source, for redaction).
 """
 
 from __future__ import annotations
@@ -90,22 +103,40 @@ def atomize(prompt: str) -> dict:
 
 
 def leaks(prompt: str) -> dict:
-    q = re.search(r"^Question: (.*)$", prompt, re.M)
-    a = re.search(r"^Expected answer: (.*)$", prompt, re.M)
+    q = re.search(r"^(?:Question|Situation): (.*)$", prompt, re.M)
+    a = re.search(r"^(?:Expected answer|Required action): (.*)$", prompt, re.M)
     leak = bool(q and a and a.group(1).strip().lower() in q.group(1).lower())
     return {"leaks": leak, "reason": "the question contains the answer" if leak else "it does not"}
 
 
-def answer(system: str, prompt: str) -> str:
+def scenario(prompt: str) -> dict:
+    q = re.search(r"^Question: (.*)$", prompt, re.M)
+    a = re.search(r"^Answer: (.*)$", prompt, re.M)
+    n = re.search(r"rule number (\d+)", q.group(1) if q else "")
+    step = int(n.group(1)) if n else 1
+    action = a.group(1).strip() if a else "carry on"
+    if step % 7 == 0:
+        return {"situation": None, "action": None}
+    situation = f"You are partway through the work and reach step {step}."
+    if "`" in action:
+        situation = f"{situation[:-1]}; {action}"
+    return {"situation": situation, "action": action}
+
+
+def answer(system: str, prompt: str, mode: str) -> str:
     arm = "with" if "<skill>" in system else "without"
-    return f"[{arm} skill] {prompt.strip()}"
+    text = prompt.strip()
+    if text.endswith("What do you do next?"):
+        text = "next: " + text.splitlines()[0]
+    cite = " According to the skill, see the instructions in <skill>." if mode == "cite" else ""
+    return f"[{arm} skill] {text}{cite}"
 
 
 def judge(prompt: str, mode: str) -> dict:
     if mode == "bad_judge":
         return {"lenient": "yes", "reason": "malformed on purpose"}
-    q = re.search(r"^Question: (.*)$", prompt, re.M)
-    given = re.search(r"^Given answer: (.*)$", prompt, re.M)
+    q = re.search(r"^(?:Question|Situation): (.*)$", prompt, re.M)
+    given = re.search(r"^Given (?:answer|action): (.*)$", prompt, re.M)
     with_skill = bool(given and given.group(1).startswith("[with skill]"))
     h = hashlib.sha256((q.group(1) if q else "").encode()).digest()[0]
     strict = bool(h >> (1 if with_skill else 0) & 1)
@@ -154,6 +185,8 @@ def main() -> int:
         props = json.loads(raw).get("properties", {})
         if "atoms" in props:
             data = {"items": []} if mode == "no_atoms" else atomize(prompt)
+        elif "situation" in props:
+            data = scenario(prompt)
         elif "leaks" in props:
             data = {"leaks": "no", "reason": "malformed on purpose"} if mode == "bad_leak" else leaks(prompt)
         elif "strict" in props:
@@ -163,7 +196,7 @@ def main() -> int:
         out["structured_output"] = data
         out["result"] = json.dumps(data)
     elif raw is None:
-        out["result"] = answer(flag(argv, "--system-prompt") or "", prompt)
+        out["result"] = answer(flag(argv, "--system-prompt") or "", prompt, mode)
     print(json.dumps(out))
     return 0
 
