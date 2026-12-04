@@ -86,7 +86,7 @@ wrong and explain your reasoning in Notes; the next reviewer will judge it.
 
 When asked to **rebase**, check whether the phase branch already has a rebase
 in progress. If so, resolve conflicts and run `git rebase --continue`. Otherwise
-run `git rebase <nebula_branch>` in the worktree and resolve any conflicts. Run
+run `git rebase refs/heads/<nebula_branch>` in the worktree and resolve any conflicts. Run
 check again, report READY and say whether the rebase was clean.
 
 ## Reports
