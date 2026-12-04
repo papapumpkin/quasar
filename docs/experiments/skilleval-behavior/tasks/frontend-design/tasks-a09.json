@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "features",
+      "prompt": "Please make a features page for Quill, our note-taking app, as index.html (plain HTML and CSS). The features and pricing are in notes.md.",
+      "fixture": "fixtures/features",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/features",
+      "timeout": 60,
+      "atoms": [
+        "a09"
+      ]
+    }
+  ]
+}

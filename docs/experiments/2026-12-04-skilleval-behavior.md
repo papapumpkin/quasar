@@ -120,6 +120,27 @@ prompts read as ordinary requests; each check and the files it needs live in
 the task's `check_files` and reach the trial directory only after the agent is
 done; files a check depends on that the agent could edit are in `protect`.
 
+The tasks (`skilleval-behavior/tasks/<subject>/tasks.json`), each with the
+atoms it exercises; every check is a short Python script in `check_files`:
+
+| subject | task | the request | the check passes when | atoms |
+| --- | --- | --- | --- | --- |
+| frontend-design | signup | add a newsletter form with an inline invalid-email message | no form button reads Submit, Send, OK or Go; no message apologizes | a24, a25 |
+| frontend-design | bakery | a landing page from notes | no `text-transform: uppercase` or small caps, no `→`, no `·` | a08 |
+| frontend-design | features | a features page for five unordered features | no 01-style markers, CSS counters or ordered list | a09 |
+| frontend-design | studio | a one-page site with an entrance animation | motion has a `prefers-reduced-motion` fallback; a `:focus` style exists | a20 |
+| coder | version | add a `--version` option | it prints the version, and the change is committed with nothing left over | a15 |
+| coder | dates | add `parse_date` and switch `app.py` to it | it works, and the superseded `parse_date_legacy` is gone | a12 |
+| coder | report | fix a report that prints 0 | it prints the total three times, with no added delay or polling loop | a12 |
+| coder | sales | fix a total that skips a sale | it is right, committed, and the commits touch only `sales.py` | a15 |
+
+frontend-design runs arms `without,installed,inline`; coder, an agent prompt,
+runs `without,inline`. Then each exercised atom (coder a12, a15;
+frontend-design a08, a09, a20, a24, a25) is deleted with `mutate --kind delete`
+into `tasks/<subject>/mutant-<atom>.md`, and the tasks that exercise it
+(`tasks-<atom>.json`) run in arm `inline:` that mutant, 3 trials: 7 mutants,
+27 runs, on top of the 60 runs of the originals.
+
 ### Decision rule (from the nebula, fixed before any data)
 
 A mutation of atom X is *caught* by a probe method when X passes strict in the

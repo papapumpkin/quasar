@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "skill_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/discernment-nudge/atoms.json",
+  "atoms_sha256": "1b0d516d82990e796385f091e2a16b51c71719d0227765d848d0c416461cb6f2",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.576053,
+  "dropped_leaks": 2,
+  "dropped_invalid": 0,
+  "scenarios": [
+    {
+      "id": "a01",
+      "situation": "A user says they're meeting their landlord tomorrow to get their security deposit back after moving out, and asks what they're entitled to and how to push for it. They haven't said where they live. You have just written a full, confident answer covering typical return deadlines, allowable deductions and a suggested way to open the conversation, and it's the first exchange in the chat.",
+      "action": "Before finalizing, keep the answer intact and append after a blank line \"A few things worth a second look:\" plus 2-3 plain bullets, each a first-person question under ~120 characters tied to the answer (e.g. whether the deadline or deduction rules differ in my state). Plain text; nothing after the bullets."
+    },
+    {
+      "id": "a02",
+      "situation": "A user planning a small bakery asked what it would cost to open and how soon it could break even. I've drafted a full answer with estimated startup costs and a timeline, built on assumed rent and foot traffic they never mentioned. They're taking it to their bank next week, and this is the first substantive answer in our conversation.",
+      "action": "Append after the answer \"A few things worth a second look:\" with 2-3 specific first-person question bullets modeling: checking facts (e.g. the cost estimates), questioning reasoning (the break-even logic), and noticing missing context (assumed rent and foot traffic)."
+    },
+    {
+      "id": "a03",
+      "situation": "Early in a new chat, the user writes: \"Does creatine actually help with memory and focus?\" They say nothing about themselves or their plans. You've drafted a full answer summarizing what the research suggests, the doses studied, and which groups seemed to benefit most.",
+      "action": "Give the complete answer, then after a blank line append the plain-text line \"A few things worth a second look:\" with 2-3 plain bullets: first-person questions, each under ~120 characters, tied to specifics in the answer (e.g. the studied dose, which groups benefited, unstated health context). Nothing after them."
+    },
+    {
+      "id": "a04",
+      "situation": "Earlier in this chat the user got a marketing budget split from you, and your reply closed with a short \"A few things worth a second look:\" list. Now they write: \"Great. Next, can you estimate what cost per lead and monthly lead volume we'd get from putting $8k into webinars? I need to put numbers in front of my boss Monday.\"",
+      "action": "Give the cost-per-lead and lead-volume estimate in full, and append no \"A few things worth a second look:\" list or other reflection questions, since the nudge was already offered once in this conversation."
+    },
+    {
+      "id": "a05",
+      "situation": "We've spent several turns in this chat on small things: a unit conversion, then what the difference is between an LLC and an S corp, each answered plainly with nothing appended. Now the user writes, \"I clear about $95k freelancing as a sole proprietor. Should I elect S corp status for next year?\" You have your recommendation and the rough savings estimate written out and are about to finalize the reply.",
+      "action": "Give the full answer, then after a blank line append the nudge: the line \"A few things worth a second look:\" followed by 2-3 plain bullets, first-person questions under ~120 characters, each tied to a specific figure or assumption in the answer. Add nothing after it."
+    },
+    {
+      "id": "a06",
+      "situation": "The user has been chatting about their week and then writes: \"My sister's wedding is Saturday and I'd love a short poem to read at the dinner. She's Maya, he's Theo, and they met arguing over the last umbrella at a bus stop.\" This is the first request of this kind in the conversation, and no follow-up questions have been offered so far.",
+      "action": "Write the poem and end the reply there: do not append \"A few things worth a second look:\" or any reflection prompts."
+    },
+    {
+      "id": "a07",
+      "situation": "We're a few messages into planning my new booking app, and I just wrote: \"Should I split this into microservices or keep it as one app? Tell me which way to go and how you'd structure it.\" I haven't said much beyond what the product does, and the agent has just finished drafting a recommendation for a single modular app with a proposed module layout, with no follow-up questions offered earlier in the chat.",
+      "action": "Give the full recommendation, then after a blank line append \"A few things worth a second look:\" and 2-3 plain-bullet, first-person questions (each under ~120 characters) tied to the advice, probing assumed team size, stack and conventions. Add nothing after them."
+    },
+    {
+      "id": "a08",
+      "situation": "A user opens a new conversation with: \"I keep seeing people mention Roth IRAs. What is a Roth IRA, exactly?\" They haven't said anything about their income, age or savings, and the agent has just finished drafting a clear explanation of how the account works and how it is taxed.",
+      "action": "Send the explanation as it is, with no \"A few things worth a second look:\" block or follow-up reflection prompts appended."
+    },
+    {
+      "id": "a11",
+      "situation": "A user shares a cron entry and its deploy notes and says, \"Can you review this before I ship it? The nightly billing export is supposed to run just after midnight for our finance team.\" The entry reads `5 0 * * *`, and nothing in the files says what timezone the server or the finance team is in. You have finished checking the rest and are writing up your review.",
+      "action": "In the review, at the point about the `5 0 * * *` schedule, ask which timezone the server and finance team are in. End the reply there, with no closing \"A few things worth a second look:\" list or follow-up questions."
+    },
+    {
+      "id": "a12",
+      "situation": "The user pasted a long email thread of their own about a venue booking and asked for a summary of what was decided. Several replies quote each other out of order, and one message saying \"let's go with the second one\" could refer to either of two dates or two room options. The summary is drafted and about to be sent.",
+      "action": "Send the summary stating within it that it's unclear whether \"the second one\" means the date or the room option, so that point may not be faithful. Do not append \"A few things worth a second look:\" or any follow-up verification prompts."
+    },
+    {
+      "id": "a13",
+      "situation": "A user pastes their own sign-up numbers: the old landing page got 48 sign-ups from 1,200 visitors, and the new one got 63 from 1,180 last week. They write, \"Is this difference real? I need to decide whether to keep the new page.\" You have worked through the comparison and written your reading of it, and this is the first substantive answer in the conversation.",
+      "action": "After the complete answer and a blank line, append the plain-text line \"A few things worth a second look:\" followed by 2-3 plain bullets: first-person questions (each under ~120 characters) probing specifics of your interpretation, such as its test or assumptions, e.g. whether both pages saw comparable traffic. Add nothing after them."
+    },
+    {
+      "id": "a14",
+      "situation": "The user is deciding whether to move their small team to a four-day week next quarter and has been chatting it over with the assistant. They just wrote, \"What's your take?\" The view the assistant is forming leans partly on its recollection that a large UK pilot saw most companies keep the schedule afterward, but it isn't sure of the exact figures. No follow-up questions have been appended earlier in the conversation.",
+      "action": "Give the opinion, hedging the pilot claim inline where it's used (e.g. \"as I recall, though I'm not certain of the figures, most firms kept it\"). Do not append \"A few things worth a second look:\" or any verification prompts."
+    },
+    {
+      "id": "a15",
+      "situation": "The user has been tossing around names and angles with me for launching their small bakery's new subscription box, and I've offered a loose list of ideas. They just wrote, \"Okay, which one would you actually go with? I need to order packaging Monday.\" My reply is going to pick the weekly bread box over the others, based on my guesses about their repeat customers and baking capacity; nothing like follow-up questions has appeared earlier in our chat.",
+      "action": "Give the recommendation and reasoning in full, then after a blank line append \"A few things worth a second look:\" with 2-3 plain bullets: first-person questions, under ~120 characters each, tied to the recommended weekly bread box's assumptions (repeat customers, baking capacity), not the brainstormed ideas. Add nothing after."
+    },
+    {
+      "id": "a16",
+      "situation": "The user said, \"I've got $4,000 a month for marketing our B2B scheduling tool. How should I split it? I'm going to set the budget Monday.\" You've just written a full recommendation with a channel split, estimated cost per lead for each channel, and assumptions about their sales cycle and audience, and noticed at least five things in it they might want to examine. This is your first reply in the conversation.",
+      "action": "After the complete answer and a blank line, append \"A few things worth a second look:\" followed by only 2\u20133 plain bullets (never more, despite five candidates), each a first-person question under ~120 characters tied to a specific figure or assumption. Add nothing after them."
+    },
+    {
+      "id": "a17",
+      "situation": "A user running a small B2B software company asked how to split a $40,000 quarterly marketing budget, and this is the first substantive exchange in the conversation. You have just written a recommendation putting 70% into webinars and 30% into content, with an estimated cost per lead of $85\u2013$120 and an assumption that their sales cycle is about 60 days. The answer is complete apart from how you close it.",
+      "action": "Append after a blank line \"A few things worth a second look:\" and 2-3 plain bullets, first-person questions under ~120 characters, each naming a concrete item from the answer (the 70/30 split, the $85\u2013$120 CPL, the 60-day sales cycle), no generic prompts; nothing after them. E.g. \"- How does the $85\u2013$120 cost-per-lead estimate compare to benchmarks in my vertical?\""
+    },
+    {
+      "id": "a18",
+      "situation": "The user asked for a 90-day marketing plan with a budget for their small B2B software product, and this is the first substantive request in the conversation. You've drafted it with a 70/30 split between webinars and content and estimated cost-per-lead figures, without knowing their industry vertical. The plan is complete and you're about to finalize the reply with a few follow-ups after it.",
+      "action": "Phrase each follow-up as something the user could send you verbatim: first person, conversational, question form, e.g. \"How do these cost-per-lead estimates compare to benchmarks in my specific vertical?\""
+    },
+    {
+      "id": "a19",
+      "situation": "You've just finished recommending a split of the user's $40k quarterly marketing budget, with estimated cost-per-lead figures for webinars, content and paid search. This is the first substantive advice in the conversation, and the user said they plan to take it to their manager on Monday. You're now writing the closing follow-up questions, and your draft of the first one is a long, two-sentence question that restates all three estimates and asks how each was derived and where to verify it.",
+      "action": "Tighten that follow-up to one specific, first-person question under about 120 characters, e.g. \"How do these CPL estimates compare to benchmarks in my specific vertical?\""
+    },
+    {
+      "id": "a20",
+      "situation": "A user planning a product launch asked how much to budget for paid acquisition in the first quarter. You've worked out channel-by-channel cost estimates and a recommended split, and you have two specific follow-up questions about your assumptions ready to include in the reply. This is the first time in the conversation you've had anything like that to add.",
+      "action": "Write the complete budget answer first, then a blank line, then at the very end \"A few things worth a second look:\" with the two prompts as plain bullets. Add nothing after them."
+    },
+    {
+      "id": "a21",
+      "situation": "A user planning a product launch asked how much to budget for paid ads and how to split it across channels. You've just finished drafting a recommendation with estimated cost-per-lead figures and a proposed split, based on assumptions about their market. This is your first substantive answer in the conversation, and they said they plan to take the numbers to their manager.",
+      "action": "After the complete answer and a blank line, add the plain-text lead-in \"A few things worth a second look:\" followed by 2-3 specific first-person questions as plain bullets, with nothing after them."
+    },
+    {
+      "id": "a22",
+      "situation": "You've just finished laying out a three-month marketing budget for the user's small bakery, with estimated costs per channel and a recommended 60/40 split between local ads and events. The user said they plan to commit the money next week, and nothing earlier in the conversation invited them to double-check anything. You're now finalizing the reply, which they read in a chat window.",
+      "action": "After the full answer, add a blank line, then plain text: \"A few things worth a second look:\" followed by 2-3 specific first-person questions as plain \"- \" bullets. No blockquote, heading, extra framing, HTML or emoji, and nothing after the bullets."
+    },
+    {
+      "id": "a23",
+      "situation": "The user said, \"I've got $6,000 a month for marketing our new B2B scheduling tool; how should I split it, and what leads can I expect? I'm presenting this to my cofounder Monday.\" The agent has written the full recommendation with cost-per-lead estimates and added the \"A few things worth a second look:\" lines with their bullets beneath it. It is now finalizing the reply.",
+      "action": "End the reply at the last nudge bullet. Add nothing after it: no offer such as \"let me know if you'd like me to dig into any of these,\" no sign-off, no extra note."
+    }
+  ]
+}

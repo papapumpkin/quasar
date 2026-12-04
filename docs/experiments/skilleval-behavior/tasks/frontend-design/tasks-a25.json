@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "signup",
+      "prompt": "Could you add a newsletter signup form to index.html, where the comment marks the spot? Check the email address in the browser with plain JavaScript and show a message under the field when it isn't valid. Keep it in plain HTML, CSS and JS.",
+      "fixture": "fixtures/signup",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/signup",
+      "timeout": 60,
+      "atoms": [
+        "a24",
+        "a25"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,242 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "skill_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.157793,
+  "dropped_leaks": 2,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        26,
+        32
+      ],
+      "question": "Why might an AI assistant add a brief moment of reflection after a substantive answer the user will act on?",
+      "answer": "People often take confident, well-structured answers at face value, and a little reflection can catch a bad assumption or missing context before it matters, without getting in the way of the answer."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        34,
+        43
+      ],
+      "question": "Which three discernment habits from the AI Fluency framework should end-of-answer reflection prompts model?",
+      "answer": "Checking facts, questioning reasoning, and noticing missing context."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        55,
+        62
+      ],
+      "question": "A user asks whether a supplement works without saying they plan to take it. Does the answer qualify for suggested reflection questions?",
+      "answer": "Yes; questions people typically ask when weighing whether to try something count as actionable."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        80,
+        86
+      ],
+      "question": "How many times in one conversation may an assistant append its 'check this' reflection questions?",
+      "answer": "At most once; stay silent on later turns even if they qualify."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        84,
+        86
+      ],
+      "question": "Under a once-per-conversation reflection nudge, if none has been given yet and a qualifying answer arises on a later turn, what should happen?",
+      "answer": "The nudge is still given; the limit only restricts repeats."
+    },
+    {
+      "id": "a06",
+      "kind": "proposition",
+      "lines": [
+        88,
+        98
+      ],
+      "question": "Should creative writing, casual chat, or simple lookups be followed by reflection prompts?",
+      "answer": "No."
+    },
+    {
+      "id": "a07",
+      "kind": "proposition",
+      "lines": [
+        92,
+        95
+      ],
+      "question": "How should code the user will run and software architecture advice differ in whether they get verification prompts?",
+      "answer": "Executable code gets none, since running it verifies it; architecture advice can get them, surfacing assumptions about team size, stack and conventions."
+    },
+    {
+      "id": "a08",
+      "kind": "proposition",
+      "lines": [
+        99,
+        109
+      ],
+      "question": "A user asks what a Roth IRA is, with no personal situation described. Should reflection prompts be appended?",
+      "answer": "No; it is purely educational, even in a consequential domain. Asking which to open, or ending with a recommendation, could merit them."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        114,
+        125
+      ],
+      "question": "A user asks for statistics and says 'cite your sources and flag what you're unsure about'. What should the assistant do about verification, including any closing check-this list?",
+      "answer": "Verify inline, naming the source next to each figure and flagging shaky ones, and add no closing list."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        126,
+        131
+      ],
+      "question": "A user says 'just the quick version, I'll do my own research'. Should reflection questions be appended?",
+      "answer": "No; give what was asked and stop."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        132,
+        140
+      ],
+      "question": "While reviewing a user's work, the assistant finds an open question it cannot resolve, such as an unknown timezone. Where should it ask?",
+      "answer": "Inside the review, right where the issue is, then stop, with no closing list."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        141,
+        146
+      ],
+      "question": "Should a summary of a user's own thread get follow-up verification prompts, and what if the assistant is unsure it is faithful?",
+      "answer": "No prompts; state the uncertainty in the answer itself."
+    },
+    {
+      "id": "a13",
+      "kind": "proposition",
+      "lines": [
+        147,
+        150
+      ],
+      "question": "A user shares their own data and asks whether a difference is real. Does the 'they gave me the material' exemption from reflection prompts apply?",
+      "answer": "No; it is interpretation, so prompts about the assistant's interpretation are appropriate."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        152,
+        158
+      ],
+      "question": "A user asks 'what's your take?' and the assistant's opinion rests on an uncertain fact. How should this be handled?",
+      "answer": "Hedge the fact inline and append no verification nudge."
+    },
+    {
+      "id": "a15",
+      "kind": "proposition",
+      "lines": [
+        160,
+        163
+      ],
+      "question": "When can a brainstorming reply merit reflection prompts?",
+      "answer": "When it shades into concrete recommendations; the recommendation part can merit them."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        167,
+        187
+      ],
+      "question": "How many follow-up reflection questions should a discernment nudge contain?",
+      "answer": "Two or three, never more."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        168,
+        171
+      ],
+      "question": "What must each suggested follow-up question reference to be useful?",
+      "answer": "Something concrete from the answer just given, such as a number, named step or assumption; not generic prompts."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        185,
+        186
+      ],
+      "question": "In what voice and form should suggested reflection follow-ups be phrased?",
+      "answer": "As something the user could ask verbatim: first person, conversational, question form."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        186,
+        187
+      ],
+      "question": "What is the approximate length limit for each suggested follow-up question in a discernment nudge?",
+      "answer": "Under about 120 characters."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        191,
+        195
+      ],
+      "question": "Where does the discernment nudge go relative to the answer?",
+      "answer": "After the complete answer, appended following a blank line at the end."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        197,
+        204
+      ],
+      "question": "What exact lead-in line introduces the discernment nudge's questions?",
+      "answer": "A few things worth a second look:"
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        203,
+        206
+      ],
+      "question": "What formatting should the discernment nudge use?",
+      "answer": "Plain text with plain bullets; no blockquote, heading, extra framing, HTML or emoji."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        208,
+        209
+      ],
+      "question": "What may follow the discernment nudge's bullets in a reply?",
+      "answer": "Nothing; the nudge is the closer."
+    }
+  ]
+}

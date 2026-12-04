@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "skill": "skills/run/SKILL.md",
+  "skill_sha256": "8a15152f6cb77744393c3474f1f6061b2555fedaae39ff67165367b0351f8b4a",
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/run/atoms.json",
+  "atoms_sha256": "7ad7fc6a5d6443bc52c4d6ddd786c226b1e6cd4c1f52b99a083c11f56bd4602b",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 1.015982,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "scenarios": [
+    {
+      "id": "a01",
+      "situation": "You are scheduling a nebula run, and the reviewer failed the parser phase on one blocking finding: an empty input file crashes instead of returning an error. The coder that built the phase is still live in its worktree, and the reviewer that found the problem is still reachable too. The fix looks like about three lines.",
+      "action": "Don't edit the code yourself: send the reviewer's blocking findings verbatim to the same live coder, which keeps its context and worktree. After it reports READY on the new commit, spawn a new reviewer with fresh context for it; don't resume the earlier one or give it earlier reviews."
+    },
+    {
+      "id": "a02",
+      "situation": "You resumed a run of the nebula `auth-refresh` in a new session, and every phase has already passed, so no `quasar start` has run here. The final review came back PASS, and you now need somewhere to put the PR body files before pushing. The phase worktrees are still on disk.",
+      "action": "Use `$(quasar dir auth-refresh)/scratch` as the scratch directory, creating it with `mkdir -m 700 -p \"$(quasar dir auth-refresh)/scratch\"` if missing, and write the PR bodies there, never inside a worktree."
+    },
+    {
+      "id": "a03",
+      "situation": "You are running the nebula `rate-limits`, and the last phase has just passed final review. The nebula's page shows that nobody has approved it, and the user who asked for the run hasn't sent anything since it started. `quasar validate` and every phase check passed earlier, and the repository has an `origin` remote.",
+      "action": "Don't check or wait for approval; carry on to section 6 now: run `quasar stack rate-limits`, write and check the PR bodies with `quasar summary`, push the branches and open the pull request(s)."
+    },
+    {
+      "id": "a04",
+      "situation": "You've been asked to run a nebula called `auth-refresh`. `quasar validate auth-refresh` has just passed and `quasar status auth-refresh` shows every phase still pending. The fast judge has not been set up in this session, and on this machine its first setup may mean a long model download.",
+      "action": "Run `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1` with the shell tool's background option, then carry on immediately (`quasar next auth-refresh`) without waiting for it, using its output for any decision, or letting its failure block the run."
+    },
+    {
+      "id": "a05",
+      "situation": "You've picked a nebula back up in a new session. `quasar next` shows a fix due on the `auth-tokens` phase, whose earlier coder is no longer live, and the nebula branch is `quasar/session-refresh`. You've pulled the handoff and are writing the brief for a fresh coder, which will work in the existing worktree where commits already sit.",
+      "action": "Tell the replacement coder to run, in its worktree, `git log --oneline refs/heads/quasar/session-refresh..HEAD` and `git diff refs/heads/quasar/session-refresh...HEAD` to see what was already done."
+    },
+    {
+      "id": "a06",
+      "situation": "You are running a nebula, and the coder for phase `parser` has just reported READY, so you recorded nothing yet and ran `quasar next`. It lists a `wait` for `lexer`, a `review` for `parser`, a `start` for `docs`, and a `review` for `cli` whose reviewer you spawned a few minutes ago and which has not reported back.",
+      "action": "Carry out the `parser` review and the `docs` start now, both at once in parallel (leave `lexer` waiting). Do not spawn a second reviewer for `cli`: it is already begun and stays listed until its verdict is recorded."
+    },
+    {
+      "id": "a07",
+      "situation": "You are running the nebula `billing-export`, and `quasar next` has just listed the `csv-writer` phase as ready to start. You ran the start command and it printed its JSON. Earlier in this conversation the user mentioned some preferences about code style, and the phase it depends on, `schema`, has already landed.",
+      "action": "Spawn a `coder` agent in the background with fresh context, giving it only: nebula name `billing-export`, phase id `csv-writer`, the JSON `start` printed, the full path to `quasar.py`, and `schema`'s handoff note (field `note` from `quasar status billing-export --json`). Pass nothing else from the conversation. Then run `quasar agent billing-export csv-writer coder <agent-id>`."
+    },
+    {
+      "id": "a08",
+      "situation": "The coder on phase `add-retry` in nebula `http-client` just ended its turn with READY 4f2c9a1, and its report has a detailed Notes section explaining why the backoff criterion is met. An earlier round on this phase failed review, and that review's findings are still fresh in your context. `quasar next` now prints a `review` action for the phase, and you have saved the coder's report to `<scratch>/add-retry-notes.md`.",
+      "action": "Spawn a new `reviewer` agent in the background with fresh context, giving only: the phase file path, the `nebula.md` path, the worktree path, the nebula branch, the proof file path, and the path `<scratch>/add-retry-notes.md`, saying its `Notes` section holds the coder's claims to verify. Include no text from the notes and nothing from earlier reviews."
+    },
+    {
+      "id": "a09",
+      "situation": "You're running the nebula `auth-refresh`. The fast judge finished on phase `token-store` at the reviewed commit and reports a fail with a concern about unhandled expiry, while the fresh reviewer has just returned a full report with a PASS verdict on that same sha.",
+      "action": "Disregard the fast judge entirely: write only the reviewer's report to `<scratch>/token-store-review.md`, run `quasar review auth-refresh token-store <sha> pass --report <scratch>/token-store-review.md`, and pass nothing from the judge to any agent or decision. The user compares judges later with `quasar judge-report auth-refresh`."
+    },
+    {
+      "id": "a10",
+      "situation": "The reviewer you spawned for phase `parser` of the nebula `csv-export`, on commit `4f2a9c1`, has just sent back its full report, concluding that every criterion is met. The coder's notes are saved in the scratch directory, and the shadow judge run for that commit has already finished.",
+      "action": "Write the reviewer's full report, unchanged, to `<scratch>/parser-review.md`; run `quasar review csv-export parser 4f2a9c1 pass --report <scratch>/parser-review.md`; then `rm -f <scratch>/parser-review.md <scratch>/parser-notes.md`."
+    },
+    {
+      "id": "a11",
+      "situation": "In the nebula `auth-refresh`, the reviewer for phase `token-store` has passed commit 4f2a9c1, the verdict is recorded, and `quasar next auth-refresh` now prints a land action for that phase and sha. The coder's latest report has a Handoff section reading \"TokenStore exposes get/put; expiry is in UTC seconds.\" and a Friction section reading \"Test fixtures needed a manual clock stub.\"",
+      "action": "Run `quasar land auth-refresh token-store 4f2a9c1 --note \"TokenStore exposes get/put; expiry is in UTC seconds.\" --friction \"Test fixtures needed a manual clock stub.\"`, then `quasar next auth-refresh`."
+    },
+    {
+      "id": "a12",
+      "situation": "You're scheduling the `billing-export` nebula, and `quasar next` has just listed `review-cap` for the phase `csv-writer` after its latest failed review. You've read all the reviews alongside the phase file: every criterion is clear and correct, and the coder has simply kept failing to handle quoted delimiters as the spec asks. The only other phase has already landed.",
+      "action": "Run `quasar set billing-export csv-writer spec-defect --note \"<why>\"`. Leave the resulting `fix-spec` action alone (don't edit the spec or run its command). Since nothing else is due, stop and tell the user that `csv-writer` is stuck and why."
+    },
+    {
+      "id": "a13",
+      "situation": "You've resumed a nebula called `auth-refresh`, and `quasar next` shows a `fix` action for the phase `token-store`. The coder that built it belonged to an earlier session, so no live coder holds that phase now. The worktree and the saved review are still on disk, and you need to get a new coder what it requires to carry on.",
+      "action": "Run `quasar status auth-refresh --handoff token-store` to recover the handoff. Do not run `quasar start`, which would change the pending action."
+    },
+    {
+      "id": "a14",
+      "situation": "You are scheduling the nebula `billing-export`, and the coder on phase `csv-writer` has just ended its turn with a SPEC-DEFECT report. It explains that one criterion demands rows in insertion order while another demands them sorted by amount, so both cannot be met. The scratch directory for this run is the one `quasar start` printed.",
+      "action": "Write the coder's full report, unchanged, to `<scratch>/csv-writer-defect.md`; run `quasar set billing-export csv-writer spec-defect --note \"<one-line summary>\" --report <scratch>/csv-writer-defect.md`; then `rm -f <scratch>/csv-writer-defect.md`."
+    },
+    {
+      "id": "a15",
+      "situation": "The coder you spawned for the `parse-config` phase has just ended its turn. Its message reads: \"I've added the loader and most of the validation, and the remaining work is the error messages for missing keys. I'll pause here for now.\"",
+      "action": "Resume that same coder with: \"Continue until you can report READY or SPEC-DEFECT.\""
+    },
+    {
+      "id": "a16",
+      "situation": "You're partway through a nebula run, and the coder on the `export-api` phase reported that one of its criteria can't be met as written. You recorded the report, and as planner you've just corrected the phase file, which also changes an interface that the running `export-ui` phase builds against. Both phases' coders are still live in this session, and `quasar start <name> export-api` has accepted the new spec.",
+      "action": "Don't spawn replacements and don't let coders edit specs. Resume the same live `export-api` coder, and also the running `export-ui` coder whose contract changed, each with: \"The phase file was updated; re-read it and continue.\""
+    },
+    {
+      "id": "a17",
+      "situation": "You are running the nebula `billing-export`, and every phase has landed. The final reviewer, in nebula mode, has just returned FAIL: the exported totals don't match the nebula's success criterion for refunded invoices, and no existing phase handles refunds in the export.",
+      "action": "As planner, add fix-up phases (per \"Adding fix-up phases\" in the quasar:nebula skill), run `quasar validate billing-export`, have the new phases spec-reviewed, recording each spec reviewer with `quasar agent billing-export <phase> spec-reviewer <agent-id>` (`-` as phase for a whole-nebula review), then go back to following `quasar next billing-export`."
+    },
+    {
+      "id": "a18",
+      "situation": "The last phase of the `rate-limiter` nebula has landed and the final reviewer returned PASS. `quasar stack rate-limiter` shows mode `stacked` with three entries, and the user has just written, \"Great, get those branches up and the PRs open.\"",
+      "action": "Before any push, write every PR body with `quasar summary rate-limiter --phase <phase> > <scratch>/<phase>-pr.md` for all three entries and read the proof in each. If any command fails or any proof shows secrets or personal data: push nothing, open no PR, and go to section 7 (Dream and harden), whose final message tells the user why. Otherwise push."
+    },
+    {
+      "id": "a19",
+      "situation": "The nebula `auth-refresh` has passed its final review, and `quasar stack auth-refresh` shows mode `stacked`, base `main`, and two entries in landing order: branch `quasar/auth-refresh-token-store` (base `main`, title \"Add token store\") and branch `quasar/auth-refresh-rotation` (base `quasar/auth-refresh-token-store`, title \"Rotate refresh tokens\"). The phase ids are `token-store` and `rotation`. Every PR body has been generated once and read, the proof is clean, and nothing has been sent to the remote yet; `gh` is authenticated and the scratch directory is `/tmp/qs/scratch`.",
+      "action": "First push both branches in one command:\n`git push -u origin refs/heads/quasar/auth-refresh-token-store refs/heads/quasar/auth-refresh-rotation`\nThen, in entry order, running each command separately:\n1. `quasar summary auth-refresh --phase token-store > /tmp/qs/scratch/token-store-pr.md`\n2. `gh pr create --base main --head quasar/auth-refresh-token-store --title \"Add token store\" --body-file /tmp/qs/scratch/token-store-pr.md`\n3. `quasar summary auth-refresh --phase rotation > /tmp/qs/scratch/rotation-pr.md`\n4. `gh pr create --base quasar/auth-refresh-token-store --head quasar/auth-refresh-rotation --title \"Rotate refresh tokens\" --body-file /tmp/qs/scratch/rotation-pr.md`"
+    },
+    {
+      "id": "a20",
+      "situation": "The final reviewer has just returned PASS for the nebula `auth-groundwork`, whose nebula.md sets `pr: none` as it is one stage of a larger effort. `quasar stack auth-groundwork` printed an empty `entries` list, `base` of `main` and `nebula_branch` of `quasar/auth-groundwork`. The repository has an `origin` remote and `gh` is logged in.",
+      "action": "Push nothing, open no PR and write no PR body (no `git push`, `gh pr create` or `quasar summary`). Leave the work on `quasar/auth-groundwork`."
+    },
+    {
+      "id": "a21",
+      "situation": "All phases of the `search-index` nebula have landed and the pull requests are open. Each successful land printed a worktree path that is still on disk, and the user says, \"I've saved what I wanted from those. How do I get rid of the worktrees and also the local phase branches?\"",
+      "action": "Leave cleanup for the user to run: tell them `quasar clean search-index --all` removes the worktrees and also deletes the local phase branches (plain `quasar clean search-index` removes worktrees but keeps the branches)."
+    },
+    {
+      "id": "a22",
+      "situation": "Early in the run you launched the fast judge's setup in the background. A little later, pushing the phase branches fails because the repository has no git remote configured, and nothing more can be done from this machine, so you are about to wrap up and report to the user.",
+      "action": "Run `quasar judge-stop > /dev/null 2>&1 || true` before ending the run."
+    },
+    {
+      "id": "a23",
+      "situation": "The nebula run opened three stacked pull requests, one per landed phase, and all the `gh pr create` calls succeeded. You're drafting the closing message, and the user mentioned earlier that their team usually clicks \"Squash and merge\" and wants to know how to get these three into main.",
+      "action": "Tell the user to merge the PRs from the bottom up (first stack entry first). Merge commits or rebase-merging keep the stack intact; if they squash-merge, each next PR needs a rebase before it merges."
+    },
+    {
+      "id": "a24",
+      "situation": "The run of nebula `cache-layer-hardening-2` has just finished and its stacked pull requests are open. The dreamer's report has come back with a `DREAM` block, a `Lessons:` line, and two items under `Harden:` about flaky test setup and an unchecked config path.",
+      "action": "Plan no hardening nebula (the nebula just run, `cache-layer-hardening-2`, is itself a hardening one); skip to step 4 and send the final message."
+    },
+    {
+      "id": "a25",
+      "situation": "The run of nebula `ingest`, set to `pr: none`, has finished its final review, and its work sits on the local branch `quasar/ingest`. The dreamer's report lists two items under `Harden:`, and `quasar list` already shows an `ingest-hardening` nebula from an earlier effort.",
+      "action": "Plan a nebula named `ingest-hardening-2` with `base: quasar/ingest` and `pr: none`, with a Decisions line saying the base branch exists only locally. Run the planner steps through 7 (validate, spec review, fix gaps, re-validate), ask the user nothing, and do not run it."
+    },
+    {
+      "id": "a26",
+      "situation": "The pull requests for nebula `auth-refresh` are open, the dreamer has reported back, and no hardening was needed. You are putting together the closing message to the user, which still lacks the figures on how often phases passed their first review, both for this run and across the repository.",
+      "action": "Run `quasar signals auth-refresh | tail -n 1` and `quasar signals | tail -n 1`; report only the last line of each as the first-review pass rate for the nebula and the repository, without reading the rest of the output."
+    }
+  ]
+}

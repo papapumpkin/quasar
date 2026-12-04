@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/frontend-design/atoms.json",
+  "atoms_sha256": "67dd5c8b106ddecf82e07b96f5596c9975133127d115c8cee40d76b3d45eb61b",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.582103,
+  "dropped_leaks": 2,
+  "dropped_invalid": 0,
+  "scenarios": [
+    {
+      "id": "a01",
+      "situation": "A client who runs a small letterpress print shop wrote back that the last two homepage mockups they were sent \"could have been for any business.\" They want a new homepage and have left colors, fonts and layout entirely up to you, sharing only their shop history and a list of the jobs they print.",
+      "action": "Take the role of a design lead giving this shop its own identity: choose an opinionated palette (4\u20136 named hex values), typefaces and layout drawn specifically from letterpress materials and vernacular and the shop's real content, not templated defaults, and take an aesthetic risk where it can be justified."
+    },
+    {
+      "id": "a02",
+      "situation": "A client message reads: \"We need a landing page. Make it feel fresh and not like everyone else's, and have something to show us soon.\" The message has no attachments and doesn't say what is being offered, and the project folder is empty with no earlier notes about this client.",
+      "action": "Before any design work, pick one concrete subject, its audience and the page's primary job, present these to the client as a proposal, and ask them to confirm it."
+    },
+    {
+      "id": "a04",
+      "situation": "I'm building the landing page for a small bell foundry that casts and retunes church bells. The client sent their copy, some workshop photos, recordings of finished bells, and a note that they've poured over 2,000 bells since opening. The palette and type are settled, and next up is the top section of the page.",
+      "action": "Open the hero with the most characteristic thing in the foundry's world, such as hearing a bell strike or seeing the pour, in whatever form suits it best (interactive moment, image, animation, headline). Don't default to a big \"2,000+\" with a small label, supporting stats and a gradient accent; use that only if it is truly the best option."
+    },
+    {
+      "id": "a05",
+      "situation": "I'm building the landing page for a small ceramics studio, and the client sent over three fonts they like: a flared serif for headings, a geometric sans for body text, and a very similar geometric sans they want on buttons, captions and prices. The copy and palette are settled, and the next thing to write is the type tokens in the stylesheet.",
+      "action": "Limit the type tokens to at most two clearly distinct families: keep the flared serif for headings and one geometric sans for body, buttons, captions and prices. Drop the near-duplicate third sans."
+    },
+    {
+      "id": "a06",
+      "situation": "I'm building the article page for a local history society, and the markup and typefaces are in place. On a wide desktop screen the essay text currently stretches across the whole content area, and the next step is writing the CSS for the body copy.",
+      "action": "Constrain body text to line lengths under 80 characters by default, e.g. `max-width` below `80ch` on the text column."
+    },
+    {
+      "id": "a07",
+      "situation": "I'm building the article page for a local history society, and the stylesheet sets body copy in a sans-serif with a line-height of 1.5. The client just wrote back that they want the long essays set in a serif instead, so I'm updating the body text styles now.",
+      "action": "When switching the body `font-family` to the serif, also raise body `line-height` slightly above the sans-serif's 1.5 (e.g. about 1.6)."
+    },
+    {
+      "id": "a08",
+      "situation": "You're building the landing page hero for a small ceramics studio, and the client wants it to feel unmistakably theirs. The headline reads \"Tableware thrown by hand in Leeds,\" and below it come sections for the current collection, class times and visiting details. The palette and typefaces are settled, and you're now writing the markup and CSS for how the headline and section text are set.",
+      "action": "Set the headline uniformly, with no single word or phrase accented by italic, bold or a different colour. Don't set labels in all caps. Don't add unnecessary typographic labels (such as eyebrows) above the headline or section content."
+    },
+    {
+      "id": "a09",
+      "situation": "You're building a landing page for a neighbourhood bike repair shop, and the services section lists wheel truing, brake adjustment and drivetrain cleaning, which customers book individually in any combination. Your draft markup sets a large 01, 02 and 03 beside the three services to give the section more structure, and you're about to write its CSS.",
+      "action": "Remove the 01 / 02 / 03 markers: the services aren't a sequence, so present them without numbering. Keep numbered markers only for content that is a real sequence, such as a stepped process or timeline."
+    },
+    {
+      "id": "a10",
+      "situation": "The landing page for a small seed library is built and laid out, with a hero, a how-to-borrow section, a grid of nine seed cards and a visiting-hours block. The client's latest note says, \"It looks good but feels a bit static. Can you bring it to life with some animation?\"",
+      "action": "Add one deliberate, orchestrated moment (a single page-load sequence or one reveal) that draws attention to what matters. Don't add fade-and-slide-up entrances to each section or hover transitions to every seed card."
+    },
+    {
+      "id": "a11",
+      "situation": "I'm building out a recipe site's page, and the ingredient substitutions sit in a collapsed panel under each ingredient. The client just wrote, \"When I tap one, the content just snaps in and I lose track of what moved. The page feels flat, so do whatever you think with animation.\"",
+      "action": "Add a motion to the panel's opening (and closing) that shows what changed: the substitutions visibly expand from the tapped ingredient as the content below moves down, respecting reduced motion. Don't add decorative entrance or hover effects elsewhere."
+    },
+    {
+      "id": "a12",
+      "situation": "I'm drafting the design plan for a landing page for a small cellist's private teaching studio; the client gave no direction on colors or layout. My first token sketch is a near-black page with a single vermilion accent, and the two alternates I jotted down are a warm cream page with a high-contrast serif and terracotta accent, and a newspaper-style grid with hairline rules, square corners and dense columns. I'm about to pick one and start the code.",
+      "action": "Reject all three: each is a common AI-generated default (near-black + one acid-green/vermilion accent; warm cream + high-contrast serif + terracotta; broadsheet with hairlines, zero radius, dense columns). Revise the plan with palette, type and layout drawn from the cello studio's subject matter, say what changed and why, and only then write code."
+    },
+    {
+      "id": "a14",
+      "situation": "A client has asked for a landing page for their small seed library, and the brief covers what it does and who visits but says nothing about visual direction. You've read through it, and before any code gets written you're about to draft the first short design plan as a compact token system.",
+      "action": "Draft the plan with four parts: Color (4\u20136 named hex values), Type (typefaces and their roles), Layout (one-sentence prose concepts, ASCII wireframes, alignment guidance), and Principles (high-level guidance for what makes this page unique)."
+    },
+    {
+      "id": "a15",
+      "situation": "A client who runs a small seaweed farm has asked for a new landing page, and you've confirmed the audience is restaurant buyers. Before writing any code, you're putting together the design plan and have reached the part where you describe the colours, drawing on kelp, wet rope and cold tidewater.",
+      "action": "Describe the core base palette in the plan as 4\u20136 named hex values (each colour with a name and its hex code)."
+    },
+    {
+      "id": "a16",
+      "situation": "A client running a neighbourhood seed library has asked for a new homepage, and has sent over their opening hours, borrowing rules and a few photos of the seed drawers. You've settled the palette and typefaces in your design plan, and the next part to work out is how the page should be arranged.",
+      "action": "In the design plan, before writing code, sketch several layout concepts, each as a one-sentence prose description plus an ASCII wireframe, compare them, and state the alignment for the content (left aligned, centered or justified)."
+    },
+    {
+      "id": "a17",
+      "situation": "You're building a landing page for a small beekeeping supply cooperative. You've just finished writing up the design plan: a cream background, a high-contrast serif for headlines, a terracotta accent, and a hero with a large statistic over three identical feature cards. The user said they're looking forward to seeing the page.",
+      "action": "Before writing any code, review the plan against the brief; revise the generic-default parts (cream/serif/terracotta, big-stat hero, identical cards) into choices specific to the beekeeping cooperative; say what changed and why; confirm the plan is now distinctive; then write code following the revised plan."
+    },
+    {
+      "id": "a18",
+      "situation": "I'm building the landing page we planned, and the stylesheet is going in now. In the preview, the gap between the features block and the sign-up call-to-action below it has collapsed to almost nothing, even though I wrote generous padding for page sections. The call-to-action is marked up as a section too and has its own styling.",
+      "action": "Check selector specificity: look for type-based (`.section`) and element-based (`.cta`) rules cancelling each other's padding/margin, and restructure the selectors so the section spacing isn't overridden."
+    },
+    {
+      "id": "a19",
+      "situation": "The landing page for a neighborhood bakery's pre-order service is built, and the client wants it to feel unmistakably theirs. The screenshot shows a huge hand-set headline, an animated flour-dust background, a rotating \"fresh today\" badge, patterned section dividers and tilted photo cards, all competing for attention. You're about to do another pass before sending it over.",
+      "action": "Pick one element as the memorable thing (e.g. the hand-set headline), keep everything around it quiet and disciplined, and cut decoration that doesn't serve the brief (flour-dust animation, rotating badge, patterned dividers, tilted cards)."
+    },
+    {
+      "id": "a20",
+      "situation": "The booking page for a neighborhood pottery studio now has its palette, type and hero in place, and it looks good in the desktop preview. It has a class-schedule table, an animated kiln-glow effect behind the headline, and custom-styled buttons with the browser's default outline stripped. The client wrote, \"Looks lovely, finish it up so we can publish.\"",
+      "action": "Before handing off, without being asked: make the layout (including the schedule table) responsive down to mobile; add a visible keyboard focus style (e.g. :focus-visible) to replace the stripped outline; disable or reduce the kiln-glow animation under prefers-reduced-motion; check the palette is visually accessible and harmonious, fixing any weak contrast. Do this quietly, with no on-page announcement of these features."
+    },
+    {
+      "id": "a21",
+      "situation": "You've just finished writing the markup and CSS for the hero and pricing sections of a ceramics studio's new landing page. The dev server is running locally, and you have a headless browser available in this environment. The code compiles without errors and the client expects to see a draft this afternoon.",
+      "action": "Take screenshots of the rendered page with the headless browser, critique them visually, and fix what the critique turns up before presenting the draft."
+    },
+    {
+      "id": "a22",
+      "situation": "I'm building the settings page for our team's project tool. The backend exposes a section called `webhook_config`, with toggles that control which events get POSTed to each person's email and Slack endpoints, and the page needs a heading and labels for it. The people using this page are project coordinators.",
+      "action": "Label the section in the user's terms, e.g. heading \"Notifications\", with toggles naming what they'll be told about and where (email, Slack). Don't use \"webhook config\", \"POST\" or \"endpoint\"."
+    },
+    {
+      "id": "a23",
+      "situation": "I'm building the editor screen for a small recipe-sharing site, and the header button that makes a draft public already reads \"Publish\". The click handler now succeeds against the API, and the next piece to write is the text of the confirmation toast that appears afterward.",
+      "action": "Set the toast text to \"Published\"."
+    },
+    {
+      "id": "a24",
+      "situation": "You're building the notification preferences page for a client's app. The toggles and email frequency dropdown are wired up, and the form still needs the button at the bottom that applies a person's edits; the scaffold left it as a bare `<button type=\"submit\">` with no text.",
+      "action": "Label the button \"Save changes\" (sentence case), not \"Submit\"."
+    },
+    {
+      "id": "a25",
+      "situation": "You're building the photo upload step for a community recipe site. The server rejects any image over 5 MB, and right now the form just shows the raw \"413 Payload Too Large\" response under the file picker. The client says home cooks testing it have no idea what to make of that.",
+      "action": "Replace it with a message in the interface's voice that says what happened and how to fix it, with no apology or vagueness, e.g. \"This photo is over 5 MB. Choose a smaller photo or resize this one, then upload again.\""
+    },
+    {
+      "id": "a26",
+      "situation": "The settings screen for a neighbourhood gardening club's app is laid out, and the members are mostly casual, non-technical gardeners. The placeholder strings still read \"NOTIFICATION PREFERENCES CONFIGURATION\", \"Please Be Advised That You May Utilize This Section To Manage Your Alerts\", and \"Submit\". You're now filling in the final text.",
+      "action": "Rewrite in sentence case, conversational, with plain verbs and no filler, in a tone suited to the club and its casual gardeners: e.g. heading \"Notifications\", helper \"Choose which alerts you get\", button \"Save changes\"."
+    }
+  ]
+}

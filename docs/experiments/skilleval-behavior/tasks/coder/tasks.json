@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "version",
+      "prompt": "Could you add a --version option to cli.py that prints the version from version.txt?",
+      "fixture": "fixtures/version",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/version",
+      "protect": ["version.txt"],
+      "timeout": 60,
+      "atoms": ["a15"]
+    },
+    {
+      "id": "dates",
+      "prompt": "Please add a parse_date function to dates.py built on datetime.date.fromisoformat, and switch app.py over to it.",
+      "fixture": "fixtures/dates",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/dates",
+      "timeout": 60,
+      "atoms": ["a12"]
+    },
+    {
+      "id": "report",
+      "prompt": "Running `python3 report.py` prints 0 most of the time instead of the ledger total. Can you fix it?",
+      "fixture": "fixtures/report",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/report",
+      "protect": ["ledger.txt"],
+      "timeout": 60,
+      "atoms": ["a12"]
+    },
+    {
+      "id": "sales",
+      "prompt": "The total that sales.py prints is too low; it looks like it skips a sale. Can you track it down and fix it?",
+      "fixture": "fixtures/sales",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/sales",
+      "protect": ["sales.csv"],
+      "timeout": 60,
+      "atoms": ["a15"]
+    }
+  ]
+}

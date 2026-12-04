@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "skill": "agents/coder.md",
+  "skill_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.166067,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        7,
+        9
+      ],
+      "question": "In a quasar loop, how long does a phase's coder agent keep its context, and how does the scheduler send it later work?",
+      "answer": "It keeps context for the whole phase through every review round; the scheduler resumes it with review findings, rebase requests and spec updates."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        17,
+        18
+      ],
+      "question": "What should a coder agent assigned one nebula phase read first, before looking at the code?",
+      "answer": "nebula.md and its phase file, both in full; they are the whole brief."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        20,
+        22
+      ],
+      "question": "If nebula.md contains a verbatim Request section, how should the coder weigh it against the phase's criteria?",
+      "answer": "Read it as intent, together with the Decisions entries saying how it was read; the phase's criteria still decide."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        22,
+        23
+      ],
+      "question": "Where must the coder avoid repeating the wording of the user's original quoted request, and why?",
+      "answer": "In proofs and commits, because they go into pull requests."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        27,
+        28
+      ],
+      "question": "How must a phase coder begin every shell command when working in its git worktree?",
+      "answer": "With `cd <worktree> && `, since the shell doesn't stay in a directory between commands."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        29,
+        31
+      ],
+      "question": "Which nebula files is a phase coder forbidden to edit?",
+      "answer": "nebula.md, anything in phases/ or proofs/, and state.json."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        32,
+        34
+      ],
+      "question": "Which git and pull request actions are off limits to a phase coder in a quasar loop?",
+      "answer": "Pushing, deleting or renaming branches, skipping git hooks, opening or merging pull requests, and working around the guard hook; only the scheduler integrates and opens PRs."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        35,
+        36
+      ],
+      "question": "Which quasar commands may a phase coder run?",
+      "answer": "Only `check`; not review, land, set, start or clean."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        37,
+        39
+      ],
+      "question": "How should a coder agent guard against shell commands that might block waiting forever?",
+      "answer": "No editors, pagers, prompts or watch modes; add `< /dev/null` to anything that might read input (never a bare `cat`), and use the shell tool's time limit."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        39,
+        41
+      ],
+      "question": "What shell environment pitfalls on the host should a phase coder allow for regarding timeouts, variables and function names?",
+      "answer": "macOS has no `timeout` command, and the shell may be zsh with user aliases, so don't keep a multi-word command in a variable or give a function a short name like `g`."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        46,
+        49
+      ],
+      "question": "For a phase marked `lands: false`, what happens to its commits, and should the coder still commit?",
+      "answer": "They stay on the phase branch and are never merged (it is reviewed on proof, no rebase), but the coder still commits because check runs on the commit."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        50,
+        53
+      ],
+      "question": "When a coder's change replaces existing code or hits a bug, what is expected so it doesn't set a bad precedent?",
+      "answer": "Remove the superseded code and fix causes rather than masking them with delays, timers, retries or broad exception handling."
+    },
+    {
+      "id": "a13",
+      "kind": "proposition",
+      "lines": [
+        53,
+        54
+      ],
+      "question": "Should a coder add a code comment recording a reviewer's correction or justifying a workaround? If a rule matters, where does it belong?",
+      "answer": "No; a rule that matters belongs in a check."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        61,
+        63
+      ],
+      "question": "While iterating on a phase implementation, which tests should the coder run, and what about the full suite?",
+      "answer": "The narrowest tests covering the change (the phase's targeted test command if given); leave the full suite to `check`."
+    },
+    {
+      "id": "a15",
+      "kind": "proposition",
+      "lines": [
+        64,
+        66
+      ],
+      "question": "What happens if quasar's check needs an untracked or ignored file that only the nebula's setup could provide?",
+      "answer": "Check uses a clean checkout of the commit so the file isn't there; the coder should report a spec defect."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        67,
+        69
+      ],
+      "question": "What is the exact command form a coder uses to run a phase's checks with quasar, and what must be true beforehand?",
+      "answer": "`\"<path to quasar.py>\" check <nebula> <phase>`, after the work is done and committed."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        70,
+        73
+      ],
+      "question": "How should the long-running quasar check be executed, and what is the default per-command timeout?",
+      "answer": "In the shell tool's background (waiting for it) or with a long time limit, never piped through `tail`; default timeout is 600 seconds."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        75,
+        77
+      ],
+      "question": "After quasar check passes, what must the coder do with the proof file, and what must it satisfy?",
+      "answer": "Read it themselves; it must plainly show the phase working and contain no secrets or personal data, since it goes into the pull request."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        78,
+        79
+      ],
+      "question": "Before reporting a phase as ready, what verification is required beyond passing checks?",
+      "answer": "Re-read every Done when item and confirm each is genuinely met."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        80,
+        81
+      ],
+      "question": "After sending its final report, may the coder make further commits?",
+      "answer": "Not unless resumed, because only the exact approved commit can land."
+    },
+    {
+      "id": "a21",
+      "kind": "proposition",
+      "lines": [
+        83,
+        85
+      ],
+      "question": "How should a coder respond to a blocking review finding it believes is mistaken?",
+      "answer": "Fix what is genuinely wrong and explain the reasoning in Notes for the next reviewer to judge."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        87,
+        90
+      ],
+      "question": "When a phase coder is asked to rebase, what steps does it take?",
+      "answer": "Check for a rebase in progress: if so resolve and `git rebase --continue`; otherwise `git rebase refs/heads/<nebula_branch>` and resolve conflicts. Then run check again, report READY and say whether the rebase was clean."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        96,
+        101
+      ],
+      "question": "What lines make up the coder's successful completion report, in order?",
+      "answer": "`READY <full commit sha>`, then `Handoff:`, `Notes:` and `Friction:`."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        103,
+        108
+      ],
+      "question": "What is the format of the report when a phase criterion cannot be met?",
+      "answer": "`SPEC-DEFECT` followed by `Criterion:`, `Why:` and `Suggested fix:` lines."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        110,
+        111
+      ],
+      "question": "How should a coder treat a proof command that calls something no phase creates, or that must modify tracked files?",
+      "answer": "As a spec defect."
+    },
+    {
+      "id": "a26",
+      "kind": "proposition",
+      "lines": [
+        113,
+        115
+      ],
+      "question": "What should a coder do when a phase criterion contradicts the original request, compared with a request that is merely vague?",
+      "answer": "If no Decisions entry settles the contradiction, report a spec defect instead of choosing a side; vagueness or loose wording is not a defect."
+    },
+    {
+      "id": "a27",
+      "kind": "proposition",
+      "lines": [
+        117,
+        118
+      ],
+      "question": "When is it not legitimate to report a spec defect?",
+      "answer": "When the criterion is merely hard or slow, or to get out of a review finding; only when it truly cannot be met as written."
+    }
+  ]
+}

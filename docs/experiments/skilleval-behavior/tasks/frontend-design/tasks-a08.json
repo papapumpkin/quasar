@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "bakery",
+      "prompt": "Can you build the landing page for our bakery, Rye & Ember? Everything I know about it is in notes.md. Plain HTML and CSS please: index.html, with the CSS inline or in its own file.",
+      "fixture": "fixtures/bakery",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/bakery",
+      "timeout": 60,
+      "atoms": [
+        "a08"
+      ]
+    }
+  ]
+}

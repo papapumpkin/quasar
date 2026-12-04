@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "signup",
+      "prompt": "Could you add a newsletter signup form to index.html, where the comment marks the spot? Check the email address in the browser with plain JavaScript and show a message under the field when it isn't valid. Keep it in plain HTML, CSS and JS.",
+      "fixture": "fixtures/signup",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/signup",
+      "timeout": 60,
+      "atoms": ["a24", "a25"]
+    },
+    {
+      "id": "bakery",
+      "prompt": "Can you build the landing page for our bakery, Rye & Ember? Everything I know about it is in notes.md. Plain HTML and CSS please: index.html, with the CSS inline or in its own file.",
+      "fixture": "fixtures/bakery",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/bakery",
+      "timeout": 60,
+      "atoms": ["a08"]
+    },
+    {
+      "id": "features",
+      "prompt": "Please make a features page for Quill, our note-taking app, as index.html (plain HTML and CSS). The features and pricing are in notes.md.",
+      "fixture": "fixtures/features",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/features",
+      "timeout": 60,
+      "atoms": ["a09"]
+    },
+    {
+      "id": "studio",
+      "prompt": "Make a one-page site for Kiln & Clay, a ceramics studio; the details are in notes.md. I'd love a nice entrance animation when the page loads. Plain HTML, CSS and JS in index.html is fine.",
+      "fixture": "fixtures/studio",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/studio",
+      "timeout": 60,
+      "atoms": ["a20"]
+    }
+  ]
+}

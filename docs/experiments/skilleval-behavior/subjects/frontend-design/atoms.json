@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.154,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        9,
+        9
+      ],
+      "question": "What stance should an AI take toward visual identity when designing a UI for a client who has rejected templated proposals?",
+      "answer": "Act as a design lead giving a distinct identity: make deliberate, opinionated palette, typography and layout choices specific to the brief, taking justified aesthetic risk."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        13,
+        13
+      ],
+      "question": "What should a designer do before designing if the brief doesn't identify the product or subject?",
+      "answer": "Identify it themselves (one concrete subject, its audience and the design's primary job) as a proposal and confirm it with the client."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        13,
+        13
+      ],
+      "question": "Where do distinctive visual choices in a design come from?",
+      "answer": "From the subject's industry, subject matter, materials and vernacular."
+    },
+    {
+      "id": "a04",
+      "kind": "proposition",
+      "lines": [
+        17,
+        17
+      ],
+      "question": "What should a web page's hero open with?",
+      "answer": "The most characteristic thing in the subject's world, in whatever form suits it best; a big number with small label, stats and gradient accent only if truly best."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        19,
+        19
+      ],
+      "question": "How many type families should a page use, and what condition applies if there is more than one?",
+      "answer": "One or two; if two, they must be clearly distinct."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        23,
+        23
+      ],
+      "question": "What default maximum line length should body text have?",
+      "answer": "Less than 80 characters."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        23,
+        23
+      ],
+      "question": "How should line-height for serif body text compare with sans-serif body text?",
+      "answer": "Serif gets slightly more line-height."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        25,
+        28
+      ],
+      "question": "Which three typographic treatments should be avoided as common tells of a generated page?",
+      "answer": "Accenting a single word or phrase in a headline, all-caps labels, and unnecessary labels above content."
+    },
+    {
+      "id": "a09",
+      "kind": "contract",
+      "lines": [
+        30,
+        30
+      ],
+      "question": "When are numbered markers like 01 / 02 / 03 appropriate?",
+      "answer": "Only when the content really is a sequence, such as a stepped process or timeline."
+    },
+    {
+      "id": "a10",
+      "kind": "proposition",
+      "lines": [
+        32,
+        32
+      ],
+      "question": "How should motion that isn't triggered by the user be used?",
+      "answer": "Sparingly and only to draw attention; one orchestrated moment beats scattered effects like per-section fade-ins and hover on every card."
+    },
+    {
+      "id": "a11",
+      "kind": "proposition",
+      "lines": [
+        32,
+        32
+      ],
+      "question": "When is motion that responds to a user's action welcome?",
+      "answer": "When it shows what changed, e.g. opening, expanding or confirming."
+    },
+    {
+      "id": "a12",
+      "kind": "proposition",
+      "lines": [
+        39,
+        41
+      ],
+      "question": "What are the common AI-generated color-and-layout looks besides the SaaS card kit and template chrome?",
+      "answer": "Warm cream with high-contrast serif and terracotta accent; near-black with one acid-green or vermilion accent; broadsheet layout with hairlines, zero radius and dense columns."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        45,
+        45
+      ],
+      "question": "If a client's brief explicitly asks for a look that is a common AI default, what should the designer do?",
+      "answer": "Follow the brief exactly; its words always win."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        47,
+        51
+      ],
+      "question": "What four parts should the initial design plan's token system contain?",
+      "answer": "Color, type, layout and principles."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        48,
+        48
+      ],
+      "question": "How should the core color palette be specified in a design plan?",
+      "answer": "As 4\u20136 named hex values."
+    },
+    {
+      "id": "a16",
+      "kind": "contract",
+      "lines": [
+        50,
+        50
+      ],
+      "question": "How should layout concepts be expressed and compared during design planning?",
+      "answer": "One-sentence prose descriptions and ASCII wireframes, with alignment guidance."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        53,
+        53
+      ],
+      "question": "What must happen between drafting a design plan and writing code?",
+      "answer": "Review the plan against the brief, revise any generic-default parts, say what changed and why, and confirm it is distinctive; then code following the revised plan."
+    },
+    {
+      "id": "a18",
+      "kind": "proposition",
+      "lines": [
+        55,
+        55
+      ],
+      "question": "What CSS pitfall should be watched for that often affects spacing between sections?",
+      "answer": "Selector specificities cancelling each other out, such as type-based .section versus element-based .cta rules for padding/margin."
+    },
+    {
+      "id": "a19",
+      "kind": "proposition",
+      "lines": [
+        59,
+        59
+      ],
+      "question": "How should boldness be distributed across a design?",
+      "answer": "Spend it in one memorable element; keep the rest quiet and cut decoration that doesn't serve the brief."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        59,
+        59
+      ],
+      "question": "What quality floor should a UI meet without announcing it?",
+      "answer": "Responsive to mobile, visible keyboard focus, reduced motion respected, visually accessible and harmonious color palettes."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        59,
+        59
+      ],
+      "question": "How should a designer visually check their work while building, if the environment allows?",
+      "answer": "Take screenshots and critique them."
+    },
+    {
+      "id": "a22",
+      "kind": "proposition",
+      "lines": [
+        65,
+        65
+      ],
+      "question": "From whose perspective should interface copy name things?",
+      "answer": "The end user's, in plain terms they understand, not by how the system is built."
+    },
+    {
+      "id": "a23",
+      "kind": "contract",
+      "lines": [
+        67,
+        67
+      ],
+      "question": "If a button says \"Publish\", what should the resulting confirmation toast say?",
+      "answer": "\"Published\" \u2014 the action keeps its name through the flow."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        67,
+        67
+      ],
+      "question": "What is a better CTA label than \"Submit\" for a settings form?",
+      "answer": "\"Save changes\", saying exactly what happens."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        69,
+        69
+      ],
+      "question": "How should interface error messages be written?",
+      "answer": "Explain what went wrong and how to fix it, in the interface's voice, without apologizing or being vague."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        71,
+        71
+      ],
+      "question": "What capitalization style and tone should interface copy use?",
+      "answer": "Sentence case, conversational, plain verbs, no filler, matched to brand and audience."
+    }
+  ]
+}

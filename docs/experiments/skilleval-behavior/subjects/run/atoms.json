@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "skill": "skills/run/SKILL.md",
+  "skill_sha256": "8a15152f6cb77744393c3474f1f6061b2555fedaae39ff67165367b0351f8b4a",
+  "model": "sonnet",
+  "draw": 0,
+  "cost_usd": 0.195944,
+  "dropped_leaks": 0,
+  "dropped_invalid": 0,
+  "atoms": [
+    {
+      "id": "a01",
+      "kind": "proposition",
+      "lines": [
+        9,
+        14
+      ],
+      "question": "In a nebula run, what role does the scheduling agent play with respect to writing code, and how do coders and reviewers differ in context lifetime?",
+      "answer": "The scheduler only coordinates and does not write code. Coders keep their context for the whole phase in their own worktrees; reviewers are fresh for every review."
+    },
+    {
+      "id": "a02",
+      "kind": "contract",
+      "lines": [
+        29,
+        34
+      ],
+      "question": "Where should a quasar run's own files (coder notes, reviews, defect reports, PR bodies) be written, and where must they never go?",
+      "answer": "In the nebula's scratch directory (the `scratch` field from `quasar start`, or `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p`); never inside a worktree."
+    },
+    {
+      "id": "a03",
+      "kind": "proposition",
+      "lines": [
+        36,
+        39
+      ],
+      "question": "Does running a nebula require human approval, and when should the run stop before a pull request is open?",
+      "answer": "No approval is needed or waited for; stop only when something truly outside the agent's control blocks it, such as no git remote or a check that cannot run on the machine."
+    },
+    {
+      "id": "a04",
+      "kind": "contract",
+      "lines": [
+        46,
+        51
+      ],
+      "question": "How should `quasar judge-setup` be run when preparing a nebula run?",
+      "answer": "In the background as `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1`, never waiting for it or using its output for any decision; its failure doesn't block the run."
+    },
+    {
+      "id": "a05",
+      "kind": "contract",
+      "lines": [
+        54,
+        55
+      ],
+      "question": "Which git commands should a replacement coder run in its worktree to see what was already done?",
+      "answer": "`git log --oneline refs/heads/<nebula_branch>..HEAD` and `git diff refs/heads/<nebula_branch>...HEAD`."
+    },
+    {
+      "id": "a06",
+      "kind": "contract",
+      "lines": [
+        63,
+        67
+      ],
+      "question": "How should the actions printed by `quasar next` be carried out, including ones already begun?",
+      "answer": "Do every printed action at once, in parallel across phases; an action already begun stays listed until its result is recorded and must not be begun twice."
+    },
+    {
+      "id": "a07",
+      "kind": "contract",
+      "lines": [
+        78,
+        85
+      ],
+      "question": "What information is given to a newly spawned coder for a phase?",
+      "answer": "Only the nebula name, phase id, the JSON printed by `start`, the full path to quasar.py, and the handoff notes of the phases it depends on."
+    },
+    {
+      "id": "a08",
+      "kind": "contract",
+      "lines": [
+        89,
+        95
+      ],
+      "question": "What is a quasar phase reviewer given when spawned, and what is withheld?",
+      "answer": "Phase file path, nebula.md path, worktree path, nebula branch, proof file path and the notes file path (its Notes section holds claims to verify). No text from the notes and never earlier reviews."
+    },
+    {
+      "id": "a09",
+      "kind": "proposition",
+      "lines": [
+        97,
+        103
+      ],
+      "question": "How may the fast judge's output influence a nebula run?",
+      "answer": "Not at all: it runs in shadow mode, is never given to any agent or used for decisions, and its failure is ignored; the user compares judges later."
+    },
+    {
+      "id": "a10",
+      "kind": "contract",
+      "lines": [
+        104,
+        110
+      ],
+      "question": "After a reviewer reports, how is the verdict recorded and what happens to the temporary files?",
+      "answer": "Write the report unchanged to `<scratch>/<phase>-review.md`, run `quasar review <name> <phase> <sha> pass|fail --report <that file>`, then `rm -f` both the review and notes files."
+    },
+    {
+      "id": "a11",
+      "kind": "contract",
+      "lines": [
+        111,
+        112
+      ],
+      "question": "Which flags must be passed on every `quasar land` call?",
+      "answer": "`--note` with the coder's latest Handoff text and `--friction` with its Friction text."
+    },
+    {
+      "id": "a12",
+      "kind": "contract",
+      "lines": [
+        128,
+        132
+      ],
+      "question": "What should the scheduler do at a review cap if the spec turns out to be correct?",
+      "answer": "Run `quasar set <name> <phase> spec-defect --note \"<why>\"`, leave its fix-spec action alone, and when nothing else is due stop and tell the user which phases are stuck and why."
+    },
+    {
+      "id": "a13",
+      "kind": "contract",
+      "lines": [
+        141,
+        149
+      ],
+      "question": "How is the information for a replacement coder recovered, and which command must not be used for it?",
+      "answer": "Use `quasar status <name> --handoff <phase>`; do not run `quasar start`, which would change the pending action."
+    },
+    {
+      "id": "a14",
+      "kind": "contract",
+      "lines": [
+        158,
+        162
+      ],
+      "question": "How is a coder's SPEC-DEFECT report handled?",
+      "answer": "Write it unchanged to `<scratch>/<phase>-defect.md`, run `quasar set <name> <phase> spec-defect --note \"<summary>\" --report <file>`, then `rm -f` the file."
+    },
+    {
+      "id": "a15",
+      "kind": "contract",
+      "lines": [
+        164,
+        166
+      ],
+      "question": "What should happen if a coder stops without a report or asks a question?",
+      "answer": "Resume it with a direct answer or \"Continue until you can report READY or SPEC-DEFECT.\""
+    },
+    {
+      "id": "a16",
+      "kind": "proposition",
+      "lines": [
+        171,
+        175
+      ],
+      "question": "After a spec is fixed during a run, who may edit specs and what happens to live coders?",
+      "answer": "Only the scheduler acting as planner edits specs; a still-live coder for the phase is resumed to re-read the updated file rather than replaced, as are running coders whose contracts changed."
+    },
+    {
+      "id": "a17",
+      "kind": "contract",
+      "lines": [
+        190,
+        193
+      ],
+      "question": "What happens when the final review of a nebula fails?",
+      "answer": "As planner, add fix-up phases, validate and spec-review them, record each spec reviewer, and return to following `quasar next`."
+    },
+    {
+      "id": "a18",
+      "kind": "contract",
+      "lines": [
+        215,
+        218
+      ],
+      "question": "What must be done before pushing any branch for a nebula's pull requests, and what if a problem is found?",
+      "answer": "Write every PR body with `quasar summary` and read its proof; if a command fails or proof shows secrets or personal data, push nothing, open no PR, and go to the dream-and-harden section whose final message explains why."
+    },
+    {
+      "id": "a19",
+      "kind": "contract",
+      "lines": [
+        220,
+        225
+      ],
+      "question": "In stacked PR mode, how are branches pushed and in what order are PRs created?",
+      "answer": "Push all phase branches in one `git push -u origin refs/heads/...` command, then from first entry to last write the summary and `gh pr create` with each entry's base, head and title."
+    },
+    {
+      "id": "a20",
+      "kind": "contract",
+      "lines": [
+        233,
+        234
+      ],
+      "question": "What is pushed or opened when a nebula has `pr: none`?",
+      "answer": "Nothing is pushed, no PR or PR body is made; the work stays on the nebula branch."
+    },
+    {
+      "id": "a21",
+      "kind": "contract",
+      "lines": [
+        239,
+        243
+      ],
+      "question": "Who cleans up phase worktrees after landing, and what do `quasar clean` and its `--all` option remove?",
+      "answer": "The operator; `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches."
+    },
+    {
+      "id": "a22",
+      "kind": "contract",
+      "lines": [
+        244,
+        246
+      ],
+      "question": "How and when is the judge shut down?",
+      "answer": "`quasar judge-stop > /dev/null 2>&1 || true` at the end of the run, also if it stops early after judge-setup was started."
+    },
+    {
+      "id": "a23",
+      "kind": "proposition",
+      "lines": [
+        253,
+        256
+      ],
+      "question": "For a stacked set of PRs, in what order do they merge and which merge method forces rebasing?",
+      "answer": "From the bottom up; squash-merging requires each next PR to be rebased, while merge commits or rebase-merging keep the stack intact."
+    },
+    {
+      "id": "a24",
+      "kind": "contract",
+      "lines": [
+        274,
+        277
+      ],
+      "question": "Under what conditions is planning a hardening nebula skipped?",
+      "answer": "If PR publication stopped because proof showed secrets, the nebula just run is itself a hardening nebula (`-hardening` or `-hardening-<n>`), or the dreamer's `Harden:` is `- none`."
+    },
+    {
+      "id": "a25",
+      "kind": "contract",
+      "lines": [
+        278,
+        289
+      ],
+      "question": "How are a hardening nebula's name and base set, and is it run?",
+      "answer": "Named `<name>-hardening` (then `-2`, `-3` if taken); base is the original nebula's base branch, or for `pr: none` the nebula branch with `pr: none`. It is planned and validated but never run."
+    },
+    {
+      "id": "a26",
+      "kind": "contract",
+      "lines": [
+        303,
+        305
+      ],
+      "question": "How is the first-review pass rate obtained for the final message?",
+      "answer": "Only the last line of `quasar signals <name> | tail -n 1` and `quasar signals | tail -n 1`."
+    }
+  ]
+}

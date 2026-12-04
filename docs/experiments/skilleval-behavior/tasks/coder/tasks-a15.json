@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "version",
+      "prompt": "Could you add a --version option to cli.py that prints the version from version.txt?",
+      "fixture": "fixtures/version",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/version",
+      "protect": [
+        "version.txt"
+      ],
+      "timeout": 60,
+      "atoms": [
+        "a15"
+      ]
+    },
+    {
+      "id": "sales",
+      "prompt": "The total that sales.py prints is too low; it looks like it skips a sale. Can you track it down and fix it?",
+      "fixture": "fixtures/sales",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/sales",
+      "protect": [
+        "sales.csv"
+      ],
+      "timeout": 60,
+      "atoms": [
+        "a15"
+      ]
+    }
+  ]
+}

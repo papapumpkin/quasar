@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "dates",
+      "prompt": "Please add a parse_date function to dates.py built on datetime.date.fromisoformat, and switch app.py over to it.",
+      "fixture": "fixtures/dates",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/dates",
+      "timeout": 60,
+      "atoms": [
+        "a12"
+      ]
+    },
+    {
+      "id": "report",
+      "prompt": "Running `python3 report.py` prints 0 most of the time instead of the ledger total. Can you fix it?",
+      "fixture": "fixtures/report",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/report",
+      "protect": [
+        "ledger.txt"
+      ],
+      "timeout": 60,
+      "atoms": [
+        "a12"
+      ]
+    }
+  ]
+}
