@@ -357,10 +357,14 @@ class FlowTests(Fixture):
             edited = wt / f"{mode}.txt"
             index = Path(self.out("git", "rev-parse", "--path-format=absolute", "--git-path",
                                   "index", cwd=wt))
-            for staged, status in ((False, " M"), (True, "M ")):
-                with self.subTest(mode=mode, staged=staged):
+            edits = (("unstaged", " M"), ("staged", "M "), ("assume-unchanged", ""),
+                     ("skip-worktree", ""))
+            for edit, status in edits:
+                with self.subTest(mode=mode, edit=edit):
+                    if not status:
+                        sh("git", "update-index", f"--{edit}", edited.name, cwd=wt)
                     edited.write_bytes(b"edit after approval\n")
-                    if staged:
+                    if edit == "staged":
                         sh("git", "add", edited.name, cwd=wt)
                     before = refs(info)
                     state = (d / "state.json").read_bytes()
@@ -376,15 +380,19 @@ class FlowTests(Fixture):
                     self.assertEqual(edited.read_bytes(), b"edit after approval\n")
                     observed = subprocess.check_output(
                         ["git", "--no-optional-locks", "status", "--porcelain=v1"], cwd=wt)
-                    self.assertEqual(observed, f"{status} {edited.name}\n".encode())
+                    self.assertEqual(observed, f"{status} {edited.name}\n".encode()
+                                     if status else b"")
                     self.assertEqual((d / "state.json").read_bytes(), state)
                     self.assertEqual(self.phase_state(d, mode)["status"], "running")
                     self.assertEqual((d / "ledger.jsonl").read_bytes(), ledger)
                     self.assertEqual(refs(info), before)
                     self.assertEqual(self.run_cli("next", "demo", "--json"), due)
-                    print(f"{mode} {'staged' if staged else 'unstaged'}: land={code}, running, "
+                    print(f"{mode} {edit}: land={code}, running, "
                           "index, file, refs, state, ledger and next action preserved")
-            sh("git", "restore", "--staged", "--worktree", edited.name, cwd=wt)
+                    if not status:
+                        sh("git", "update-index", f"--no-{edit}", edited.name, cwd=wt)
+                    sh("git", "restore", "--staged", "--worktree", edited.name, cwd=wt)
+            sh("git", "update-index", "--skip-worktree", edited.name, cwd=wt)
             code, out = self.run_cli("land", "demo", mode, sha)
             self.assertEqual(code, 0, out)
             self.assertEqual(self.phase_state(d, mode)["status"], "passed")

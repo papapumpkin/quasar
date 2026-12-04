@@ -961,6 +961,46 @@ def _friction(ph: dict) -> dict:
     return {"friction": ph["friction"]} if "friction" in ph else {}
 
 
+def worktree_has_tracked_changes(worktree: str) -> bool:
+    status = ("status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
+    if git("--no-optional-locks", *status, cwd=worktree):
+        return True
+
+    def run(*args: str, env: dict | None = None) -> bytes:
+        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=worktree, env=env,
+                              capture_output=True)
+        if proc.returncode:
+            raise QuasarError(f"git {' '.join(args)} failed:\n"
+                              + proc.stderr.decode(errors="replace").strip())
+        return proc.stdout
+
+    flagged, skipped = set(), set()
+    for entry in run("ls-files", "-v", "-z").split(b"\0"):
+        flag, _, name = entry.partition(b" ")
+        if flag.upper() == b"S":
+            skipped.add(name)
+        elif flag.islower():
+            flagged.add(name)
+    if skipped:
+        sparse = git("config", "--type=bool", "--get", "core.sparseCheckout",
+                     cwd=worktree, check=False) == "true"
+        # An absent path marked skip-worktree in a sparse checkout is expected.
+        flagged.update(name for name in skipped if not sparse or
+                       os.path.lexists(os.path.join(worktree, os.fsdecode(name))))
+    if not flagged:
+        return False
+
+    # Compare flagged paths using a fresh index with no cached stat data or flags.
+    # The real index stays byte-for-byte unchanged.
+    with tempfile.TemporaryDirectory(prefix="quasar-land-") as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        config = ("-c", "core.sparseCheckout=false", "-c", "core.fsmonitor=false",
+                  "-c", "core.splitIndex=false")
+        run(*config, "read-tree", "HEAD", env=env)
+        changes = run(*config, *status, "--no-renames", "-z", env=env)
+    return any(entry[3:] in flagged for entry in changes.split(b"\0"))
+
+
 def remove_landed_worktree(neb: Nebula, worktree: str) -> None:
     try:
         git("worktree", "remove", worktree, cwd=neb.repo)
@@ -980,10 +1020,10 @@ def cmd_land(args) -> int:
         raise QuasarError(f"{sha[:10]} is not the head of {ph['branch']} ({head[:10]}); "
                           "only the branch head can land")
     worktree = ph["worktree"]
-    if git("--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=no",
-           "--ignore-submodules=none", cwd=worktree):
+    if worktree_has_tracked_changes(worktree):
         raise QuasarError(f"worktree has tracked changes: {worktree}. Commit or stash the changes, "
-                          "run check and review if the commit changed, then retry land.")
+                          "run check and review if the commit changed, then retry land. Clear any "
+                          "assume-unchanged or skip-worktree flags on the edited files first.")
     if args.friction is not None:
         ph["friction"] = args.friction
     if lands and not is_ancestor(neb.repo, neb.branch, head):
