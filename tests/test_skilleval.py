@@ -2268,5 +2268,317 @@ class TranscriptReportTests(TranscriptCase):
         return rest if nxt < 0 else rest[:nxt]
 
 
+LABELS_KEYS = ["version", "results_file", "results_sha256", "chunks_file", "method", "labeler", "fields", "items"]
+ITEM_KEYS = ["key", "prompt", "expected", "given", "judge", "label"]
+
+
+class JudgeSampleProbeTests(ScenarioCase):
+    """judge-sample on question and scenario probes (a02..a04 have scenarios), two samples per arm."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.scenarios()[0], 0)
+        os.environ["FAKE_CLAUDE_MODE"] = "cite"
+        self.question = self.tmp / "q.json"
+        self.scenario = self.tmp / "s.json"
+        self.assertEqual(self.probe("--samples", "2", out=self.question)[0], 0)
+        self.assertEqual(self.probe("--samples", "2", "--scenarios", str(self.scen_file), out=self.scenario)[0], 0)
+        os.environ.pop("FAKE_CLAUDE_MODE")
+        self.labels = self.tmp / "labels.json"
+        self.log.unlink()
+
+    def sample(self, results, *extra, out=None):
+        return self.run_main("judge-sample", str(results), "--out", str(out or self.labels), *extra)
+
+    def test_question_items_carry_what_the_judge_saw_and_null_labels(self):
+        code, stdout, stderr = self.sample(self.question, "--count", "6", "--seed", "3")
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("6 item(s) of method question (3 without, 3 with)", stdout)
+        self.assertEqual(self.calls(), [])
+        doc = json.loads(self.labels.read_text())
+        self.assertEqual(list(doc), LABELS_KEYS)
+        self.assertEqual((doc["version"], doc["method"], doc["labeler"], doc["chunks_file"], doc["fields"]),
+                         (1, "question", None, None, ["lenient", "strict"]))
+        self.assertEqual(doc["results_file"], skilleval.stored_path(self.question))
+        self.assertEqual(doc["results_sha256"], skilleval.sha256_file(self.question))
+        results = json.loads(self.question.read_text())
+        atoms = {a["id"]: a for a in skilleval.load_atoms(self.atoms_file)["atoms"]}
+        by_id = {a["id"]: a for a in results["atoms"]}
+        self.assertEqual(len(doc["items"]), 6)
+        for item in doc["items"]:
+            self.assertEqual(list(item), ITEM_KEYS)
+            atom_id, arm, n = item["key"].split("/")
+            got = by_id[atom_id][arm]
+            self.assertEqual(item["prompt"], atoms[atom_id]["question"])
+            self.assertEqual(item["expected"], atoms[atom_id]["answer"])
+            self.assertEqual(item["given"], skilleval.redact_answer(got["answers"][int(n)]))
+            self.assertNotIn("According to the skill", item["given"])
+            self.assertEqual(item["judge"], {"lenient": got["lenient"][int(n)], "strict": got["strict"][int(n)]})
+            self.assertEqual(item["label"], {"lenient": None, "strict": None})
+        self.assertEqual(sorted(i["key"].split("/")[1] for i in doc["items"]), ["with"] * 3 + ["without"] * 3)
+
+    def test_scenario_items_hold_the_situation_and_required_action(self):
+        code, _, stderr = self.sample(self.scenario, "--count", "5")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.labels.read_text())
+        self.assertEqual(doc["method"], "scenario")
+        scenarios = {sc["id"]: sc for sc in json.loads(self.scen_file.read_text())["scenarios"]}
+        arms = [i["key"].split("/")[1] for i in doc["items"]]
+        self.assertEqual(sorted(arms.count(a) for a in ("with", "without")), [2, 3])
+        for item in doc["items"]:
+            sc = scenarios[item["key"].split("/")[0]]
+            self.assertEqual((item["prompt"], item["expected"]), (sc["situation"], sc["action"]))
+
+    def test_the_sample_is_reproducible_for_a_seed_and_takes_all_when_count_is_larger(self):
+        keys = []
+        for seed in ("1", "1", "2"):
+            self.assertEqual(self.sample(self.question, "--count", "4", "--seed", seed)[0], 0)
+            keys.append([i["key"] for i in json.loads(self.labels.read_text())["items"]])
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[0], keys[2])
+        self.assertEqual(self.sample(self.question, "--count", "100")[0], 0)
+        doc = json.loads(self.labels.read_text())
+        results = json.loads(self.question.read_text())
+        self.assertEqual(len(doc["items"]), len(results["atoms"]) * 2 * 2)
+
+    def test_missing_or_stale_referenced_files_and_other_methods_exit_2(self):
+        tasks = self.tmp / "tasks.json"
+        tasks.write_text(json.dumps({"version": 1, "method": "tasks", "tasks": []}))
+        code, _, err = self.sample(tasks)
+        self.assertEqual(code, 2)
+        self.assertIn("'tasks'", err)
+        with mock.patch.dict(skilleval.RESULTS_KINDS,
+                             {"tasks": skilleval.ResultsKind(lambda d: None, lambda d, a: 0, None)}):
+            code, _, err = self.sample(tasks)
+            self.assertEqual(code, 2)
+            self.assertIn("judge-sample takes question, scenario or transcripts results, not method 'tasks'", err)
+        code, _, err = self.sample(self.question, "--chunks", str(self.tmp / "chunks.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("--chunks applies to transcripts results only", err)
+        original = self.scen_file.read_text()
+        self.scen_file.write_text(original.replace("reach step", "reach  step"))
+        code, _, err = self.sample(self.scenario)
+        self.assertEqual(code, 2)
+        self.assertIn("has changed since", err)
+        self.scen_file.unlink()
+        code, _, err = self.sample(self.scenario)
+        self.assertEqual(code, 2)
+        self.assertIn("is missing", err)
+        self.atoms_file.write_text(self.atoms_file.read_text() + "\n")
+        code, _, err = self.sample(self.question)
+        self.assertEqual(code, 2)
+        self.assertIn("has changed since", err)
+        self.atoms_file.unlink()
+        code, _, err = self.sample(self.question)
+        self.assertEqual(code, 2)
+        self.assertIn("is missing", err)
+        self.assertFalse(self.labels.exists())
+
+    def test_the_labeller_sees_only_the_item_and_the_judges_instructions(self):
+        for results, system, prefix in ((self.question, skilleval.JUDGE_SYSTEM, "Question: "),
+                                        (self.scenario, skilleval.SCENARIO_JUDGE_SYSTEM, "Situation: ")):
+            with self.subTest(method=prefix):
+                self.log.unlink(missing_ok=True)
+                code, stdout, stderr = self.sample(results, "--count", "6", "--labeler", "opus")
+                self.assertEqual(code, 0, stderr)
+                self.assertIn("labelled by opus, cost $0.0750", stdout)
+                doc = json.loads(self.labels.read_text())
+                self.assertEqual(doc["labeler"], "opus")
+                reasons = {r for a in json.loads(results.read_text())["atoms"]
+                           for arm in ("without", "with") for r in a[arm]["reasons"]}
+                calls = self.calls()
+                self.assertEqual(len(calls), 6)
+                expected_prompt = skilleval.judge_prompt if prefix == "Question: " else skilleval.scenario_judge_prompt
+                prompts = set()
+                for item in doc["items"]:
+                    target = ({"question": item["prompt"], "answer": item["expected"]} if prefix == "Question: "
+                              else {"situation": item["prompt"], "action": item["expected"]})
+                    prompts.add(expected_prompt(target, item["given"]))
+                for c in calls:
+                    self.assertEqual(schema_of(c), "label")
+                    self.assertEqual(system_of(c), system)
+                    self.assertIn(c["stdin"], prompts)
+                    blob = c["stdin"] + "\n".join(c["argv"])
+                    for reason in reasons:
+                        self.assertNotIn(reason, blob)
+                    self.assertNotRegex(c["stdin"], r"(?i)lenient|strict|reason|true|false")
+                for item in doc["items"]:
+                    self.assertTrue(all(isinstance(item["label"][f], bool) for f in ("lenient", "strict")))
+
+
+class JudgeSampleTranscriptTests(TranscriptCase):
+
+    def setUp(self):
+        super().setUp()
+        self.chunks = self.home / "chunks.json"
+        code, _, stderr = self.from_fixtures("--chunks-out", str(self.chunks))
+        self.assertEqual(code, 0, stderr)
+        self.labels = self.tmp / "labels.json"
+        self.log.unlink()
+
+    def sample(self, *extra):
+        return self.run_main("judge-sample", str(self.out), "--out", str(self.labels), *extra)
+
+    def test_items_hold_the_chunk_and_split_between_applicable_and_not(self):
+        code, stdout, stderr = self.sample("--chunks", str(self.chunks), "--count", "8", "--seed", "4")
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("(4 applicable, 4 not applicable)", stdout)
+        doc = json.loads(self.labels.read_text())
+        self.assertEqual((doc["method"], doc["fields"], doc["chunks_file"]),
+                         ("transcripts", ["applicable", "complied"], skilleval.stored_path(self.chunks)))
+        self.assertTrue(doc["chunks_file"].startswith("~/"))
+        chunks = json.loads(self.chunks.read_text())["chunks"]
+        atoms = {a["id"]: a for a in skilleval.load_atoms(self.atoms_file)["atoms"]}
+        verdicts = {f"{a['id']}/{v['session']}/{v['chunk']}": v
+                    for a in json.loads(self.out.read_text())["atoms"] for v in a["verdicts"]}
+        for item in doc["items"]:
+            atom_id, where = item["key"].split("/", 1)
+            self.assertEqual(item["given"], chunks[where])
+            self.assertEqual((item["prompt"], item["expected"]), (atoms[atom_id]["question"], atoms[atom_id]["answer"]))
+            v = verdicts[item["key"]]
+            self.assertEqual(item["judge"], {"applicable": v["applicable"], "complied": v["complied"]})
+            self.assertEqual(item["label"], {"applicable": None, "complied": None})
+        self.assertEqual(sum(i["judge"]["applicable"] for i in doc["items"]), 4)
+
+    def test_a_missing_chunks_file_or_chunk_exits_2(self):
+        code, _, err = self.sample()
+        self.assertEqual(code, 2)
+        self.assertIn("transcripts results need --chunks", err)
+        code, _, err = self.sample("--chunks", str(self.tmp / "nowhere.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("can't read chunks", err)
+        doc = json.loads(self.chunks.read_text())
+        dropped = sorted(doc["chunks"])[0]
+        del doc["chunks"][dropped]
+        self.chunks.write_text(json.dumps(doc))
+        code, _, err = self.sample("--chunks", str(self.chunks))
+        self.assertEqual(code, 2)
+        self.assertIn(f"has no chunk {dropped}", err)
+        self.chunks.write_text(json.dumps({"version": 1, "chunks": [1]}))
+        code, _, err = self.sample("--chunks", str(self.chunks))
+        self.assertEqual(code, 2)
+        self.assertIn("not a chunks file", err)
+        self.assertFalse(self.labels.exists())
+
+    def test_the_labeller_reads_the_chunk_and_labels_complied_only_where_applicable(self):
+        code, _, stderr = self.sample("--chunks", str(self.chunks), "--count", "12", "--labeler", "opus")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.labels.read_text())
+        calls = self.calls()
+        self.assertEqual(len(calls), 12)
+        evidence = {v["evidence"] for a in json.loads(self.out.read_text())["atoms"] for v in a["verdicts"]} - {""}
+        prompts = {skilleval.transcript_prompt([{"id": i["key"].split("/")[0], "question": i["prompt"],
+                                                 "answer": i["expected"]}], i["given"]) for i in doc["items"]}
+        for c in calls:
+            self.assertEqual(schema_of(c), "label")
+            self.assertEqual(system_of(c), skilleval.TRANSCRIPT_SYSTEM)
+            self.assertIn(c["stdin"], prompts)
+            for e in evidence:
+                self.assertNotIn(e, c["stdin"] + "\n".join(c["argv"]))
+        for item in doc["items"]:
+            label = item["label"]
+            self.assertIsInstance(label["applicable"], bool)
+            self.assertEqual(label["complied"] is None, not label["applicable"])
+        self.assertTrue(any(i["label"]["applicable"] != i["judge"]["applicable"] for i in doc["items"]))
+
+
+def labels_doc(fields, rows) -> dict:
+    """A labels file whose items are (key, judge values, label values) rows."""
+    return {"version": 1, "results_file": "r.json", "results_sha256": "0" * 64, "chunks_file": None,
+            "method": "question" if fields[0] == "lenient" else "transcripts", "labeler": None, "fields": fields,
+            "items": [{"key": key, "prompt": "p", "expected": "e", "given": "g",
+                       "judge": dict(zip(fields, judge)), "label": dict(zip(fields, label))}
+                      for key, judge, label in rows]}
+
+
+class JudgeAgreementTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.path = self.tmp / "labels.json"
+
+    def agreement(self, doc, *extra):
+        self.path.write_text(json.dumps(doc))
+        return run_main("judge-agreement", str(self.path), *extra)
+
+    def test_probe_agreement_and_kappa_match_hand_computed_values(self):
+        T, F, N = True, False, None
+        doc = labels_doc(["lenient", "strict"], [
+            ("a/with/0", (T, T), (T, T)), ("b/with/0", (T, T), (F, F)), ("c/without/0", (F, T), (F, T)),
+            ("d/without/0", (T, T), (T, T)), ("e/with/0", (F, T), (N, N))])
+        code, out, err = self.agreement(doc, "--json")
+        self.assertEqual(code, 0, err)
+        stats = json.loads(out)
+        # lenient: 4 compared, 3 agree; judge 3/4 true, label 2/4 true; pe = .75*.5 + .25*.5 = .5;
+        # kappa = (.75 - .5) / (1 - .5) = .5. strict: the judge is true throughout, so kappa is undefined.
+        self.assertEqual(stats["lenient"], {"labelled": 4, "agreement": 0.75, "kappa": 0.5,
+                                            "disagreements": ["b/with/0"]})
+        self.assertEqual(stats["strict"], {"labelled": 4, "agreement": 0.75, "kappa": None,
+                                           "disagreements": ["b/with/0"]})
+        code, out, err = self.agreement(doc)
+        self.assertEqual(code, 0, err)
+        self.assertIn("- lenient: 4 labelled, 1 skipped; agreement 75.0%, Cohen's kappa 0.500; "
+                      "disagreements: b/with/0", out)
+        self.assertIn("- strict: 4 labelled, 1 skipped; agreement 75.0%, Cohen's kappa undefined", out)
+
+    def test_complied_is_compared_only_where_judge_and_label_say_applicable(self):
+        T, F, N = True, False, None
+        doc = labels_doc(["applicable", "complied"], [
+            ("1", (T, T), (T, T)), ("2", (T, F), (T, T)), ("3", (T, T), (F, N)),
+            ("4", (F, N), (T, F)), ("5", (F, N), (F, N)), ("6", (T, F), (T, F))])
+        code, out, err = self.agreement(doc, "--json")
+        self.assertEqual(code, 0, err)
+        stats = json.loads(out)
+        # applicable: 4 of 6 agree; both sides 4/6 true; pe = 16/36 + 4/36 = 5/9; kappa = (2/3 - 5/9)/(4/9) = .25.
+        self.assertEqual(stats["applicable"], {"labelled": 6, "agreement": 0.6667, "kappa": 0.25,
+                                               "disagreements": ["3", "4"]})
+        # complied over items 1, 2 and 6: 2 of 3 agree; judge 1/3, label 2/3 true; pe = 4/9; kappa = (2/9)/(5/9) = .4.
+        self.assertEqual(stats["complied"], {"labelled": 3, "agreement": 0.6667, "kappa": 0.4,
+                                             "disagreements": ["2"]})
+
+    def test_a_field_with_nothing_compared_reports_zero_and_no_labels_exit_2(self):
+        T, F, N = True, False, None
+        doc = labels_doc(["applicable", "complied"], [("1", (F, N), (F, N)), ("2", (T, T), (F, N))])
+        code, out, err = self.agreement(doc, "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["complied"], {"labelled": 0, "agreement": None, "kappa": None,
+                                                       "disagreements": []})
+        unlabelled = labels_doc(["lenient", "strict"], [("a/with/0", (T, F), (N, N))])
+        for extra in ((), ("--json",)):
+            code, out, err = self.agreement(unlabelled, *extra)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("no item is labelled yet", err)
+
+    def test_malformed_labels_exit_2(self):
+        good = labels_doc(["lenient", "strict"], [("a/with/0", (True, True), (True, False))])
+        for change, message in (
+                (lambda d: d.update(version=2), "version is 2"),
+                (lambda d: d.update(fields="lenient"), "'fields' is not a list"),
+                (lambda d: d.update(fields=["complied"]), "needs field 'applicable'"),
+                (lambda d: d["items"][0]["label"].update(strict="yes"), "'label' does not give"),
+                (lambda d: d["items"][0].pop("judge"), "'judge' does not give")):
+            with self.subTest(message=message):
+                doc = json.loads(json.dumps(good))
+                change(doc)
+                code, _, err = self.agreement(doc)
+                self.assertEqual(code, 2)
+                self.assertIn(message, err)
+        self.path.write_text("not json")
+        self.assertEqual(run_main("judge-agreement", str(self.path))[0], 2)
+
+    def test_help_documents_both_commands_and_how_to_fill_in_labels(self):
+        sample = subprocess.run([sys.executable, str(ROOT / "scripts" / "skilleval.py"), "judge-sample", "--help"],
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        agree = subprocess.run([sys.executable, str(ROOT / "scripts" / "skilleval.py"), "judge-agreement", "--help"],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        for text in ('"results_sha256"', '"chunks_file"', '"label": {"<field>": bool | null}',
+                     "To label by hand", "set each label field to true or false", "--labeler", "--chunks",
+                     "--seed", "<atom>/<session>/<chunk>"):
+            self.assertIn(text, sample.stdout)
+        for text in ("Cohen's kappa", "--json", "Exits 2", "complied is compared only"):
+            self.assertIn(text, " ".join(agree.stdout.split()))
+
+
 if __name__ == "__main__":
     unittest.main()

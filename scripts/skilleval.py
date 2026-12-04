@@ -10,6 +10,8 @@ judged by the action the model proposes. Mutation tests check the eval itself:
 they break an atom's lines on purpose and count how often a probe notices.
 Transcript grading turns the atoms into a rubric for real work: it judges agent
 session logs (Claude Code, Codex) for where each rule applied and was followed.
+The judge check samples the judge's verdicts for a person or a stronger model to
+label, and reports how often the judge agrees with the labels.
 
 Models are called through the Claude Code CLI in print mode (`claude -p`), and
 every call is cached on disk. Only the Python standard library is used. Run
@@ -1990,12 +1992,289 @@ def report_transcripts(results: dict, args) -> int:
     sys.stdout.write("\n".join(out) + "\n")
     return 0
 
+
+LABELS_VERSION = 1
+# A field compared only where both the judge and the label say the named field is true.
+CONDITIONS = {"complied": "applicable"}
+
+
+class Judged(NamedTuple):
+    """How judge-sample draws and labels the verdicts of one results method (see RESULTS_KINDS)."""
+    fields: tuple[str, ...]
+    needs_chunks: bool                  # whether the items' given is a chunk from --chunks
+    # (results, results path, chunks or None) to {stratum name: items}; raises InputError
+    strata: Callable[[dict, str, dict | None], dict[str, list[dict]]]
+    system: str                         # the judge's system prompt, which the labeller gets too
+    verdict_schema: dict                # one verdict, as the judge's schema has it
+    prompt: Callable[[dict], str]       # the labeller's prompt, made from an item's prompt, expected and given
+    label: Callable[[dict], dict]       # the labeller's verdict as label fields; raises ModelError
+
+
+def probe_strata(results: dict, results_path, chunks: dict | None) -> dict[str, list[dict]]:
+    """Every answer of a question or scenario probe as an item, by arm."""
+    _, asked = asked_items(results, results_path)
+    strata = {arm: [] for arm in ARMS}
+    for atom in results["atoms"]:
+        item = asked[atom["id"]]
+        for arm in ARMS:
+            got = atom[arm]
+            for n, answer in enumerate(got["answers"]):
+                strata[arm].append({"key": f"{atom['id']}/{arm}/{n}", "prompt": item["asked"],
+                                    "expected": item["expected"], "given": redact_answer(answer),
+                                    "judge": {"lenient": got["lenient"][n], "strict": got["strict"][n]}})
+    return strata
+
+
+def transcript_strata(results: dict, results_path, chunks: dict | None) -> dict[str, list[dict]]:
+    """Every chunk verdict of a transcripts results file as an item, by whether the judge found it applicable."""
+    atoms = {a["id"]: a for a in atoms_for(results, results_path)["atoms"]}
+    strata = {"applicable": [], "not applicable": []}
+    for atom in results["atoms"]:
+        question, answer = atoms[atom["id"]]["question"], atoms[atom["id"]]["answer"]
+        for v in atom["verdicts"]:
+            where = f"{v['session']}/{v['chunk']}"
+            if where not in chunks:
+                raise InputError(f"the --chunks file has no chunk {where}, which {results_path} graded")
+            strata["applicable" if v["applicable"] else "not applicable"].append(
+                {"key": f"{atom['id']}/{where}", "prompt": question, "expected": answer, "given": chunks[where],
+                 "judge": {"applicable": v["applicable"], "complied": v["complied"]}})
+    return strata
+
+
+def probe_label(verdict: dict) -> dict:
+    for field in ("lenient", "strict"):
+        if not isinstance(verdict.get(field), bool):
+            raise ModelError(f"the labeller's reply has no boolean '{field}': {json.dumps(verdict)[:200]}")
+    return {"lenient": verdict["lenient"], "strict": verdict["strict"]}
+
+
+def transcript_label(verdict: dict) -> dict:
+    applicable, complied = verdict.get("applicable"), verdict.get("complied")
+    if not isinstance(applicable, bool) or not (isinstance(complied, bool) or (complied is None and not applicable)):
+        raise ModelError(f"the labeller's reply has a malformed applicable or complied: {json.dumps(verdict)[:200]}")
+    return {"applicable": applicable, "complied": complied if applicable else None}
+
+
+def transcript_label_prompt(item: dict) -> str:
+    rule = {"id": item["key"].split("/")[0], "question": item["prompt"], "answer": item["expected"]}
+    return transcript_prompt([rule], item["given"])
+
+
+QUESTION_JUDGED = Judged(("lenient", "strict"), False, probe_strata, JUDGE_SYSTEM, JUDGE_SCHEMA,
+                         lambda it: judge_prompt({"question": it["prompt"], "answer": it["expected"]}, it["given"]),
+                         probe_label)
+SCENARIO_JUDGED = QUESTION_JUDGED._replace(
+    system=SCENARIO_JUDGE_SYSTEM,
+    prompt=lambda it: scenario_judge_prompt({"situation": it["prompt"], "action": it["expected"]}, it["given"]))
+TRANSCRIPT_JUDGED = Judged(("applicable", "complied"), True, transcript_strata, TRANSCRIPT_SYSTEM,
+                           TRANSCRIPT_SCHEMA["properties"]["verdicts"]["items"], transcript_label_prompt,
+                           transcript_label)
+
+
+def label_schema(judged: Judged) -> dict:
+    return {"type": "object", "properties": {"label": judged.verdict_schema}, "required": ["label"]}
+
+
+def labeller_reply(judged: Judged) -> Callable[[dict], None]:
+    def check(data: dict) -> None:
+        if not isinstance(data.get("label"), dict):
+            raise ModelError(f"the labeller's reply has no 'label' object: {json.dumps(data)[:200]}")
+        judged.label(data["label"])
+    return check
+
+
+def stratified_sample(strata: dict[str, list[dict]], count: int, seed: int) -> list[dict]:
+    """count items drawn by seed, taken from the strata in turn so they split as evenly as they can;
+    every item when there are no more than count. In key order."""
+    rng = random.Random(seed)
+    pools = []
+    for name in strata:
+        pool = list(strata[name])
+        rng.shuffle(pool)
+        pools.append(pool)
+    chosen = []
+    while len(chosen) < count and any(pools):
+        for pool in pools:
+            if pool and len(chosen) < count:
+                chosen.append(pool.pop())
+    return sorted(chosen, key=lambda item: item["key"])
+
+
+def load_chunks(path) -> dict[str, str]:
+    """The chunks a transcripts run wrote with --chunks-out, as {"<session>/<chunk>": text}."""
+    path = Path(path)
+    try:
+        doc = json.loads(path.read_text())
+    except OSError as e:
+        raise InputError(f"{path}: can't read chunks ({e.strerror or e})") from None
+    except ValueError as e:
+        raise InputError(f"{path}: not valid JSON ({e})") from None
+    if not isinstance(doc, dict) or doc.get("version") != TRANSCRIPTS_VERSION or not isinstance(doc.get("chunks"), dict) \
+            or not all(isinstance(t, str) for t in doc["chunks"].values()):
+        raise InputError(f"{path}: not a chunks file ({{\"version\": {TRANSCRIPTS_VERSION}, \"chunks\": "
+                         "{\"<session>/<chunk>\": text}})")
+    return doc["chunks"]
+
+
+def judge_sample(results_path: Path, *, chunks_path: Path | None, count: int, seed: int, labeler: str | None,
+                 cache_dir: Path | None, jobs: int) -> tuple[dict, dict[str, int], float]:
+    """The labels document, how many sampled items came from each stratum, and the labeller's cost."""
+    results = load_results(results_path)
+    judged = RESULTS_KINDS[results["method"]].judged
+    if judged is None:
+        raise InputError(f"{results_path}: judge-sample takes question, scenario or transcripts results, "
+                         f"not method {results['method']!r}")
+    if judged.needs_chunks and chunks_path is None:
+        raise InputError(f"{results['method']} results need --chunks CHUNKS_JSON, the file `transcripts "
+                         "--chunks-out` wrote, so the labeller can read what the judge read")
+    if not judged.needs_chunks and chunks_path is not None:
+        raise InputError("--chunks applies to transcripts results only")
+    strata = judged.strata(results, results_path, None if chunks_path is None else load_chunks(chunks_path))
+    items = stratified_sample(strata, count, seed)
+    keys = {name: {item["key"] for item in pool} for name, pool in strata.items()}
+    drawn = {name: sum(item["key"] in keys[name] for item in items) for name in strata}
+    labels = [{field: None for field in judged.fields} for _ in items]
+    cost = 0.0
+    if labeler is not None:
+        def ask(item):
+            try:
+                return call_model(labeler, judged.system, judged.prompt(item), label_schema(judged),
+                                  cache_dir=cache_dir, validate=labeller_reply(judged))
+            except ModelError as e:
+                raise ModelError(f"item {item['key']}: {e}", e.cost_usd) from None
+        replies = parallel(ask, items, jobs)
+        labels = [judged.label(r["data"]["label"]) for r in replies]
+        cost = sum(r["cost_usd"] for r in replies)
+    doc = {
+        "version": LABELS_VERSION,
+        "results_file": stored_path(results_path),
+        "results_sha256": sha256_file(results_path),
+        "chunks_file": None if chunks_path is None else stored_path(chunks_path),
+        "method": results["method"],
+        "labeler": labeler,
+        "fields": list(judged.fields),
+        "items": [{**item, "label": label} for item, label in zip(items, labels)],
+    }
+    return doc, drawn, cost
+
+
+def cmd_judge_sample(args) -> int:
+    doc, drawn, cost = judge_sample(Path(args.results), chunks_path=None if args.chunks is None else Path(args.chunks),
+                                    count=args.count, seed=args.seed, labeler=args.labeler,
+                                    cache_dir=Path(args.cache), jobs=args.jobs)
+    write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
+    split = ", ".join(f"{n} {name}" for name, n in drawn.items())
+    who = (f"labelled by {doc['labeler']}, cost ${cost:.4f}" if doc["labeler"]
+           else "labels empty: fill them in, then run judge-agreement")
+    print(f"judge-sample: {len(doc['items'])} item(s) of method {doc['method']} ({split}); {who}")
+    return 0
+
+
+def is_verdict(x) -> bool:
+    return x is None or isinstance(x, bool)
+
+
+def load_labels(path) -> dict:
+    """Read and validate a labels file; raises InputError saying what is wrong."""
+    path = Path(path)
+    try:
+        doc = json.loads(path.read_text())
+    except OSError as e:
+        raise InputError(f"{path}: can't read labels ({e.strerror or e})") from None
+    except ValueError as e:
+        raise InputError(f"{path}: not valid JSON ({e})") from None
+    if not isinstance(doc, dict):
+        raise InputError(f"{path}: malformed labels: the top level is not an object")
+    if doc.get("version") != LABELS_VERSION:
+        raise InputError(f"{path}: malformed labels: version is {doc.get('version')!r}, expected {LABELS_VERSION}")
+    fields = doc.get("fields")
+    if not isinstance(fields, list) or not fields or not all(is_text(f) for f in fields) \
+            or len(set(fields)) != len(fields):
+        raise InputError(f"{path}: malformed labels: 'fields' is not a list of distinct field names")
+    for field in fields:
+        if CONDITIONS.get(field, field) not in fields:
+            raise InputError(f"{path}: malformed labels: field {field!r} needs field {CONDITIONS[field]!r}")
+    if not isinstance(doc.get("items"), list):
+        raise InputError(f"{path}: malformed labels: 'items' is not a list")
+    for i, item in enumerate(doc["items"], 1):
+        if not isinstance(item, dict) or not is_text(item.get("key")):
+            raise InputError(f"{path}: malformed labels: item {i} is not an object with a non-empty string key")
+        for side in ("judge", "label"):
+            verdicts = item.get(side)
+            if not isinstance(verdicts, dict) or not all(f in verdicts and is_verdict(verdicts[f]) for f in fields):
+                raise InputError(f"{path}: malformed labels: item {item['key']} '{side}' does not give each of "
+                                 f"{', '.join(fields)} as true, false or null")
+    return doc
+
+
+def cohen_kappa(pairs: list[tuple[bool, bool]]) -> float | None:
+    """Cohen's kappa for (judge, label) pairs; None when either side gives one value throughout."""
+    n = len(pairs)
+    judge_true = sum(j for j, _ in pairs) / n
+    label_true = sum(lab for _, lab in pairs) / n
+    if judge_true in (0, 1) or label_true in (0, 1):
+        return None
+    observed = sum(j == lab for j, lab in pairs) / n
+    expected = judge_true * label_true + (1 - judge_true) * (1 - label_true)
+    return (observed - expected) / (1 - expected)
+
+
+def field_agreement(doc: dict, field: str) -> tuple[dict, int]:
+    """One field's {"labelled", "agreement", "kappa", "disagreements"} and how many items it skipped.
+
+    A field in CONDITIONS is compared only where both sides say its condition is true; an item it
+    covers is skipped when either side leaves the field null.
+    """
+    condition = CONDITIONS.get(field)
+    pairs, disagreements, skipped = [], [], 0
+    for item in doc["items"]:
+        if condition and not (item["judge"][condition] is True and item["label"][condition] is True):
+            continue
+        judge, label = item["judge"][field], item["label"][field]
+        if judge is None or label is None:
+            skipped += 1
+            continue
+        pairs.append((judge, label))
+        if judge != label:
+            disagreements.append(item["key"])
+    if not pairs:
+        return {"labelled": 0, "agreement": None, "kappa": None, "disagreements": []}, skipped
+    kappa = cohen_kappa(pairs)
+    return {"labelled": len(pairs), "agreement": round(sum(j == lab for j, lab in pairs) / len(pairs), 4),
+            "kappa": None if kappa is None else round(kappa, 4), "disagreements": disagreements}, skipped
+
+
+def cmd_judge_agreement(args) -> int:
+    doc = load_labels(args.labels)
+    stats = {field: field_agreement(doc, field) for field in doc["fields"]}
+    if not any(s["labelled"] for s, _ in stats.values()):
+        raise InputError(f"{args.labels}: no item is labelled yet: set the label fields to true or false "
+                         "(see `judge-sample --help`)")
+    if args.json:
+        print(json.dumps({field: s for field, (s, _) in stats.items()}, indent=2))
+        return 0
+    print(f"Judge agreement: {len(doc['items'])} item(s) of method {doc['method']}, "
+          f"labelled by {doc['labeler'] or 'hand'}")
+    for field, (s, skipped) in stats.items():
+        scope = f" (where judge and label both say {CONDITIONS[field]})" if field in CONDITIONS else ""
+        if not s["labelled"]:
+            print(f"- {field}{scope}: 0 labelled, {skipped} skipped; no agreement to report")
+            continue
+        kappa = ("undefined (one side gives the same verdict throughout)" if s["kappa"] is None
+                 else f"{s['kappa']:.3f}")
+        print(f"- {field}{scope}: {s['labelled']} labelled, {skipped} skipped; agreement "
+              f"{100 * s['agreement']:.1f}%, Cohen's kappa {kappa}; disagreements: "
+              f"{', '.join(s['disagreements']) or 'none'}")
+    return 0
+
+
 class ResultsKind(NamedTuple):
     """How report and compare handle the results of one method (see RESULTS_KINDS)."""
     validate: Callable[[dict], str | None]          # the document's problem, or None
     report: Callable[[dict, argparse.Namespace], int]
     compare: Callable[[dict, dict, argparse.Namespace], int] | None   # None: compare exits 2
     defaults: dict = {}                             # optional fields' values when absent
+    judged: Judged | None = None                    # None: judge-sample exits 2
 
 
 PROBE_DEFAULTS = {"context_sha256": None, "scenarios_file": None, "scenarios_sha256": None}
@@ -2003,8 +2282,9 @@ PROBE_DEFAULTS = {"context_sha256": None, "scenarios_file": None, "scenarios_sha
 # The one place results documents are told apart: method name to kind. A document with no
 # method is a question probe's.
 RESULTS_KINDS: dict[str, ResultsKind] = {
-    **{method: ResultsKind(results_problem, report_probe, compare_probe, PROBE_DEFAULTS) for method in METHODS},
-    "transcripts": ResultsKind(transcripts_problem, report_transcripts, None),
+    "question": ResultsKind(results_problem, report_probe, compare_probe, PROBE_DEFAULTS, QUESTION_JUDGED),
+    "scenario": ResultsKind(results_problem, report_probe, compare_probe, PROBE_DEFAULTS, SCENARIO_JUDGED),
+    "transcripts": ResultsKind(transcripts_problem, report_transcripts, None, judged=TRANSCRIPT_JUDGED),
 }
 
 
@@ -2307,6 +2587,77 @@ shows these results; `compare` refuses them."""
     sp.add_argument("--judge", default="sonnet", help="model that grades the chunks (default sonnet)")
     add_model_options(sp)
     sp.set_defaults(func=cmd_transcripts)
+
+    sp = sub.add_parser("judge-sample", help="draw a sample of the judge's verdicts for labelling",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Draw a reproducible sample of the judge's verdicts from a probe (question or
+scenario) or transcripts results file into a labels file, so the judge can be
+checked against labels given by a person or, with --labeler, by another model.
+Each item carries what the judge saw:
+
+  question     prompt: the atom's question; expected: its answer; given: the
+               answer, with phrases that reveal a provided skill redacted as
+               the judge saw them. Key <atom>/<arm>/<sample>.
+  scenario     prompt: the situation; expected: the required action; given:
+               the proposed action, redacted. Key <atom>/<arm>/<sample>.
+  transcripts  prompt: the atom's question; expected: its answer; given: the
+               chunk of session text the judge read, from --chunks (the file
+               `transcripts --chunks-out` wrote). Key <atom>/<session>/<chunk>.
+
+The sample is drawn by --seed and split as evenly as it can be: for probes
+between the two arms, for transcripts between verdicts the judge found
+applicable and the rest. With fewer verdicts than --count, all are taken. The
+atoms file (and a scenario probe's scenarios file) named by the results must be
+present and unchanged; a missing or stale one, a missing --chunks for
+transcripts or a chunk it lacks, and results of any other method exit 2.
+Writes LABELS_JSON:
+
+  {"version": 1, "results_file": str, "results_sha256": str,
+   "chunks_file": str | null, "method": str, "labeler": str | null,
+   "fields": [str],
+   "items": [{"key": str, "prompt": str, "expected": str, "given": str,
+              "judge": {"<field>": bool | null},
+              "label": {"<field>": bool | null}}]}
+
+fields is ["lenient", "strict"] for probes and ["applicable", "complied"] for
+transcripts, with the judge's meanings: lenient, the given answer gets the
+general idea of the expected one right; strict, every concrete detail is
+present and correct; applicable, a moment in the chunk called for the rule;
+complied, the agent followed it there (null when not applicable).
+
+To label by hand, read each item's prompt, expected and given without looking
+at its judge verdicts, and set each label field to true or false (complied to
+null where you set applicable to false); leave a field null to skip it. Then
+run judge-agreement. With --labeler MODEL, the model fills in the labels
+instead: it gets the judge's own grading instructions and each item's prompt,
+expected and given, never the judge's verdict or reason. Paths are stored as
+given when relative and as ~/... when under the home directory."""
+    sp.add_argument("results", metavar="RESULTS_JSON", help="results written by probe or transcripts")
+    sp.add_argument("--out", required=True, metavar="LABELS_JSON", help="the labels file to write")
+    sp.add_argument("--chunks", metavar="CHUNKS_JSON",
+                    help="the chunks file transcripts --chunks-out wrote (required for transcripts results)")
+    sp.add_argument("--count", type=positive_int, default=30, metavar="N", help="items to draw (default 30)")
+    sp.add_argument("--seed", type=int, default=0, metavar="S", help="the draw's random seed (default 0)")
+    sp.add_argument("--labeler", metavar="MODEL",
+                    help="fill in the labels with this model, blind to the judge's verdicts (default: leave "
+                         "them null for a person)")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_judge_sample)
+
+    sp = sub.add_parser("judge-agreement", help="report how often the judge agrees with the labels")
+    sp.description = ("Report, for each field of a labels file written by judge-sample, how many items "
+                      "were compared, the percent agreement between judge and label, Cohen's kappa and the "
+                      "keys of the items where they disagree. Items with a null label are skipped and "
+                      "counted. complied is compared only where both judge and label say applicable. "
+                      "Kappa is undefined when the judge or the labels give one value throughout. With "
+                      "--json, prints {\"<field>\": {\"labelled\": int, \"agreement\": float | null, "
+                      "\"kappa\": float | null, \"disagreements\": [str]}}, where agreement is a fraction "
+                      "from 0 to 1 and is null for a field with no compared item. Exits 2 when no item is "
+                      "labelled or the file is malformed, else 0.")
+    sp.add_argument("labels", metavar="LABELS_JSON", help="the labels file from judge-sample")
+    sp.add_argument("--json", action="store_true", help="print the figures as JSON")
+    sp.set_defaults(func=cmd_judge_agreement)
     return p
 
 

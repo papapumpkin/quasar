@@ -64,6 +64,16 @@ atomizer strips an answer (empty when the block has no line N).
   the chunk's text, longer than 200 characters, so callers must drop it for
   not-applicable verdicts, scrub it and cut it.
 
+- "label" (judge-sample's labeller, one call per item). Schema:
+    {"label": <one verdict, as the judge's schema has it>}
+  The labeller gets the judge's system prompt and a prompt in the judge's
+  format. For a probe item (the verdict has "strict") the label is the fake
+  judge's verdict for the same prompt with strict flipped for about a third of
+  prompts (by a hash of the prompt; lenient is then made to pass when strict
+  does). For a transcripts item (one rule, one chunk) it is the fake
+  transcript judge's verdict with applicable flipped for about a quarter of
+  prompts (complied then true when applicable, else null).
+
 Later phases add their own schemas here by their top-level property.
 
 Environment:
@@ -220,6 +230,21 @@ def judge(prompt: str, mode: str) -> dict:
             "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
 
 
+def label(prompt: str, verdict_props: dict, mode: str) -> dict:
+    pick = hashlib.sha256(f"label\n{prompt}".encode()).digest()[0]
+    if "strict" in verdict_props:
+        data = judge(prompt, mode)
+        if pick % 3 == 0:
+            data["strict"] = not data["strict"]
+            data["lenient"] = data["lenient"] or data["strict"]
+        return {"label": data}
+    data = transcript_verdicts(prompt, mode)["verdicts"][0]
+    if pick % 4 == 0:
+        data["applicable"] = not data["applicable"]
+        data["complied"] = True if data["applicable"] else None
+    return {"label": data}
+
+
 def cwd_in_git() -> bool:
     proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True,
                           text=True, stdin=subprocess.DEVNULL)
@@ -258,7 +283,9 @@ def main() -> int:
     raw = flag(argv, "--json-schema")
     if raw is not None and mode != "no_structured":
         props = json.loads(raw).get("properties", {})
-        if "atoms" in props:
+        if "label" in props:
+            data = label(prompt, props["label"].get("properties", {}), mode)
+        elif "atoms" in props:
             data = {"items": []} if mode == "no_atoms" else atomize(prompt)
         elif "situation" in props:
             data = scenario(prompt)
