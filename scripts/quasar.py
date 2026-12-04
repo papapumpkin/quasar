@@ -973,7 +973,9 @@ def worktree_index_without_flags(worktree: str):
         return proc.stdout
 
     flagged, absent_skipped = {}, {}
-    for entry in run("ls-files", "-v", "--stage", "-z").split(b"\0"):
+    # A sparse-aware listing hides stored skip-worktree flags on present paths.
+    entries = run("-c", "core.sparseCheckout=false", "ls-files", "-v", "--stage", "-z")
+    for entry in entries.split(b"\0"):
         flag, _, index_entry = entry.partition(b" ")
         _, _, name = index_entry.partition(b"\t")
         if flag.upper() == b"S" and not os.path.lexists(os.path.join(worktree, os.fsdecode(name))):

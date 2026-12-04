@@ -374,6 +374,20 @@ class FlowTests(Fixture):
             evidence.append(f"{pid}: land={code}, passed, " +
                             retained.replace(str(wt), "<phase-worktree>"))
 
+        def edit_preserving_stat(wt, path, flag):
+            # Put the cached mtime well before the index write so racy-index
+            # checks cannot accidentally expose the edit.
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+            sh("git", "update-index", "--refresh", cwd=wt)
+            sh("git", "update-index", flag, path.name, cwd=wt)
+            old_stat = path.stat()
+            content = b"y\n"
+            self.assertEqual(len(content), old_stat.st_size)
+            path.write_bytes(content)
+            os.utime(path, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+            self.assertEqual(path.stat().st_mtime_ns, old_stat.st_mtime_ns)
+            return content
+
         for mode in modes:
             info, wt, sha = prepare(mode)
             edited = wt / f"{mode}.txt"
@@ -387,17 +401,7 @@ class FlowTests(Fixture):
                         content = b"edit after approval\n"
                         edited.write_bytes(content)
                     else:
-                        # Put the cached mtime well before the index write so
-                        # racy-index checks cannot accidentally expose the edit.
-                        os.utime(edited, (1_700_000_000, 1_700_000_000))
-                        sh("git", "update-index", "--refresh", cwd=wt)
-                        sh("git", "update-index", f"--{edit}", edited.name, cwd=wt)
-                        old_stat = edited.stat()
-                        content = b"y\n"
-                        self.assertEqual(len(content), old_stat.st_size)
-                        edited.write_bytes(content)
-                        os.utime(edited, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
-                        self.assertEqual(edited.stat().st_mtime_ns, old_stat.st_mtime_ns)
+                        content = edit_preserving_stat(wt, edited, f"--{edit}")
                     if edit == "staged":
                         sh("git", "add", edited.name, cwd=wt)
                     before = refs(info)
@@ -459,6 +463,26 @@ class FlowTests(Fixture):
                 sh("git", "sparse-checkout", "set", "--cone", cwd=wt)
                 self.assertFalse((wt / "omitted" / "file.txt").exists())
                 tracked = wt / f"{pid}.txt"
+                index = Path(self.out("git", "rev-parse", "--path-format=absolute", "--git-path",
+                                      "index", cwd=wt))
+                content = edit_preserving_stat(wt, tracked, "--skip-worktree")
+                index_bytes = index.read_bytes()
+                state = (d / "state.json").read_bytes()
+                ledger = (d / "ledger.jsonl").read_bytes()
+                before = refs(info)
+                code, out = self.run_cli("land", "demo", pid, sha)
+                self.assertEqual(code, 1, out)
+                self.assertIn("worktree has tracked changes", out)
+                self.assertEqual(index.read_bytes(), index_bytes)
+                self.assertEqual(tracked.read_bytes(), content)
+                self.assertEqual((d / "state.json").read_bytes(), state)
+                self.assertEqual(self.phase_state(d, pid)["status"], "running")
+                self.assertEqual((d / "ledger.jsonl").read_bytes(), ledger)
+                self.assertEqual(refs(info), before)
+                evidence.append(f"{pid}: land={code}, running after a skip-worktree edit "
+                                "with the same size and mtime, index, file, state, ledger "
+                                "and refs preserved")
+                tracked.write_bytes(b"x\n")
                 sh("git", "update-index", "--skip-worktree", tracked.name, cwd=wt)
                 tracked.unlink()
                 code, out = self.run_cli("land", "demo", pid, sha)
