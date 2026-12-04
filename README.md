@@ -138,7 +138,17 @@ quasar.py judge-report <name> [--all] [--json]        # compare the fast judge w
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 quasar.py ready <name>                      # the phases whose dependencies have all passed
+quasar.py codex-agents [--out DIR] [--check]   # write the agents as Codex custom agents (--check: are they up to date?)
 ```
+
+`quasar.py codex-agents` is for running quasar under OpenAI Codex, which does
+not load a plugin's `agents/*.md`. It writes each agent as a Codex custom agent,
+`quasar-<role>.toml`, into `DIR` (default `$CODEX_HOME/agents`, else
+`~/.codex/agents`), so skills can spawn agent type `quasar-<role>`. Run it again
+after updating the plugin: it rewrites the files it made, removes those whose
+role is gone, and refuses, writing nothing, if a `quasar-<role>.toml` there is
+not its own. `--check` writes nothing and exits 1 if any file is missing,
+different, not its own or left over.
 
 `quasar.py next` reads the nebula's phase files and its ledger and prints the
 actions the scheduler should take now, one line each with the command to run or
@@ -835,6 +845,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/experiment.py` | Experiments behind `experiment`: case kinds, arm kinds and scorers as registries, runs and reports |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
+| `scripts/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
