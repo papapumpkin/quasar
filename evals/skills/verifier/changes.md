@@ -6,3 +6,7 @@
   a17, a21 and a26 (docs and refuted outcomes, trimmed output, issue id copied
   unchanged) are kept because the audit records and report depend on them.
 - No harmful or ineffective atoms. No waivers.
+- neutral-prompts (codex-host): only the frontmatter `description:` changed,
+  naming the `quasar:audit` skill instead of `/quasar:audit`. First
+  `results.json`. Re-probed: strict 5 / 0 / 21 / 0, lenient 15 / 0 / 11 / 0,
+  $0.4275; `compare` passes with no regressions and no waivers.

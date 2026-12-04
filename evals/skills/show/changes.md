@@ -13,3 +13,9 @@
   shape is handled by editing `pr:` with a Decisions entry, and running phases
   don't restart. Re-probed: strict 1 / 0 / 23 / 2, $0.4004. a10 waived as a
   sampling flip on untouched text (see `waivers.json`).
+- neutral-prompts (codex-host): the skill finds `<plugin-root>` from its own
+  folder instead of `${CLAUDE_PLUGIN_ROOT}`, points to the host notes in
+  `<plugin-root>/hosts/`, names the `quasar:run` skill instead of `/quasar:run`,
+  and spawns the `spec-reviewer` with fresh context and only the listed inputs.
+  Re-probed: strict 1 / 0 / 23 / 2, lenient 3 / 0 / 23 / 0, $0.4044; `compare`
+  passes with no new regressions and no new waivers.

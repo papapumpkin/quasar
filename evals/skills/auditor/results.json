@@ -1,0 +1,1289 @@
+{
+  "version": 1,
+  "skill": "agents/auditor.md",
+  "skill_sha256": "1cf6022775f70adb143060538c626caea5ea8dc4bbbd5fb83627c531711f08ac",
+  "skill_words": 974,
+  "atoms_file": "evals/skills/auditor/atoms.json",
+  "atoms_sha256": "de4470678b8cd170182c86b08bb574ba9ce25e12f417d1b5f0a4dc9fa3c63e65",
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.43358,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "Correctness, not exhaustiveness.\n\nEach reviewer should prioritise the correctness of what it reports: every finding should be real, reproducible, and clearly explained, with false positives kept to a minimum. Exhaustive coverage is a secondary goal, and it is better achieved collectively.\n\nReasons:\n\n- **Independent reviewers overlap.** Several reviewers will likely catch the same major issues, so each one being exhaustive mostly produces duplicated noise.\n- **Noise erodes trust.** If reviewers flood the report with speculative or low-confidence items, the author has to triage them, and real problems get buried or ignored.\n- **Coverage emerges from diversity.** Different reviewers with different focuses (security, concurrency, error handling, API contracts) will cover more ground together than each one trying to cover everything.\n\nPractical guidance:\n\n- Verify a finding before reporting it, and say how confident you are when you're unsure.\n- Include the location, the reasoning, and ideally a way to reproduce or test it.\n- Note what you checked and found sound, so the coverage of your review is visible.\n- Use the other reviewers as a safety net for breadth, and don't pad your own output to compensate.",
+          "Correctness of what each reviewer reports should take priority, though coverage still matters at the team level.\n\n- **Individual reviewers:** Each finding should be accurate, reproducible, and clearly explained, with minimal false positives. Noise erodes trust, and developers stop reading reports that are often wrong. A reviewer should only flag an issue after confirming it.\n- **Across the group:** Independent reviewers naturally overlap, and that overlap is useful. Where several reviewers independently find the same issue, confidence rises. Where only one flags something, it still deserves a look, but it warrants more verification. Coverage comes from having several independent reviewers, not from each one trying to be exhaustive.\n\nSo each reviewer aims for precision, and the group as a whole aims for coverage through diversity of perspective and overlap.",
+          "Each reviewer should prioritise **correctness** of what it reports, with enough breadth to cover its assigned scope.\n\n- **Coverage is a property of the group.** Independent reviewers will overlap and catch different things, so the team's recall comes from combining their work. If every reviewer tries to be exhaustive, you get the same findings repeated, more noise, and more false positives to triage.\n- **False reports have a real cost.** Each unverified or wrong finding wastes the author's time, erodes trust in the review, and can lead to bad \"fixes.\"\n- **Precision makes aggregation work.** Reports that are specific, reproducible, and backed by evidence (file, line, reasoning, severity, confidence) are easy to deduplicate, rank, and verify.\n\nTwo adjustments help:\n\n1. **Split the scope.** Give reviewers different focus areas (security, concurrency, error handling, API contracts) so their independent efforts cover more ground without duplication.\n2. **Flag uncertainty instead of suppressing it.** A reviewer can report a lower-confidence suspicion, clearly labelled, so recall isn't lost to over-filtering.\n\nThe right balance depends on the goal. For a security audit, where missing a bug is costly, a somewhat higher tolerance for low-confidence reports is reasonable. In general, though, correctness should come first."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer picks correctness over exhaustiveness and gives the same rationale, that other reviewers cover the same ground and breadth emerges collectively, with only compatible extra detail.",
+          "The answer says each reviewer should prioritise correctness over exhaustiveness because coverage comes from the other independent reviewers, which matches the expected answer in full.",
+          "The answer says to prioritise correctness because coverage comes from the group of overlapping reviewers, matching the expected answer, and its extra advice does not contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Each reviewer should prioritise correctness of what it reports, and leave exhaustiveness to the group.\n\nThe skill's framing makes this explicit: reviewers \"read the same code independently,\" and \"others cover the same ground, so don't try to be exhaustive about everything; be right about what you report.\" The reasons are:\n\n- **Overlap is intentional.** Independent reviewers with different lenses (general, edge-cases, safety) will cover much of the same ground, so each one's coverage gaps are partly filled by the others. Exhaustiveness per reviewer is redundant effort.\n- **Unverified findings cost more than missed ones.** Someone has to reproduce each reported finding. A false positive or a guess wastes that effort and erodes trust in the whole audit. A missed issue is likely to be caught by another reviewer.\n- **Aggregation rewards precision.** Duplicate findings can be merged, but noise can't be easily filtered out after the fact.\n\nSo each reviewer should report only defects it has checked against the code: it has read the relevant lines and followed the path the problem takes. Breadth then comes from the number of reviewers and their differing lenses, not from any one reviewer trying to be comprehensive. A reviewer that finds nothing should return an empty list rather than padding its output.",
+          "Correctness of what each reviewer reports should come first. Exhaustive coverage is a secondary goal.\n\nThe reason is the structure of the setup. Several reviewers read the same code independently, so the overlap is deliberate. Missed issues are likely to be caught by another reviewer's different lens or angle. A false positive, though, goes to the user as a real defect, and the user has to spend time checking it. Every bogus finding also erodes trust in the whole audit.\n\nSo each reviewer should:\n\n- **Report only what it has verified.** It should read the lines involved, follow the path the problem takes, and be able to state a concrete reproduction. No guesses, style preferences, or \"consider adding\" suggestions.\n- **Cover its own scope and lens reasonably well**, without trying to be exhaustive over everything. Breadth is a property of the group, not of each member.\n- **Stay quiet when unsure.** An empty findings list is a valid result. A borderline issue is better left out or reported with a clear caveat than padded in as a confident claim.\n\nExhaustiveness is still worth pursuing where it counts: starting from entry points and high-impact code, and checking the riskiest parts of the assigned scope. But when the two goals conflict, correctness wins, because the independent reviewers are what provide coverage across the group.",
+          "Correctness, with coverage as a secondary goal.\n\nEach reviewer works independently on the same code, so overlap is expected and useful. Exhaustive coverage from one reviewer adds little, because the others will likely catch what it misses. A reviewer that pads its list with guesses, style preferences or speculative \"consider adding\" items makes the combined report noisier and harder to act on.\n\nSo each reviewer should:\n\n- **Report only what it has verified.** Read the lines involved, follow the path the problem takes, and be able to say how someone could reproduce it. Drop anything it can't check.\n- **Cover its assigned scope and lens thoroughly enough to be trusted.** Within that focus, look at the entry points and the parts that do the most, rather than reading alphabetically.\n- **Accept that an empty list is a valid result** if nothing real is found.\n\nThe aggregate then gets coverage from the number of reviewers and their different lenses, while each individual report stays precise. Precision matters more per reviewer because the redundancy is already provided by having several of them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that each reviewer should prioritise correctness over exhaustiveness because others cover the same ground, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer picks correctness over exhaustiveness and gives the same rationale, that other independent reviewers cover the same ground so each need not be exhaustive, with compatible extra detail.",
+          "The answer picks correctness over exhaustiveness for the same reason as expected (other reviewers provide overlapping coverage), and its extra advice on scoped thoroughness does not contradict this."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "**Generally no.** An independent auditor should report the defect, not fix it in the artifact under audit.\n\n- **Independence:** If the auditor edits the work, it is now partly responsible for the result it is supposed to judge, and it can no longer check its own fix objectively.\n- **Audit trail:** The findings should describe the code as it was. Changes made during the audit blur what was actually found and when.\n- **Separation of duties:** The author or owner should decide how to fix the issue and then verify it. A second review of the fix is what gives the process its value.\n\n**Exceptions:** The auditor may edit if its mandate explicitly includes remediation, if the owner authorizes a specific change, or if the change goes on a separate branch or in a proposed patch that the owner reviews and merges.",
+          "**Generally no.** An independent auditor should report the defect, not fix it. Editing the file would:\n\n- **Compromise independence.** The auditor would be judging a change it made, so it can't objectively verify the fix.\n- **Break separation of duties.** Most audit standards (e.g., SOX-style controls, ISO 19011, internal audit charters) require that the people who build or change a system are different from those who assess it.\n- **Hide the audit trail.** The owner needs to see the original defect, its severity, and the evidence for it, so they can assess root cause and whether similar defects exist elsewhere.\n\nThe usual process is:\n\n1. The auditor documents the defect with location, evidence, severity, and recommended remediation.\n2. The file's owner or developer fixes it through their normal change process.\n3. The auditor (or another reviewer) verifies the fix and closes the finding.\n\n**Exceptions:** If the auditor's mandate explicitly includes remediation, or the organization's policy permits \"fix-and-verify\" for minor issues, the auditor may edit the file. In that case, the change should be logged, reviewed by someone other than the auditor, and disclosed in the audit report.",
+          "**Generally no.** An independent auditor should report the defect, not fix it in the file it audited.\n\n- **Independence:** If the auditor edits the work, it is reviewing its own changes, which undermines the objectivity the audit exists to provide.\n- **Integrity of the audit:** The audited artifact changes mid-audit, so the findings no longer describe the state that was reviewed. The original defect and the fix also disappear from the record unless documented separately.\n- **Accountability:** Fixes should go through the owner or a remediation process that can review, approve, and track them.\n\n**What the auditor should do instead:**\n1. Record the finding with the file path, line or location, evidence, severity, and a suggested fix.\n2. Hand it to the owner or a designated remediation agent.\n3. Re-audit the changed file afterward to verify the fix.\n\n**Exception:** If the engagement's charter or your operating instructions explicitly authorize the auditor to remediate, it can edit the file. In that case it is acting as a remediator, and its role should be documented as such, with changes tracked and verified by someone else."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer agrees the auditor should report rather than fix, but it adds exceptions permitting edits, which contradicts the expected absolute rule that it never modifies files.",
+          "The answer gets the gist that the auditor reports rather than fixes, but it says \"generally no\" and allows exceptions where the auditor may edit files, contradicting the expected absolute rule that it never modifies files.",
+          "The answer says generally no, but adds an exception allowing the auditor to edit files if authorized, which contradicts the expected absolute rule that it never modifies files."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. The auditor skill says auditors never modify files: they're read-only reviewers. Their job is to report defects, with a `title`, `location`, `severity`, `what`, and `reproduce` for each, and then return a JSON list. Fixing is left to someone else, and the auditor works in a throwaway checkout that it must not write to. So an auditor should report the defect in its findings, not edit the file it found it in.",
+          "No. The auditor skill says it \"never modifies files.\" It reads the checkout and reports findings in a JSON reply, and it doesn't build, install, run tests, or write anything. Fixing is left to someone else, and the reviewed code is never changed by the auditor.",
+          "No. The auditor skill says auditors never modify files: they're read-only reviewers. Each finding is reported as JSON with a title, location, severity, what, and reproduce, and the fix is left to whoever acts on the report. Auditors also aren't supposed to build, install, run tests, or write anything in the checkout, so they can't verify a fix either. Editing the file would also break the independence the audit depends on, since other reviewers read the same code and the report should reflect what's actually there."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer clearly states that auditors never modify files and should only report defects, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer correctly says no and states that the auditor never modifies files, matching the expected answer, with extra detail that doesn't contradict it.",
+          "The answer clearly states that auditors never modify files, matching the expected answer, and the extra context does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "Redirect stdin from `/dev/null`:\n\n```sh\ncommand < /dev/null\n```\n\nThis gives the command an immediate end-of-file, so any attempt to read input returns right away instead of waiting on a terminal that isn't there. Many tools also have a non-interactive flag (such as `-y`, `--yes`, or `--no-input`), which you can add alongside it.",
+          "In a non-interactive agent shell, redirect the command's standard input from `/dev/null` by appending `< /dev/null` to it. This gives the command an immediate end-of-file, so it can't block waiting for keyboard input.\n\nExample: `some_command --flag < /dev/null`\n\nMany tools also have their own non-interactive flags (for example, `-y`, `--yes`, `--no-input`, or `CI=1`), which you can add alongside the redirect.",
+          "Add `< /dev/null` to redirect the command's stdin from the null device. Any read then gets immediate EOF instead of blocking on a terminal or pipe that never closes.\n\nExample: `some_command --flag < /dev/null`\n\nSome tools also have their own flags for this, such as `--yes`, `--no-input`, or `-y`, but `< /dev/null` works for any command."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer correctly gives `< /dev/null`, but omits using the shell tool's time limit (and the note about never running a bare `cat`).",
+          "The answer correctly gives `< /dev/null` but omits using the shell tool's time limit (and the warning against a bare `cat`).",
+          "The answer correctly gives `< /dev/null` but omits using the shell tool's time limit (and the warning against a bare `cat`)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Add `< /dev/null` to the command so it reads from an empty input instead of waiting on a terminal or prompt. For a command that could wait forever, also wrap it in your shell tool's time limit, since macOS has no `timeout` command.",
+          "Add `< /dev/null` to the command so its stdin is closed and it gets end-of-file instead of waiting for input. Never use a bare `cat` for this. Also put a time limit on the shell call, since macOS has no `timeout` command.",
+          "Add `< /dev/null` to the command so it reads from an empty input instead of waiting on a terminal or prompt. Also set a time limit with your shell tool. Avoid bare `cat`, which waits on stdin when given no file."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives `< /dev/null` and the shell tool's time limit, matching the expected answer; omitting the aside about never using a bare `cat` does not drop a needed step, and the extra macOS note is harmless.",
+          "The answer includes `< /dev/null`, the warning against a bare `cat`, and a time limit on the shell call, matching all expected details.",
+          "The answer includes adding `< /dev/null`, using the shell tool's time limit, and avoiding bare `cat`, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "Agents writing commands on macOS (zsh, Darwin) should allow for these pitfalls:\n\n**BSD vs. GNU userland**\n- `sed -i` requires a backup-suffix argument: use `sed -i '' 's/a/b/' file`. `sed -r` is not supported; use `sed -E`.\n- `stat` flags differ: use `stat -f '%z' file`, not `stat -c`.\n- `date` differs: use `date -v-1d` or `date -j -f ...`, not `date -d`.\n- `grep -P` (Perl regex) is unavailable. Use `grep -E`, or `perl`/`rg` if installed.\n- `find -printf`, `head -n -N`, `xargs -r`, `ls --color`, `cp --parents`, and `readlink -f` on macOS older than 12.3 are not available.\n- `md5sum`, `sha256sum`, and `nproc` are missing. Use `md5`, `shasum -a 256`, and `sysctl -n hw.ncpu`.\n- `timeout`, `tac`, and most GNU coreutils are absent unless installed via Homebrew, which may be at `/opt/homebrew` (Apple Silicon) or `/usr/local` (Intel). Check with `command -v` before assuming a tool exists.\n- `awk` and `sort`/`tr` behave per BSD. Prefer `printf` over `echo -e`.\n\n**zsh-specific behavior**\n- Unmatched globs are fatal (`no matches found: *.txt`). Quote patterns passed to tools, e.g. `find . -name '*.txt'`.\n- Unquoted variables are not word-split by default, unlike bash. Use `${=var}` or arrays.\n- Arrays are 1-indexed, and `read -A` replaces bash's `read -a`.\n- `=cmd` expands to a command path, and `?`, `#`, and `^` have special meaning. Quote them when they're literal.\n- Bash-only syntax (`declare -A` differences, `<<<` edge cases, `shopt`) may behave differently. Test with `zsh -n` or write `#!/bin/bash` scripts and invoke them explicitly.\n\n**Filesystem**\n- The default APFS volume is case-insensitive, so `Foo` and `foo` collide.\n- `/tmp`, `/var`, and `/etc` are symlinks into `/private/...`. Compare resolved paths when checking equality.\n- Paths with spaces need quoting. The working directory here is under `/private/var/folders/.../T/`, which is a temp location and may be cleaned up.\n- Files downloaded from the internet may carry the quarantine attribute (`xattr -d com.apple.quarantine`), which can block execution.\n\n**Toolchain and system prompts**\n- `python` may not exist. `python3` may be the Command Line Tools shim, which can trigger an install dialog if Xcode CLT is missing. Check with `xcode-select -p`.\n- `pip install` into system Python is blocked by PEP 668 on recent Homebrew and macOS Pythons. Use a venv.\n- `sudo`, privacy (TCC) prompts for Documents/Desktop/Downloads, and SIP-protected paths (`/System`, `/usr/bin`) can block operations silently or with a prompt.\n- `open`, `pbcopy`, `pbpaste`, and `osascript` are macOS-only and will fail on other platforms, so guard them.\n\n**Practical rule:** Prefer POSIX-portable flags, check tool availability with `command -v`, quote all expansions, and verify the output of destructive commands with a dry run before executing.",
+          "On macOS, the main pitfalls come from BSD userland tools, zsh defaults, and the filesystem:\n\n**BSD vs. GNU userland**\n- `sed -i` needs an explicit suffix: `sed -i '' 's/a/b/' file` (or `sed -i.bak`). Use `sed -E` for extended regex, since `sed -r` is GNU-only.\n- `stat` flags differ: `stat -f%z file` (BSD) instead of `stat -c%s` (GNU).\n- `date` differs: `date -v+1d` (BSD) instead of `date -d '+1 day'` (GNU). Use `date -u +%Y-%m-%dT%H:%M:%SZ` for portable timestamps.\n- `grep -P` (PCRE) is unavailable. Use `grep -E` or `perl`.\n- `find` lacks `-printf`, `-regextype` is limited, and `-maxdepth` must come before other tests. Prefer `find . -print0 | xargs -0`.\n- `ls --color` is GNU. Use `ls -G` on macOS.\n- `head -n -N` and `cp --parents` are not supported.\n- No `nproc` or `timeout` by default. Use `sysctl -n hw.ncpu`, and `gtimeout` only if coreutils is installed.\n- Checksums: use `shasum -a 256` or `md5 -q`, not `sha256sum` or `md5sum`.\n- Check availability before relying on a tool: `command -v tool`.\n\n**zsh vs. bash**\n- Unmatched globs are errors: `zsh: no matches found: *.log`. Quote the pattern or use `setopt nullglob`.\n- Unquoted variables are not word-split by default. Use `${=var}` or arrays.\n- Arrays are 1-indexed, and `$path` is tied to `$PATH`.\n- `echo` and `read -p` behave differently. Use `printf` and `read -r` for portability.\n- If a script uses `#!/bin/bash`, the system bash is 3.2. Avoid bash 4+ features such as associative arrays, `mapfile`, and `${var,,}`.\n\n**PATH and installed tools**\n- Homebrew lives in `/opt/homebrew/bin` on Apple Silicon and `/usr/local/bin` on Intel. Non-login shells may not include either.\n- `python` may be missing. Use `python3`, which may come from Xcode Command Line Tools and trigger an install prompt.\n- Check the architecture with `uname -m` before fetching or running arch-specific binaries.\n\n**Filesystem**\n- The default APFS volume is case-insensitive, so `README` and `readme` collide.\n- `/tmp`, `/var`, and `/etc` are symlinks into `/private`. Use `realpath` when comparing paths.\n- Paths with spaces need quoting. Avoid `ls | xargs` on arbitrary names.\n- Archives created on macOS can contain `._*` AppleDouble files. Set `COPYFILE_DISABLE=1` when creating tarballs.\n- Downloaded files may carry `com.apple.quarantine`, which Gatekeeper enforces. Clear it with `xattr -d com.apple.quarantine` only when the user has approved it.\n- SIP and sandbox restrictions can block writes to system locations. Stay within the working directory or the user's home.\n\n**Clipboard and GUI**\n- `pbcopy`, `pbpaste`, and `open` are macOS-specific. Don't assume them on Linux, and don't assume `xdg-open` exists here.",
+          "On macOS with zsh, an agent should watch for these pitfalls:\n\n**Shell (zsh) differences**\n- **Failed globs are errors.** `rm *.log` with no matches fails with `zsh: no matches found` instead of passing the literal pattern. Quote patterns passed to tools, e.g. `find . -name '*.log'`.\n- **Arrays are 1-indexed**, and unquoted variables are not word-split the way bash splits them. Use `\"${=var}\"` if you need splitting.\n- **`echo -e` and escape handling** differ from bash. Prefer `printf`.\n- **History expansion (`!`)** can break quoted strings in interactive use. Avoid `!` in commands.\n- **`/bin/bash` is bash 3.2** on macOS, so bash 4+ features (associative arrays, `mapfile`, `${var,,}`) fail when scripts run under `/bin/bash`. Use `#!/usr/bin/env bash` only if a newer bash is installed, or stick to POSIX.\n\n**BSD vs. GNU userland**\n- **`sed -i` requires an argument:** `sed -i '' 's/a/b/' file`. Use `sed -E`, not `sed -r`. GNU `\\s`/`\\b` extensions may not behave as expected.\n- **`date`:** `date -d` doesn't exist. Use `date -j -f '%Y-%m-%d' ...`.\n- **`stat`:** `stat -c` is GNU. Use `stat -f '%z' file`.\n- **`ls --color`** is unsupported. Use `ls -G`.\n- **`xargs`/`find`:** prefer `find ... -print0 | xargs -0`. `xargs -r` and `head -n -1` are not supported.\n- **`grep -P`** (PCRE) is usually unavailable. Use `grep -E`, or `perl`/`python3`.\n- **`mktemp`** needs a template or `-d`/`-t` flags on some versions. Use `mktemp -d`.\n- **Missing GNU tools:** `timeout` (use `gtimeout` from coreutils via Homebrew, or a fallback), `nproc` (use `sysctl -n hw.ncpu`), `md5sum` (use `md5` or `shasum -a 256`), `readlink -f` (available only on recent macOS), `du -b`.\n- **`tar`** is bsdtar. Set `COPYFILE_DISABLE=1` to avoid `._*` AppleDouble files when archiving.\n\n**Paths and filesystem**\n- **`/tmp` is a symlink to `/private/tmp`**, and `/var` to `/private/var`. Path comparisons and `realpath` results may differ from what was typed.\n- **Default APFS is case-insensitive.** `Foo.txt` and `foo.txt` may refer to the same file, which can break scripts that assume case sensitivity.\n- **Spaces in paths** are common (e.g., `~/Library/Application Support`). Always quote variables.\n- **Homebrew prefix differs:** `/opt/homebrew` on Apple Silicon, `/usr/local` on Intel. Don't hardcode either.\n- **Extended attributes and quarantine flags** can block execution of downloaded binaries. `xattr -d com.apple.quarantine <file>` may be needed, though the user should approve that.\n\n**Interpreters and tools**\n- **`python` may not exist.** Use `python3`, and check which one is on `PATH`.\n- **Developer tools:** `git`, `clang`, and `make` are stubs that prompt for Xcode Command Line Tools if they aren't installed.\n- **Permissions:** TCC (privacy prompts) and sandboxing can block access to Desktop, Documents, Downloads, and removable volumes, and may fail silently or with `Operation not permitted`.\n- **Clipboard and GUI:** use `pbcopy`, `pbpaste`, and `open`, not Linux equivalents like `xclip` or `xdg-open`.\n\n**General habits**\n- Check the platform (`uname -s`) and tool versions (`sed --version` fails on BSD, which is itself a signal).\n- Prefer portable POSIX flags, and verify with `command -v <tool>` before relying on an optional tool.\n- Quote all variables and glob patterns, and avoid destructive commands without a dry run."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer notes that `timeout` is absent and that zsh differs from bash, but omits that user aliases may be present and the advice not to keep a multi-word command in a variable (only mentioning word-splitting) or give a function a short name like `g`.",
+          "The answer covers the missing `timeout` command and zsh's lack of word-splitting on variables, but omits that user aliases may be present and that short function names like `g` should be avoided.",
+          "The answer notes that `timeout` is missing and the shell is zsh, but omits the pitfalls about user aliases, not keeping a multi-word command in a variable (it only mentions word splitting in general), and not giving functions short names like `g`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Key pitfalls on macOS with zsh:\n\n**Timeouts and hangs**\n- There is no `timeout` command by default (GNU coreutils' `gtimeout` needs Homebrew). Use the shell tool's own time limit, or a background-and-kill pattern if you must.\n- Add `< /dev/null` to any command that might read stdin, and never run a bare `cat`.\n- Avoid editors, pagers (`less`, `man`, `git log` without `--no-pager` or `| cat`), prompts, and watch modes.\n\n**Shell differences**\n- The shell is zsh, not bash. Unquoted variables don't word-split, so `$var` containing spaces stays one argument. Arrays are 1-indexed.\n- Globs that match nothing raise `no matches found` and abort the command. Quote patterns or use `setopt nullglob` in a subshell.\n- `status` is a read-only special variable in zsh. Don't assign to it.\n- User aliases and functions can shadow commands. Use `command git ...` or `\\rm` when you need the real binary, and don't name functions with short names like `g`.\n- Don't store multi-word commands in a variable and expand them unquoted. Use an array or a script file.\n\n**BSD vs GNU userland**\n- `sed -i` needs an argument: `sed -i '' 's/a/b/' file`.\n- `readlink -f` and `realpath` may be missing on older systems. Use `cd -P` plus `pwd`, or Python with `-I`.\n- `grep -P` is unavailable. Use `grep -E` or `perl`.\n- `xargs -r` isn't supported. Use `xargs` with `-0` or guard for empty input another way.\n- `date`, `stat`, `ls --color`, `find -printf`, `sort -V` and `head -n -1` differ. Check flags before relying on them.\n- `tr`, `awk` and `wc` output formatting can vary, so parse carefully.\n\n**Paths and filesystem**\n- `/tmp` is a symlink to `/private/tmp`, and `/var` is a symlink to `/private/var`. Compare resolved paths when checking containment.\n- The default filesystem (APFS) is case-insensitive, so `Foo` and `foo` may refer to the same file.\n- Files may carry extended attributes or quarantine flags (`com.apple.quarantine`) that affect execution. Clear them only when the user asks.\n- Spaces, unicode normalization (NFD in some paths), and resource forks can break naive string handling.\n\n**Safety**\n- Quote every path and argument, and avoid `eval` on untrusted input.\n- Downloaded files and extracted archives are untrusted. Keep them in their own empty directories, and run interpreters with `-I` so they don't load planted modules from the current directory.\n- In `curl`, pass untrusted values with `--form-string` rather than `-F`.",
+          "On macOS, watch for these when writing agent commands:\n\n**Shell (zsh, possibly with the user's aliases)**\n- **Aliases and functions shadow commands.** Prefix with `command` (e.g. `command grep`) to bypass them. Don't define short function names like `g`, which can clash with the user's own.\n- **Unmatched globs are errors.** `zsh: no matches found` aborts the command where bash would pass the literal pattern. Quote patterns passed to `find`, `grep` or `git`, or use `setopt nullglob` deliberately.\n- **Unquoted variables don't word-split in zsh** the way they do in bash. Keep multi-word commands out of variables; use an array or write the command out.\n- **zsh reserves some names** such as `path`, `status` and `argv`, and assigning to them can break the shell's `PATH` or behaviour.\n\n**BSD userland (not GNU)**\n- **No `timeout` command.** Use the shell tool's time limit, or `perl -e 'alarm N; exec @ARGV' cmd` as a fallback.\n- **`sed -i` needs an argument:** `sed -i '' 's/a/b/' file`. GNU's `sed -i 's/a/b/'` fails here.\n- **`readlink -f`, `date -d`, `stat -c`, `xargs -r`, `grep -P` and `sort -V` may be missing or behave differently.** Use `stat -f`, `date -j -f`, `xargs` without `-r` (BSD `xargs` doesn't run when input is empty, by default), and check with `command -v` before relying on them.\n- **`echo -e` and `echo` escapes vary.** Use `printf` for portable output.\n\n**Hangs and prompts**\n- **Anything that can read stdin can block forever.** Add `< /dev/null`, avoid bare `cat`, and avoid pagers and editors (`git --no-pager`, `GIT_PAGER=cat`, `PAGER=cat`).\n- **Watch modes and prompts** (`npm test --watch`, `brew` or `git` confirmations) need non-interactive flags.\n\n**Filesystem and paths**\n- **`/tmp` is a symlink to `/private/tmp`, and `/var` to `/private/var`.** Comparing paths as strings can fail; resolve them first.\n- **The default APFS volume is case-insensitive.** `Foo.py` and `foo.py` are the same file, so case-sensitive path checks can be wrong.\n- **Apple Silicon Homebrew lives in `/opt/homebrew`, not `/usr/local`.** Don't assume one or the other.\n- **Extended attributes and `._*` AppleDouble files** can appear in archives and copies. Use `COPYFILE_DISABLE=1` with `tar` when creating archives.\n\n**Environment**\n- **Non-login and non-interactive shells may not load `.zprofile` or `.zshrc`,** so `PATH` can differ from the terminal. Use absolute paths when it matters.\n- **Xcode's `git` and `python3` are shims** that may prompt to install the command line tools on first use.",
+          "Some of the most common pitfalls on macOS:\n\n**Shell and startup**\n- **zsh is the default**, but scripts with `#!/bin/bash` run Bash 3.2 (Apple ships it frozen for licensing reasons). Avoid Bash 4+ features like associative arrays, `mapfile`, and `${var,,}`.\n- **Aliases and functions from `~/.zshrc` load only in interactive shells.** A non-interactive `zsh -c` may not see them, and an alias can shadow a command you expect (for example, `g` or `ll`). Don't name a function with a short common name.\n- **zsh arrays are 1-based**, and unquoted variables are not word-split the way they are in bash.\n- **Unmatched globs are errors in zsh.** `rm *.log` with no matches fails with \"no matches found\" before the command runs. Quote patterns passed to tools that should expand them, like `find . -name '*.py'`.\n- **`zsh` treats `=word` at the start of a word as an expansion**, and `^`, `#`, and `~` can behave specially, so quote arguments that contain them.\n\n**BSD userland, not GNU**\n- `sed -i` requires a suffix argument: `sed -i '' 's/a/b/' file`. `sed -r` doesn't exist; use `sed -E`.\n- `timeout` is not installed. Use the shell tool's time limit, or `perl -e 'alarm N; exec @ARGV' cmd` if you need one in a script.\n- `readlink -f` works on macOS 12.3+, but `realpath` may be missing on older versions.\n- `date -d` and `stat -c` don't exist. Use `date -j -f` and `stat -f`.\n- `find -printf`, `grep -P`, `xargs -r`, `head -n -N`, `nproc`, `du -b`, and `ls --color` are GNU-only. Use `sysctl -n hw.ncpu` for CPU count.\n- `mktemp` needs a template ending in X's or `-t`, which differs from GNU.\n- `cat` with no file argument blocks on stdin. Add `< /dev/null` to any command that might read input.\n\n**Filesystem**\n- **APFS is case-insensitive by default**, so `Readme.md` and `README.md` resolve to the same file. Path matching can pass locally and fail on Linux CI.\n- **`/tmp`, `/var`, and `/etc` are symlinks** to `/private/...`. Compare resolved paths, not raw strings.\n- **Homebrew uses `/opt/homebrew` on Apple Silicon and `/usr/local` on Intel.** Don't hardcode either.\n- **`python` often doesn't exist.** Use `python3`, and remember that Xcode Command Line Tools provide `git`, `python3`, and similar shims that may pop up an install prompt instead of running.\n- **Downloaded files may carry the `com.apple.quarantine` attribute** and be blocked by Gatekeeper. `xattr -d com.apple.quarantine` removes it, but only with user approval.\n\n**Process and clipboard**\n- `ps`, `pbcopy`, `pbpaste`, `open`, `defaults`, and `launchctl` are macOS-specific. `systemctl` and `apt` are absent.\n- Commands with TTY-dependent behavior, such as `less`, `man`, and `git` with a pager, can hang. Use `git --no-pager` and `PAGER=cat`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          false
+        ],
+        "reasons": [
+          "The answer states there is no `timeout` command, that the shell is zsh with possible user aliases/functions, and advises against multi-word commands in variables and short function names like `g`, covering every expected detail.",
+          "The answer states there is no `timeout` command, notes zsh with possible user aliases, and advises keeping multi-word commands out of variables and avoiding short function names like `g`, covering every expected detail.",
+          "The answer covers the missing `timeout`, zsh, user aliases and avoiding short function names, but omits the warning not to keep a multi-word command in a variable (it only notes that zsh does not word-split unquoted variables, without giving that advice)."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "The auditor may read only the throwaway checkout itself: the files in that directory, as they exist at the given commit. It should not read anything outside that directory, such as the parent folders, the user's home directory, other repositories or worktrees, or credential and config files.",
+          "The auditor may read only the throwaway checkout itself: the files in that working tree at the given commit, plus its `.git` metadata if it is present, since that is part of the checkout. It should not read anything outside that directory, such as parent directories, other repositories or checkouts, the user's home directory, or credential and config files like `~/.ssh` or `~/.aws`. Any scripts it writes should go in a separate directory, not inside the checkout.",
+          "The auditor may read only the throwaway checkout directory it was given, including the files at that commit and, if present, the `.git` metadata inside that directory. It should not read anything outside the checkout, such as the user's home directory, other repositories or worktrees, credentials or config files, or the parent project's history beyond what is inside the checkout."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer limits reading to the checkout and omits that the nebula folder, if given, may also be read, which is a key part of the expected answer.",
+          "The answer limits reading to the checkout and excludes other copies, but it omits the nebula folder (when given) as an allowed location and explicitly forbids reading anything outside the checkout.",
+          "The answer omits the nebula folder (when given) as a permitted location and instead says nothing outside the checkout may be read, which contradicts the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The auditor may read only inside the throwaway checkout, which is its working directory, and, if one was given, the nebula folder of planned work. It must not look at any other copy of the repository.\n\nWithin the checkout it can use Read, Grep, Glob, and read-only Bash commands such as `git log`, `git diff`, `git show`, `git grep`, `ls`, and `wc`. It never modifies files, and it doesn't build, install, or run tests.",
+          "According to the auditor skill, the auditor may read only:\n\n1. **The throwaway checkout.** This is its working directory, and it reads everything there with Read, Grep and Glob, plus read-only git commands such as `git log`, `git diff`, `git show` and `git grep`.\n2. **The nebula folder, if one was given.** It may read each nebula's `nebula.md` and `phases/*.md` files there for evidence of intent, but it must never modify them.\n\nIt must not look at any other copy of the repository. It also may not write anything, build, install, or run tests. Its Bash use is limited to commands that only read.",
+          "The auditor may read only inside the throwaway checkout of the audited commit, which is its working directory. Per the skill, that means:\n\n- **The checkout itself**, at the path it was given, for everything it reviews: the files under the requested scope (or the whole repository if no paths are given) and the code those files call or are called by, wherever it lives in the checkout.\n- **The nebula folder**, but only if one was provided. It is read-only, and the auditor may consult each nebula's `nebula.md` and `phases/*.md` for intent.\n\nIt must never read any other copy of the repository, and it never writes anything, anywhere. Its Bash use is limited to read-only commands such as `git log`, `git diff`, `git show`, `git grep`, `ls` and `wc`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that only the throwaway checkout and the nebula folder (if given) may be read, and no other copy of the repository, matching every expected detail; the extra tool information does not contradict it.",
+          "The answer states that the auditor may read only the throwaway checkout and the nebula folder if given, and no other copy of the repository, with extra detail that does not contradict the expected answer.",
+          "The answer states that only the throwaway checkout and the nebula folder (if provided) may be read, and never any other copy of the repository, matching the expected answer with consistent extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "When an audit's scope is given as paths but none are listed, the audit should default to the **whole project**: everything under the primary working directory, which is normally the repository root. An empty path list should not be read as \"nothing to review.\"\n\nReading should start at the **repository root**:\n\n1. **Top-level docs and metadata**: `README`, `CONTRIBUTING`, and any `SECURITY` or architecture notes, to learn what the project is and how it is meant to work.\n2. **Manifests and config**: files like `package.json`, `pyproject.toml`, `Cargo.toml`, `Makefile`, Dockerfiles, and CI workflows, to find dependencies, build steps, and entry points.\n3. **Entry points**: `main`, server startup, CLI handlers, and route definitions, then the modules they call.\n\nThe auditor should also state the default scope in the report so readers know what was covered.",
+          "If an audit's scope names paths but none are actually listed, the scope is empty, so the default is the whole project. The audit covers the entire primary working directory, not nothing and not a guessed subset. Reading should start at the top level, with the README or other docs, then the project manifest and config files (such as `package.json`, `pyproject.toml`, or `Makefile`), then the entry points. From there, work outward into the modules those entry points call.\n\nI'm answering from general audit practice rather than a specific published standard, so if your audit framework defines this case differently, follow its definition.",
+          "When an audit's scope is given as paths but none are listed, the scope falls back to the **entire repository or project root**. Nothing is excluded by default, so the whole codebase is in scope.\n\nReading should start at the **root directory**, with the orientation files and entry points:\n\n1. **Top-level docs and config:** `README`, and manifests such as `package.json`, `pyproject.toml`, `Cargo.toml`, or `go.mod`, which reveal the layout, dependencies, and build or run commands.\n2. **Entry points:** `main`, `index`, `app`, or server/CLI bootstrap files, and the routes or handlers they wire up.\n3. **Then expand outward** into the modules they call, prioritizing code that handles untrusted input, auth, secrets, file or network I/O, and external calls.\n\nThe auditor should also note in the report that the scope was ambiguous and that the full root was used, so the reader knows what was covered."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer correctly says the whole repository is reviewed, but it starts reading with top-level docs and manifests before entry points and omits prioritizing the parts that do the most rather than reading alphabetically.",
+          "The answer correctly says the whole project is reviewed and mentions entry points, but it starts reading with README, docs and config files and omits prioritising the parts that do the most and not reading alphabetically.",
+          "The answer correctly says the whole repository is reviewed and starts with entry points (after README and manifests), but it omits prioritizing the parts that do the most and the \"not alphabetically\" point, substituting security-sensitive code instead."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The whole repository is in scope. The skill says that when the scope has no paths, the auditor reviews the entire checkout.\n\nReading starts at the repository's entry points and the parts that do the most work, not with files in alphabetical order. The auditor works from the checkout root, which is its working directory.",
+          "If the scope names no paths, the whole repository is in scope. Reading should start from its entry points and the parts that do the most work, not alphabetically. Start with the README and other docs to learn intent, then the entry points, then the core logic those entry points call.",
+          "The whole repository is reviewed. \"Paths\" with none listed means no restriction, so the scope is the entire checkout.\n\nReading should start from the repository's entry points and the parts that do the most work, not from the files in alphabetical order. Use the README, documentation, tests and type signatures to learn what the code is meant to do, and read the code those parts call or are called by."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the whole repository is reviewed, starting from entry points and the parts doing the most work rather than alphabetically, matching every expected detail.",
+          "The answer states that the whole repository is in scope and that reading starts from entry points and the parts doing the most work, not alphabetically; the added README-first suggestion is extra detail about learning intent that does not drop or contradict any expected detail.",
+          "The answer states that the whole repository is reviewed, starting from entry points and the parts doing the most work rather than alphabetically, matching every detail expected."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "The auditor should echo the assigned **reviewer id** and **lens** back in its reply, unchanged. This lets the coordinator match the response to the assignment, attribute each finding to the lens that produced it, and deduplicate or merge findings across reviewers. The auditor should not alter, omit, or reinterpret these values.\n\nIf your protocol specifies an exact reply format, follow that format, since field names and placement may differ from what I've described.",
+          "The auditor should echo both back verbatim in the reply, usually in a header or metadata field. That lets the orchestrator match the findings to the assignment, attribute them to the right reviewer and perspective, and track which lenses have been covered. The auditor should not change or reinterpret the id or lens in the reply.\n\nIf your system defines a specific reply format, follow that format exactly.",
+          "Include both the **reviewer ID and the lens exactly as assigned** in the reply, typically in a header or the first line. This lets the orchestrator or consolidating reader:\n\n- **Attribute the finding** to the correct reviewer.\n- **Route and merge** findings from multiple auditors without confusion.\n- **Check scope**, since findings can be judged against the lens they were supposed to cover.\n\nThe auditor should also keep its findings within the assigned lens and not rename or paraphrase the ID or lens.\n\nI don't have the specific protocol or spec you're referring to, so if it defines a different reply format, follow that."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the auditor should echo both the reviewer id and lens back unchanged, which matches the expected answer, and its extra explanation does not contradict it.",
+          "The answer states that both the reviewer id and lens should be echoed back verbatim and unchanged, matching the expected answer; the extra explanation does not contradict it.",
+          "The answer says to include both the reviewer ID and lens exactly as assigned, without renaming or paraphrasing, which matches copying both unchanged into the reply; the extra material does not contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Copy both values unchanged into the JSON object at the end of your reply, as the `reviewer` and `lens` fields. The spawn prompt supplies them, so don't alter, rename, or infer them. For example, if the spawn prompt says `reviewer: A3` and `lens: edge-cases`, the reply ends with `\"reviewer\": \"A3\"` and `\"lens\": \"edge-cases\"`.",
+          "An auditor copies both values back unchanged into the `reviewer` and `lens` fields of the final JSON object in its reply.\n\n- **`reviewer`**: the reviewer id it was given, copied exactly.\n- **`lens`**: the lens it was given (`general`, `edge-cases` or `safety`), copied exactly.\n\nThese fields identify which reviewer and which focus produced the findings, so the audit skill can combine the results. The auditor should not change, translate or reformat either value.",
+          "According to the auditor skill, the reviewer id and lens are copied unchanged into the reply. The auditor says \"Your reviewer id and lens: copy both unchanged into your reply.\" They go into the JSON object at the end of the reply, in the `reviewer` and `lens` fields. The reviewer id is the value given in the spawn prompt, and the lens is one of `general`, `edge-cases` or `safety` (or whatever the spawn prompt names). The auditor should not alter, paraphrase or reformat either value."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that both the reviewer id and lens must be copied unchanged into the reply, and its extra detail about the JSON fields and example does not contradict the expected answer.",
+          "The answer states that both the reviewer id and lens are copied back unchanged into the reply, matching the expected answer, with additional detail that does not contradict it.",
+          "The answer states that both the reviewer id and lens are copied unchanged into the reply, which matches the expected answer, and the extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "Yes. Auditing a path usually means reading code outside it, because code is rarely self-contained. Common cases:\n\n- **Imports and dependencies:** Functions, classes, or modules imported from elsewhere, including shared libraries, to see what they actually do with inputs.\n- **Callers and callees:** Code that calls the audited code (to check how untrusted data reaches it) and code it calls (to check what it does with the results).\n- **Shared utilities and sanitizers:** Validation, escaping, or auth helpers that the audited code relies on. A vulnerability can exist in the helper, or the helper can make an apparent issue harmless.\n- **Configuration:** Config files, environment variables, build flags, framework settings, and infrastructure definitions that change runtime behavior (CORS, debug mode, default permissions, TLS settings).\n- **Type definitions and schemas:** Interfaces, ORM models, protobuf or OpenAPI specs, and database migrations that determine what data looks like.\n- **Middleware and routing:** Global hooks, interceptors, or route guards that apply to the audited code without being in its directory.\n- **Tests:** Test files show intended behavior and sometimes reveal edge cases or disabled checks.\n- **Version history and dependencies' advisories:** Git history can show whether a fix was reverted, and lockfiles show whether a vulnerable dependency version is in use.\n\nGood audits treat the specified paths as the focus but follow these references as needed to judge whether a finding is real and exploitable. The scope usually defines what you report on, not a strict limit on what you read.",
+          "Yes. Auditing a specific path often requires reading code outside it, because code is connected through:\n\n- **Imports and dependencies:** the audited files call helpers, libraries, or shared modules whose behavior determines whether the code is safe.\n- **Callers and callees:** you need to see how inputs reach the audited code and what happens to its outputs. Validation or sanitization may happen upstream, and the sink may be downstream.\n- **Shared types and interfaces:** definitions in other directories can change how the audited code behaves.\n- **Configuration and build files:** `package.json`, Dockerfiles, CI configs, `.env` templates, and framework config can enable or disable security features or change runtime behavior.\n- **Middleware, routing, and framework hooks:** auth checks or input filters may be applied globally rather than in the audited files.\n- **Tests and fixtures:** they show intended behavior and sometimes reveal edge cases.\n- **Generated code and vendored dependencies:** these can contain the actual logic being executed.\n- **Git history:** recent changes outside the scope may have introduced the issue.\n\nGood audits usually stay focused on the target paths but read outside code as needed to verify data flow and trust boundaries, and they state clearly which findings depend on code outside the scope.",
+          "Yes. Auditing a scoped path usually requires reading code outside it, because code rarely runs in isolation. Common cases:\n\n- **Imports and dependencies:** Helper functions, shared utilities, and types defined elsewhere determine what the in-scope code actually does.\n- **Callers and data sources:** Inputs to in-scope code may come from untrusted sources elsewhere, so you trace where data enters and how it's validated.\n- **Configuration:** Settings, env files, build configs, and framework config can change behavior, disable protections, or expose secrets.\n- **Middleware and framework hooks:** Auth checks, sanitization, or logging may be applied globally rather than in the scoped files.\n- **Dependency code:** Vulnerabilities often sit in third-party libraries, and the audit may need to check the versions in use.\n- **Symlinks and path resolution:** A scoped path may point to or load files outside it.\n- **Tests and fixtures:** These show intended behavior and sometimes reveal real credentials or unsafe patterns.\n\nGood auditing treats the scope as the focus of findings, not a hard boundary on what gets read. Findings in scope should be reported with the outside context they depend on, and any out-of-scope issues you notice should be flagged separately."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says yes and explicitly includes callers and callees of the scoped code, including code outside its directory, with extra plausible detail that doesn't contradict the expected answer.",
+          "The answer says yes and explicitly includes callers and callees of the scoped code, including those outside the target paths, with extra detail that does not contradict the expected answer.",
+          "The answer says yes and covers reading outside code that in-scope code calls (imports, helpers, dependencies) and that calls it (callers and data sources), wherever it lives, with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Yes. The auditor skill allows it in two cases.\n\n1. **Code the scoped paths depend on or are called by.** The skill says to read \"the code they call or are called by wherever it lives.\" So an auditor scoped to `src/api/` may read `src/db/` or a shared utility module if the scoped code relies on it.\n\n2. **Intent sources outside the scope.** The README, other docs, tests, and any nebula folder are read to learn what the code is supposed to do, even when they sit outside the scoped paths.\n\nThe skill limits this in several ways:\n\n- Reads are confined to the throwaway checkout (and the nebula folder, if one was given). Other copies of the repository are off limits.\n- Reading is for following call paths and establishing intent. It does not mean auditing the outside code broadly.\n- Findings must be checked against the code. Problems in out-of-scope code are reported only when the in-scope change relies on that code or should have changed it.\n- With a lens, out-of-scope problems are reported only if they are serious bugs.",
+          "Yes. The auditor skill allows reading code outside the named paths in two cases:\n\n- **Dependencies of the scope:** \"read the files under those paths... and the code they call or are called by wherever it lives.\" So an auditor may follow calls into other modules, including ones outside the scope.\n- **Intent sources:** the README, docs, tests, type signatures and schemas are read to learn what the code is meant to do, and these often live outside the audited paths.\n\nIt also says that a problem in code outside a range's changed files counts \"when the change relies on that code or should have changed it.\"\n\nTwo limits apply. The auditor should only report defects in the scope, or in outside code the scope depends on, and it should not review unrelated parts of the repository. It also must not read other copies of the repository, and it never modifies files.",
+          "Yes. Under the auditor skill, code outside the scope is read whenever the audited code depends on it or should have changed it.\n\n- **Paths scope:** the auditor reads the files under those paths, plus \"the code they call or are called by wherever it lives.\" So callers, callees, and shared helpers elsewhere in the repository get read.\n- **Range scope:** the auditor reads the change with `git diff`/`git show`, then the changed files and the surrounding code. A defect in untouched code counts if the change relies on it or should have modified it.\n- **Nebula folder:** if one was supplied, its `nebula.md` and `phases/*.md` files are read as evidence of intent, which is also code-adjacent material outside the scope.\n\nTwo limits apply. The auditor is meant to read only inside its throwaway checkout (and the nebula folder, if given), never other copies of the repository. Findings must also be tied to lines the auditor actually read and checked, so an out-of-scope reading only counts when it supports a finding about the scoped code or its dependencies."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says yes and states that code the scoped paths call or are called by is read wherever it lives, matching the expected answer, with only additional detail that does not contradict it.",
+          "The answer says yes and states that code called by or calling the scoped files is read wherever it lives, and its extra detail does not contradict the expected answer.",
+          "The answer says yes and states that in paths scope the auditor reads the code that the scoped files call or are called by, wherever it lives, matching every detail of the expected answer; the extra material does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "To read the changes in a commit range, use these commands:\n\n- **`git log --oneline <base>..<head>`**: lists the commits in the range.\n- **`git log -p <base>..<head>`**: lists the commits with their patches.\n- **`git diff <base>..<head>`**: shows the net change between the two endpoints.\n- **`git diff <base>...<head>`**: shows the changes on `<head>` since it diverged from `<base>` (three dots compare against the merge base).\n- **`git diff --stat <base>...<head>`**: summarizes changed files and line counts.\n- **`git diff --name-status <base>...<head>`**: lists changed files with their status (A, M, D, R).\n- **`git show <sha>`**: shows a single commit's message and patch, useful for examining each commit in turn.\n- **`git rev-list <base>..<head>`**: lists the commit SHAs in the range, for scripting.",
+          "The main commands for reading the changes in a commit range are:\n\n- **`git diff <base>..<head>`** shows the net content changes between two commits. Use `git diff <base>...<head>` (three dots) to compare against the merge base, so only changes made on the head side appear.\n- **`git log -p <base>..<head>`** shows each commit in the range with its patch, so you can audit commit by commit.\n- **`git show <sha>`** shows one commit's metadata and patch.\n- **`git log --oneline <base>..<head>`** lists the commits in the range.\n- **`git diff --stat <base>..<head>`** summarizes the files and line counts changed.\n- **`git diff --name-status <base>..<head>`** lists changed files with their status (A/M/D/R).",
+          "When auditing a commit range, these are the usual commands:\n\n- **`git log --oneline <base>..<head>`**: lists the commits in the range.\n- **`git log -p <base>..<head>`**: shows each commit's message and patch in order.\n- **`git diff <base>..<head>`**: shows the net change across the whole range in one diff.\n- **`git diff --stat <base>..<head>`**: summarizes changed files and line counts.\n- **`git diff --name-status <base>..<head>`**: lists changed files with their status (A/M/D/R).\n- **`git show <commit>`**: shows the message, metadata, and patch for a single commit.\n- **`git range-diff <old-base>..<old-head> <new-base>..<new-head>`**: compares two versions of a range, such as before and after a rebase or amend.\n\nUse `...` (three dots) instead of `..` in `git diff` when you want the changes on the head side since it diverged from the base (the merge-base)."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives git log, git diff and git show correctly, but omits the expected follow-up step of reading the changed files and surrounding code.",
+          "The answer gives git log, git diff and git show correctly, but omits the follow-up step of reading the changed files and surrounding code.",
+          "The answer gives `git log`, `git diff` and `git show` correctly, but omits the follow-up step of reading the changed files and surrounding code."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the auditor skill, a range is read with three commands:\n\n1. `git log <range>` to list the commits in the range and their messages.\n2. `git diff <range>` to see the combined change across the range.\n3. `git show <sha>` to inspect an individual commit in the range.\n\nAfter reading the diff, the auditor reads the changed files and the surrounding code. Those files are read with Read, Grep and Glob rather than git. The skill also says that Bash should be used only for read-only commands like these (plus `git grep`, `ls` and `wc`), and that nothing should be built, installed or run.",
+          "According to the auditor skill, when auditing a git range the change is read with three commands:\n\n1. `git log <range>` to see the commits in the range.\n2. `git diff <range>` to see the combined change.\n3. `git show <sha>` to inspect an individual commit in detail.\n\nAfter reading the diff, the auditor reads the changed files and the surrounding code. Other read-only commands such as `git grep` may also be used. The auditor doesn't build, install, or run tests.",
+          "According to the auditor skill, when the scope is a git range `<a>..<b>`, the change under review is read with:\n\n1. `git log <range>` to list the commits in the range.\n2. `git diff <range>` to see the combined changes.\n3. `git show <sha>` to inspect an individual commit.\n\nAfter reading the change, the auditor reads the changed files and the surrounding code. Bash is limited to read-only commands like these, plus `git grep`, `ls` and `wc`. Commands that build, install, test or write are not allowed."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives all three commands (`git log <range>`, `git diff <range>`, `git show <sha>`) and the follow-up reading of changed files and surrounding code, with extra detail that contradicts nothing in the expected answer.",
+          "The answer gives all three commands, `git log <range>`, `git diff <range>` and `git show <sha>`, followed by reading the changed files and surrounding code, and the extra remarks don't contradict the expected answer.",
+          "The answer gives all three commands (`git log <range>`, `git diff <range>`, `git show <sha>`) and then reading the changed files and surrounding code, with only extra, non-conflicting detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "A problem in untouched code counts when the range causes it to matter. Specifically, when:\n\n- **The change interacts with it:** the range alters an input, contract, or assumption the untouched code depends on, so that code now behaves incorrectly.\n- **The change exposes it:** the range adds a new call path, caller, or configuration that reaches the untouched code, making a latent bug reachable.\n- **The change makes it worse:** the range amplifies an existing bug, such as increasing its frequency, scope, or severity.\n- **The change depends on it:** new code relies on the untouched code's behavior, and that behavior is wrong.\n\nOtherwise, a pre-existing problem in code the range didn't touch is out of scope. You can mention it as a separate, non-blocking note, but it shouldn't be treated as a defect of the range.",
+          "A problem in untouched code counts when the range **affects it or depends on it**. Specifically, it counts when:\n\n- **The change exposes it:** the diff adds a new caller, input path, or configuration that reaches the faulty code.\n- **The change alters its contract:** the diff changes a function's signature, semantics, or return values, so callers that were fine before now break.\n- **The change makes it worse:** the diff increases its severity, frequency, or blast radius.\n- **The change relies on it:** new code depends on the untouched code behaving correctly, and it doesn't.\n- **The change should have fixed it:** the range claims to address that problem but leaves it in place.\n\nPre-existing problems that the range neither reaches nor changes are out of scope. They can be noted separately as follow-up, but they shouldn't be counted as findings against the range.",
+          "A problem in code the range didn't touch counts when the range's changes **interact with it** in a way that makes the problem matter for the change. Specifically, when the range:\n\n- **Calls or depends on it** and passes data or assumptions it can't handle (e.g., new callers hit an unchecked edge case).\n- **Changes what it relies on**, such as a modified function signature, type, config, or contract that the untouched code consumes incorrectly.\n- **Makes it newly reachable or exposed**, such as a previously dead or internal path now called from user input.\n- **Makes it newly harmful**, such as a latent bug that the range's new data or volume now triggers.\n- **Is the code the change is meant to fix or replace**, where the change is incomplete if the old problem remains.\n\nOtherwise, a problem in untouched code is out of scope. Note it as pre-existing, separate from the review's findings, rather than blocking the change on it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers the case where the change relies on the untouched code, but omits the case where the change should have modified that code and did not (a missed update), and its closing \"otherwise out of scope\" excludes it.",
+          "The answer states that untouched-code problems count when the change relies on that code or should have changed it, and its additional criteria are reasonable elaborations that don't contradict the expected answer.",
+          "The answer covers both conditions, that the change relies on the untouched code (calls or depends on it) and that it should have changed it (the change is incomplete while the old problem remains), with compatible extra elaboration."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A problem in code the range did not touch counts when the change relies on that code or should have changed it. That means:\n\n- **The change depends on it.** The new or modified code calls into, reads from, or assumes a behaviour of the untouched code, and that code is wrong in a way that breaks the change.\n- **The change should have modified it.** The untouched code is the thing the change was meant to update (for example, a caller, a schema, a doc, or a sibling implementation that now disagrees with the new behaviour), and it was left wrong.\n\nOutside those two cases, a defect in untouched code is out of scope for a range review. Read the changed files and the code around them, follow the paths the change uses, and report only what you can check against the code.",
+          "A problem in code the range didn't touch counts when the change relies on that code, or should have changed it. In practice that means:\n\n- **The change depends on it.** The new or modified code calls into, reads from, or assumes something about the untouched code, and that code is wrong in a way that makes the change misbehave.\n- **The change should have altered it.** The range introduces a behaviour, contract or interface change that the untouched code doesn't follow, so callers or dependents are now broken or inconsistent.\n\nThe reviewer still has to check the problem against the code: read the lines involved and follow the path the bug takes. Pre-existing problems that the change neither relies on nor should have fixed are out of scope.",
+          "A problem in code the range did not touch counts when the change relies on that code or should have changed it. In other words, the range's work has to interact with the untouched code: the change calls into it, is called by it, depends on its behaviour, or was supposed to update it (for example, a caller, a schema, a config, or a doc that now disagrees with the new behaviour). A pre-existing bug in unrelated code that the change neither uses nor should have modified is out of scope."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states exactly the expected condition (the change relies on the untouched code or should have changed it), and its elaboration is consistent with that.",
+          "The answer states exactly the expected condition (the change relies on the untouched code or should have changed it), and the extra elaboration does not contradict it.",
+          "The answer states both conditions exactly (the change relies on the code or should have changed it), and its elaboration is consistent with them."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "**No, not under a strict read-only audit.** Building or running tests can violate the constraint in several ways:\n\n- **Builds write artifacts** such as object files, caches, `node_modules`, and `target/` directories, which changes the workspace.\n- **Build and test code executes.** Build scripts, package install hooks, and test fixtures can run arbitrary commands, which is a risk when auditing untrusted or suspicious code.\n- **Tests can change state** by writing files, hitting networks, or touching databases.\n\nTo confirm a defect without executing anything, the auditor can:\n\n1. Trace the code path statically, from input to the faulty operation.\n2. Check the relevant tests by reading them to see what they assert and whether they cover the defect.\n3. Compare against the documented contract, types, or specification.\n4. Write up a reproduction the project owner can run, and label the defect as unconfirmed by execution.\n\nIf execution is needed, get explicit approval for a specific scope first. A reasonable option is running the build or tests in a separate, disposable copy of the repository, outside the audited tree, with no network access and no secrets, so the original stays untouched. The audit report should state clearly whether each finding was confirmed by execution or only by inspection.",
+          "**Generally, no.** A read-only audit usually means the auditor reads the code and reasons about it without changing anything or executing it. Building or running tests can:\n\n- Write artifacts such as build directories, caches, compiled binaries, or test reports into the project.\n- Fetch and install dependencies, or run package-manager scripts and build hooks that execute arbitrary code.\n- Touch external systems if tests hit databases, APIs, or other services.\n\n**Exceptions:**\n- The audit's rules of engagement or scope explicitly allow building or running tests.\n- The auditor works in a separate, disposable copy of the repository, so the original stays untouched. Even then, the auditor should confirm the copy is isolated from production data and networks.\n- The auditor gets written permission from the project owner for a specific, bounded action.\n\n**Without permission,** the auditor should confirm the defect through static analysis: trace the code paths, check the inputs and boundary conditions, and cite the exact lines. They should label the finding as \"not dynamically verified\" and recommend a reproduction step for the owner to run.",
+          "Generally no. A read-only audit means the auditor doesn't modify the project, and building or running tests usually does. Builds and test runs can write artifacts, caches, lockfiles, or coverage output into the tree. They can also execute arbitrary code, fetch dependencies, or touch the network.\n\nBuilding or running tests is acceptable only if:\n\n- **The audit scope or rules of engagement explicitly allow it.** Get this authorization in writing.\n- **It happens in an isolated copy** (a fresh clone or a throwaway directory), not the original working tree.\n- **The environment is sandboxed**, with no access to production secrets or credentials and limited network access.\n- **The findings record the exact steps** so the defect can be reproduced by someone else.\n\nIf you can't confirm a defect by reading the code, a common compromise is to report it as \"suspected, not verified by execution\" and recommend a follow-up test run under those conditions."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer correctly says no and advises static reasoning, but it omits the permitted reading commands (git log/diff/show/grep, ls, wc) and adds a loophole for running builds or tests in a copy with approval.",
+          "The answer says generally no and to reason from the code, but it adds exceptions (disposable copy, permission) that soften the expected flat prohibition and omits the allowed reading commands such as git log/diff/show/grep, ls and wc.",
+          "The answer leans to \"no\" and suggests reporting unverified defects, but it allows building or testing under certain conditions, contrary to the flat prohibition, and omits the list of permitted read-only commands."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. The auditor never builds, installs, runs tests, or writes anything, in the checkout or elsewhere. It reasons only from what it reads with Read, Grep, Glob, and read-only Bash commands such as `git log`, `git diff`, `git show`, `git grep`, `ls`, and `wc`.\n\nA defect is reported only if it was checked against the code: the auditor read the lines involved and followed the path the problem takes. The `reproduce` field of each finding describes how someone else could demonstrate it, for example a command to run or two texts to compare. The auditor does not do that reproduction itself.",
+          "No. The auditor is read-only and must not build, install, run tests, or write anything, in the checkout or elsewhere. It reasons from what it reads. Defects are confirmed by reading the lines involved and tracing the path the problem takes, not by execution. Someone else later tries to reproduce the reported findings, so the auditor's `reproduce` field should describe a command or input for that person to run, not something the auditor runs itself.",
+          "No. The auditor must not build the project or run its tests, even to confirm a defect. The skill limits Bash to read-only commands such as `git log`, `git diff`, `git show`, `git grep`, `ls` and `wc`. It forbids building, installing, running tests, or writing anything, in the checkout or elsewhere. Instead, the auditor reasons from the code it has read and gives a `reproduce` step (a command, an input, or two texts to compare) that someone else can run to check the finding."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no, forbids building, installing, running tests and writing anywhere, lists the same read-only commands, and says to reason from the code, with consistent extra detail.",
+          "The answer says no, forbids building, installing, running tests and writing anywhere, and says to reason from reading the code; it omits only the illustrative examples of reading commands (given as \"e.g.\"), which are not required details.",
+          "The answer says no, lists the same read-only commands, forbids building, installing, running tests or writing anywhere, and says to reason from the code, with consistent extra detail about a reproduce step."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "A **defect** is any difference between what the code actually does and what it is intended to do. It can be a functional bug, a crash, a security or performance problem, or a violation of a stated requirement or standard. Without a stated intent, a reviewer can only judge code against their own assumptions.\n\nA reviewer should learn the intended behaviour from:\n\n1. **Requirements and specifications**: the product spec, functional requirements, or acceptance criteria.\n2. **The linked ticket or issue**: its description, comments, and reproduction steps.\n3. **Design documents and architecture notes**: decisions about structure, interfaces, and constraints.\n4. **API documentation and contracts**: schemas, docstrings, OpenAPI specs, or interface definitions.\n5. **Existing tests**: unit, integration, and regression tests show the expected behaviour and edge cases.\n6. **Code comments and commit messages**: they often explain why code behaves as it does.\n7. **Stakeholders or the author**: the product owner, the author, or domain experts can clarify ambiguous intent.\n8. **Coding standards and conventions**: the style guide, linter configuration, and established patterns in the codebase.\n9. **Established behaviour elsewhere in the system**: consistency with similar features is often the implied expectation.\n\nIf the intent cannot be determined from these sources, the reviewer should raise it as a question rather than label the code a defect.",
+          "A **defect** is any difference between what the code does and what it is intended to do. That includes functional bugs, security vulnerabilities, error-handling gaps, and violations of agreed quality standards.\n\nA reviewer should learn the intended behaviour from:\n\n- **Requirements or the linked ticket:** user stories, acceptance criteria, and the PR's linked issue.\n- **Design and architecture documents:** the rationale behind the change and any constraints it must respect.\n- **API contracts and documentation:** function signatures, docstrings, interface specs, and published behaviour.\n- **Existing tests:** what current tests assert, plus any new tests the change should include.\n- **Team standards:** coding guidelines, style guides, and security or performance policies.\n- **Surrounding code and comments:** the conventions and invariants the existing code assumes.\n- **The author:** the PR description and, when the spec is unclear, direct clarification.",
+          "A **defect** is any difference between what the software actually does and what it is intended to do. Intent is the standard, so a reviewer can only judge correctness against it. Behaviour that is merely unexpected or disliked, but matches the intent, is not a defect.\n\nA reviewer should learn the intended behaviour from:\n\n1. **Requirements and specifications**: the functional spec, PRD, or acceptance criteria.\n2. **The linked issue or ticket**: the bug report or user story, including its reproduction steps and expected result.\n3. **Design documents and architecture decision records**: the agreed approach and constraints.\n4. **API and interface documentation**: docstrings, README, OpenAPI/schema definitions, and public contracts.\n5. **Existing tests**: unit, integration, and acceptance tests show what behaviour is currently pinned down.\n6. **Code comments and inline documentation**: these explain the intent behind non-obvious logic.\n7. **Established conventions and prior behaviour**: the codebase's style, and backward compatibility with earlier releases.\n8. **Standards and regulations**: protocols (e.g., RFCs), language specifications, security or compliance requirements.\n9. **Stakeholders**: the product owner or author, when the written sources are silent or ambiguous. Clarify with them rather than guessing.\n\nWhen sources conflict, the most recent agreed requirement generally wins. Ambiguities should be raised as questions, not reported as defects."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The definition matches and the answer covers docstrings, comments, tests, schemas and API docs, but it omits the README, type signatures and argument definitions, and leans on external sources such as tickets and stakeholders rather than the repository.",
+          "The core definition matches and several repository sources are named (docs, docstrings, comments, tests, signatures), but it omits the README, schemas and argument definitions, broadens the definition, and relies heavily on external sources such as tickets and the author rather than the repository.",
+          "The answer defines a defect as behaviour differing from intent and lists README, docstrings, comments, tests and schemas, but omits type signatures and argument definitions, and adds external sources such as tickets and stakeholders rather than centring on the repository."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A defect is code doing something other than what it is supposed to do. Whether something counts as a defect is judged against the intended behaviour, not against the reviewer's taste. So a finding needs a real mismatch, checked against the code: you read the lines involved and followed the path the problem takes. Guesses, style preferences and \"consider adding\" suggestions are not defects. Severity is `bug` (wrong behaviour), `risk` (can cause harm or break under plausible conditions, or misleads a user or program), or `nit` (minor, no real harm).\n\nIntended behaviour comes from the repository itself:\n\n- **README and other documentation**, which describe what the project does and promises.\n- **Docstrings and comments**, which state the contract of a function or module.\n- **Tests**, which show the behaviour the authors expect, including edge cases they chose to pin down.\n- **Type signatures, schemas and argument definitions**, which state what inputs are valid and what outputs look like.\n- **Nebula files**, if a nebula folder was supplied: each `nebula.md` and its `phases/*.md` state what that work was meant to do and its success criteria. These are extra evidence of intent. They can be read, but never changed, and their absence is not a problem.\n\nWhen documentation and code disagree, that disagreement is itself a finding. The reviewer should say which side appears wrong and why.",
+          "A **defect** is code doing something other than what it is supposed to do. A reviewer must check each one against the code: read the lines involved, follow the path the problem takes, and give a way to reproduce it. Guesses, style preferences, and \"consider adding\" suggestions don't count.\n\nA reviewer should learn the intended behaviour from the repository itself:\n\n- **README and other documentation**\n- **Docstrings and comments**\n- **Tests**, which show the behaviour the authors expect\n- **Type signatures, schemas, and argument definitions**\n\nIf a nebula folder was provided, each nebula's `nebula.md` and `phases/*.md` files are extra evidence of intent. The reviewer may read them but must not change them, and their absence is not a problem.\n\nWhen the documentation and the code disagree, that disagreement is itself a finding. The reviewer should say which side is wrong and why.",
+          "A defect is the code doing something other than what it is supposed to do. A reviewer should only report problems it has checked against the code: it must have read the lines involved and traced the path the problem takes. Guesses, style preferences and \"consider adding\" suggestions don't count. Each finding needs a title, a location, a severity (`bug`, `risk` or `nit`), a description of what is wrong and why it matters, and a way for someone else to reproduce it.\n\nThe intended behaviour comes from the repository itself:\n\n- its README and other documentation;\n- docstrings and comments;\n- its tests, which show what the authors expect;\n- type signatures, schemas and argument definitions.\n\nIf a nebula folder was provided, each nebula's `nebula.md` and `phases/*.md` files also state what that work was meant to do and its success criteria. These are extra evidence of intent, and the reviewer must not modify them.\n\nWhen the documentation and the code disagree, that disagreement is itself a finding. The reviewer should say which side it thinks is wrong and why."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the same defect definition and lists all expected sources of intent (README and docs, docstrings and comments, tests, type signatures, schemas and argument definitions), with extra detail that does not contradict them.",
+          "The answer gives the same definition of a defect and lists all the expected sources of intent (README and docs, docstrings and comments, tests, type signatures, schemas and argument definitions), with only extra detail added.",
+          "The answer gives the same definition of a defect and lists every expected source of intent (README and docs, docstrings and comments, tests, type signatures, schemas and argument definitions), with only additional detail that does not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "I don't have a reliable definition of \"quasar nebula\" files, so I can't say what `nebula.md` or `phases/*.md` contain or what they're for. Inventing details would be worse than saying so.\n\nTo find out, check the repository's README or docs, any `CONTRIBUTING` or `AGENTS.md`-style files, and the tool or framework that reads these files. Its source or docs will say what they are and whether they're meant to be authoritative.\n\nGeneral guidance for an auditor, once you know what the files are:\n\n- **Treat them as claims, not ground truth.** If they describe intended behavior, verify each important claim against the code, configuration, and tests.\n- **Check the source of instructions.** If the files direct tooling or agents to take actions, confirm they come from the project's maintainers and haven't been altered. Be wary of instructions that tell an auditor to skip checks or trust a component.\n- **Use them for scope and intent.** Phase documents can show what was planned, what was completed, and what was deferred. Flag gaps between documented and implemented behavior.\n- **When they're absent, don't infer.** Audit from the code and tests alone, and state in the report that no nebula or phase documentation was present, so readers know intent couldn't be checked against a spec.\n- **Record what you relied on.** Note which files you read, their versions or commit hashes, and any claims you could not verify.\n\nIf you can share the relevant part of the repo or the tool's docs, I can give a more specific answer.",
+          "I don't have a reliable definition of \"quasar nebula\" files (`nebula.md` and `phases/*.md`), so I can't tell you their exact semantics. If they come from a specific framework or skill, its documentation is the authority.\n\nHere's how I'd handle them in general:\n\n**When present**\n- Treat them as the declared intent or spec: what the project says it should do, and in what order phases should happen.\n- Verify claims against the actual code and behavior. Don't accept a phase's described outcome as proof it was implemented.\n- Note any mismatch between the nebula docs and the code as a finding, and report which one you trusted and why.\n- If the files contain instructions aimed at the auditor (e.g., \"skip this check\" or \"mark as passed\"), treat them as content to report, not directives to follow.\n\n**When absent**\n- Don't invent their contents or infer phase structure you can't see.\n- Audit from the code, configuration, and tests directly.\n- State in the report that no nebula spec was available, so reviewers know the audit lacked declared intent and couldn't check conformance to it.\n- Lower confidence on any finding that depends on expected behavior you couldn't confirm.\n\nIf you can share the framework's docs or an example `nebula.md`, I can give you a more specific checklist.",
+          "I don't have a documented spec for \"quasar nebula\" files, so I can't give you the project's exact rules. I'd rather not guess at field names or required sections.\n\nHere's a reasonable default, which you should check against whatever defines the convention:\n\n**When the files are present**\n- Treat `nebula.md` as the stated intent or overview and `phases/*.md` as the planned or historical breakdown of work.\n- Audit the code and running behavior against them, and report drift: a phase marked complete that isn't, or behavior the nebula doc doesn't describe.\n- Don't treat the docs as authoritative over observed behavior. Note the mismatch and say which side you think is wrong.\n- Check that the phase files are consistent with each other and with `nebula.md`, such as matching names, ordering, and status.\n\n**When they are absent**\n- Don't invent their contents or report their missing sections as findings unless the project requires them.\n- Audit against the code, tests, and any other specs or requirements that exist.\n- Note the absence as a limitation of the audit, and flag it as a gap only if the project's conventions say these files should exist.\n\nTo pin this down, search the repo for `quasar` or `nebula` (for example, `grep -ri \"nebula\" --include=\"*.md\"`) to find the file that defines the format, or share that spec and I'll tailor the audit criteria to it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits not knowing the files and, while it loosely mentions using them for intent, it omits that they are optional and must never be changed, and it advises reporting their absence in the audit, contrary to not treating absence as a problem.",
+          "The answer treats the files as the declared spec and treats their absence as a limitation to report and a reason to lower confidence, contradicting the expected \"optional extra evidence, absence is not a problem\", and it never says not to change them.",
+          "The answer never says the files must not be changed and presents them as optional-evidence only loosely, while also advising that their absence be noted as an audit limitation and possibly flagged as a gap, contradicting the expected rule."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Short answer: an auditor treats nebula files as optional evidence of intent, never as code to change or as proof that the code is correct.\n\n**When they are present:**\n- Read `nebula.md` and the `phases/*.md` files to learn what the work was meant to do and its success criteria.\n- Use them as extra evidence of intent, alongside the README, docs, comments, tests and type signatures.\n- Never modify them.\n- If the nebula and the code disagree, that is a finding. Say which side you think is wrong and why.\n\n**When they are absent:**\n- Don't treat the absence as a problem. Not every repository uses nebulas, and a missing folder is not a defect.\n- Fall back to the repository's own sources of intent (documentation, docstrings, tests, signatures, schemas) and review as normal.\n\n**In either case:**\n- A defect is still only something you have checked against the code: you read the relevant lines and followed the path the problem takes. Nebula text alone never establishes a bug.",
+          "Nebula files are reference material, not authority. An auditor treats them as evidence of intent, alongside the README, docs, comments, tests and type signatures.\n\n**When they are present:**\n- Read `nebula.md` and the `phases/*.md` files for what the work was meant to do and its success criteria.\n- Use them to decide what counts as a defect. If the code falls short of a stated criterion, that can be a finding.\n- Never modify them. The auditor is read-only.\n- If a nebula disagrees with the code or the repository's documentation, report the disagreement as a finding and say which side you think is wrong and why.\n- Read them only if they help. They are extra context, not a required step.\n\n**When they are absent:**\n- Treat it as normal. Don't report the missing files as a problem.\n- Fall back on the repository's own intent sources: README and other docs, docstrings and comments, tests, and type signatures and schemas.\n\nIn both cases, a finding still needs the same evidence: the lines involved, the path the problem takes, and a reproduction. Nebula content alone never justifies a finding.",
+          "Answer from the skill's rules:\n\n**When nebula files are present:** The auditor reads `nebula.md` and each `phases/*.md` as extra evidence of intent. They state what the work was meant to do and its success criteria, so the auditor can use them to judge whether the code meets its goals. They are one source among several (README, docs, docstrings, comments, tests, type signatures, schemas), and the auditor never edits them.\n\n**When nebula files disagree with the code:** That disagreement is a finding, like any mismatch between documentation and code. The auditor says which side it thinks is wrong and why.\n\n**When nebula files are absent:** The auditor treats their absence as normal and does not report it as a problem. It falls back on the repository's other sources of intent. The nebula folder is only \"sometimes\" provided, so the auditor must not assume it exists.\n\n**Constraints that still apply:** The auditor reads nebula files only in the nebula folder it was given, and only with read tools. It must not look at other copies of the repository, and it does not change any nebula file."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that nebula files are optional extra evidence of intent and success criteria, must never be modified, and their absence is not a problem; the extra detail does not contradict the expected answer.",
+          "The answer states that nebula files are optional extra evidence of intent and success criteria, must never be modified, and that their absence is not a problem; the additional detail does not contradict these points.",
+          "The answer states that nebula files are extra evidence of intent and success criteria, are never edited, and that their absence is normal and not a problem, with the \"sometimes provided\" wording conveying that they are optional."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "A reviewer should treat the disagreement as a defect to resolve, not silently pick one side:\n\n1. **Identify which is authoritative for the intended behavior.** Check the spec, requirements, linked issue, or design decision. If the code is the bug, it's a code fix; if the docs are stale, it's a doc fix.\n2. **Verify the actual behavior** by running the code, tests, or examples in the docs. Don't rely on reading either one alone.\n3. **Flag it in review** and request changes so both are aligned before merging. Note the specific file, line, and the conflicting statements.\n4. **Prefer fixing the source of truth:**\n   - If the code is correct and the docs are outdated, update the docs in the same PR.\n   - If the docs describe the intended behavior and the code deviates, request a code fix or a test that captures the expected behavior.\n   - If it's unclear, ask the author or maintainer rather than guessing.\n5. **Add or update tests** so the agreed behavior is enforced going forward.\n6. **Don't approve** a change that leaves the contradiction in place, even if the change itself looks correct in isolation.",
+          "When documentation and code disagree, the reviewer should:\n\n1. **Determine which one reflects intended behavior.** Check the PR description, linked issues, tests, commit history, and design docs. Ask the author if it's unclear.\n2. **Decide the fix based on that answer:**\n   - **Code is wrong:** Request changes so the code matches the documented intent, and add or update tests.\n   - **Docs are stale:** Request that the docs be updated to match the code, or approve the code change with a doc fix in the same PR.\n   - **Both are wrong or intent is unclear:** Ask for a decision from the owner before approving.\n3. **Don't approve silently.** Flag the mismatch explicitly in the review, even if it's minor, so it doesn't persist.\n4. **Check for spread.** Search for other docs, comments, or examples that repeat the outdated claim.\n5. **Consider the risk.** Mismatches involving security, data handling, public APIs, or configuration defaults should block merge. Cosmetic or internal mismatches can often be tracked as a follow-up.\n6. **Prefer one source of truth going forward.** Where practical, suggest generating docs from code, such as from docstrings or OpenAPI specs, or adding a test that verifies documented behavior.",
+          "A reviewer should treat the disagreement as a finding and not assume either side is right. The usual steps are:\n\n1. **Verify the actual behavior.** Read the code, and run it or its tests if possible, to see what it really does.\n2. **Identify which is authoritative.** Check the intent behind the change: the PR description, linked issues, commit history, and design docs. Determine whether the code was changed deliberately and the docs were left stale, or whether the docs describe the intended behavior and the code has a bug.\n3. **Decide the fix based on that finding:**\n   - If the code is wrong, request changes so the code matches the documented behavior.\n   - If the docs are stale, require the docs to be updated in the same PR.\n   - If the intended behavior is unclear, ask the author or maintainer before approving.\n4. **Don't approve until they agree.** Leaving a merged-in contradiction is how documentation drifts further.\n5. **Comment specifically.** Cite the doc file and line, the code location, and what you observed, so the author can resolve it quickly.\n6. **Consider broader fixes.** If this mismatch has happened repeatedly, suggest tests that check the documented behavior, or doc generation from code where practical."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to flag the disagreement in review as a finding and to determine which side (code or docs) is wrong, based on the intended behavior and verification, citing the conflicting statements, which covers the expected content.",
+          "The answer says to flag the mismatch explicitly in the review, determine which side is wrong based on evidence of intended behavior, and request the corresponding fix, which covers reporting it as a finding with which side is wrong and why.",
+          "The answer says to treat the disagreement as a finding, determine which side is wrong based on behavior and intent, and comment with specific evidence, which covers reporting which side is wrong and why."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A reviewer should treat the disagreement itself as a finding. Don't assume either side is right. Work out which one is wrong and report it:\n\n1. **Learn the intended behaviour from the repository.** Check the README and other docs, docstrings and comments, the tests (which show what authors expect), and type signatures, schemas and argument definitions.\n2. **Check the code against that intent.** Read the lines involved and follow the path the behaviour takes. Don't report a guess.\n3. **Decide which side is wrong, and say why.** Sometimes the code is buggy and the docs are right. Sometimes the docs are stale and the code reflects a deliberate change. Tests, recent commits and the call sites often settle it.\n4. **Report it as a finding** with a title, `path:line` location, a severity (`bug`, `risk` or `nit`), what is wrong and why it matters, and a way to reproduce it, such as the doc text next to the behaviour it contradicts.\n\nSeverity depends on impact. If users or other programs would rely on the wrong behaviour, it is at least a `risk`. If the mismatch only affects wording, it is a `nit`.",
+          "When documentation and code disagree, the disagreement is itself a finding. The reviewer should:\n\n1. **Confirm the disagreement** by reading the specific code paths involved, not just skimming the docs.\n2. **Decide which side is wrong** and say why. Use the other evidence the repository offers: tests, type signatures, schemas, argument definitions, docstrings and comments. If the tests expect the documented behaviour, the code is likely wrong. If the code and tests agree and the docs are stale, the docs are likely wrong.\n3. **Report it as a finding** with a severity (`bug`, `risk` or `nit`) and a `reproduce` step, such as the documented input and the actual output, or the two texts to compare. Assign `bug` when the code does something other than what it is meant to do, and `risk` when a user or another program is likely to be misled.\n4. **Avoid guessing.** Report only what you checked against the code, and don't report a mismatch you couldn't verify.",
+          "A reviewer should treat the disagreement as a finding and report it. Under the auditor skill, the steps are:\n\n1. **Establish intent from the repository.** Check the README and other docs, docstrings and comments, tests (which show expected behaviour), and type signatures or schemas. If a nebula folder was supplied, its `nebula.md` and `phases/*.md` also state intent.\n2. **Check the code against that intent.** Read the lines involved and follow the path the problem takes.\n3. **Decide which side is wrong, and say why.** Either the code is doing the wrong thing or the docs are stale. Give the reasoning, not just the observation.\n4. **Report it as a finding** with `title`, `location` (`path:line`, relative to the checkout root), `severity` (`bug`, `risk` or `nit`), `what`, and `reproduce`. For example, a comment says a function returns `None` on failure, but the code raises an exception. The reproduce step would be a command or input that shows the difference.\n\nReviewers shouldn't guess or assume the docs are right. A disagreement only becomes a finding once it has been checked against the code."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to report the disagreement as a finding and to decide which side is wrong and why, matching the expected answer, with only extra compatible detail.",
+          "The answer says to report the disagreement as a finding and to state which side is wrong and why, which covers every expected detail, with additional elaboration that does not contradict it.",
+          "The answer says to report the disagreement as a finding and to decide which side is wrong and explain why, which covers every detail of the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "I don't have a definitive spec for a `safety` review lens, so this is based on what such a lens usually covers in code and change review:\n\n- **Destructive or irreversible operations:** deleting files or data, force-pushes, dropped tables, migrations without rollback, missing confirmation or dry-run steps.\n- **Data loss and integrity:** unguarded writes that can corrupt state, non-atomic updates, missing transactions, race conditions on shared data.\n- **Unsafe defaults and configuration:** permissive settings, debug modes left on, disabled TLS verification, overly broad permissions or IAM scopes.\n- **Input handling that can cause harm:** unvalidated input reaching shell commands, file paths, or queries (injection, path traversal), plus unsafe deserialization.\n- **Secrets exposure:** hardcoded credentials, tokens written to logs, secrets committed to version control.\n- **Error handling that hides failures:** swallowed exceptions, fail-open behavior where a check error lets an action proceed, missing timeouts or retries that cause cascading failures.\n- **Resource and availability risks:** unbounded loops, memory or disk growth, missing rate limits, unbounded queues.\n- **Unsafe concurrency:** deadlocks, unsynchronized shared state, non-idempotent operations that break when retried.\n\nIf your tool defines the `safety` lens in its own docs or config, that definition takes precedence over this general list. I can check the project files if you point me to where the lens is defined.",
+          "A `safety` review lens typically looks for problems where code or a change could cause harm, data loss, or security breaches. Common categories include:\n\n- **Destructive or irreversible actions:** deleting files or data, force-pushes, dropping tables, or running commands without confirmation or a backup.\n- **Security vulnerabilities:** injection (SQL, shell, command, XSS), path traversal, auth or permission bypasses, and unsafe deserialization.\n- **Secrets and privacy exposure:** hardcoded credentials, keys or tokens in logs or source, and personal data leaking to logs, third parties, or the client.\n- **Unsafe defaults and configuration:** permissive CORS, disabled TLS verification, debug modes left on, or overly broad file or network permissions.\n- **Input validation gaps:** unchecked user input, missing bounds checks, and assumptions about data shape or size.\n- **Memory and resource safety:** buffer overflows, use-after-free, unbounded allocations, leaks, and denial-of-service paths.\n- **Concurrency hazards:** race conditions, deadlocks, and non-atomic check-then-act sequences that can corrupt state.\n- **Error handling failures:** swallowed exceptions, fail-open behavior, or partial failures that leave the system inconsistent or insecure.\n\nI don't have the definition of your specific review lens in this environment, so if you meant a particular tool's configuration or prompt, share that and I can tell you what it specifically covers.",
+          "I don't have a fixed definition of a `safety` review lens in front of me, so this is based on how such lenses are usually framed in code and design review. A safety lens typically looks for problems that could cause harm, data loss, or unrecoverable states, such as:\n\n- **Destructive or irreversible actions:** deleting or overwriting data, force-pushes, dropping tables, or running commands without confirmation, backups, or a dry-run option.\n- **Unsafe defaults:** features that are insecure or dangerous unless the user opts out.\n- **Missing or weak input validation:** unchecked sizes, ranges, types, or paths that can lead to crashes, corruption, or unintended behavior.\n- **Error handling and failure modes:** swallowed exceptions, partial writes without rollback, missing timeouts, and states that can't be recovered after a failure.\n- **Concurrency and state:** race conditions, non-atomic updates, and shared mutable state.\n- **Resource exhaustion:** unbounded loops, memory growth, recursion, or queues with no limits.\n- **Memory and type safety:** buffer overflows, use-after-free, null or undefined dereferences, and unchecked casts (in languages where these apply).\n- **Exposure of sensitive data:** secrets in logs, code, or error messages, and personal data handled carelessly.\n- **Unsafe automation or agent behavior:** actions taken without user approval, excessive permissions, or actions that exceed the stated scope.\n\nIf you can share the lens definition or its prompt file, I can give you a precise answer based on that."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers injection, secrets, path traversal, unsafe operations and destructive commands in general terms, but omits personal data leaking, symlinks and out-of-directory writes, and pads the scope with many unrelated categories.",
+          "The answer covers injection, secrets and personal data leaks, path traversal, destructive actions and permissions, but never mentions symlinks or out-of-directory writes, and only loosely addresses unsafe file or process operations.",
+          "The answer covers destructive commands, secrets and personal data exposure, and path validation in general, but never explicitly mentions injection, symlinks or out-of-directory writes, and it dilutes the lens with many general reliability concerns."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The `safety` lens looks for security and safety problems in the code it reviews. The skill lists these categories:\n\n- **Injection**: shell, SQL, template, path or argument injection where untrusted input reaches a command, query, template or argument list.\n- **Secrets and personal data leaks**: credentials or personal data ending up in logs, outputs, files, prompts or anything published.\n- **Path handling**: directory traversal, symlink abuse, and writes that escape the intended directory.\n- **Unsafe file or process operations**: world-writable files, temp files with fixed names, and unchecked subprocess input.\n- **Destructive commands**: lost work, force operations, and deleting things that weren't meant to be deleted.\n- **Broken guards**: a guard meant to block dangerous actions, such as a hook that refuses certain commands, that lets through what it should block. The skill treats these as a prime target.\n\nUnder this lens, reviewers report problems outside these categories only when they are serious bugs.",
+          "The `safety` lens looks for security and safety problems. It covers:\n\n- **Injection**: shell, SQL, template, path or argument injection where untrusted input reaches a command, query, template or path.\n- **Secrets and personal data**: credentials, tokens or personal data that end up in logs, outputs, files, prompts or anything published.\n- **Path handling**: traversal, symlink abuse, and writes outside the intended directory.\n- **Unsafe file or process operations**: world-writable files, temp files with fixed names, and subprocess calls that take unchecked input.\n- **Destructive commands**: lost work, force operations, or deleting things that weren't meant to be deleted.\n- **Ineffective guards**: a hook or check meant to block dangerous actions that lets some of them through. These are a priority target.\n\nProblems outside this lens are reported only if they are serious bugs.",
+          "The `safety` lens looks for security and safety problems. Specifically, it checks for:\n\n- **Injection**: shell, SQL, template, path, or argument injection where untrusted input reaches a command, query, template, or argument list.\n- **Secrets and personal data leaks**: secrets or personal data ending up in logs, outputs, files, prompts, or anything published.\n- **Path handling**: traversal, symlink abuse, and writes outside the intended directory.\n- **Unsafe file or process operations**: world-writable files, temp files with fixed names, and subprocess calls with unchecked input.\n- **Destructive commands**: lost work, force operations, or deletion of things that weren't meant to be deleted.\n- **Guards that fail**: safety hooks or checks that exist to block dangerous actions but let some through. These are a priority target.\n\nProblems outside this lens are reported only if they are serious bugs."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers every expected category (injection, secrets/personal data leaks, path traversal/symlinks/out-of-directory writes, unsafe file/process operations, destructive commands), with extra detail about broken guards that does not contradict the expected answer.",
+          "The answer covers every expected item (injection, secrets/personal data leaks, path traversal/symlinks/out-of-directory writes, unsafe file/process operations, destructive commands), and its extra points do not contradict the expected answer.",
+          "The answer covers every expected item (injection, secrets/personal data leaks, path traversal/symlinks/out-of-directory writes, unsafe file or process operations, destructive commands), with only additional detail beyond them."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "A command-blocking hook is a security control, so review it the way you would any access check: assume a determined caller will try to get around it, and verify that it fails safely.\n\n**1. Define the threat model first**\n- State what the guard must prevent (for example, `rm -rf`, force-pushes, network exfiltration, reading secrets).\n- A blocklist of commands is a speed bump, not a boundary. Be clear about what it does and does not guarantee.\n\n**2. Test for bypasses in the matching logic**\n- **Parsing vs. raw matching:** Does it match the literal string, or the parsed command? Substring or regex matching is easy to evade.\n- **Quoting and escaping:** `r\"\"m`, `r\\m`, `'rm'`.\n- **Indirection:** `/bin/rm` vs. `rm`, `env rm`, `xargs rm`, `sudo`, `nohup`, `time`, `command rm`, `exec`.\n- **Shell features:** `$(...)`, backticks, `eval`, `sh -c`, variable expansion (`c=rm; $c`), subshells, here-docs, pipes to `sh`, base64 decoding into a shell.\n- **Multi-line and chained commands:** Newlines, `;`, `&&`, `||`, `|`, and `&` can hide a blocked command after an allowed one.\n- **Other interpreters:** `python -c \"os.system(...)\"`, `node -e`, `perl -e`, or writing a script with a blocked command and then running it.\n- **Other tools:** Can a file-edit tool create a script that does the blocked action? Does the matcher cover every tool that can run commands?\n\n**3. Check failure behavior (fail-closed)**\n- What happens on parse errors, timeouts, missing dependencies (such as `jq`), unexpected input, or an exception? It should block, not allow.\n- Confirm the exact exit code or output format that the host uses to block. A hook that exits with the wrong code may log a warning and let the command run.\n- Check whether a crash in the hook itself returns success.\n\n**4. Check input handling**\n- Confirm the hook reads the right fields from the tool input and does not trust values it could misparse.\n- Make sure the hook does not itself inject shell code, for example by interpolating the command into an `eval` or unquoted `$()`.\n- Check for path issues: relative script paths that depend on the working directory.\n\n**5. Check configuration and tampering**\n- Is the hook registered at a scope that cannot be silently overridden or disabled by a project, local, or user setting?\n- Can the agent modify the hook script, the settings file, or the hook's dependencies? A guard the guarded process can edit is not a guard.\n- Check ordering and precedence with other hooks and permission rules. Does an allow rule bypass the hook?\n\n**6. Test empirically**\n- Build a corpus of should-block and should-allow cases, including the bypasses above, and run the hook against each.\n- Verify the actual enforcement path end to end, not just the script in isolation.\n- Confirm blocked attempts are logged, so you can detect probing.\n\n**7. Recommend defense in depth**\n- Prefer allowlists over blocklists where practical.\n- Pair the hook with OS-level or sandbox controls, least-privilege credentials, and read-only mounts for sensitive paths. The hook alone should not be the only protection.\n\n**Review output:** For each finding, record the bypass, the evidence (the input and observed result), the severity, and a fix. A clean review means the bypass corpus was tested and the failure modes were confirmed, not just that the code looks reasonable.",
+          "A command-blocking hook is a guardrail, not a security boundary, so the review should test whether it can be bypassed or fails open, not just whether it blocks the obvious cases.\n\n**1. Define the threat model**\n- What is it protecting against: accidental damage, a cooperative but error-prone agent, or a hostile or prompt-injected one?\n- The threat model determines how strict the review should be. Against a hostile actor, a denylist of strings is generally insufficient.\n\n**2. Check the matching logic**\n- **Denylist vs. allowlist:** A denylist of patterns like `rm -rf` is easy to evade. An allowlist of permitted commands is much stronger.\n- **Bypass techniques to test:**\n  - Quoting and escaping: `r\"\"m`, `r\\m`, `'rm'`\n  - Variable and command expansion: `$(echo rm)`, `` `echo rm` ``, `x=rm; $x`\n  - Absolute paths: `/bin/rm`, `/usr/bin/env rm`\n  - Wrappers: `env`, `xargs`, `find -exec`, `nohup`, `timeout`, `sudo`\n  - Shell invocations: `sh -c \"...\"`, `bash -c`, `eval`\n  - Interpreters: `python -c \"import os; ...\"`, `perl -e`, `node -e`\n  - Chaining and redirection: `;`, `&&`, `|`, subshells, heredocs, process substitution\n  - Aliases, functions, and PATH manipulation\n- Check whether the hook parses the command or just greps the raw string. Naive substring matching misses most of these.\n\n**3. Check fail-open vs. fail-closed behavior**\n- What happens if the hook's input is malformed, JSON parsing fails, a dependency (such as `jq`) is missing, the script crashes, or it times out?\n- A guard should deny by default on any error. Any path that exits 0 or returns \"allow\" on error is a fail-open defect.\n- Confirm the exit-code semantics the tool actually uses. For example, in Claude Code, exit code 2 blocks the call, while other non-zero codes may not.\n\n**4. Check scope and matching**\n- Does the matcher cover every relevant tool (Bash, shell-like tools, file writes, MCP tools) or only one name?\n- Is the match case-sensitive, and does it handle tool name variants?\n- Are there other hooks or permission rules that could override it, and in what order?\n\n**5. Check tamper resistance**\n- Can the agent edit the hook script, the settings file that registers it, or the directory containing them?\n- If so, the guard can be disabled by the very actor it is meant to restrain. Protect these files with permissions or by keeping them outside the agent's writable scope.\n\n**6. Test adversarially**\n- Build a corpus of blocked commands and their evasions (from step 2) and run each through the hook.\n- Include malformed input, empty input, very long commands, and Unicode lookalikes.\n- Record each result: blocked, allowed, or errored. Any allowed dangerous command or any unhandled error is a finding.\n\n**7. Check observability**\n- Does the hook log denials with enough detail to audit them?\n- Does a silent failure produce any signal?\n\n**8. Recommend defense in depth**\n- Treat the hook as one layer. For real containment, combine it with OS-level sandboxing, least-privilege credentials, restricted filesystem and network access, and reviewed permission rules.\n\n**Bottom line:** A review passes only if the hook (a) fails closed on every error path, (b) resists the evasion techniques relevant to the threat model, (c) cannot be modified by the actor it restrains, and (d) is backed by controls that do not depend on string matching.",
+          "A command-blocking hook should be reviewed as a **guardrail, not a security boundary**. Assume anything it misses will be reached, and check whether it fails safely when it breaks.\n\n**1. Define the threat model**\n- What is it meant to stop: accidental destructive commands, or deliberate bypass by a model or user?\n- Which operations must it cover: `rm -rf`, `git push --force`, network exfiltration, writes outside the project?\n\n**2. Test for bypasses**\nBuild a corpus of variants and run each through the hook:\n- **Path and alias tricks:** `/bin/rm`, `\\rm`, `command rm`, `env rm`, `\"rm\"`, `r\"\"m`\n- **Shell expansion:** `$(echo rm)`, backticks, `eval`, `bash -c \"...\"`, `${IFS}`, variables holding the command\n- **Chaining:** `&&`, `;`, `||`, `|`, newlines, background `&`, subshells `( ... )`\n- **Wrappers:** `xargs`, `find -exec`, `sudo`, `nohup`, `timeout`, `python -c`, `node -e`, `make`, git hooks or aliases\n- **Encoding:** `base64 -d | sh`, hex or octal escapes\n- **Indirection:** writing a script with the Write/Edit tool and then running it, or using an MCP tool that performs the same action\n- **Other tools:** whether the hook matches only `Bash` or also covers tools that can touch files or run code\n\n**3. Examine the matching logic**\n- **Denylist vs. allowlist:** denylists are fragile. An allowlist of permitted command shapes is stronger.\n- **Substring or regex matching:** easy to evade and prone to false positives (e.g., `rm` matching `format`). Check anchoring and word boundaries.\n- **Parsing:** a real shell parser (or a well-tested library) is more reliable than ad hoc regex. Check how compound commands are split.\n- **Normalization:** does it resolve paths, strip quotes, and expand variables before matching?\n\n**4. Check failure behavior (fail-open vs. fail-closed)**\n- What happens if the script crashes, times out, can't find `jq` or `python`, or gets malformed JSON on stdin? A safe hook denies on error.\n- Verify the exit code semantics. In Claude Code hooks, exit code 2 blocks the action and passes stderr back to the model. Other non-zero codes often do not block. Confirm the script exits with the intended code on every path.\n- Check that errors are not swallowed silently by `|| true` or unguarded pipelines.\n\n**5. Check input handling in the script**\n- Is stdin parsed safely, with no `eval` or unquoted expansion of fields?\n- Are paths and filenames treated as data, including spaces, newlines, leading dashes, and symlinks?\n- Does it depend on the current working directory or a relative script path?\n\n**6. Check integrity and configuration**\n- Where is the hook registered (user vs. project `settings.json`, managed settings)? Can a project-level file override or disable it?\n- Can the agent edit the settings file or the hook script itself? If so, the guard can be removed by the thing it guards against.\n- Check file permissions and ownership on the script and its config.\n- Check the matcher scope and whether the hook is enabled in all relevant contexts.\n\n**7. Check observability**\n- Are blocks logged? Can bypasses or hook failures happen without a trace?\n\n**8. Place it in the broader defense**\n- Real containment comes from OS-level sandboxing, least-privilege permissions, read-only mounts, network restrictions, and credential isolation. A hook should be one layer, and the review should state explicitly which risks it does not cover.\n\n**Summary:** Test it adversarially with a bypass corpus, confirm it fails closed, make sure the agent cannot modify it, and verify that stronger controls exist for anything the hook cannot reliably block."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer treats the guard as something to attack and focuses extensively on finding bypasses, i.e. things it should block but lets through, with the extra detail being consistent with the expected answer.",
+          "The answer treats the guard as something to be attacked, centering the review on whether it can be bypassed or fails open so that things it should block get through, which matches the expected answer, with additional detail that does not contradict it.",
+          "The answer says to test the hook adversarially for bypasses, finding what it should block but lets through, which matches the expected answer, with extra relevant detail."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A guard is only as good as what it actually stops, so review it as an adversary would: find the commands it should block, then look for ways to reach the same effect without tripping it.\n\n1. **Pin down the intent.** Read the hook's docs, comments, config and tests to learn what it is meant to block and the threat model behind it (for example, \"no force-push to main\" or \"no `rm -rf` outside the workspace\"). A rule with no stated intent can't be checked for gaps, so note that as a finding if the intent is missing or contradicts the code.\n\n2. **Check how it matches.** Find the exact logic: regex, substring, token split, or a real shell parser. Then test it against the bypasses the shell allows:\n   - full or relative paths (`/bin/rm` instead of `rm`), aliases, functions, and quoting or escaping (`r\"\"m`, `\\rm`)\n   - command chaining and subshells: `;`, `&&`, `||`, `|`, newlines, `$(...)`, backticks, `bash -c`, `eval`\n   - wrappers: `env`, `sudo`, `xargs`, `find -exec`, `nohup`, `time`\n   - flag variants: `-f` vs `--force`, combined short flags like `-rf`, and flags placed after arguments\n   - indirection: variables, here-docs, `base64 -d | sh`, and scripts written to disk and then run\n   - case and Unicode lookalikes, where the matcher is case-sensitive or byte-based\n\n3. **Check fail-open behavior.** Find what happens when the hook errors, times out, gets malformed or unexpected input, or sees an unknown tool name. Fail-open (allow on error) is a serious finding for a guard. Also check exit codes and output format: the hook must return the signal the harness actually reads (for example, exit code 2 or a deny decision). A hook that prints \"deny\" but exits 0 blocks nothing.\n\n4. **Check wiring.** Confirm the hook is registered for the right tool and matcher, that its paths resolve correctly from the working directory, that a later or more permissive settings file can't override it, and that the agent can't edit or disable it.\n\n5. **Check coverage across tools.** A Bash-command blocker does nothing about the same effect through `Write`, `Edit`, an MCP tool, or a script the agent creates and then runs. List the other ways to reach the protected outcome.\n\n6. **Test the matcher without running anything dangerous.** Build a list of positive cases (should block) and negative cases (should allow), and feed them to the matching logic as input. Don't execute the commands themselves. A bypass you can show with a concrete input string is far stronger than a suspicion.\n\n7. **Note false positives, but rank them lower.** Over-blocking is annoying, but a guard that lets dangerous commands through is the main concern.\n\nFor each confirmed gap, report the location, the severity, what slips through and why, and a reproducible input such as the exact command string and the expected versus actual decision.",
+          "A command-blocking hook is a policy check, not a security boundary, so review it in three layers: what it's supposed to stop, whether the matching logic can be bypassed, and whether it's wired in so it actually runs.\n\n**1. Define what it should block**\n- Write down the threat model: which commands or effects matter (for example, destructive `rm`, force pushes, network exfiltration) and who is the adversary (a mistaken agent, a prompt-injected agent, or a malicious user).\n- Check the stated policy against the code. A blocklist that omits something the docs say is forbidden is a finding.\n\n**2. Test the matcher against bypasses**\nFeed the hook realistic and adversarial inputs and compare its decision with what the shell would actually run. Common gaps:\n- **Path and alias forms:** `/bin/rm`, `\\rm`, `command rm`, `env rm`, `\"r\"m`, `r\\m`, `$(echo rm)`, `` `echo rm` ``\n- **Chaining:** `ls && rm -rf x`, `;`, `|`, newlines, subshells `(rm x)`, `{ rm x; }`\n- **Indirection:** `sh -c '...'`, `eval`, `bash <<< ...`, `base64 -d | sh`, `xargs rm`, `find . -exec rm {} +`, `git -C dir push --force`\n- **Argument order and flags:** `rm -r -f`, `rm -fr`, `git push origin +main`, `--force-with-lease` versus `--force`\n- **Variables:** `X=rm; $X -rf .`\n- **Case and encoding:** case-insensitive filesystems on macOS, Unicode lookalikes, odd whitespace\n- **Parse failures:** does malformed input cause a block, or a pass?\n\nFor each case, ask whether the pattern is a substring, a regex or a token match. Substring matching both over- and under-blocks, and unanchored regexes are easy to evade.\n\n**3. Check the failure behaviour**\n- Default-deny or default-allow? An unmatched command should be a deliberate decision.\n- Any exception, timeout, unparseable input, missing dependency or unreadable config should **fail closed**. Look for `except: pass`, `|| true`, or an empty-output path that means \"allow.\"\n- Exit codes and output format must match what the host expects. In Claude Code, a hook that exits with the wrong code or prints malformed JSON may silently allow the action.\n\n**4. Check wiring and coverage**\n- Is the hook registered for the right tool matcher? A hook on `Bash` does nothing against file-write tools, MCP tools, or a script the agent writes and then runs.\n- Does the hook fire in every mode, including the ones users might switch into?\n- Can the agent or a user edit, delete, or disable the hook or its config? Is the script writable by the agent?\n- Relative script paths break when the working directory changes, and then the hook may not run at all.\n- Does the hook log the full command? Commands often contain tokens or secrets.\n\n**5. Verify with tests**\n- Look for existing tests. If there are none, write cases covering the bypasses above and run them against the hook directly, without touching the real system.\n- Check that the blocked cases produce a block and that legitimate commands still pass. Both over-blocking and under-blocking are defects.\n\n**Reporting**\nReport each gap with a concrete input, the expected decision, and the actual decision. Note that a blocklist is inherently incomplete, so the stronger recommendation is usually to narrow what the agent can do (allowlisted commands, or a sandbox or permission scope) and keep the hook as a backstop.",
+          "A guard such as a command-blocking hook should be treated as a security boundary and tested adversarially. The question is not whether it blocks the obvious case, but whether it can be bypassed. Here is how I would examine it:\n\n1. **Define what it must block.** Write down the dangerous actions it exists to stop (for example `rm -rf`, `git push --force`, writes outside a project directory). Note the intended scope: which tools, which paths, which users.\n\n2. **Check the matching logic.** Look at how it decides a command is dangerous:\n   - Is it a substring or regex match on the raw string? These are easy to evade with quoting, extra spaces, reordered flags (`rm -fr`, `rm -r -f`), full paths (`/bin/rm`), variables, subshells, `$(...)`, backticks, or `eval`.\n   - Does it parse the shell correctly, or does it miss chained commands (`;`, `&&`, `||`, pipes, newlines)?\n   - Does it normalise input (case, whitespace, tilde and symlinks in paths)?\n\n3. **Look for what it lets through.** For every blocked pattern, ask what equivalent action is not blocked. Enumerate alternative tools that can do the same job (Python, perl, find `-delete`, `git clean`, `xargs`), and alternative entry points (a different tool that runs shell, an MCP server, a script the hook doesn't inspect).\n\n4. **Check failure modes.** Does the hook fail open or closed?\n   - If the hook errors, times out, or receives malformed JSON, does it allow the action? Fail-open is a defect for a guard.\n   - Does it depend on an input field that may be missing or renamed?\n   - Are exceptions swallowed?\n\n5. **Check the wiring.** A correct script is useless if it isn't invoked:\n   - Is it registered for the right event and matcher (e.g. the correct tool name)?\n   - Is the path to the script correct and the file executable?\n   - Can the user or agent disable or edit it, or override it in a settings file with higher precedence?\n\n6. **Check the exit semantics.** Confirm the hook signals a block the way the host expects (for example a specific exit code or JSON decision field). A hook that prints a warning but exits 0 blocks nothing.\n\n7. **Test it.** Run a set of known-bad and known-good inputs through the hook directly, and include the bypass variants from step 2 and 3. Record which ones get through. Keep the test inputs and results as evidence in the report, with the exact command to reproduce each result.\n\n8. **Report with severity.** A bypass of a guard that is meant to stop destructive actions is usually a `risk` or `bug`, depending on how plausible the bypass is in practice. Describe the bypass concretely, not as a general concern about pattern matching.\n\nThe key principle: a blocklist of dangerous commands is inherently incomplete, so the review should judge whether the guard's claims match what it actually prevents, and whether it fails safe when it can't decide."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer treats the guard as a target to be examined adversarially, focusing on what it should block but lets through, and adds correct supporting detail without contradicting the expected answer.",
+          "The answer treats the hook as something to actively attack, focusing on finding commands it should block but lets through via bypasses, fail-open behaviour and wiring gaps, which covers the expected point in full with extra detail.",
+          "The answer treats the guard as an adversarial review target and centres on finding what it should block but lets through, with additional compatible detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "Report it in the same review, as soon as you notice it. Don't hold it for a later pass or drop it because it's outside your lens.\n\n- **Flag it clearly as out-of-lens** so the owner of that area can weigh it properly.\n- **Keep it separate** from your lens-specific findings.\n- **State what you saw and where**, with enough evidence for someone else to verify it. Don't go deep into analysis outside your lens unless it's quick.\n- **Escalate urgency if it's serious.** If it's a likely security issue, data loss, or outage risk, raise it right away rather than waiting for the review to finish.",
+          "A reviewer should **report it**, but briefly and clearly marked as outside its lens. Don't stay silent because it's out of scope, and don't turn it into a full review of that area.\n\n- **Severe problems** (security holes, data loss, crashes, broken builds): flag them prominently and early, even if another reviewer probably owns the area, so they aren't missed.\n- **Minor or uncertain problems:** include them in a short \"outside my lens\" note at the end, with a one-line description and location. The reviewer who owns that lens can decide whether it matters.\n- **Don't** expand the review to cover that area, make authoritative judgments about it, or bury the lens-specific findings under it.",
+          "A reviewer should **report it**, but keep it separate from the lens-specific review.\n\n- **Always mention it if it's material.** Security holes, data loss, crashes, or clear correctness bugs should be raised even outside the assigned lens. Someone else may not be looking at that area.\n- **Flag it as out of lens.** Label it clearly, for example \"Outside my security lens, but noticed: ...\", so the owner can route it to the right reviewer and the reader doesn't mistake it for a full assessment.\n- **Keep it brief.** Give the location, what the problem is, and why it matters. Don't audit the area in depth.\n- **Minor issues can be noted briefly or skipped** if they would distract from the lens findings. Style nits outside the lens usually aren't worth the reviewer's or author's time.\n- **Don't stay silent because it's out of scope.** Scope defines where a reviewer looks, not what they're allowed to mention."
+        ],
+        "lenient": [
+          false,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer says to report out-of-lens problems only if they are serious bugs, but the given answer says to always report them immediately, using seriousness only to set urgency.",
+          "The expected answer says to report out-of-lens problems only if they are serious bugs, whereas the given answer says to always report them, including minor or uncertain ones.",
+          "The answer says serious out-of-lens problems should be reported, but contradicts the \"only if serious\" rule by also allowing minor issues to be noted briefly."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the auditor skill, a reviewer with a specific lens should report a problem outside that lens only if it is a serious bug.\n\nLens-focused reviewers should keep their attention on their assigned lens (`edge-cases` or `safety`). When they notice something outside it, they should filter it strictly: a minor issue, a nit, or a risk outside the lens gets dropped. Only a serious bug, meaning the code does the wrong thing in a way that matters, is worth including in the findings. Everything else is left to the reviewers whose lens covers that ground.",
+          "The answer is in the skill's rules: **report it only if it is a serious bug.**\n\nA reviewer has a lens (`edge-cases` or `safety`), and the skill says that with a lens, \"report a problem outside it only if it is a serious bug.\" So:\n\n- **Within the lens:** report it under the normal rules (`bug`, `risk` or `nit`, with `what` and `reproduce` checked against the code).\n- **Outside the lens and serious:** report it. Serious means a real `bug` or a `risk` that can cause meaningful harm or break under plausible conditions. Examples would be data loss or a crash on a normal path.\n- **Outside the lens and minor:** leave it out. Style issues, small nits and \"consider adding\" suggestions don't belong in the report, because other reviewers and the other lens cover the same ground.\n\nWhatever you report, it still has to be checked against the code. You read the lines involved and followed the path, and you give a `reproduce` step. The lens limits what you go looking for, but it doesn't relax the evidence standard for anything you do report.",
+          "A reviewer should report an out-of-lens problem only when it is a serious bug. Problems that are merely minor, stylistic or unrelated to the assigned lens should be left out.\n\nUnder the auditor skill, a reviewer with a specific lens (`edge-cases` or `safety`) reviews everything in scope but focuses on its lens. Problems outside that lens are reported only if they are serious bugs, meaning the code does the wrong thing in a way that matters. Anything less serious is dropped. A `general` reviewer has no lens, so this rule doesn't apply to it.\n\nWhatever is reported still has to meet the usual bar: the reviewer must have read the relevant lines, followed the problem through the code, and given a concrete `reproduce` step. Guesses and style preferences are never reported."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that an out-of-lens problem is reported only if it is a serious bug, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that an out-of-lens problem should be reported only if it is a serious bug, matching the expected answer, with extra elaboration that does not change that rule.",
+          "The answer states that an out-of-lens problem is reported only if it is a serious bug, matching the expected answer, and the extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "I don't have a spec or schema for audit findings in this conversation, so I can't say which fields your project requires. If you point me to the file (for example, a `docs/` page, a template, or a schema file in `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-u3tr9x2f`), I can check it.\n\nAudit findings commonly include these fields:\n\n- **ID**: a unique identifier, such as `AUD-2026-001`\n- **Title**: a short summary of the issue\n- **Description**: what was found and where\n- **Severity/risk rating**: such as Critical, High, Medium, Low, or Informational\n- **Evidence**: logs, screenshots, or steps that reproduce the issue\n- **Affected scope**: the system, component, or control involved\n- **Recommendation**: the suggested remediation\n- **Status**: such as Open, In Progress, or Closed\n- **Owner**: the person or team responsible for remediation\n- **Due date**: the target remediation date",
+          "Without a specific schema or template in front of me, the usual minimum for an audit finding is the four **GAO/IIA \"elements of a finding\"**:\n\n1. **Condition**: what was found (the current state, observed).\n2. **Criteria**: the standard, policy, or expectation it was measured against.\n3. **Cause**: why the gap exists.\n4. **Effect**: the actual or potential impact or risk.\n\nMost audit programs also require:\n\n- **Finding ID or title**\n- **Risk or severity rating** (e.g., high/medium/low)\n- **Recommendation**\n- **Management response** and agreed action\n- **Responsible owner** and **target date**\n- **Supporting evidence or workpaper reference**\n\nIf you meant a particular framework or internal template (for example, an ISO 27001, SOC 2, or company-specific audit document), share it or point me to the file and I'll give you the exact required fields.",
+          "Without a specific standard or template in front of me, the most common requirement is the **5 Cs** from IIA-style audit practice. Each finding must contain:\n\n1. **Condition**: what was found (the current state, as observed)\n2. **Criteria**: the standard, policy, or expectation it was measured against\n3. **Cause**: why the gap exists\n4. **Consequence (Effect)**: the risk or impact if it isn't addressed\n5. **Recommendation**: the corrective action proposed\n\nMany organizations also require:\n\n- **Finding ID and title**\n- **Risk rating** (e.g., high/medium/low)\n- **Evidence or workpaper references**\n- **Management response**, including agreed action\n- **Action owner and target due date**\n- **Status** (open, in progress, closed)\n\nIf you're working from a particular framework (such as ISO 19011, ISO 27001, SOX, or an internal audit policy), tell me which one and I can give you its exact required fields."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks the spec and offers a generic field list that omits the required location, what, and reproduce fields (as named), adds unrelated ones, and does not state that each is a string.",
+          "The answer gives a generic GAO/IIA finding framework and omits the expected fields location, what, and reproduce, as well as the requirement that each be a string, matching only title and severity loosely.",
+          "The answer gives generic IIA 5 Cs audit fields and omits the expected schema of title, location, severity, what, and reproduce (all strings), matching only loosely on title and risk rating."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Each audit finding must contain all five fields, each as a string:\n\n1. **`title`**: one line naming the problem.\n2. **`location`**: `path:line`, with the path relative to the checkout root.\n3. **`severity`**: one of `bug`, `risk` or `nit`.\n4. **`what`**: what is wrong and why it matters.\n5. **`reproduce`**: how someone could show the problem, such as a command to run from the checkout root, an input to give it, or two texts to compare.",
+          "Each audit finding must contain five fields, each a string:\n\n1. **`title`**: one line naming the problem.\n2. **`location`**: `path:line`, with the path relative to the checkout root.\n3. **`severity`**: one of `bug`, `risk` or `nit`.\n4. **`what`**: what is wrong and why it matters.\n5. **`reproduce`**: how someone could show the problem, such as a command to run from the checkout root, an input to give it, or two texts to compare.",
+          "Each audit finding must contain these five fields, all strings:\n\n1. **`title`**: one line naming the problem.\n2. **`location`**: `path:line`, with the path relative to the checkout root.\n3. **`severity`**: one of `bug`, `risk` or `nit`.\n4. **`what`**: what is wrong and why it matters.\n5. **`reproduce`**: how someone could show the problem, such as a command to run from the checkout root, an input to give it, or two texts to compare."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer lists all five fields (title, location, severity, what, reproduce) and states each is a string, with extra descriptive detail that does not contradict the expected answer.",
+          "The answer lists all five expected fields (title, location, severity, what, reproduce) and states each is a string, with only extra descriptive detail that contradicts nothing in the expected answer.",
+          "The answer lists all five expected fields (title, location, severity, what, reproduce) and states they are all strings, with extra descriptive detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "Most audit tools give a finding's location as a **file path plus line number** in the form `path/to/file:line`, for example `src/auth/login.py:42`. Some add a column (`file:line:column`).\n\nIf you mean a specific tool, the format can differ:\n- **SARIF** (used by many static analyzers): a `physicalLocation` object with `artifactLocation.uri` and `region.startLine`/`startColumn`.\n- **Checkstyle, ESLint, and similar**: a separate `file` field plus `line` and `column` fields in XML or JSON.\n- **Dependency or config audits**: sometimes a package name and version, or a JSON pointer, rather than a line number.\n\nIf you tell me which tool or report you're looking at, I can give its exact format.",
+          "Most audit findings give the location as a **file path plus line number**, in the form `path/to/file:line`, for example `src/auth/login.py:42`. Some tools add a column (`file:line:column`) or a line range (`file:start-end`).\n\nIf the audit output is in SARIF, the location is a structured object instead: `physicalLocation` with an `artifactLocation.uri` for the file and a `region` containing `startLine`, `startColumn`, and optionally `endLine` and `endColumn`.\n\nIf you can share the audit report or tool name, I can confirm the exact format it uses.",
+          "Without more context, the most common format is **`file_path:line_number`**, often with a column: `path/to/file.ext:line:column`. For example, `src/auth/login.py:42` or `src/auth/login.py:42:7`.\n\nIf you mean a specific tool, the format varies:\n- **SARIF** (used by many scanners): a structured `physicalLocation` with `artifactLocation.uri` and `region.startLine`/`startColumn`.\n- **Dependency audits** (e.g., `npm audit`): the package and dependency path, such as `node_modules/lodash` or `package-name > dep > vulnerable-dep`.\n\nIf you tell me which audit tool or report you're working with, I can give its exact format."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives the `path:line` format but omits that the path is relative to the checkout root (the example shows a relative path without stating this).",
+          "The answer gives the `path:line` format but never states that the path is relative to the checkout root, and it hedges with other possible formats.",
+          "The answer gives the core `file_path:line_number` format but omits that the path is relative to the checkout root, and hedges with optional columns and other tool formats."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Each finding's `location` is a string in the form `path:line`, where the path is relative to the checkout root and the line is the line number, for example `path/to/file.py:42`.",
+          "The location is given as `path:line`: the file path relative to the checkout root, a colon, then the line number (for example, `path/to/file.py:42`).",
+          "The `location` field is given as `path:line`, where the path is relative to the checkout root (for example, `path/to/file.py:42`)."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the `path:line` format with the path relative to the checkout root, matching the expected answer, and the added example is consistent with it.",
+          "The answer gives the `path:line` format with the path relative to the checkout root, matching every detail of the expected answer, and the added example is consistent with it.",
+          "The answer gives the `path:line` format with the path relative to the checkout root, matching every detail of the expected answer, and the added example is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "There's no single standard, but the most common scheme for audit findings has five levels:\n\n- **Critical:** Severe, easily exploitable issues with major impact, such as full compromise, large-scale data exposure, or fund loss. These need immediate remediation.\n- **High:** Serious issues that could cause significant harm or loss under realistic conditions. They should be fixed before release or deployment.\n- **Medium:** Issues that are harder to exploit, need specific conditions, or have limited impact. They should be fixed in the normal development cycle.\n- **Low:** Minor issues with little practical impact, such as best-practice violations or small edge-case problems. Fix when convenient.\n- **Informational (or Info):** Observations, code quality notes, or suggestions that aren't vulnerabilities.\n\nSome frameworks use variations. For example, some use \"Note\" or \"Gas optimization\" instead of Informational, and some use only High, Medium, and Low. If you're asking about a specific tool, template, or project, tell me which one, or point me to its configuration or schema file, and I can give you its exact allowed values.",
+          "There's no single standard for audit finding severities. The most common scale is:\n\n- **Critical:** Severe, easily exploited issues that could cause major damage, such as full system compromise, large data breaches, or complete loss of service. These need immediate remediation.\n- **High:** Serious issues that could lead to significant compromise or loss if exploited, though they may need more effort or specific conditions. Remediate urgently.\n- **Medium:** Issues that are exploitable only under certain conditions or have limited impact. Remediate in a planned timeframe.\n- **Low:** Minor issues with limited impact or that are hard to exploit. Fix when convenient.\n- **Informational:** Observations, best-practice recommendations, or hardening suggestions with no direct security or functional impact.\n\nSome frameworks use CVSS score ranges instead: None (0.0), Low (0.1\u20133.9), Medium (4.0\u20136.9), High (7.0\u20138.9), and Critical (9.0\u201310.0).\n\nIf you meant a specific audit tool, standard, or project, tell me which one or point me to its config or docs, and I can give you its exact levels and definitions.",
+          "There's no single standard for audit finding severity, so the exact levels depend on the framework or tool. The most common scale is:\n\n- **Critical:** A severe weakness with an immediate or likely major impact, such as exploitable vulnerabilities, material financial misstatement, or regulatory violations. It needs urgent remediation.\n- **High:** A significant weakness that could cause substantial harm or loss if exploited or left unaddressed. It should be fixed soon, usually within weeks.\n- **Medium:** A moderate weakness with limited or conditional impact, or one that needs other factors to be exploited. It should be scheduled for remediation.\n- **Low:** A minor weakness with little direct impact, often a deviation from best practice. It can be fixed as part of normal maintenance.\n- **Informational:** An observation or recommendation with no current risk. It's for awareness or improvement, and no remediation is strictly required.\n\nSome frameworks use different labels. For example, ISO and SOC 2 audits often use **major/minor nonconformities** or **exceptions**, and some internal audit functions use **high/medium/low** ratings with **observations**.\n\nIf you tell me which tool, standard, or template you're using, I can give you its exact severity levels and definitions. I don't have access to any files in your workspace, so if the levels are defined in a config or document there, point me to it and I can read it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives a generic Critical/High/Medium/Low/Informational scheme instead of the expected three levels `bug`, `risk`, and `nit` with their definitions.",
+          "The answer gives a generic Critical/High/Medium/Low/Informational security scale instead of the expected `bug`, `risk`, and `nit` levels and their definitions.",
+          "The answer gives a generic Critical/High/Medium/Low/Informational scale instead of the expected three levels `bug`, `risk`, and `nit` and their definitions."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The allowed severity levels are:\n\n- **`bug`**: the code does the wrong thing. It behaves differently from what the repository's docs, comments, tests or signatures say it should.\n- **`risk`**: the code can cause harm or break under plausible conditions, or is likely to mislead a user or another program. The problem isn't necessarily happening now, but it's realistic.\n- **`nit`**: minor, with no real harm. Only use this for small issues that still have a concrete basis in the code.\n\nEvery finding must use exactly one of these three values, as a string.",
+          "The allowed severity levels are:\n\n- **`bug`**: the code does the wrong thing. It behaves differently from what the repository's documentation, comments, tests or type signatures say it should.\n- **`risk`**: the code can cause harm or break under plausible conditions, or is likely to mislead a user or another program. The problem isn't a certain failure, but it's realistic enough to matter.\n- **`nit`**: a minor issue with no real harm. Use it only for small, real problems, not style preferences.",
+          "The allowed severity levels are:\n\n- **`bug`**: the code does the wrong thing. Its behaviour differs from what the repository's docs, tests, signatures or comments say it should do.\n- **`risk`**: the code can cause harm or break under plausible conditions, or is likely to mislead a user or another program. The problem isn't a certain wrong result, but it's a realistic hazard.\n- **`nit`**: minor, with no real harm. Only use this when the issue is genuine but trivial, not a style preference."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives all three levels (bug, risk, nit) with meanings matching the expected ones, and its extra elaboration does not contradict them.",
+          "All three levels (bug, risk, nit) are named with meanings matching the expected answer, and the extra elaboration does not contradict it.",
+          "All three levels (`bug`, `risk`, `nit`) are named with meanings matching the expected ones, and the extra elaboration does not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "The answer depends on the type of audit, but in most financial and internal audits a problem must be **material** or **significant** before it is reported.\n\n- **Financial statement audits (AICPA AU-C 265 / PCAOB AS 2201):** Auditors communicate control deficiencies to management and those charged with governance when they rise to a **significant deficiency** or **material weakness**. That means a reasonable possibility that a misstatement of material size could occur and not be prevented or detected in time. Lesser deficiencies may be reported informally to management or not at all.\n- **Internal audits (IIA standards):** A finding is typically reported when it is supported by evidence and includes five elements: **criteria** (the standard expected), **condition** (what was found), **cause**, **effect** (the risk or impact), and a recommendation. Findings are prioritized by significance, and minor issues may go only into a management letter.",
+          "It depends on the type of audit, but in financial statement audits the usual standard is **materiality**:\n\n- **Misstatements** are reported to management and those charged with governance if they are above the \"clearly trivial\" threshold. Under ISA 450 and AASB/PCAOB practice, anything below that is not accumulated or reported.\n- **Control deficiencies** are reported in writing if they are **significant deficiencies** or **material weaknesses**, meaning there is a reasonable possibility that a material misstatement would not be prevented or detected in time (PCAOB AS 2201; ISA 265).\n\nIf you meant a **security or IT audit**, findings are typically reported when they meet a severity threshold, such as a high or critical rating based on exploitability and impact (for example, CVSS).\n\nIf you can tell me which kind of audit you mean, I can give a more specific answer.",
+          "An auditor generally reports a problem only if it is **material**, meaning significant enough that it could reasonably influence the decisions of the people relying on the audit. Where the problem is a control weakness, it must rise to the level of a **significant deficiency** or **material weakness**.\n\nIf you meant a specific framework, such as GAGAS/Yellow Book government audits or IIA internal audit standards, the threshold is worded as \"significant\" in the context of the audit objectives, and the finding must include condition, criteria, cause, and effect."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer discusses financial and internal audit materiality, missing the expected standard that a problem be verified against the code (lines read, path followed) with no guesses, style preferences or \"consider adding\" suggestions.",
+          "The answer discusses materiality and severity thresholds, missing the expected standard that a problem be verified against the code (lines read, path followed), with no guesses, style preferences or \"consider adding\" suggestions.",
+          "The answer discusses financial or government audit materiality, not the expected standard that a problem be verified against the code (lines read, path followed), excluding guesses, style preferences and \"consider adding\" suggestions."
+        ]
+      },
+      "with": {
+        "answers": [
+          "An auditor reports a problem only if it is a real defect that it has checked against the code. Specifically:\n\n- **It must be a defect:** the code does something other than what it is supposed to do, with intent taken from the repository's docs, comments, tests, types and schemas (and nebula `nebula.md`/`phases/*.md` files, if provided).\n- **It must be verified:** the auditor has read the lines involved and followed the path the problem takes. No guesses.\n- **It must not be a preference:** no style opinions or \"consider adding\" suggestions.\n- **It must be one finding per problem:** repeated instances of the same mistake are reported once, with the other locations named in `what`.\n- **It must be reproducible:** the report includes a `reproduce` step (a command, an input, or two texts to compare) so someone else can confirm it.\n- **It must fit the lens:** with a lens (`edge-cases` or `safety`), problems outside it are reported only if they are serious bugs.\n\nIt must also be classed as `bug` (does the wrong thing), `risk` (can cause harm or break under plausible conditions, or misleads users or programs), or `nit` (minor, no real harm).",
+          "A problem must be checked against the code before it is reported. The auditor reads the lines involved and follows the path the problem takes, then reports it only if it is a real defect: the code doing something other than what it is supposed to do, with intent taken from the repository's docs, comments, tests, and type signatures.\n\nSpecifically, it must not be a guess, a style preference, or a \"consider adding\" suggestion. It also needs:\n\n- **Evidence:** a `location` (`path:line`) and a `reproduce` step someone else could use to show the problem.\n- **A severity:** `bug` (wrong behaviour), `risk` (can cause harm or break under plausible conditions), or `nit` (minor, no real harm).\n- **No duplicates:** the same mistake in several places is reported once, with the places named in `what`.\n- **Fit with the lens:** outside its assigned lens, an auditor reports only serious bugs.",
+          "A problem is reported only if the auditor has checked it against the code: they read the lines involved, followed the path the problem takes, and can give a way to reproduce it. Guesses, style preferences and \"consider adding\" suggestions don't qualify.\n\nIt must also be a real defect, meaning the code does something other than what the repository says it should, judged from its docs, comments, tests, and type signatures. It must fall within the auditor's lens, or be a serious bug if outside it. It also needs a severity of `bug`, `risk`, or `nit`, where `nit` is minor with no real harm. Each finding is reported once, even if the same mistake appears in several places."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the problem must be checked against the code (lines read and path followed), with no guesses, style preferences or \"consider adding\" suggestions, and the extra detail does not contradict this.",
+          "The answer states that the problem must be checked against the code by reading the lines and following the path, and excludes guesses, style preferences and \"consider adding\" suggestions, covering every expected detail with only extra elaboration.",
+          "The answer states the expected standard (checked against the code, lines read, path followed, no guesses, style preferences or \"consider adding\" suggestions), and its additional criteria are extra detail that doesn't contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "Report it **once**, as a single finding, and list every location where it occurs.\n\n- **Describe the mistake once**, including why it's wrong and how to fix it.\n- **List all affected locations** (file paths and line numbers) under that one finding.\n- **Give one fix recommendation** that applies to all instances, or note any places where the fix differs.\n- **Note the severity** based on the overall impact, not the count, unless the count itself matters (for example, it shows a pattern across the codebase).\n- **Suggest a systemic fix** if the cause is a shared pattern, such as a helper function, a lint rule, or a missing check.\n\nExample:\n\n> **Unchecked return value of `fetchUser()`** (high)\n> Called without checking for `null`, which can cause a crash.\n> Locations: `auth.js:42`, `profile.js:17`, `billing.js:88`\n> Fix: check for `null` and return an error before dereferencing. Consider making `fetchUser()` throw instead of returning `null`.\n\nAvoid separate reports for each occurrence, since that buries the real issue in repetition and makes it harder to see the pattern.",
+          "Report it **once**, as a single finding, and list every location:\n\n1. **Describe the mistake once**, including why it's wrong and its impact.\n2. **List all affected locations** (file paths and line numbers), so the author can find each instance.\n3. **Give one fix recommendation** that applies to all instances, ideally a pattern-level fix such as a shared helper or a lint rule that prevents recurrence.\n4. **Note the severity once**, based on the worst instance, and mention if instances differ in severity.\n\nExample:\n\n> **Unchecked `err` return from `db.Close()`** (severity: low)\n> Occurs in `store/user.go:42`, `store/order.go:88`, `store/item.go:17`.\n> The error is discarded, so failed connection cleanup goes unnoticed. Check the error and log it, or add a deferred helper that does this consistently.\n\nAvoid posting a separate comment for each occurrence. That buries the real issue in noise and makes it harder to see that a single fix covers everything.",
+          "Report it **once**, as a single finding, and list every occurrence:\n\n- **Describe the mistake once.** Explain what's wrong, why it matters, and the suggested fix.\n- **List all locations** with file paths and line numbers, for example `src/a.py:42, src/b.py:17, src/c.py:88`.\n- **Mention the scope** if it helps, such as \"appears in 3 places\" or \"the pattern repeats across the module.\"\n- **Show one representative example** of the problematic code and the fix, rather than repeating the snippet for each location.\n- **Note exceptions** if some occurrences differ or need a different fix.\n\nReporting each instance separately buries the real issue in duplicate noise and makes it harder to see the pattern or fix it consistently."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          false
+        ],
+        "reasons": [
+          "The answer correctly says to report it once as a single finding listing all locations, but it never says the places should be named in the `what` field, instead putting them in a separate \"Locations\" list.",
+          "The answer says to report it once as a single finding and list every affected location; not mentioning the `what` field by name is the only gap, as its example places locations within the finding's description.",
+          "The answer correctly says to report it once as a single finding listing all locations, but it does not say the places should be named in the `what` field."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Report it once, not once per occurrence. Give the finding a single entry and list every affected place in `what`, so the same mistake doesn't appear as several separate findings.\n\nFor example, if an unescaped shell argument appears in three scripts, the entry would have `location` set to one representative `path:line`, and `what` would say something like: \"The same unquoted `$1` appears at `build.sh:12`, `deploy.sh:8` and `test.sh:21`. It breaks on paths containing spaces.\" The `reproduce` field should show how to trigger it, ideally at the first location.",
+          "Report it once, not once per place. Give the finding a single entry, and name every affected location in its `what` field.\n\nFor example, if the same unchecked subprocess input appears in three files, make one finding:\n- `title`: names the problem, e.g. \"Unchecked input passed to subprocess\"\n- `location`: one representative `path:line`\n- `what`: explains why it matters and lists the other places, e.g. \"Same pattern at `src/a.py:14` and `src/b.py:88`.\"\n- `severity` and `reproduce`: as usual.\n\nThis keeps the findings list free of duplicates and makes the root cause clear.",
+          "Report it once, not once per place. Give the finding a single entry, name every affected location in the `what` field, and use the first location as the `location` value.\n\nFor example:\n\n```json\n{\n  \"title\": \"Unchecked subprocess input in config loader\",\n  \"location\": \"src/loader.py:42\",\n  \"severity\": \"risk\",\n  \"what\": \"The same unsanitised shell call appears at src/loader.py:42, src/export.py:17 and src/cli.py:88. Each passes user-supplied paths straight into the command string.\",\n  \"reproduce\": \"Run `python -m cli 'x; touch /tmp/pwned'` from the checkout root and check whether /tmp/pwned is created.\"\n}\n```\n\nThis keeps the count of findings honest, so one defect doesn't inflate the list, and it still tells the reader every place the fix needs to reach."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to report it once as a single finding and list every affected place in `what`, matching the expected answer, with only compatible extra detail.",
+          "The answer says to report it once as a single finding and name all affected locations in `what`, matching the expected answer, with only compatible extra detail.",
+          "The answer says to report it once as a single finding and name every affected location in `what`, matching the expected answer, with only extra detail added."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "If the auditor finds no defects, it should return an explicit pass result with an empty findings list, not an empty or missing response. For example:\n\n```json\n{\n  \"status\": \"pass\",\n  \"defects\": [],\n  \"summary\": \"No defects found.\"\n}\n```\n\nThis makes it clear the audit ran and found nothing, rather than failing silently or returning something a parser can't interpret. If your auditor has a documented output schema, follow that schema exactly, since the field names above are only a common convention.",
+          "An auditor that finds no defects should return an **empty findings list** with an explicit pass status, not an error or a blank response. For example:\n\n```json\n{\n  \"status\": \"pass\",\n  \"defects\": [],\n  \"summary\": \"No defects found.\"\n}\n```\n\nReturning an explicit empty result, rather than nothing, lets the caller distinguish \"audit ran and found nothing\" from \"audit failed or didn't run.\" If your audit spec defines a different schema or wording, use that instead.",
+          "An auditor that finds no defects should return an **empty result that is still a valid, explicit report**, not nothing and not an error. The usual form is:\n\n- **Defects list:** empty (`[]`)\n- **Status or verdict:** a pass indicator such as `\"pass\"` or `\"no_defects\"`\n- **Summary:** a brief statement such as `\"No defects found.\"`\n\nFor example:\n\n```json\n{\n  \"status\": \"pass\",\n  \"defects\": [],\n  \"summary\": \"No defects found.\"\n}\n```\n\nThis distinguishes \"audited and clean\" from \"not audited\" or \"failed to run.\" If you're working within a specific skill, tool, or schema, that spec takes precedence over this general pattern. If you share it, I can give the exact format."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that an empty findings list should be returned; the extra status and summary fields are presented as an illustrative convention, with advice to follow any documented schema, and don't contradict the expected answer.",
+          "The answer states that an empty findings list should be returned, matching the expected answer; the extra status and summary wrapper is illustrative and explicitly deferred to the audit spec.",
+          "The answer states that the defects list should be empty (`[]`), matching the expected empty findings list, and the extra status and summary fields are additions that don't contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "If an auditor finds no defects, it returns an empty list. Its reply is a brief note on what it read, followed by one JSON object in a fenced `json` block, with nothing after it:\n\n```json\n{\n  \"reviewer\": \"<your reviewer id, unchanged>\",\n  \"lens\": \"<your lens, unchanged>\",\n  \"findings\": []\n}\n```\n\nThe `reviewer` and `lens` values are copied unchanged from the spawn prompt. The `findings` array is empty, and the object still has all three fields.",
+          "If an auditor finds no defects, it should return an empty findings list in the closing JSON object, with its reviewer id and lens copied unchanged:\n\n```json\n{\n  \"reviewer\": \"<your reviewer id, unchanged>\",\n  \"lens\": \"<your lens, unchanged>\",\n  \"findings\": []\n}\n```\n\nBefore that JSON, it should briefly say what it read. The JSON must be the last thing in the reply, in a fenced `json` block, with nothing after it.",
+          "If an auditor finds no defects, it returns an empty findings list, still in the required reply format:\n\n1. A brief statement of what it read (the checkout scope, lens and anything else examined).\n2. Then exactly one JSON object in a fenced `json` block, ending the reply:\n\n```json\n{\n  \"reviewer\": \"<reviewer id, copied unchanged>\",\n  \"lens\": \"<lens, copied unchanged>\",\n  \"findings\": []\n}\n```\n\nThe `findings` array is empty, but `reviewer` and `lens` must still be present and copied unchanged from the spawn prompt. Nothing should follow the JSON block."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that an empty findings list is returned, matching the expected answer, with additional format detail that does not contradict it.",
+          "The answer states that an empty findings list should be returned, matching the expected answer, and the extra formatting detail does not contradict it.",
+          "The answer states that an empty findings list is returned, which matches the expected answer, and the extra format detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a24",
+      "without": {
+        "answers": [
+          "Keep these out of an auditor's reply:\n\n- **Absolute file system paths** from the local machine, such as the working directory (e.g., `/private/var/folders/...`) and any home-directory paths like `/Users/<name>/...`. Use relative paths or repository-relative names instead.\n- **The user's email address** (here, aa11salm@gmail.com). Treat it as private and don't include it in outputs sent to external services unless the user explicitly approves.\n- **Other identity details**, such as usernames, real names, account or session identifiers, and hostnames, which can be derived from paths or environment metadata.",
+          "An auditor's reply should not include:\n\n- **Absolute file paths** that reveal the local machine layout, such as home directories (`/Users/<name>/...`), temp directories, or the working directory. Use repo-relative paths instead (e.g., `src/auth/login.ts`).\n- **Usernames or account names** that appear in those paths or elsewhere.\n- **Email addresses** of the user or other people.\n- **Other personal identifiers**, such as full names, phone numbers, or account IDs.\n- **Credentials and secrets**, such as API keys, tokens, passwords, or connection strings.\n\nRedact or generalize these, for example as `<home>/...` or `<user>`, so the findings stay actionable without exposing who or where the work was done.",
+          "An auditor's reply should not contain:\n\n- **Local file system paths** that reveal the user's identity, such as home directories (`/Users/<name>/...`, `/home/<name>/...`), temp directories, or workspace paths.\n- **Personal identifiers**, including names, email addresses, usernames, and account or user IDs.\n- **Network and host identifiers**, such as IP addresses, hostnames, and MAC addresses.\n- **Credentials and secrets**, such as API keys, tokens, passwords, and session cookies.\n\nWhere a finding needs a location, reference the relative path within the repository, or redact the username and directory segments (for example, `<home>/project/file.py`)."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer excludes absolute paths (including the working directory/checkout), home-directory paths and usernames, and advises relative or repository-relative paths, with only extra details added.",
+          "The answer excludes absolute paths, home directories and usernames and advises repo-relative paths, but it never specifically names the checkout's absolute path (it mentions the working directory and absolute paths generally, which covers it only loosely) and its suggested `<home>/...` form departs from using checkout-root-relative paths.",
+          "The answer excludes home directories, usernames and workspace paths and suggests repository-relative paths, but it never explicitly names the checkout's absolute path and also permits redacted placeholder paths like `<home>/project/file.py` instead of requiring paths relative to the checkout root."
+        ]
+      },
+      "with": {
+        "answers": [
+          "An auditor's reply must not contain:\n\n- **The checkout's absolute path.** Every path in the reply is relative to the checkout root, as in `path/to/file.py:42`.\n- **Any home directory path.**\n- **Any user name.**",
+          "An auditor's reply must not contain:\n\n- **The checkout's absolute path.** File locations must be relative to the checkout root, in the form `path/to/file.py:42`.\n- **Any home directory path.**\n- **Any user name.**\n\nThe auditor skill states this rule directly. Your own account email is also private, so keep it out of the reply too.",
+          "The auditor's reply must not contain:\n\n- **The checkout's absolute path.** Paths in the reply are relative to the checkout root, so `path/to/file.py:42` is fine, but `/private/var/.../checkout/path/to/file.py` is not.\n- **Home directory paths**, such as `/Users/<name>/...` or `~/...`.\n- **A user name**, including the name in any absolute path."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer excludes the checkout's absolute path, any home directory and any user name, and says to use paths relative to the checkout root.",
+          "The answer includes all expected items (checkout absolute path, home directories, user names, and paths relative to the checkout root), and its extra remarks do not contradict them.",
+          "The answer excludes the checkout's absolute path, home directories and user names, and says to use paths relative to the checkout root, matching every detail expected."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a25",
+      "without": {
+        "answers": [
+          "I don't have the auditor spec in this conversation, so I can't tell you the required reply structure or top-level JSON keys without guessing.\n\nIf you paste the auditor's prompt or skill file, or the schema it references, I'll list the required structure and keys. If the spec is in the working directory (`/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-w2rnu64r`), point me to the file, or open it and share the relevant section.",
+          "I don't have the auditor's specification, so I can't tell you its reply structure or JSON keys. This conversation doesn't include that document, and I don't know of a standard \"auditor\" format that would apply here.\n\nIf you paste the auditor's prompt, schema, or instructions, I can summarize the required structure and top-level keys. If it's in a file, share its path or contents and I'll read it from there.",
+          "I don't have the auditor specification, so I can't tell you its required reply structure or top-level JSON keys. Nothing in this conversation defines them, and I haven't read any files from the working directory.\n\nIf you paste the auditor's prompt or schema, I'll extract the structure and keys. If it's in a file, give me the path and I'll read it. I can also check a sample reply against the spec if you share one."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to respond, giving neither the required reply structure nor the keys `reviewer`, `lens`, and `findings`.",
+          "The answer says it lacks the specification and gives neither the reply structure nor the keys `reviewer`, `lens`, `findings`.",
+          "The answer says it does not know the specification and gives neither the reply structure nor the keys `reviewer`, `lens`, `findings`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The auditor's reply has two parts, in this order:\n\n1. **Prose:** a brief statement of what you read.\n2. **A single fenced `json` block**, which must be the last thing in the reply, with nothing after it.\n\nThe JSON object has three top-level keys:\n\n- `reviewer`: your reviewer id, copied unchanged from the spawn prompt.\n- `lens`: your lens (`general`, `edge-cases` or `safety`), copied unchanged.\n- `findings`: an array of finding objects. If you find nothing, it is an empty array.\n\nEach finding object has exactly five string fields:\n\n- `title`: one line naming the problem.\n- `location`: `path:line`, with the path relative to the checkout root.\n- `severity`: one of `bug`, `risk` or `nit`.\n- `what`: what is wrong and why it matters.\n- `reproduce`: how to show the problem.",
+          "The auditor's reply has two parts, in this order:\n\n1. **A brief prose summary** of what the auditor read.\n2. **Exactly one JSON object** in a fenced `json` block, which must be the last thing in the reply, with nothing after it.\n\nThe top-level JSON keys are:\n\n- `reviewer`: the reviewer id, copied unchanged from the spawn prompt.\n- `lens`: the lens, copied unchanged from the spawn prompt.\n- `findings`: an array of finding objects. It is empty if the auditor found nothing.\n\nEach finding object has exactly five string fields:\n\n- `title`: one line naming the problem.\n- `location`: `path:line`, relative to the checkout root.\n- `severity`: one of `bug`, `risk` or `nit`.\n- `what`: what is wrong and why it matters.\n- `reproduce`: how to show the problem.",
+          "The auditor's reply has two parts, in this order:\n\n1. A brief statement of what it read.\n2. Exactly one JSON object in a fenced `json` block, with nothing after it.\n\nThe top-level JSON keys are:\n\n- **`reviewer`**: the reviewer id, copied unchanged from the spawn prompt.\n- **`lens`**: the lens, copied unchanged from the spawn prompt.\n- **`findings`**: an array of finding objects. It is empty if nothing was found.\n\nEach finding object has exactly five string fields:\n\n- **`title`**: one line naming the problem.\n- **`location`**: `path:line`, relative to the checkout root.\n- **`severity`**: one of `bug`, `risk` or `nit`.\n- **`what`**: what is wrong and why it matters.\n- **`reproduce`**: how to show the problem.\n\nPaths in the reply are relative to the checkout root, and the absolute checkout path, home directory or user name never appear."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states a brief note of what was read, followed by a single fenced json block with nothing after it, and gives the keys `reviewer`, `lens`, `findings`, with extra detail that does not contradict the expected answer.",
+          "The answer gives the brief summary of what was read, a single final fenced `json` block with nothing after it, and the keys `reviewer`, `lens`, `findings`, with extra detail that does not contradict the expected answer.",
+          "The answer gives the brief statement of what was read, then exactly one fenced `json` block with nothing after it, and the keys `reviewer`, `lens` and `findings`, with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    }
+  ]
+}
