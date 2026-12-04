@@ -29,10 +29,22 @@ Run it again after every plugin update, so the agents match the installed
 prompts. `quasar.py codex-agents --check` exits 1 when they are missing or out
 of date.
 
+From inside the target repository, use the installed plugin to check both agent
+files on disk and write access to the repository's Quasar state location:
+
+```bash
+python3 <plugin-root>/scripts/quasar.py codex-preflight
+```
+
+The command honors `QUASAR_HOME` and removes its temporary write probe.
+Verify hook trust, Git metadata writes and remote access separately as described
+below. Verify the roles available to the live session before spawning.
+
 Before your first spawn, check that `spawn_agent`'s `agent_type` parameter lists
 the `quasar-<role>` types among its "Available roles". If they are missing, stop
-and ask the user to run the command above and start Codex again. Never spawn a quasar role as a
-default agent with its prompt pasted in.
+and ask the user to run `python3 <plugin-root>/scripts/quasar.py codex-agents`
+and restart Codex. Never spawn a quasar role as a default agent with its prompt
+pasted in.
 
 ## Agent types
 

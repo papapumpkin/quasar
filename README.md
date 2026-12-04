@@ -95,6 +95,16 @@ python3 "${CODEX_HOME:-$HOME/.codex}/plugins/cache/quasar/quasar/<version>/scrip
 
 Run it again from the new version's folder after every plugin update.
 
+From inside the target repository, verify the installed agent files and write
+access to the repository's Quasar state location, including any `QUASAR_HOME`
+override:
+
+```bash
+python3 "${CODEX_HOME:-$HOME/.codex}/plugins/cache/quasar/quasar/<version>/scripts/quasar.py" codex-preflight
+```
+
+Check live Codex roles, hook trust, Git metadata writes and remote access separately.
+
 Trust the plugin's hooks: Codex silently skips them until you do, and until then
 the [safety](#safety) guard does not protect Codex runs. Start `codex` and accept
 its offer to trust the plugin's hooks, again after every plugin update (trust
@@ -187,6 +197,7 @@ quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its 
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 quasar.py ready <name>                      # the phases whose dependencies have all passed
 quasar.py codex-agents [--out DIR] [--check]   # write the agents as Codex custom agents (--check: are they up to date?)
+quasar.py codex-preflight                     # check agent files and repository state access
 ```
 
 `quasar.py codex-agents` is for running quasar under OpenAI Codex, which does

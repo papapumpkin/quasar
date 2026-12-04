@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 
 import quasar
@@ -88,6 +89,8 @@ def wanted(root: Path = PLUGIN_ROOT) -> dict[str, str]:
 
 def _marked(path: Path) -> bool:
     try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False
         with path.open(encoding="utf-8", errors="replace") as f:
             first = f.readline().rstrip("\n")
     except OSError:
@@ -100,12 +103,21 @@ def _stale(out: Path, files: dict[str, str]) -> list[Path]:
     if not out.is_dir():
         return []
     return [p for p in sorted(out.glob(f"{PREFIX}*.toml"))
-            if p.name not in files and p.is_file() and _marked(p)]
+            if p.name not in files and _marked(p)]
 
 
 def unmarked(out: Path, files: dict[str, str]) -> list[Path]:
     """Target files that exist but were not written by this command."""
-    return [out / name for name in files if (out / name).exists() and not _marked(out / name)]
+    return [path for path in (out / name for name in files)
+            if os.path.lexists(path) and not _marked(path)]
+
+
+def _difference(path: Path, text: str) -> str | None:
+    try:
+        actual = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return "damaged (invalid UTF-8)"
+    return None if actual == text else "different"
 
 
 def write(out: Path, root: Path = PLUGIN_ROOT) -> list[str]:
@@ -121,7 +133,7 @@ def write(out: Path, root: Path = PLUGIN_ROOT) -> list[str]:
     lines = []
     for name, text in files.items():
         path = out / name
-        if path.is_file() and path.read_text(encoding="utf-8") == text:
+        if path.is_file() and _difference(path, text) is None:
             lines.append(f"{path} unchanged")
             continue
         path.write_text(text, encoding="utf-8")
@@ -138,11 +150,11 @@ def check(out: Path, root: Path = PLUGIN_ROOT) -> list[str]:
     problems = []
     for name, text in files.items():
         path = out / name
-        if not path.exists():
+        if not os.path.lexists(path):
             problems.append(f"{path} missing")
         elif not _marked(path):
             problems.append(f"{path} unmarked")
-        elif path.read_text(encoding="utf-8") != text:
-            problems.append(f"{path} different")
+        elif difference := _difference(path, text):
+            problems.append(f"{path} {difference}")
     problems += [f"{path} left over from a removed role" for path in _stale(out, files)]
     return problems
