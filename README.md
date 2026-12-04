@@ -527,6 +527,8 @@ written up in [docs/experiments/](docs/experiments/):
   No; the fast judge is now opt-in.
 - [2026-12-03: Can `quasar next` pick the scheduler's next action?](docs/experiments/2026-12-03-quasar-next.md)
   Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
+- [2026-12-03: Does a stronger answerer change what a prompt eval finds?](docs/experiments/2026-12-03-skilleval-answerer.md)
+  Barely: Haiku, Opus and Fable differed on one atom of 41, so Haiku stays the default answerer.
 
 Run it from the root of any repository:
 

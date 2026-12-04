@@ -1974,8 +1974,8 @@ def cmd_experiment(args) -> int:
 def cmd_next(args) -> int:
     scheduler = _sibling("scheduler")
     neb = Nebula(args.nebula)
-    _, _, state = neb.require_valid()
-    actions = scheduler.next_actions(scheduler.phase_specs(neb), _ledger().read_ledger(neb.dir),
+    _, phases, state = neb.require_valid()
+    actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
                                      neb.name)
     statuses = {pid: ph["status"] for pid, ph in state["phases"].items()}
     actions = scheduler.with_state(actions, statuses, neb.name)

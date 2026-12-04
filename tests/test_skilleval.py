@@ -120,6 +120,16 @@ class CallModelTests(FakeClaudeCase):
                 self.assertFalse(r["cached"])
         self.assertEqual(len(self.calls()), 1 + len(variants))
 
+    def test_cleanups_failed_validation_carries_the_calls_cost(self):
+        def reject(data):
+            raise skilleval.ModelError("bad reply")
+
+        with self.assertRaisesRegex(skilleval.ModelError, "bad reply") as caught:
+            skilleval.call_model("haiku", "s", "p", cache_dir=self.cache, validate=reject)
+        self.assertEqual(caught.exception.cost_usd, 0.0125)
+        self.assertEqual(skilleval.ModelError("no call").cost_usd, 0.0)
+        self.assertFalse(self.cache.exists())
+
     def test_no_cache_dir_always_calls(self):
         skilleval.call_model("haiku", "s", "p")
         skilleval.call_model("haiku", "s", "p")
