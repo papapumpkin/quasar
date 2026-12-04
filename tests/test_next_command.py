@@ -319,6 +319,24 @@ class NextCommandCliTests(Fixture):
         report = Path(started["scratch"]) / "review.md"
         report.write_text("FAIL\nRestore the synthetic example.\n")
         cli("review", "demo", "p", head, "fail", "--report", str(report))
+        for spec_path, original, updated, diagnostic in (
+            (started["spec"], "Do p.", "Revised phase goal.", "phase file"),
+            (started["nebula_md"], "Demonstrate the scheduler.", "Revised nebula goal.", "nebula.md"),
+        ):
+            path = Path(spec_path)
+            accepted = path.read_text()
+            pending = next_text()
+            self.assertTrue(pending.startswith("fix p "))
+            path.write_text(accepted.replace(original, updated))
+            before = self.snapshot(d)
+            error = cli("status", "demo", "--handoff", "p", code=1)
+            self.assertIn(diagnostic, error)
+            self.assertIn("changed after the phase started", error)
+            self.assertEqual(next_text(), pending)
+            self.assertEqual(self.snapshot(d), before)
+            path.write_text(accepted)
+        print("handoff: unaccepted phase and nebula specs refused with fix unchanged")
+
         for kind, instruction in (("fix", "reviews/p.md"), ("rebase", "rebase onto quasar/demo")):
             before = self.snapshot(d)
             handoff = json.loads(cli("status", "demo", "--handoff", "p"))
@@ -427,6 +445,44 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual((action, fails), expected)
                 self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
                 print(f"{label}: wait -> {action}, failed reviews={fails}")
+
+        # The old CLI accepted a shared edit and saved the reset in phase state,
+        # but its start event recorded only the unchanged phase hash.
+        name = "legacy-accepted-shared-edit"
+        folder = self.write_nebula([phase("p")], name)
+        info = self.start("p", name)
+        checked = self.commit_in(info["worktree"], "example.txt")
+        cli("check", name, "p")
+        for _ in range(quasar.REVIEW_CAP - 1):
+            cli("review", name, "p", checked, "fail")
+        spec = folder / "nebula.md"
+        spec.write_text(spec.read_text().replace("Demonstrate the scheduler.", "Accepted shared guidance."))
+        self.start("p", name)
+        self.assertNotIn("fails_since_start", self.phase_state(folder, "p"))
+        events = ledger.read_ledger(folder)
+        for event in events:
+            if event["event"] == "start":
+                event.pop("nebula_hash")
+                event.pop("review_reset")
+        (folder / ledger.LEDGER_FILE).write_text("".join(json.dumps(e) + "\n" for e in events))
+        self.start("p", name)
+        self.assertEqual(json.loads(cli("next", name, "--json"))[0]["action"], "wait")
+        check_output = cli("check", name, "p")
+        self.assertIn("all checks pass", check_output)
+        self.assertIn("failed review 1 of 5", cli("review", name, "p", checked, "fail"))
+        events = ledger.read_ledger(folder)
+        checkpoint = next(e for e in reversed(events) if e["event"] == "start")
+        self.assertFalse(checkpoint["review_reset"])
+        self.assertEqual(checkpoint["review_count"], 0)
+        action = json.loads(cli("next", name, "--json"))[0]["action"]
+        self.assertEqual((action, scheduler.failed_reviews(events)), ("fix", 1))
+        cases, _ = experiment.ledger_next_cases(name, [P("p")], events + [check("p", B)])
+        (migration,) = [case for case in cases if case["label"] == "fix"]
+        self.assertIsNone(experiment.case_problem(migration))
+        self.assertIn("review_count=0", migration["data"]["prompt"])
+        self.assertEqual(scheduler.failed_reviews(migration["data"]["events"]), 1)
+        self.assertEqual(experiment.ARMS["next"]({}, migration)["output"], {"label": "fix"})
+        print("legacy previously accepted shared edit: wait -> fix, failed reviews=1, replay=fix")
 
         # Classify and sanitize replay cases using the same spec boundaries.
         specs = [P("p")]

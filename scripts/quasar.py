@@ -544,16 +544,10 @@ def phase_handoff(neb: Nebula, phase: dict, ph: dict) -> dict:
 
 
 def cmd_handoff(neb: Nebula, pid: str) -> int:
-    _, phases, state = neb.require_valid()
-    if pid not in phases:
-        raise QuasarError(f"unknown phase {pid!r}; restore its phase spec before recovering the coder")
-    ph = state["phases"][pid]
-    missing = [key for key in ("worktree", "branch") if not ph.get(key)]
-    if missing:
-        raise QuasarError(f"phase {pid} lacks recorded {', '.join(missing)}; restore its phase state")
-    claims = neb.branch_claims()
-    for branch, owner in ((neb.branch, None), (ph["branch"], pid)):
-        neb.require_branch_owner(claims, branch, owner)
+    _, phases, state, ph = _running_phase(neb, pid)
+    if not ph.get("worktree"):
+        raise QuasarError(f"phase {pid} lacks a recorded worktree; restore its phase state")
+    for branch in (neb.branch, ph["branch"]):
         if not branch_exists(neb.repo, branch):
             raise QuasarError(f"restore missing branch {branch} before recovering the coder")
     wt = Path(ph["worktree"])
@@ -700,12 +694,16 @@ def cmd_start(args) -> int:
     ledger = _ledger()
     # Legacy start events omit the shared hash. Prefer the accepted phase state,
     # using a recorded hash where the corresponding state field is missing.
-    baseline = {key: ph[key] for key in hashes if ph.get(key) is not None}
-    if recorded and len(baseline) < len(hashes):
-        previous = next((e for e in reversed(ledger.read_ledger(neb.dir))
-                         if e.get("event") == "start" and e.get("phase") == pid), {})
-        baseline = {**previous, **baseline}
-    review_reset = spec_changed(baseline, hashes)
+    accepted = {key: ph[key] for key in hashes if ph.get(key) is not None}
+    previous = next((e for e in reversed(ledger.read_ledger(neb.dir))
+                     if e.get("event") == "start" and e.get("phase") == pid), {}) if recorded else {}
+    review_reset = spec_changed({**previous, **accepted}, hashes)
+    checkpoint = {}
+    if previous and "nebula_hash" not in previous and not review_reset:
+        # Legacy starts could reset the persisted count without a replayable
+        # record of the shared spec change.
+        if "fails_since_start" in ph or len(accepted) == len(hashes):
+            checkpoint["review_count"] = ph.get("fails_since_start", 0)
     if any(ph.get(key) != value for key, value in hashes.items()):
         # A check or approval requires both accepted hashes to match.
         for key in ("checked_sha", "proof_hash", "approved_sha"):
@@ -723,7 +721,7 @@ def cmd_start(args) -> int:
     with _start_worktree(neb, state, worktree, branch, new_refs):
         neb.save_state(state)
     ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
-                            "review_reset": review_reset,
+                            "review_reset": review_reset, **checkpoint,
                             "guidance_hash": ledger.guidance_hash(worktree)})
     print(json.dumps(phase_handoff(neb, phases[pid], ph), indent=2))
     return 0
@@ -732,7 +730,7 @@ def cmd_start(args) -> int:
 def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, dict]:
     meta, phases, state = neb.require_valid()
     if pid not in phases:
-        raise QuasarError(f"unknown phase {pid!r}")
+        raise QuasarError(f"unknown phase {pid!r}; restore its phase spec if it was removed")
     ph = state["phases"][pid]
     if ph["status"] != "running":
         raise QuasarError(f"phase {pid} is {ph['status']}, not running")

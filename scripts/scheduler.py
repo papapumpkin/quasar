@@ -85,12 +85,15 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
 
 
 def failed_reviews(events: list[dict]) -> int:
-    """Count failed reviews since the last recorded spec change."""
+    """Replay failed reviews across spec changes and a legacy count checkpoint."""
     fails, previous = 0, {}
     for event in events:
         if event.get("event") == "start":
             if quasar.spec_changed(previous, event):
                 fails = 0
+            checkpoint = event.get("review_count")
+            if type(checkpoint) is int and checkpoint >= 0:
+                fails = checkpoint
             previous = event
         elif event.get("event") == "review" and event.get("verdict") == "fail":
             fails += 1

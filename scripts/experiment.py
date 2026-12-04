@@ -475,7 +475,7 @@ NEXT_KEYS = ("phases", "events", "focus", "prompt")
 NEXT_LABELS = ("start", "blocked", "wait", "review", "land", "fix", "review-cap", "rebase",
                "fix-spec", "done", "final-review")
 NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
-                   "spec_hash", "nebula_hash", "review_reset", "role")
+                   "spec_hash", "nebula_hash", "review_reset", "review_count", "role")
 NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
 PASSED = ("landed", "passed-no-land")
 NEXT_MEANINGS = {
