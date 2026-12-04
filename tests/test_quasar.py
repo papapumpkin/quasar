@@ -325,12 +325,14 @@ class FlowTests(Fixture):
         self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
 
     def test_audit_safe_landing(self):
+        self.commit_in(self.repo, ".gitignore", "ignored.txt\n")
         modes = ("integrate", "throwaway")
+        cleanup_cases = ("untracked", "ignored", "late-edit", "late-assumed", "late-skipped")
         review_histories = ("same-sha", "rejected-rebase", "revoked-source", "unrelated-older",
                             "legacy-source")
         spec = [phase(mode, lands=str(mode == "integrate").lower()) for mode in modes]
         spec += [phase(f"{mode}-{suffix}", lands=str(mode == "integrate").lower())
-                 for mode in modes for suffix in ("untracked", "late-edit")]
+                 for mode in modes for suffix in cleanup_cases]
         spec += [phase(history, lands="false") for history in review_histories]
         spec += [phase(f"advance-{history}") for history in ("rejected-rebase", "revoked-source", "legacy-source")]
         d = self.write_nebula(spec)
@@ -400,21 +402,27 @@ class FlowTests(Fixture):
             self.assertEqual(refs(info), (sha if mode == "integrate" else before[0], sha))
             print(f"{mode} clean: land={code}, passed, worktree removed")
 
-            for suffix in ("untracked", "late-edit"):
+            for suffix in cleanup_cases:
                 with self.subTest(mode=mode, cleanup=suffix):
                     pid = f"{mode}-{suffix}"
                     info, wt, sha = prepare(pid)
                     integration_before = refs(info)[0]
-                    preserved = wt / ("untracked.txt" if suffix == "untracked" else f"{pid}.txt")
+                    late = suffix.startswith("late-")
+                    preserved = wt / (f"{pid}.txt" if late else f"{suffix}.txt")
+                    contents = f"{suffix} edit\n".encode()
                     git = quasar.git
+                    flag = {"late-assumed": "--assume-unchanged",
+                            "late-skipped": "--skip-worktree"}.get(suffix)
+                    if flag:
+                        sh("git", "update-index", flag, preserved.name, cwd=wt)
 
                     def git_with_late_edit(*args, **kwargs):
-                        if args[:2] == ("worktree", "remove"):
-                            preserved.write_bytes(b"late edit\n")
+                        if args[-3:-1] == ("worktree", "remove"):
+                            preserved.write_bytes(contents)
                         return git(*args, **kwargs)
 
-                    if suffix == "untracked":
-                        preserved.write_bytes(b"untracked\n")
+                    if not late:
+                        preserved.write_bytes(contents)
                         code, out = self.run_cli("land", "demo", pid, sha)
                     else:
                         with unittest.mock.patch.object(quasar, "git", side_effect=git_with_late_edit):
@@ -423,8 +431,7 @@ class FlowTests(Fixture):
                     self.assertEqual(self.phase_state(d, pid)["status"], "passed")
                     self.assertIn("warning: could not remove worktree", out)
                     self.assertIn(str(wt), out)
-                    self.assertEqual(preserved.read_bytes(),
-                                     b"untracked\n" if suffix == "untracked" else b"late edit\n")
+                    self.assertEqual(preserved.read_bytes(), contents)
                     self.assertEqual(refs(info),
                                      (sha if mode == "integrate" else integration_before, sha))
                     event = json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])

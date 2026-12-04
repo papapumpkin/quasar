@@ -168,8 +168,9 @@ def as_list(value) -> list[str]:
 # Git helpers
 # --------------------------------------------------------------------------
 
-def git(*args: str, cwd: str | Path, check: bool = True) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True)
+def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None) -> str:
+    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True,
+                          text=True, errors="surrogateescape")
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -961,50 +962,62 @@ def _friction(ph: dict) -> dict:
     return {"friction": ph["friction"]} if "friction" in ph else {}
 
 
-def worktree_has_tracked_changes(worktree: str) -> bool:
-    status = ("status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
-    if git("--no-optional-locks", *status, cwd=worktree):
-        return True
-
-    def run(*args: str, env: dict | None = None) -> bytes:
+@contextlib.contextmanager
+def worktree_index_without_flags(worktree: str):
+    """Use a private copy of the index when Git could otherwise hide tracked edits."""
+    def run(*args: str, env: dict | None = None, data: bytes | None = None) -> bytes:
         proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=worktree, env=env,
-                              capture_output=True)
+                              input=data, capture_output=True)
         if proc.returncode:
             raise QuasarError(f"git {' '.join(args)} failed:\n"
                               + proc.stderr.decode(errors="replace").strip())
         return proc.stdout
 
-    flagged, skipped = set(), set()
+    assumed, skipped = [], []
     for entry in run("ls-files", "-v", "-z").split(b"\0"):
         flag, _, name = entry.partition(b" ")
         if flag.upper() == b"S":
-            skipped.add(name)
-        elif flag.islower():
-            flagged.add(name)
-    if skipped:
-        sparse = git("config", "--type=bool", "--get", "core.sparseCheckout",
-                     cwd=worktree, check=False) == "true"
+            skipped.append(name)
+        if flag.islower():
+            assumed.append(name)
+    if skipped and git("config", "--type=bool", "--get", "core.sparseCheckout",
+                       cwd=worktree, check=False) == "true":
         # An absent path marked skip-worktree in a sparse checkout is expected.
-        flagged.update(name for name in skipped if not sparse or
-                       os.path.lexists(os.path.join(worktree, os.fsdecode(name))))
-    if not flagged:
-        return False
+        skipped = [name for name in skipped
+                   if os.path.lexists(os.path.join(worktree, os.fsdecode(name)))]
+    if not assumed and not skipped:
+        yield None
+        return
 
-    # Compare flagged paths using a fresh index with no cached stat data or flags.
-    # The real index stays byte-for-byte unchanged.
     with tempfile.TemporaryDirectory(prefix="quasar-land-") as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        config = ("-c", "core.sparseCheckout=false", "-c", "core.fsmonitor=false",
-                  "-c", "core.splitIndex=false")
-        run(*config, "read-tree", "HEAD", env=env)
-        changes = run(*config, *status, "--no-renames", "-z", env=env)
-    return any(entry[3:] in flagged for entry in changes.split(b"\0"))
+        index = git("rev-parse", "--path-format=absolute", "--git-path", "index", cwd=worktree)
+        private_index = str(Path(tmp) / "index")
+        shutil.copyfile(index, private_index)
+        env = {**os.environ, "GIT_INDEX_FILE": private_index}
+        config = ("-c", "core.fsmonitor=false", "-c", "core.splitIndex=false")
+        for flag, names in (("--no-assume-unchanged", assumed), ("--no-skip-worktree", skipped)):
+            if names:
+                run(*config, "update-index", flag, "-z", "--stdin", env=env,
+                    data=b"\0".join(names) + b"\0")
+        yield env
+
+
+def worktree_has_tracked_changes(worktree: str) -> bool:
+    with worktree_index_without_flags(worktree) as env:
+        return bool(git("--no-optional-locks", "-c", "core.fsmonitor=false", "status",
+                        "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none",
+                        cwd=worktree, env=env))
 
 
 def remove_landed_worktree(neb: Nebula, worktree: str) -> None:
     try:
-        git("worktree", "remove", worktree, cwd=neb.repo)
-    except QuasarError as e:
+        if git("--no-optional-locks", "ls-files", "-z", "--others", "--ignored",
+               "--exclude-standard", cwd=worktree):
+            raise QuasarError("the worktree contains ignored files")
+        with worktree_index_without_flags(worktree) as env:
+            git("-c", "core.fsmonitor=false", "worktree", "remove", worktree,
+                cwd=neb.repo, env=env)
+    except (OSError, QuasarError) as e:
         print(f"warning: could not remove worktree at {worktree}; inspect it before cleanup.\n{e}",
               file=sys.stderr)
 
