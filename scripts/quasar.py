@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -854,17 +855,21 @@ def read_report(path: str, what: str) -> str:
     refused (O_NOFOLLOW, so checking and opening are one step): a link planted at the
     report's path must not become the evidence for a verdict."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as e:
         if e.errno == errno.ELOOP:
             raise QuasarError(f"refusing the {what} {path}: it is a symlink; write the report "
                               "itself to that path")
         raise QuasarError(f"cannot read the {what} {path}: {e}")
     try:
-        with open(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise QuasarError(f"refusing the {what} {path}: it is not a regular file")
+        with open(fd, "rb", closefd=False) as f:
             return f.read().decode()
     except (OSError, UnicodeDecodeError) as e:
         raise QuasarError(f"cannot read the {what} {path}: {e}")
+    finally:
+        os.close(fd)
 
 
 def round_files(folder: Path) -> list[Path]:
