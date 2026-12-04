@@ -49,9 +49,10 @@ check that cannot run on this machine).
   for any decision. It installs, starts and configures a local decision model,
   which can take many minutes the first time; the run goes on without it, and
   the judge's setup never delays or blocks the run, even if it fails.
-- **Resuming:** coders and reviewers from an earlier session are gone. Tell each
-  coder you spawn for a phase that already has commits to read `git log` and
-  `git diff quasar/<name>...HEAD` in its worktree to see what was already done.
+- **Resuming:** track which coders and reviewers are live in this session using
+  the host's agent tools. Ledger agent IDs record who worked on a phase.
+  Tell each replacement coder to read `git log` and
+  `git diff <nebula_branch>...HEAD` in its worktree to see what was already done.
 
 ## 2. Follow `quasar next`
 
@@ -65,9 +66,10 @@ action it prints, all at once; phases run in parallel. Fill in the `<...>`
 placeholders. An action you have already begun (a coder or reviewer still on it)
 stays listed until its result is recorded: don't begin it twice.
 
-If any command exits 1, read the error and act on it. Usually the coder must
-run check on its current commit: resume it ("Run check on your current commit
-and report READY."), then run `quasar next` again. Never record a review that
+If any command exits 1, read the error and act on it. Follow the tracked-changes
+procedure under `land` if Git reports local edits. Usually the coder must run
+check on its current commit: resume it ("Run check on your current commit and
+report READY."), then run `quasar next` again. Never record a review that
 didn't happen. Any other exit code is an outcome the command recorded: run
 `quasar next`.
 
@@ -108,9 +110,19 @@ What each action needs beyond its command:
      so a later round can't record them again.
 - **`land`**: pass the coder's latest `Handoff` and `Friction` text. Pass both
   on every `land` call: `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>" --friction "<the coder's Friction text>"`.
-- **`fix`**: resume the same coder (by its agent id) with a message holding the
-  reviewer's blocking findings verbatim. It fixes them and reports again.
-- **`rebase`**: resume the coder with the action's message.
+  If land exits 1 because the worktree has tracked changes, have the live coder
+  resolve or preserve its edits. Recover a replacement coder if needed using the
+  handoff below and give it the land error. Wait for its report before trying to
+  land again. If the commit changed, it must run check and the commit must pass
+  review before landing. Follow `quasar next` after recording results.
+- **`fix`**: send the reviewer's blocking findings verbatim to the live coder.
+  If none is live, recover a replacement coder as described below. Read the
+  findings from the saved review path. If the review is missing or belongs to a
+  different verdict or commit, report that the failing review at the indicated
+  SHA must be restored before proceeding.
+- **`rebase`**: ask the live coder to rebase onto the nebula branch, run check
+  and report READY. If none is live, recover a replacement coder and give it
+  the same instruction.
 - **`review-cap`**: read the reviews and the spec as the planner. If a criterion
   is ambiguous or wrong, fix it (section 4). If the spec is right, run
   `quasar set <name> <phase> spec-defect --note "<why>"` and leave its
@@ -121,6 +133,17 @@ What each action needs beyond its command:
   `quasar status <name>` shows: a `running` phase with no live coder gets
   `quasar start` and a fresh coder; a `spec-defect` one, section 4.
 - **`final-review`**: section 5.
+
+### Recover a replacement coder
+
+Run `quasar status <name> --handoff <phase>`. If it reports a missing input,
+state what must be restored before work can resume. Give the fresh coder the
+nebula name, phase ID, full path to `quasar.py`, the recovered `start` object and
+`dependency_notes`, and the pending action's findings or instructions. If needed,
+create the recovered scratch directory with `mkdir -m 700 -p`. Record the
+replacement with `quasar agent <name> <phase> coder <agent-id>`. Recovering a
+handoff uses the existing worktree, branch, checks and reviews. Running
+`quasar start` would change the pending action.
 
 ## 3. Coder reports
 
@@ -153,12 +176,14 @@ that are already running, resume their coders with the same message.
 
 When `quasar next` prints `final-review`:
 
-1. Spawn one `reviewer` agent with fresh context, in **nebula mode**. Give it
+1. Wait for a live final reviewer. If none is live and you have no verdict,
+   spawn a fresh `reviewer` agent in **nebula mode**. Give it
    the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path,
    and the base SHA and nebula branch from `quasar status <name> --json`. For
    each passed `lands: false` phase, include its phase ID, recorded `branch`
    and `commit` from the same status JSON. Then run
-   `quasar agent <name> - reviewer <agent-id>`.
+   `quasar agent <name> - reviewer <agent-id>`. Wait for its verdict. A PASS is
+   required for publication.
 2. `PASS`: go to section 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
    nebula skill), validate, spec-review them, and return to section 2. Record each

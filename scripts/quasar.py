@@ -535,8 +535,43 @@ def cmd_ready(args) -> int:
     return 0
 
 
+def phase_handoff(neb: Nebula, phase: dict, ph: dict) -> dict:
+    pid = phase["id"]
+    return {"phase": pid, "worktree": ph["worktree"], "branch": ph["branch"],
+            "nebula_branch": neb.branch, "spec": phase["path"],
+            "nebula_md": str(neb.dir / "nebula.md"), "lands": phase["lands"],
+            "proof": str(neb.proofs_dir / f"{pid}.md"), "scratch": str(neb.scratch_dir)}
+
+
+def cmd_handoff(neb: Nebula, pid: str) -> int:
+    _, phases, state = neb.require_valid()
+    if pid not in phases:
+        raise QuasarError(f"unknown phase {pid!r}; restore its phase spec before recovering the coder")
+    ph = state["phases"][pid]
+    missing = [key for key in ("worktree", "branch") if not ph.get(key)]
+    if missing:
+        raise QuasarError(f"phase {pid} lacks recorded {', '.join(missing)}; restore its phase state")
+    claims = neb.branch_claims()
+    for branch, owner in ((neb.branch, None), (ph["branch"], pid)):
+        neb.require_branch_owner(claims, branch, owner)
+        if not branch_exists(neb.repo, branch):
+            raise QuasarError(f"restore missing branch {branch} before recovering the coder")
+    wt = Path(ph["worktree"])
+    if not _is_repo_worktree(neb.repo, wt):
+        raise QuasarError(f"restore the recorded phase worktree at {wt} before recovering the coder")
+    if git("symbolic-ref", "--quiet", "HEAD", cwd=wt, check=False) != branch_ref(ph["branch"]):
+        raise QuasarError(f"restore {wt} to its recorded phase branch {ph['branch']} "
+                          "before recovering the coder")
+    notes = {dep: state["phases"][dep].get("note") for dep in phases[pid]["depends_on"]}
+    print(json.dumps({"start": phase_handoff(neb, phases[pid], ph), "dependency_notes": notes,
+                      "review": str(neb.reviews_dir / f"{pid}.md")}, indent=2))
+    return 0
+
+
 def cmd_status(args) -> int:
     neb = Nebula(args.nebula)
+    if args.handoff is not None:
+        return cmd_handoff(neb, args.handoff)
     _, phases, errors, _ = neb.load_spec()
     state = neb.synced_state(phases)
     if args.json:
@@ -615,6 +650,13 @@ def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_r
         raise
 
 
+def spec_changed(previous: dict, current: dict) -> bool:
+    """Compare known hashes, honoring a reset recorded using the accepted state."""
+    return current.get("review_reset") is True or any(
+        previous.get(key) is not None and current.get(key) is not None
+        and previous[key] != current[key] for key in ("spec_hash", "nebula_hash"))
+
+
 @locked
 def cmd_start(args) -> int:
     neb = Nebula(args.nebula)
@@ -655,12 +697,24 @@ def cmd_start(args) -> int:
     if not recorded:
         new_refs[branch_ref(branch)] = tip
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
-    if any(ph.get(k) != v for k, v in hashes.items()):
-        # Results for the old spec say nothing about the new one.
-        for key in ("checked_sha", "proof_hash", "approved_sha", "rejected_shas", "fails_since_start"):
+    ledger = _ledger()
+    # Legacy start events omit the shared hash. Prefer the accepted phase state,
+    # using a recorded hash where the corresponding state field is missing.
+    baseline = {key: ph[key] for key in hashes if ph.get(key) is not None}
+    if recorded and len(baseline) < len(hashes):
+        previous = next((e for e in reversed(ledger.read_ledger(neb.dir))
+                         if e.get("event") == "start" and e.get("phase") == pid), {})
+        baseline = {**previous, **baseline}
+    review_reset = spec_changed(baseline, hashes)
+    if any(ph.get(key) != value for key, value in hashes.items()):
+        # A check or approval requires both accepted hashes to match.
+        for key in ("checked_sha", "proof_hash", "approved_sha"):
             ph.pop(key, None)
         if "spec_hash" in ph:
             ph["review_stale"] = True
+    if review_reset:
+        ph.pop("rejected_shas", None)
+        ph.pop("fails_since_start", None)
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     ph.pop("friction", None)
@@ -668,14 +722,10 @@ def cmd_start(args) -> int:
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     with _start_worktree(neb, state, worktree, branch, new_refs):
         neb.save_state(state)
-    ledger = _ledger()
-    ledger.record(neb.dir, {"event": "start", "phase": pid, "spec_hash": hashes["spec_hash"],
+    ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
+                            "review_reset": review_reset,
                             "guidance_hash": ledger.guidance_hash(worktree)})
-    print(json.dumps({"phase": pid, "worktree": str(worktree), "branch": branch,
-                      "nebula_branch": neb.branch, "spec": phases[pid]["path"],
-                      "nebula_md": str(neb.dir / "nebula.md"), "lands": phases[pid]["lands"],
-                      "proof": str(neb.proofs_dir / f"{pid}.md"),
-                      "scratch": str(neb.scratch_dir)}, indent=2))
+    print(json.dumps(phase_handoff(neb, phases[pid], ph), indent=2))
     return 0
 
 
@@ -2439,7 +2489,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("validate", cmd_validate, "check the spec: required sections, ids, dependencies, cycles")
     add("ready", cmd_ready, "print phases whose dependencies have all passed")
     sp = add("status", cmd_status, "show every phase's status")
-    sp.add_argument("--json", action="store_true")
+    output = sp.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--handoff", metavar="PHASE",
+                        help="recover a coder's start inputs without recording a start")
     sp = add("start", cmd_start, "create (or reuse) the phase's worktree and mark it running", phase=True)
     sp.add_argument("--base", help="base branch for the nebula branch (first start only)")
     sp = add("check", cmd_check, "run checks and capture proof in a clean checkout of the phase's commit", phase=True)

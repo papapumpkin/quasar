@@ -475,7 +475,7 @@ NEXT_KEYS = ("phases", "events", "focus", "prompt")
 NEXT_LABELS = ("start", "blocked", "wait", "review", "land", "fix", "review-cap", "rebase",
                "fix-spec", "done", "final-review")
 NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
-                   "spec_hash", "role")
+                   "spec_hash", "nebula_hash", "review_reset", "role")
 NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
 PASSED = ("landed", "passed-no-land")
 NEXT_MEANINGS = {
@@ -544,7 +544,7 @@ def _event_line(e: dict) -> str:
     for key in NEXT_EVENT_KEYS[2:]:
         if key in e and key != "role":
             value = e[key]
-            if key in ("sha", "spec_hash") and isinstance(value, str):
+            if key in ("sha", "spec_hash", "nebula_hash") and isinstance(value, str):
                 value = value[:12]
             parts.append(f"{key}={json.dumps(value) if not isinstance(value, str) else value}")
     return " ".join(parts)
@@ -590,19 +590,6 @@ def _passed(own: list[dict]) -> bool:
     return bool(own) and own[-1].get("event") == "land" and own[-1].get("outcome") in PASSED
 
 
-def _fails(own: list[dict]) -> int:
-    """Failed reviews since the last start that changed the spec hash."""
-    fails, spec_hash = 0, None
-    for e in own:
-        if e.get("event") == "start":
-            if e.get("spec_hash") != spec_hash:
-                fails = 0
-            spec_hash = e.get("spec_hash")
-        elif e.get("event") == "review" and e.get("verdict") == "fail":
-            fails += 1
-    return fails
-
-
 def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | None:
     """What the scheduler did after a phase's last event in `own`, read from that
     phase's next event `n`; None when that maps to no single action."""
@@ -623,7 +610,7 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "review" and e.get("verdict") == "fail":
         if nk == "check":
             return "fix"
-        return "review-cap" if nk in ("start", "set") and _fails(own) >= quasar.REVIEW_CAP else None
+        return "review-cap" if nk in ("start", "set") and scheduler.failed_reviews(own) >= quasar.REVIEW_CAP else None
     if kind == "land" and e.get("outcome") == "behind":
         return "rebase" if nk == "check" else None
     if kind == "land" and e.get("outcome") == "needs-review":
@@ -658,7 +645,7 @@ def ledger_next_cases(name: str, specs: list[dict], raw: list[dict]) -> tuple[li
             starts = [x for j, x in own[e["phase"]] if j < i and x.get("event") == "start"]
             _, n = next_own(e["phase"], i)
             if (n and n.get("event") == "start"
-                    and n.get("spec_hash") != (starts[-1].get("spec_hash") if starts else None)):
+                    and quasar.spec_changed(starts[-1] if starts else {}, n)):
                 barriers.append(i)
     barriers += [i for i, e in enumerate(raw) if _final_reviewer(e)]
     barriers.sort()
