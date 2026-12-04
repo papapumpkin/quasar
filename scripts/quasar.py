@@ -177,10 +177,13 @@ def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None
     return proc.stdout.strip()
 
 
+def git_common_dir(worktree: str | Path) -> Path:
+    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=worktree))
+
+
 def repo_root(start: str | Path) -> Path:
     """Main working tree of the repository containing `start` (also from a worktree)."""
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=start)
-    common_path = Path(common)
+    common_path = git_common_dir(start)
     if common_path.name == ".git":
         return common_path.parent
     # bare repo or unusual layout: fall back to the toplevel of `start`
@@ -583,9 +586,15 @@ def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | 
     return base_sha
 
 
+def _is_repo_worktree(repo: Path, worktree: Path) -> bool:
+    return (worktree.is_dir()
+            and git("rev-parse", "--show-toplevel", cwd=worktree, check=False) == str(worktree.resolve())
+            and git_common_dir(worktree).resolve() == git_common_dir(repo).resolve())
+
+
 @contextlib.contextmanager
 def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_refs: dict[str, str]):
-    """Create refs together and undo the new checkout if start fails before saving state."""
+    """Create refs together and record ownership if Git attaches the worktree."""
     if new_refs:
         git("update-ref", "-m", "quasar start", "--stdin", "-z", cwd=neb.repo,
             stdin="".join(f"create {ref}\0{sha}\0" for ref, sha in new_refs.items()))
@@ -596,16 +605,10 @@ def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_r
             git("worktree", "add", str(worktree), branch, cwd=neb.repo)
         yield
     except (OSError, QuasarError) as error:
-        # A failed post-checkout hook can leave the newly attached worktree on disk.
-        if add_worktree and worktree.exists():
-            head = git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False)
-            if head == branch_ref(branch):
-                try:
-                    git("worktree", "remove", str(worktree), cwd=neb.repo)
-                except QuasarError as cleanup_error:
-                    neb.save_state(state)
-                    raise QuasarError(f"{error}\nWorktree retained at {worktree}. "
-                                      f"Resolve the checkout error and retry `start`.\n{cleanup_error}") from error
+        if add_worktree and _is_repo_worktree(neb.repo, worktree):
+            neb.save_state(state)
+            raise QuasarError(f"{error}\nWorktree retained at {worktree}. "
+                              "Resolve the checkout error and retry `start`.") from error
         if new_refs:
             git("update-ref", "--stdin", "-z", cwd=neb.repo,
                 stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
@@ -640,10 +643,8 @@ def cmd_start(args) -> int:
         if legacy not in claims and branch_exists(neb.repo, legacy):
             neb.require_branch_owner(claims, legacy, pid)
     if worktree.exists():
-        root = git("rev-parse", "--show-toplevel", cwd=worktree, check=False)
-        head = git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False)
-        if not recorded or root != str(worktree.resolve()) or repo_root(worktree) != neb.repo \
-                or head != branch_ref(branch):
+        if (not recorded or not _is_repo_worktree(neb.repo, worktree)
+                or git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False) != branch_ref(branch)):
             raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
                               "recover the phase worktree before running `start` again")
     initialized = state.get("base_sha")

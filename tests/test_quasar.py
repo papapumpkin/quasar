@@ -650,30 +650,39 @@ class FlowTests(Fixture):
                 self.assertEqual(self.branch_head(info["branch"]), main)
         print("Prefix and descendant phase ref obstructions left refs and state intact; both starts retried")
 
-        self.write_nebula([phase("build")], "checkout-failure")
+        failed_dir = self.write_nebula([phase("build")], "checkout-failure")
+        blocked_parent = failed_dir / "worktrees"
+        blocked_parent.write_text("fixture obstruction\n")
+        refuse(("start", "checkout-failure", "build"), "git worktree add")
+        blocked_parent.unlink()
+        self.start("build", "checkout-failure")
+        print("Failed checkout with no attached worktree rolled back the new refs; restart succeeded")
+
         hooks = Path(self.tmp.name).resolve() / "hooks"
         hooks.mkdir()
         hook = hooks / "post-checkout"
-        hook.write_text("#!/bin/sh\nexit 1\n")
-        hook.chmod(0o755)
-        self.out("git", "config", "core.hooksPath", str(hooks))
-        refuse(("start", "checkout-failure", "build"), "git worktree add")
-        hook.unlink()
-        self.start("build", "checkout-failure")
-        print("Failed checkout rolled back the newly created refs and worktree; restart succeeded")
-
-        dirty_dir = self.write_nebula([phase("build")], "dirty-checkout-failure")
         hook.write_text("#!/bin/sh\necho saved > hook-output.txt\nexit 1\n")
         hook.chmod(0o755)
-        code, out = self.run_cli("start", "dirty-checkout-failure", "build")
+        ignore = Path(self.tmp.name).resolve() / "excludes"
+        ignore.write_text("hook-output.txt\n")
+        self.out("git", "config", "core.excludesFile", str(ignore))
+        self.out("git", "config", "core.hooksPath", str(hooks))
+        ignored_dir = self.write_nebula([phase("build")], "ignored-checkout-failure")
+        code, out = self.run_cli("start", "ignored-checkout-failure", "build")
         self.assertEqual(code, 1, out)
         self.assertIn("Worktree retained", out)
         hook.unlink()
-        saved = self.phase_state(dirty_dir, "build")
-        retried = self.start("build", "dirty-checkout-failure")
+        saved = self.phase_state(ignored_dir, "build")
+        self.assertEqual(self.out("git", "check-ignore", "hook-output.txt", cwd=saved["worktree"]),
+                         "hook-output.txt")
+        self.assertEqual(Path(saved["worktree"], "hook-output.txt").read_text(), "saved\n")
+        self.assertEqual(self.branch_head(saved["branch"]), main)
+        self.assertEqual(self.branch_head("quasar/ignored-checkout-failure"), main)
+        retried = self.start("build", "ignored-checkout-failure")
         self.assertEqual(retried["branch"], saved["branch"])
+        self.assertEqual(retried["worktree"], saved["worktree"])
         self.assertEqual(Path(retried["worktree"], "hook-output.txt").read_text(), "saved\n")
-        print("Failed checkout that wrote a file retained the file and ownership records; restart succeeded")
+        print("Failing checkout hook retained ignored output and both ownership records; restart succeeded")
 
         orphan_dir = self.write_nebula([phase("build")], "orphan")
         self.assertEqual(self.run_cli("set", "orphan", "build", "running")[0], 0)
@@ -752,6 +761,17 @@ class FlowTests(Fixture):
         remote_refs = self.out("git", f"--git-dir={remote}", "for-each-ref", "--format=%(refname) %(objectname)")
         self.assertEqual(dict(line.split() for line in remote_refs.splitlines()), heads)
         print("Qualified stacked and single pushes published exactly the recorded branches to a bare remote")
+
+        separated = Path(self.tmp.name).resolve() / "separate-git-data"
+        self.out("git", "init", f"--separate-git-dir={separated}")
+        self.write_nebula([phase("build")], "separate")
+        first = self.start("build", "separate")
+        sha = self.commit_in(first["worktree"], "separate.txt")
+        resumed = self.start("build", "separate")
+        self.assertEqual((resumed["branch"], resumed["worktree"]), (first["branch"], first["worktree"]))
+        self.assertEqual(self.out("git", "rev-parse", "HEAD", cwd=resumed["worktree"]), sha)
+        print("Separate Git directory: resumed the existing attached worktree at its original commit")
+
 
 
     def test_a_phase_that_does_not_land_passes_without_changing_the_nebula_branch(self):
