@@ -609,8 +609,9 @@ class FlowTests(Fixture):
                 self.assertFalse(quasar.branch_exists(self.repo, branch))
                 self.assertEqual(self.phase_state(d, "build")["cleaned_branch"], branch)
 
-                cli("set", outcome, "build", "pending")
-                self.assertEqual(next_action(outcome, "build")["action"], "start")
+                if outcome == "pass":
+                    cli("set", outcome, "build", "pending")
+                    self.assertEqual(next_action(outcome, "build")["action"], "start")
                 self.out("git", "branch", branch, sha)
                 self.assertIn("conflicting ref", cli("start", outcome, "build", expected=1))
                 self.assertEqual(self.branch_head(branch), sha)
@@ -641,14 +642,20 @@ class FlowTests(Fixture):
                         self.out("git", "config", "--unset", "core.hooksPath")
                     self.assertEqual(ledger.read_ledger(d), events)
                     self.assertEqual(self.branch_head(branch), tip)
-                    evidence.append("Failed restart retained the branch without recording a start")
+                    retained = self.phase_state(d, "build")
+                    self.assertEqual((retained["status"], retained["branch"]), ("pending", branch))
+                    self.assertIn("restart is pending", cli("check", outcome, "build", expected=1))
+                    self.assertEqual(next_action(outcome, "build")["action"], "start")
+                    self.assertEqual(ledger.read_ledger(d), events)
+                    evidence.append("Failed direct restart retained the branch and scheduled a retry before checks")
                 restarted = json.loads(cli("start", outcome, "build"))
                 self.assertEqual(restarted["branch"], branch)
                 self.assertEqual(self.branch_head(branch), tip)
                 self.assertEqual(self.branch_head(integration), tip)
                 self.assertFalse((wt / "build.txt").exists())
                 state = self.phase_state(d, "build")
-                for key in ("checked_sha", "proof_hash", "approved_sha", "commit", "cleaned_branch"):
+                for key in ("checked_sha", "proof_hash", "approved_sha", "commit", "cleaned_branch",
+                            "restart_pending"):
                     self.assertNotIn(key, state)
                 self.assertTrue(state["review_stale"])
                 self.assertEqual(state["fails_since_start"], quasar.REVIEW_CAP - 1)

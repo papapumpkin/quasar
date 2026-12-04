@@ -763,12 +763,16 @@ def cmd_start(args) -> int:
             ph.pop(key, None)
         ph["rejected_shas"] = []
         ph["restart_count"] = ph.get("restart_count", 0) + 1
-    ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
+        ph["restart_pending"] = True
+    status = "pending" if ph.get("restart_pending") else "running"
+    ph.update({"status": status, "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     with _start_worktree(neb, state, worktree, branch, new_refs):
+        ph.pop("restart_pending", None)
+        ph["status"] = "running"
         neb.save_state(state)
     restart = {}
     if restart_count := ph.get("restart_count"):
@@ -786,6 +790,8 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
     if pid not in phases:
         raise QuasarError(f"unknown phase {pid!r}; restore its phase spec if it was removed")
     ph = state["phases"][pid]
+    if ph.get("restart_pending"):
+        raise QuasarError(f"phase {pid} restart is pending; run `start` again")
     if ph["status"] != "running":
         raise QuasarError(f"phase {pid} is {ph['status']}, not running")
     if ph.get("spec_hash") != phases[pid]["hash"]:
@@ -2312,6 +2318,11 @@ def cmd_next(args) -> int:
     actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
                                      neb.name)
     statuses = {pid: ph["status"] for pid, ph in state["phases"].items()}
+    # The ref can be attached even when checkout fails before a start is recorded.
+    actions = [scheduler.action("start", a["phase"], name=neb.name)
+               if statuses.get(a["phase"]) == "pending" and state["phases"][a["phase"]].get("restart_pending")
+               else a
+               for a in actions]
     actions = scheduler.with_state(actions, statuses, neb.name)
     if args.json:
         print(json.dumps(actions, indent=2))
