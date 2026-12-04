@@ -23,3 +23,7 @@
   template's blocking-issue line no longer puts `Catch:` after the "none"
   placeholder (review-ratchet#2). Re-probed: strict 5 / 0 / 22 / 0, no
   regressions, no waivers, $0.4721.
+- test-loop (next-adopt): step 4 allows read-only commands and targeted tests
+  to probe a claim, and forbids re-running the full suite on a commit whose
+  `check` passed unless the review states a reason. Re-probed: strict 5 / 0 /
+  22 / 0, no regressions, no waivers, $0.4708.
