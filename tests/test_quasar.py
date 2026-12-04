@@ -565,6 +565,19 @@ class FlowTests(Fixture):
         def next_action(name, pid):
             return next(a for a in json.loads(cli("next", name, "--json")) if a["phase"] == pid)
 
+        @contextlib.contextmanager
+        def failing_checkout(d):
+            hooks = d / "fixture-hooks"
+            hooks.mkdir()
+            hook = hooks / "post-checkout"
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+            self.out("git", "config", "core.hooksPath", str(hooks))
+            try:
+                yield
+            finally:
+                self.out("git", "config", "--unset", "core.hooksPath")
+
         evidence = []
         for outcome in ("pass", "behind"):
             with self.subTest(outcome=outcome):
@@ -627,19 +640,11 @@ class FlowTests(Fixture):
                     self.out("git", "branch", "-D", obstruction)
                     evidence.append("Failed ref creation left the saved state and active proof intact")
 
-                    hooks = d / "fixture-hooks"
-                    hooks.mkdir()
-                    hook = hooks / "post-checkout"
-                    hook.write_text("#!/bin/sh\nexit 1\n")
-                    hook.chmod(0o755)
-                    self.out("git", "config", "core.hooksPath", str(hooks))
                     ledger = quasar._ledger()
                     events = ledger.read_ledger(d)
-                    try:
+                    with failing_checkout(d):
                         self.assertIn("Worktree retained",
                                       cli("start", outcome, "build", expected=1))
-                    finally:
-                        self.out("git", "config", "--unset", "core.hooksPath")
                     self.assertEqual(ledger.read_ledger(d), events)
                     self.assertEqual(self.branch_head(branch), tip)
                     retained = self.phase_state(d, "build")
@@ -692,6 +697,43 @@ class FlowTests(Fixture):
                               cli("start", outcome, "build", expected=1))
                 self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
         evidence.append("Later out-of-band deletion refused even after another explicit cleanup")
+
+        for change in ("phase", "shared"):
+            with self.subTest(change=change):
+                name = f"changed-{change}"
+                d = self.write_nebula([phase("build")], name)
+                info = self.start("build", name)
+                sha = self.commit_in(info["worktree"], "abandoned.txt")
+                for _ in range(quasar.REVIEW_CAP - 1):
+                    cli("review", name, "build", sha, "fail")
+                accepted = self.phase_state(d, "build")
+                if change == "phase":
+                    spec = d / "phases" / "01-build.md"
+                    spec.write_text(phase("build", done="- revised fixture criterion"))
+                else:
+                    (d / "nebula.md").write_text(NEBULA_MD.replace(
+                        "Demonstrate the scheduler.", "Demonstrate the revised scheduler."))
+                cli("clean", name, "--all")
+                with failing_checkout(d):
+                    self.assertIn("Worktree retained", cli("start", name, "build", expected=1))
+                pending = self.phase_state(d, "build")
+                for key in ("spec_hash", "nebula_hash", "fails_since_start", "rejected_shas"):
+                    self.assertEqual(pending[key], accepted[key])
+                self.assertEqual(next_action(name, "build")["action"], "start")
+
+                restarted = self.start("build", name)
+                new_sha = self.commit_in(restarted["worktree"], "fresh.txt")
+                cli("check", name, "build")
+                self.assertEqual(next_action(name, "build")["action"], "review")
+                for count in range(1, quasar.REVIEW_CAP + 1):
+                    capped = count == quasar.REVIEW_CAP
+                    cli("review", name, "build", new_sha, "fail",
+                        expected=quasar.EXIT_CAP if capped else 0)
+                    self.assertEqual(self.phase_state(d, "build")["fails_since_start"], count)
+                    self.assertEqual(next_action(name, "build")["action"],
+                                     "review-cap" if capped else "fix")
+                evidence.append(f"After a {change} spec edit and checkout retry, CLI and scheduler agreed "
+                                "on every failed review through the new cap")
 
         d = self.write_nebula([phase("build")], "failed-delete")
         info = self.start("build", "failed-delete")

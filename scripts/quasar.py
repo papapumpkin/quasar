@@ -728,6 +728,13 @@ def cmd_start(args) -> int:
         new_refs[branch_ref(neb.branch)] = tip
     if not recorded or recreate:
         new_refs[branch_ref(branch)] = tip
+    restarting = recreate or ph.get("restart_pending")
+    retained_state = state
+    if restarting:
+        retained_phase = {**ph, "status": "pending", "branch": branch, "worktree": str(worktree),
+                          "restart_pending": True}
+        retained_phase.pop("cleaned_branch", None)
+        retained_state = {**state, "phases": {**state["phases"], pid: retained_phase}}
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
     ledger = _ledger()
     # Legacy start events omit the shared hash. Prefer the accepted phase state,
@@ -747,32 +754,29 @@ def cmd_start(args) -> int:
             # A legacy start could reset the persisted count without recording
             # the shared spec change. Complete accepted state supplies that count.
             checkpoint["review_count"] = ph.get("fails_since_start", 0)
-    if recreate or any(ph.get(key) != value for key, value in hashes.items()):
+    if restarting or any(ph.get(key) != value for key, value in hashes.items()):
         # Checks and approvals belong to the accepted spec and the current attempt.
         for key in ("checked_sha", "proof_hash", "approved_sha"):
             ph.pop(key, None)
-        if recreate or "spec_hash" in ph:
+        if restarting or "spec_hash" in ph:
             ph["review_stale"] = True
     if review_reset:
         ph.pop("rejected_shas", None)
         ph.pop("fails_since_start", None)
-    if recreate:
+    if restarting:
         ph.setdefault("archive_proof", ph.get("restart_count", 0))
-        ph.pop("cleaned_branch")
+        ph.pop("cleaned_branch", None)
+        ph.pop("restart_pending", None)
         for key in ("commit", "landed", "merge_index"):
             ph.pop(key, None)
         ph["rejected_shas"] = []
         ph["restart_count"] = ph.get("restart_count", 0) + 1
-        ph["restart_pending"] = True
-    status = "pending" if ph.get("restart_pending") else "running"
-    ph.update({"status": status, "branch": branch, "worktree": str(worktree), **hashes})
+    ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
-    with _start_worktree(neb, state, worktree, branch, new_refs):
-        ph.pop("restart_pending", None)
-        ph["status"] = "running"
+    with _start_worktree(neb, retained_state, worktree, branch, new_refs):
         neb.save_state(state)
     restart = {}
     if restart_count := ph.get("restart_count"):
@@ -1980,6 +1984,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                              ("proof", _proof_parts)):
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
+            if name in ("proof", "review") and run.get("restart_pending"):
+                continue
             if name == "review" and run.get("review_stale"):
                 continue
             if name == "proof" and "archive_proof" in run:
