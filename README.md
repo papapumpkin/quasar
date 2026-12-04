@@ -136,7 +136,17 @@ quasar.py judge-probe                       # check the fast judge's decision mo
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
+quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 ```
+
+`quasar.py next` reads the nebula's phase files and its ledger and prints the
+actions the scheduler should take now, one line each with the command to run or
+what to tell an agent: start a phase, wait for its coder, review or land a
+commit, send findings back, ask for a rebase, fix a spec, or start the final
+review. It decides from the ledger alone, so a ledger prefix replays exactly,
+and reports `check-state` for any phase whose `state.json` status disagrees.
+`--json` prints every action, done and blocked phases included. It only reads.
+The run skill doesn't use it yet.
 
 `quasar.py signals` gathers what the repository's nebulas can teach, from their
 files and git: your comments and the Decisions, review findings with their
