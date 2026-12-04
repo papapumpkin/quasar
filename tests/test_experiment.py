@@ -618,6 +618,10 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertEqual(result["cost_usd"], 0.0)
         self.assertIn("overloaded", result["error"])
         self.assertEqual(self.cache_files(), [])
+        self.cache.write_text("a file where the cache folder goes")
+        unwritable = self.ask()
+        self.assertEqual(unwritable["cost_usd"], 0.0)
+        self.assertIn("sample 1 of 1", unwritable["error"])
 
     def test_claude_arm_missing_prompt(self):
         for data in ({}, {"prompt": 3}):

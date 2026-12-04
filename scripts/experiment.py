@@ -526,7 +526,7 @@ def claude_arm(options: dict, case: dict) -> dict:
             reply = skilleval.call_model(model, system, prompt, LABEL_SCHEMA,
                                          cache_dir=skilleval.default_cache_dir(), sample=i,
                                          validate=_label_reply)
-        except skilleval.ModelError as e:
+        except (skilleval.ModelError, OSError) as e:
             return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
         cost += reply["cost_usd"]
         labels.append(reply["data"]["label"])
