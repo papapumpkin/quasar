@@ -168,8 +168,8 @@ def as_list(value) -> list[str]:
 # Git helpers
 # --------------------------------------------------------------------------
 
-def git(*args: str, cwd: str | Path, check: bool = True) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True)
+def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None) -> str:
+    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True, text=True)
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -568,7 +568,7 @@ def cmd_start(args) -> int:
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
     if any(ph.get(k) != v for k, v in hashes.items()):
         # Results for the old spec say nothing about the new one.
-        for key in ("checked_sha", "proof_hash", "approved_sha", "fails_since_start"):
+        for key in ("checked_sha", "proof_hash", "approved_sha", "rejected_shas", "fails_since_start"):
             ph.pop(key, None)
         if "spec_hash" in ph:
             ph["review_stale"] = True
@@ -887,20 +887,51 @@ def keep_round(folder: Path, text: str) -> int:
     return round_
 
 
+def rejected_commits(neb: Nebula, pid: str, ph: dict) -> set[str]:
+    if "rejected_shas" in ph:
+        return set(ph["rejected_shas"])
+    # Older state keeps a count of failures under the current spec. Read back that
+    # many failures to recover their latest verdicts without reviving older reviews.
+    failures = ph.get("fails_since_start", 0)
+    history = neb.judgements_dir / f"{pid}.jsonl"
+    if not failures or not history.exists():
+        return set()
+    verdicts = {}
+    for line in reversed(history.read_text().splitlines()):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not _judgement_readable(record) or record["kind"] != "review":
+            continue
+        verdicts.setdefault(record["sha"], record["verdict"])
+        if record["verdict"] == "fail":
+            failures -= 1
+            if not failures:
+                break
+    return {sha for sha, verdict in verdicts.items() if verdict == "fail"}
+
+
 @locked
 def cmd_review(args) -> int:
     report = None if args.report is None else read_report(args.report, "review report")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
     sha = resolve_on_branch(neb, ph, args.sha)
+    rejected = rejected_commits(neb, args.phase, ph)
     if args.verdict == "pass":
         if ph.get("checked_sha") != sha:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
         verified_proof(neb, args.phase, ph, sha)
         ph["approved_sha"] = sha
+        rejected.discard(sha)
     else:
+        rejected.add(sha)
+        if ph.get("approved_sha") == sha:
+            ph.pop("approved_sha")
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
+    ph["rejected_shas"] = sorted(rejected)
     round_ = None
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
@@ -930,6 +961,62 @@ def _friction(ph: dict) -> dict:
     return {"friction": ph["friction"]} if "friction" in ph else {}
 
 
+@contextlib.contextmanager
+def worktree_index_without_flags(worktree: str):
+    """Use a private copy of the index when Git could otherwise hide tracked edits."""
+    def run(*args: str, env: dict | None = None, data: bytes | None = None) -> bytes:
+        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=worktree, env=env,
+                              input=data, capture_output=True)
+        if proc.returncode:
+            raise QuasarError(f"git {' '.join(args)} failed:\n"
+                              + proc.stderr.decode(errors="replace").strip())
+        return proc.stdout
+
+    flagged, absent_skipped = {}, {}
+    # A sparse-aware listing hides stored skip-worktree flags on present paths.
+    entries = run("-c", "core.sparseCheckout=false", "ls-files", "-v", "--stage", "-z")
+    for entry in entries.split(b"\0"):
+        flag, _, index_entry = entry.partition(b" ")
+        _, _, name = index_entry.partition(b"\t")
+        if flag.upper() == b"S" and not os.path.lexists(os.path.join(worktree, os.fsdecode(name))):
+            absent_skipped[name] = index_entry
+        elif flag.upper() == b"S" or flag.islower():
+            flagged[name] = index_entry
+    if absent_skipped:
+        sparse = git("config", "--type=bool", "--get", "core.sparseCheckout",
+                     cwd=worktree, check=False) == "true"
+        if sparse:
+            # Missing paths outside the active sparse selection are expected.
+            selected = run("sparse-checkout", "check-rules", "-z",
+                           data=b"\0".join(absent_skipped) + b"\0")
+            flagged.update((name, absent_skipped[name]) for name in selected.split(b"\0") if name)
+        else:
+            flagged.update(absent_skipped)
+    if not flagged:
+        yield None
+        return
+
+    with tempfile.TemporaryDirectory(prefix="quasar-land-") as tmp:
+        index = git("rev-parse", "--path-format=absolute", "--git-path", "index", cwd=worktree)
+        private_index = str(Path(tmp) / "index")
+        shutil.copyfile(index, private_index)
+        env = {**os.environ, "GIT_INDEX_FILE": private_index}
+        config = ("-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
+                  "-c", "core.ignoreStat=false")
+        # Rebuild flagged entries from their staged data, clearing cached stat
+        # information as well as the flags so Git must compare the file contents.
+        run(*config, "update-index", "-z", "--index-info", env=env,
+            data=b"\0".join(flagged.values()) + b"\0")
+        yield env
+
+
+def worktree_has_tracked_changes(worktree: str) -> bool:
+    with worktree_index_without_flags(worktree) as env:
+        return bool(git("--no-optional-locks", "-c", "core.fsmonitor=false", "status",
+                        "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none",
+                        cwd=worktree, env=env))
+
+
 @locked
 def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
@@ -940,6 +1027,11 @@ def cmd_land(args) -> int:
     if sha != head:
         raise QuasarError(f"{sha[:10]} is not the head of {ph['branch']} ({head[:10]}); "
                           "only the branch head can land")
+    worktree = ph["worktree"]
+    if worktree_has_tracked_changes(worktree):
+        raise QuasarError(f"worktree has tracked changes: {worktree}. Commit or stash the changes, "
+                          "run check and review if the commit changed, then retry land. Clear any "
+                          "assume-unchanged or skip-worktree flags on the edited files first.")
     if args.friction is not None:
         ph["friction"] = args.friction
     if lands and not is_ancestor(neb.repo, neb.branch, head):
@@ -953,17 +1045,24 @@ def cmd_land(args) -> int:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")
     verified_proof(neb, args.phase, ph, head)
     approved = ph.get("approved_sha")
-    if approved != head:
-        # A clean rebase keeps an approval only when the phase's changes are identical.
-        if not approved or phase_changes(neb, approved) != phase_changes(neb, head):
-            neb.save_state(state)
-            _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
-                                       "outcome": "needs-review"})
-            print(f"review: {head[:10]} has not been approved"
-                  + (f" and its changes differ from those approved at {approved[:10]}"
-                     if approved else "") + ". Review it, then `review` and `land` again.")
-            return EXIT_REVIEW
-        ph["approved_sha"] = head
+    rejected = rejected_commits(neb, args.phase, ph)
+    if approved in rejected:
+        approved = None
+    # A clean rebase keeps a valid approval only when the phase's changes are identical.
+    if head in rejected or not approved or (
+            approved != head and phase_changes(neb, approved) != phase_changes(neb, head)):
+        neb.save_state(state)
+        _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
+                                   "outcome": "needs-review"})
+        if head in rejected:
+            reason = f"{head[:10]} has a failed review"
+        else:
+            reason = f"{head[:10]} has not been approved"
+            if approved:
+                reason += f" and its changes differ from those approved at {approved[:10]}"
+        print(f"review: {reason}. Review it, then `review` and `land` again.")
+        return EXIT_REVIEW
+    ph["approved_sha"] = head
     if not lands:
         # Throwaway work: the phase passes on its proof, and its commits stay on
         # its own local branch, off the nebula branch and out of every pull request.
@@ -973,9 +1072,9 @@ def cmd_land(args) -> int:
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
                                    "outcome": "passed-no-land", **_friction(ph)})
-        git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
               f"{neb.branch} is unchanged")
+        print(f"worktree retained at {worktree}")
         return 0
     # Fast-forward the nebula branch by moving the ref directly. That is only safe
     # while no working tree has the branch checked out.
@@ -996,8 +1095,8 @@ def cmd_land(args) -> int:
                                **_friction(ph)})
     # The phase branch stays: it marks where this phase ends on the nebula branch,
     # which is the head of its pull request when PRs are stacked.
-    git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
     print(f"ok: {neb.branch} -> {head[:10]} ({args.phase} passed, #{order} in the stack)")
+    print(f"worktree retained at {worktree}")
     return 0
 
 

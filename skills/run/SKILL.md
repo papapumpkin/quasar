@@ -163,7 +163,7 @@ When `quasar next` prints `final-review`:
    spec reviewer you spawn with `quasar agent <name> <phase> spec-reviewer <agent-id>`
    (`-` as the phase for one that reviews the whole nebula).
 
-## 6. Pull requests and cleanup
+## 6. Pull requests and judge shutdown
 
 Run every command here from the repository, not a worktree, and run each one
 separately, so that if one is denied the others still run. If `gh` isn't available
@@ -207,13 +207,14 @@ and write no PR body; `entries` is empty. Its work stays on `nebula_branch`.
 Delete each PR body (`rm -f`) once its `gh pr create` succeeds. Keep the bodies
 you hand to the user because `gh` couldn't open the PRs.
 
-Then run `quasar clean <name>`. It removes worktrees but keeps the phase branches.
-Don't use `--all` unless the user asks: it also deletes every local phase branch,
-including unfinished work.
+Successful land retains phase worktrees and prints their paths in every PR mode.
+Leave cleanup to the operator. They can inspect or save local files before
+explicitly running `quasar clean <name>`. That command removes worktrees and
+keeps phase branches. Its `--all` option also deletes local phase branches.
 
-After `quasar clean`, run `quasar judge-stop > /dev/null 2>&1 || true`. It unloads
+Run `quasar judge-stop > /dev/null 2>&1 || true` at the end of the run. It unloads
 the judge's model and stops its server if setup started it. Run it too if the run
-stops early, for any reason, after `judge-setup` was started.
+stops early after `judge-setup` was started.
 
 Don't send the final message yet: section 7 sends it. Note what it must report:
 the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't
@@ -223,7 +224,7 @@ For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
 branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
 rebase-merging keep the stack intact; squash-merging means each next PR needs a
 rebase. For `none`, it names the nebula branch (`nebula_branch`), says the branch is
-kept (cleanup removes worktrees only) and that it can be a later nebula's `base:`
+kept and that it can be a later nebula's `base:`
 or be merged by the user. If you stopped above because a `summary` failed or
 proof showed secrets, the final message says why instead of giving PR links.
 
