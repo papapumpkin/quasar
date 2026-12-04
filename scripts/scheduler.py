@@ -90,17 +90,36 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
 def checked_commit_can_land(events: list[dict]) -> bool:
     """Whether a successful check can reuse a prior review approval."""
     last_verdict = {}
-    passed = restarted = False
-    for event in reversed(events):
+    attempt = None
+    for index in range(len(events) - 1, -1, -1):
+        event = events[index]
         if event.get("event") == "start" and event.get("restart_after_cleanup") is True:
-            restarted = True
+            attempt = index + 1
             break
         if event.get("event") in ("land", "review"):
             last_verdict = last_verdict or event
-            passed |= event.get("event") == "review" and event.get("verdict") == "pass"
-    # A restart needs its own passing review before a rebase can reuse approval.
-    return last_verdict.get("verdict") == "pass" or (
-        last_verdict.get("outcome") == "behind" and (not restarted or passed))
+    can_land = last_verdict.get("verdict") == "pass" or last_verdict.get("outcome") == "behind"
+    return can_land and (attempt is None or _restart_approval(events[attempt:]))
+
+
+def _restart_approval(events: list[dict]) -> bool:
+    """Track the current approval and rejections within the cleanup restart."""
+    approved = None
+    rejected = set()
+    for event in events:
+        kind, sha = event.get("event"), event.get("sha")
+        if kind == "start" and event.get("review_reset") is True:
+            approved = None
+            rejected.clear()
+        elif kind == "review":
+            if event.get("verdict") == "pass":
+                approved = sha
+                rejected.discard(sha)
+            elif event.get("verdict") == "fail":
+                rejected.add(sha)
+                if approved == sha:
+                    approved = None
+    return approved is not None and events[-1].get("sha") not in rejected
 
 
 def _phase_action(pid: str, events: list[dict], name: str) -> dict:

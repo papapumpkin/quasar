@@ -604,6 +604,96 @@ class NextCommandCliTests(Fixture):
         self.assertIn(second, by_label["fix"]["data"]["events"])
         print("experiment replay: shared hashes and reset retained, review-cap=5, fix=1")
 
+    def test_revoked_cleanup_restart_review(self):
+        for rejected_source in (True, False):
+            name = "revoked-source" if rejected_source else "unrelated-rejection"
+
+            def cli(*argv, code=0):
+                actual, out = self.run_cli(argv[0], name, *argv[1:])
+                self.assertEqual(actual, code, out)
+                return out
+
+            def expect_action(expected, sha):
+                action = json.loads(cli("next", "--json"))[0]
+                self.assertEqual((action["phase"], action["action"], action["sha"]),
+                                 ("patch", expected, sha))
+                return action["action"]
+
+            with self.subTest(scenario=name):
+                self.write_nebula([phase("patch"), phase("advance")], name)
+                self.start("patch", name)
+                cli("clean", "--all")
+                info = self.start("patch", name)
+                wt = info["worktree"]
+                older = self.commit_in(wt, "older.txt")
+                cli("check", "patch")
+                cli("review", "patch", older, "pass")
+                source = self.commit_in(wt, "patch.txt")
+                cli("check", "patch")
+                cli("review", "patch", source, "pass")
+                cli("review", "patch", source if rejected_source else older, "fail")
+                if not rejected_source:
+                    cli("check", "patch")
+                    before_behind = expect_action("review", source)
+                self.pass_phase("advance", "advance.txt", name=name)
+                cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                behind = expect_action("rebase", source)
+                subprocess.run(["git", "rebase", info["nebula_branch"]], cwd=wt,
+                               check=True, capture_output=True)
+                rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                self.assertNotEqual(source, rebased)
+                neb = quasar.Nebula(name)
+                self.assertEqual(quasar.phase_changes(neb, source), quasar.phase_changes(neb, rebased))
+                cli("check", "patch")
+                if rejected_source:
+                    revoked = expect_action("review", rebased)
+                    cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    cli("review", "patch", rebased, "pass")
+                    cli("check", "patch")
+                    restored = expect_action("land", rebased)
+                    print(f"{name} (older pass exists): {behind} -> {revoked} -> {restored}")
+                else:
+                    reusable = expect_action("land", rebased)
+                    changed = self.commit_in(wt, "changed.txt")
+                    cli("check", "patch")
+                    cli("land", "patch", changed, code=quasar.EXIT_REVIEW)
+                    cli("check", "patch")
+                    needs_review = expect_action("review", changed)
+                    cli("review", "patch", changed, "pass")
+                    cli("check", "patch")
+                    renewed = expect_action("land", changed)
+
+                    # Return to the original approval, then reject its rebased target
+                    # before another behind event can obscure that rejection.
+                    def reset(sha):
+                        subprocess.run(["git", "reset", "--hard", sha], cwd=wt,
+                                       check=True, capture_output=True)
+
+                    reset(source)
+                    cli("check", "patch")
+                    cli("review", "patch", source, "pass")
+                    reset(rebased)
+                    cli("review", "patch", rebased, "fail")
+                    reset(source)
+                    cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                    reset(rebased)
+                    cli("check", "patch")
+                    rejected = expect_action("review", rebased)
+                    cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    print(f"{name}: {before_behind} -> {behind} -> {reusable}")
+                    print(f"needs-review then check, followed by fresh approval: {needs_review} -> {renewed}")
+                    print(f"rejected landing SHA with approved source: {rejected}")
+
+                    spec = Path(info["spec"])
+                    spec.write_text(spec.read_text().replace("Do patch.", "Refresh the synthetic patch."))
+                    self.start("patch", name)
+                    reset(source)
+                    cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                    reset(rebased)
+                    cli("check", "patch")
+                    spec_reset = expect_action("review", rebased)
+                    print(f"accepted spec change then behind and check: {spec_reset}")
+
     def test_next_command_cli_follows_a_run(self):
         d = self.write_nebula([phase("a"), phase("b", deps=["a"])])
         code, out = self.run_cli("next", "demo")
