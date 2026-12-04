@@ -90,6 +90,7 @@ Your final message must start with exactly one of these.
 READY <full commit sha>
 Handoff: <1–3 sentences for phases that depend on this one: what now exists and where>
 Notes: <judgement calls, deviations from hints, rebase result; or "none">
+Friction: <what made this phase harder or slower than it needed to be, over the whole phase: slow or flaky checks, missing or wrong context, confusing commands or errors, workarounds; or "none">
 ```
 
 ```

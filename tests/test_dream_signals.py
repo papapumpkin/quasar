@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -117,18 +118,24 @@ class PhaseTests(SignalsFixture):
         self.assertEqual((c["status"], c["clean"], c["rounds"], c["first_review_pass"]), ("pending", False, 0, None))
         self.assertEqual(c["counts"], {"checks": 0, "failed_reviews": 0, "rebases": 0, "spec_defects": 0})
         self.assertEqual(data["repo"], "repo")
-        self.assertEqual(data["totals"], {
+        totals = dict(data["totals"])
+        self.assertIsNotNone(totals.pop("median_phase_seconds"))
+        self.assertEqual(totals, {
             "nebulas": 1, "phases": 3, "clean": 1, "failed_reviews": 1, "spec_defects": 0,
-            "human_comments": 0, "merged": 0, "reverted": 0, "phases_reviewed": 2, "first_review_passed": 1})
+            "human_comments": 0, "merged": 0, "reverted": 0, "phases_reviewed": 2, "first_review_passed": 1,
+            "tokens": None, "phases_timed": 2})
         md = self.ok("signals").splitlines()
         self.assertEqual(md[0], "# Signals for repo")
         self.assertIn("## demo: Demo nebula", md)
-        self.assertIn("- a (Phase a): passed, clean, 1 review round, first review passed, not merged", md)
-        self.assertIn("- b (Phase b): passed, checks 1, failed reviews 1, 2 review rounds, "
-                      "first review failed, not merged", md)
-        self.assertIn("- c (Phase c): pending, no reviews, merge unknown", md)
-        self.assertEqual(md[-1], "1 nebulas, 3 phases, 1 clean, 1 failed reviews, 0 spec defects, "
-                                 "0 human comments, 0 merged, 0 reverted; first review passed for 1 of 2 phases")
+        a_line, b_line, c_line = (next(x for x in md if x.startswith(f"- {p} ")) for p in "abc")
+        self.assertRegex(a_line, r"^- a \(Phase a\): passed, clean, 1 review round, first review passed, "
+                                 r"not merged, time \d+s, tokens unknown$")
+        self.assertRegex(b_line, r"^- b \(Phase b\): passed, checks 1, failed reviews 1, 2 review rounds, "
+                                 r"first review failed, not merged, time \d+s, tokens unknown$")
+        self.assertEqual(c_line, "- c (Phase c): pending, no reviews, merge unknown, time unknown, tokens unknown")
+        self.assertRegex(md[-1], r"^1 nebulas, 3 phases, 1 clean, 1 failed reviews, 0 spec defects, "
+                                 r"0 human comments, 0 merged, 0 reverted; first review passed for 1 of 2 phases; "
+                                 r"tokens unknown, median phase time \d+s over 2 phases$")
 
     def test_findings_from_round_files_and_the_single_round_fallback(self):
         d = self.write_nebula([phase("a"), phase("b"), phase("c")])
@@ -177,13 +184,15 @@ class PhaseTests(SignalsFixture):
                                               {"scope": "check", "command": "test -f b.txt", "times": 3}])
         self.assertEqual(self.phase_of(data, "b")["failed_checks"], [])
         # The event recorded no transcript; signals looks it up again.
-        self.assertEqual(a["agents"], [{"role": "coder", "agent_id": "abc123", "transcript": str(transcript)}])
-        self.assertEqual(self.nebula(data)["agents"], [{"role": "reviewer", "agent_id": "def456", "transcript": None}])
+        self.assertEqual(a["agents"], [{"role": "coder", "agent_id": "abc123", "transcript": str(transcript),
+                                        "usage": None}])
+        self.assertEqual(self.nebula(data)["agents"], [{"role": "reviewer", "agent_id": "def456", "transcript": None,
+                                                        "usage": None}])
         self.assertTrue(self.nebula(data)["extras"]["ledger"])
         md = self.ok("signals")
         self.assertIn("\n  - check failed 3x: check: test -f b.txt\n", md)
-        self.assertIn(f"\n  - agent coder abc123: {transcript}\n", md)
-        self.assertIn("\nNebula agents:\n- reviewer def456: no transcript found\n", md)
+        self.assertIn(f"\n  - agent coder abc123: tokens unknown, time unknown, {transcript}\n", md)
+        self.assertIn("\nNebula agents:\n- reviewer def456: tokens unknown, time unknown, no transcript found\n", md)
         (d / "ledger.jsonl").unlink()
         data = self.signals()
         self.assertEqual(self.phase_of(data, "a")["failed_checks"], [])
@@ -366,7 +375,7 @@ class CommandTests(SignalsFixture):
         out = self.ok("signals")
         self.assertEqual(out.splitlines(), ["# Signals for repo", "", "0 nebulas, 0 phases, 0 clean, "
                          "0 failed reviews, 0 spec defects, 0 human comments, 0 merged, 0 reverted; "
-                         "first review passed for 0 of 0 phases"])
+                         "first review passed for 0 of 0 phases; tokens unknown, median phase time unknown"])
         self.assertEqual(self.signals()["nebulas"], [])
         self.write_nebula([phase("a")])
         d = self.write_nebula([phase("a")], name="empty")
@@ -494,7 +503,7 @@ class AuditLearningTests(SignalsFixture):
         (config / "projects").mkdir(parents=True)
         with mock.patch.object(ledger, "claude_config_dir", return_value=config):
             agents = self.phase_of(self.signals(), "a")["agents"]
-        self.assertEqual(agents, [{"role": "coder", "agent_id": "abc", "transcript": None}])
+        self.assertEqual(agents, [{"role": "coder", "agent_id": "abc", "transcript": None, "usage": None}])
 
     def test_audit_learning_gather_lists_nebulas_through_lessons(self):
         self.write_nebula([phase("a")])
@@ -505,6 +514,262 @@ class AuditLearningTests(SignalsFixture):
         self.assertEqual([n["name"] for n in data["nebulas"]], ["demo", "other"])
         source = (Path(__file__).resolve().parent.parent / "scripts" / "dream_signals.py").read_text()
         self.assertNotIn("iterdir()", source.split("def gather")[1].split("\ndef ")[0])
+
+
+def usage(inp=0, create=0, read=0, out=0):
+    return {"input_tokens": inp, "cache_creation_input_tokens": create, "cache_read_input_tokens": read,
+            "output_tokens": out}
+
+
+def request_lines(rid, ts, u, model="claude-test", parts=2):
+    """One API request split over `parts` assistant lines that repeat its usage, as Claude Code
+    writes them; only the last line's output count is final."""
+    early = dict(u, output_tokens=1)
+    return [{"type": "assistant", "requestId": rid, "timestamp": ts,
+             "message": {"id": f"msg-{rid}", "model": model, "usage": early if i < parts - 1 else u}}
+            for i in range(parts)]
+
+
+class PhaseCostsTests(SignalsFixture):
+    def transcript(self, agent_id, lines, raw=()):
+        path = (Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "p" / "s" / "subagents"
+                / f"agent-{agent_id}.jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(x) + "\n" for x in lines) + "".join(r + "\n" for r in raw))
+        return path
+
+    def ledger(self, d, events):
+        (d / "ledger.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+    def agent(self, ts, pid, role, agent_id, transcript=None):
+        return {"ts": ts, "event": "agent", "phase": pid, "role": role, "agent_id": agent_id,
+                "transcript": str(transcript) if transcript else None}
+
+    def test_phase_costs_transcript_usage_counts_each_request_once(self):
+        lines = [{"type": "user", "timestamp": "2026-12-03T10:00:00.000Z", "message": {"content": "go"}}]
+        lines += request_lines("r1", "2026-12-03T10:00:05.000Z", usage(3, 1000, 20000, 400), parts=3)
+        lines += request_lines("r2", "2026-12-03T10:01:00.000Z", usage(2, 500, 30000, 600))
+        # No requestId: message.id joins the lines; neither id: the line counts alone.
+        lines += [{"timestamp": "2026-12-03T10:02:00.000Z", "message": {"id": "m3", "usage": usage(out=5)}},
+                  {"timestamp": "2026-12-03T10:02:01.000Z", "message": {"id": "m3", "usage": usage(out=50)}},
+                  {"timestamp": "2026-12-03T10:03:00.000Z", "message": {"model": "claude-last", "usage": usage(1)}},
+                  {"timestamp": "2026-12-03T10:03:30.000Z", "message": {"usage": usage(1)}},
+                  {"timestamp": "2026-12-03T10:04:00.000Z", "type": "user"}]
+        path = self.transcript("t1", lines, raw=["{not json", "[1, 2]", ""])
+        got = ledger.transcript_usage(path)
+        self.assertEqual(got, {
+            "model": "claude-last", "requests": 5,
+            "input_tokens": 3 + 2 + 1 + 1, "cache_creation_input_tokens": 1500,
+            "cache_read_input_tokens": 50000, "output_tokens": 400 + 600 + 50,
+            "started": "2026-12-03T10:00:00.000Z", "ended": "2026-12-03T10:04:00.000Z", "active_seconds": 240.0})
+
+    def test_phase_costs_transcript_usage_missing_unreadable_or_without_usage(self):
+        self.assertIsNone(ledger.transcript_usage(Path(self.tmp.name) / "missing.jsonl"))
+        self.assertIsNone(ledger.transcript_usage(Path(self.tmp.name)))   # a folder can't be read
+        only_times = self.transcript("t2", [{"timestamp": "2026-12-03T10:00:00Z", "type": "user"}], raw=["oops"])
+        self.assertIsNone(ledger.transcript_usage(only_times))
+        no_times = self.transcript("t3", [{"requestId": "r", "message": {"usage": usage(1, out=2)}}])
+        self.assertEqual(ledger.transcript_usage(no_times)["started"], None)
+        self.assertEqual(ledger.transcript_usage(no_times)["active_seconds"], None)
+        self.assertEqual(ledger.transcript_usage(no_times)["output_tokens"], 2)
+
+    def test_phase_costs_phase_and_nebula_time_and_tokens(self):
+        d = self.write_nebula([phase("a"), phase("b", lands="false"), phase("c")])
+        ta = self.transcript("aa", request_lines("r1", "2026-12-03T10:01:00Z", usage(10, 1000, 9000, 500))
+                             + request_lines("r2", "2026-12-03T10:05:00Z", usage(10, 0, 10000, 300)))
+        tb = self.transcript("bb", request_lines("r1", "2026-12-03T11:00:00Z", usage(5, 100, 200, 50)))
+        tn = self.transcript("nn", request_lines("r1", "2026-12-03T09:00:00Z", usage(1, 2, 3, 4)))
+        self.ledger(d, [
+            self.agent("2026-12-03T09:00:00Z", "b", "spec-reviewer", "bb", tb),
+            self.agent("2026-12-03T09:00:00Z", "-", "spec-reviewer", "nn", tn),
+            {"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "a"},
+            self.agent("2026-12-03T10:00:01Z", "a", "coder", "aa", ta),
+            self.agent("2026-12-03T10:06:00Z", "a", "reviewer", "gone"),
+            {"ts": "2026-12-03T10:07:00Z", "event": "land", "phase": "a", "outcome": "behind"},
+            {"ts": "2026-12-03T10:08:00Z", "event": "start", "phase": "a"},
+            {"ts": "2026-12-03T10:12:00Z", "event": "land", "phase": "a", "outcome": "landed"},
+            {"ts": "2026-12-03T10:20:00Z", "event": "start", "phase": "b"},
+            {"ts": "2026-12-03T11:32:30Z", "event": "land", "phase": "b", "outcome": "passed-no-land"},
+            {"ts": "2026-12-03T12:00:00Z", "event": "start", "phase": "c"},
+            {"ts": "2026-12-03T12:30:00Z", "event": "land", "phase": "c", "outcome": "needs-review"},
+        ])
+        data = self.signals()
+        a, b, c = (self.phase_of(data, p) for p in "abc")
+        self.assertEqual(a["time"], {"started": "2026-12-03T10:00:00Z", "passed": "2026-12-03T10:12:00Z",
+                                     "wall_seconds": 720.0})
+        self.assertEqual(b["time"]["wall_seconds"], 4350.0)
+        self.assertEqual(c["time"], {"started": "2026-12-03T12:00:00Z", "passed": None, "wall_seconds": None})
+        self.assertEqual(a["tokens"], {"input": 20, "cache_creation": 1000, "cache_read": 19000, "output": 800,
+                                       "total": 20820, "agents_with_usage": 1, "agents_without_usage": 1})
+        self.assertEqual([(x["role"], x["usage"] and x["usage"]["requests"]) for x in a["agents"]],
+                         [("coder", 2), ("reviewer", None)])
+        self.assertEqual(a["agents"][0]["usage"]["active_seconds"], 240.0)
+        self.assertEqual(b["tokens"]["total"], 355)   # the spec reviewer recorded while planning counts
+        self.assertEqual(c["tokens"], {"input": None, "cache_creation": None, "cache_read": None, "output": None,
+                                       "total": None, "agents_with_usage": 0, "agents_without_usage": 0})
+        n = self.nebula(data)
+        self.assertEqual(n["time"], {"started": "2026-12-03T10:00:00Z", "passed": None, "wall_seconds": None})
+        self.assertEqual(n["tokens"], {"input": 26, "cache_creation": 1102, "cache_read": 19203, "output": 854,
+                                       "total": 21185, "agents_with_usage": 3, "agents_without_usage": 1})
+        md = self.ok("signals")
+        self.assertIn(", merge unknown, time 12m, tokens 21k (output 800), 1 of 2 agents unrecorded\n", md)
+        self.assertIn(", does not land, time 1h 12m, tokens 355 (output 50)\n", md)
+        self.assertIn("- c (Phase c): pending, no reviews, merge unknown, time unknown, tokens unknown\n", md)
+        self.assertIn(f"\n  - agent coder aa: tokens 21k (output 800), time 4m, {ta}\n", md)
+        self.assertIn("\n  - agent reviewer gone: tokens unknown, time unknown, no transcript found\n", md)
+        self.assertIn("\nApproval: none. Base: main. Time unknown, tokens 21k (output 854), "
+                      "1 of 4 agents unrecorded.\n", md)
+        with open(d / "ledger.jsonl", "a") as f:
+            f.write(json.dumps({"ts": "2026-12-03T13:00:00Z", "event": "land", "phase": "c",
+                                "outcome": "landed"}) + "\n")
+        data = self.signals()
+        self.assertEqual(self.nebula(data)["time"], {"started": "2026-12-03T10:00:00Z",
+                                                     "passed": "2026-12-03T13:00:00Z", "wall_seconds": 10800.0})
+        self.assertIn("Approval: none. Base: main. Time 3h 0m, ", self.ok("signals"))
+
+    def test_phase_costs_a_ledger_without_agent_or_land_events_and_no_ledger(self):
+        d = self.write_nebula([phase("a")])
+        self.ledger(d, [{"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "a"},
+                        {"ts": "not a time", "event": "start", "phase": "a"},
+                        {"ts": "2026-12-03T10:01:00Z", "event": "check", "phase": "a", "failed": []}])
+        data = self.signals()
+        a = self.phase_of(data, "a")
+        self.assertEqual(a["time"], {"started": "2026-12-03T10:00:00Z", "passed": None, "wall_seconds": None})
+        self.assertEqual((a["tokens"]["total"], a["tokens"]["agents_without_usage"]), (None, 0))
+        self.assertEqual(self.nebula(data)["time"]["wall_seconds"], None)
+        self.assertEqual((data["totals"]["tokens"], data["totals"]["phases_timed"],
+                          data["totals"]["median_phase_seconds"]), (None, 0, None))
+        (d / "ledger.jsonl").unlink()
+        data = self.signals()
+        self.assertEqual(self.phase_of(data, "a")["time"], {"started": None, "passed": None, "wall_seconds": None})
+        self.assertEqual(self.nebula(data)["time"], {"started": None, "passed": None, "wall_seconds": None})
+        md = self.ok("signals")
+        self.assertIn("\nApproval: none. Base: main. Time unknown, tokens unknown.\n", md)
+        self.assertIn("- a (Phase a): pending, no reviews, merge unknown, time unknown, tokens unknown\n", md)
+        self.assertTrue(md.rstrip("\n").endswith("; tokens unknown, median phase time unknown"))
+
+    def test_phase_costs_totals_line(self):
+        one = self.write_nebula([phase("a"), phase("b")])
+        two = self.write_nebula([phase("x")], name="other")
+        t = self.transcript("big", request_lines("r", "2026-12-03T10:00:00Z", usage(74, 162000, 4000000, 66000)))
+        self.ledger(one, [
+            {"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "a"},
+            self.agent("2026-12-03T10:00:00Z", "a", "coder", "big", t),
+            {"ts": "2026-12-03T10:18:00Z", "event": "land", "phase": "a", "outcome": "landed"},
+            {"ts": "2026-12-03T10:20:00Z", "event": "start", "phase": "b"},
+            {"ts": "2026-12-03T10:20:45Z", "event": "land", "phase": "b", "outcome": "landed"}])
+        self.ledger(two, [
+            {"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "x"},
+            self.agent("2026-12-03T10:00:00Z", "x", "coder", "none"),
+            {"ts": "2026-12-03T11:00:00Z", "event": "land", "phase": "x", "outcome": "passed-no-land"}])
+        data = self.signals()
+        self.assertEqual(data["totals"]["tokens"], {
+            "input": 74, "cache_creation": 162000, "cache_read": 4000000, "output": 66000, "total": 4228074,
+            "agents_with_usage": 1, "agents_without_usage": 1})
+        self.assertEqual((data["totals"]["phases_timed"], data["totals"]["median_phase_seconds"]), (3, 1080.0))
+        self.assertEqual(self.nebula(data, "other")["tokens"]["total"], None)
+        self.assertEqual(self.ok("signals").splitlines()[-1],
+                         "2 nebulas, 3 phases, 0 clean, 0 failed reviews, 0 spec defects, 0 human comments, "
+                         "0 merged, 0 reverted; first review passed for 0 of 0 phases; "
+                         "tokens 4.2M (output 66k), median phase time 18m over 3 phases")
+
+    def test_phase_costs_duration_and_count_formats(self):
+        import dream_signals
+        self.assertEqual([dream_signals.duration(s) for s in (None, 0, 44.6, 59.4, 60, 240, 3599, 4320, 90000)],
+                         ["unknown", "0s", "45s", "59s", "1m", "4m", "59m", "1h 12m", "25h 0m"])
+        self.assertEqual([dream_signals.count(n) for n in (0, 999, 1000, 1234, 66000, 162400, 999_499, 999_500,
+                                                           4_049_999)],
+                         ["0", "999", "1.0k", "1.2k", "66k", "162k", "999k", "1.0M", "4.0M"])
+
+    def test_phase_costs_demo(self):
+        d = self.write_nebula([phase("parser"), phase("docs", lands="false")])
+        coder = self.transcript("c0ffee", [{"type": "user", "timestamp": "2026-12-03T10:00:30Z"}]
+                                + [line for i in range(37) for line in request_lines(
+                                    f"req{i}", f"2026-12-03T10:{1 + i // 3:02d}:00Z",
+                                    usage(2, 4400, 108000, 1800))])
+        reviewer = self.transcript("beef01", request_lines("r1", "2026-12-03T10:14:00Z", usage(3, 21000, 40000, 2500))
+                                   + request_lines("r2", "2026-12-03T10:17:10Z", usage(1, 900, 61000, 1200)))
+        writer = self.transcript("d0c5", request_lines("r1", "2026-12-03T10:20:00Z", usage(4, 9000, 30000, 4000))
+                                 + request_lines("r2", "2026-12-03T10:24:45Z", usage(1, 300, 39000, 900)))
+        self.ledger(d, [
+            {"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "parser"},
+            self.agent("2026-12-03T10:00:05Z", "parser", "coder", "c0ffee", coder),
+            self.agent("2026-12-03T10:13:50Z", "parser", "reviewer", "beef01", reviewer),
+            {"ts": "2026-12-03T10:18:00Z", "event": "land", "phase": "parser", "outcome": "landed"},
+            {"ts": "2026-12-03T10:19:00Z", "event": "start", "phase": "docs"},
+            self.agent("2026-12-03T10:19:30Z", "docs", "coder", "d0c5", writer),
+            self.agent("2026-12-03T10:25:00Z", "docs", "reviewer", "lost"),
+            {"ts": "2026-12-03T10:26:30Z", "event": "land", "phase": "docs", "outcome": "passed-no-land"}])
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            "parser": {"status": "passed"}, "docs": {"status": "passed"}}}))
+        md = self.ok("signals").rstrip("\n")
+        for path in (coder, reviewer, writer):
+            md = md.replace(f", {path}", "")
+        print("\n" + md)
+        self.assertLess(len(md.splitlines()), 40)
+        self.assertNotIn(self.tmp.name, md)
+        self.assertNotIn(str(Path.home()), md)
+        self.assertNotRegex(md, r"(^|\s)/\w")
+        self.assertIn("- parser (Phase parser): passed, clean, no reviews, merge unknown, time 18m, "
+                      "tokens 4.4M (output 70k)\n  - agent coder c0ffee: tokens 4.2M (output 67k), time 12m\n", md)
+        self.assertIn("Approval: none. Base: main. Time 26m, tokens 4.4M (output 75k), 1 of 4 agents unrecorded.", md)
+        self.assertTrue(md.endswith("; tokens 4.4M (output 75k), median phase time 12m over 2 phases"))
+
+
+
+class FrictionTests(SignalsFixture):
+    def land_with_friction(self, pid, friction, verdicts=("pass",)):
+        wt = self.start(pid)
+        sha = self.commit_in(wt, f"{pid}.txt")
+        self.ok("check", "demo", pid)
+        for verdict in verdicts:
+            self.report.write_text(FAILED_ROUND.format(sha=sha) if verdict == "fail" else "PASS\n")
+            self.ok("review", "demo", pid, sha, verdict, "--report", str(self.report))
+        self.ok("land", "demo", pid, sha, *(["--friction", friction] if friction is not None else []))
+
+    def test_friction_in_signals_json_and_markdown(self):
+        self.write_nebula([phase(p) for p in "abcde"])
+        self.land_with_friction("a", "the full test suite took 3 minutes per check", verdicts=("fail", "pass"))
+        self.land_with_friction("b", None)
+        self.land_with_friction("c", "none")
+        self.land_with_friction("d", "  None. ")
+        data = self.signals()
+        self.assertEqual({p["id"]: p["friction"] for p in self.nebula(data)["phases"]},
+                         {"a": "the full test suite took 3 minutes per check",
+                          "b": None, "c": None, "d": None, "e": None})
+        md = self.ok("signals").splitlines()
+        a = next(i for i, x in enumerate(md) if x.startswith("- a "))
+        self.assertEqual(md[a + 1], "  - friction: the full test suite took 3 minutes per check")
+        self.assertTrue(md[a + 2].startswith("  - demo a round 1: "), md[a + 2])
+        self.assertEqual([x for x in md if "friction" in x],
+                         ["  - friction: the full test suite took 3 minutes per check"])
+        for pid in "bcde":
+            line = next(i for i, x in enumerate(md) if x.startswith(f"- {pid} "))
+            self.assertFalse(md[line + 1].startswith("  - friction"), md[line + 1])
+
+    def test_friction_from_state_that_is_not_text_or_spans_lines(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            "a": {"status": "passed", "friction": "slow checks;\n  a confusing error"},
+            "b": {"status": "passed", "friction": ["not", "text"]}}}))
+        data = self.signals()
+        self.assertEqual(self.phase_of(data, "a")["friction"], "slow checks; a confusing error")
+        self.assertIsNone(self.phase_of(data, "b")["friction"])
+        self.assertIn("\n  - friction: slow checks; a confusing error\n", self.ok("signals"))
+
+    def test_friction_demo(self):
+        self.write_nebula([phase("parser"), phase("docs")])
+        self.land_with_friction("parser", "each check ran the 3-minute suite; the spec didn't say "
+                                          "where the fixtures live", verdicts=("fail", "pass"))
+        self.land_with_friction("docs", "none")
+        md = self.ok("signals").rstrip("\n")
+        md = re.sub(r"(?i)(time) \d+s", r"\1 <s>", md)
+        print("\n" + md)
+        self.assertNotIn(self.tmp.name, md)
+        self.assertNotIn(str(Path.home()), md)
+        self.assertNotRegex(md, r"(^|\s)/\w")
+        self.assertIn("\n  - friction: each check ran the 3-minute suite; the spec didn't say where the "
+                      "fixtures live\n  - demo parser round 1: ", md)
 
 
 if __name__ == "__main__":

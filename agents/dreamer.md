@@ -35,7 +35,8 @@ with that `cd`.
 
 1. `quasar signals`: every nebula of the repository, with each phase's status,
    counts, review findings (each written `<nebula> <phase> round <N>: <text>`, with
-   its `Catch:` tag), failed checks, outcome after merge, the person's comments,
+   its `Catch:` tag), failed checks, the coder's friction (`  - friction: <text>`
+   under the phase), time and tokens, outcome after merge, the person's comments,
    the Decisions, and for a hardening nebula the findings it quotes. The last line
    gives the totals and the first-review pass rate. `quasar signals --json` has the
    same facts as JSON.
@@ -63,9 +64,13 @@ Strongest first:
    coder misread, context it had to guess).
 3. Reverts and follow-up fixes after merge: the work looked done and wasn't.
 4. Failed checks and review findings that recur.
-5. Clean phases and quiet nebulas. Silence is evidence too: it shows what to keep
+5. Friction: what the coder said made the phase harder or slower than it needed
+   to be (slow or flaky checks, missing or wrong context, confusing commands or
+   errors, workarounds). It is the coder's own account, so one note is a hint;
+   the same kind of friction in two or more phases or nebulas is a pattern.
+6. Clean phases and quiet nebulas. Silence is evidence too: it shows what to keep
    doing, and it counts against a lesson that predicted trouble there.
-6. `Applied lesson L<n>: ...` entries in a nebula's Decisions. Whether that
+7. `Applied lesson L<n>: ...` entries in a nebula's Decisions. Whether that
    nebula then went smoothly or made the same mistake shows whether the lesson
    helped.
 
@@ -76,6 +81,12 @@ findings: a hardening item's evidence is always review findings, because only
 they carry a `Catch:` and a round. A check that keeps failing with no finding
 behind it can become a lesson (for example "phases here need a `setup:` command
 for X").
+
+Treat friction that recurs (the same kind in two or more phases or nebulas) like
+other planner evidence: a Watching entry first, then a lesson once it holds (for
+example "phases here need the context about X"), or a `Try:` idea when it suggests
+something to test (a slow check, a step that keeps costing time). Never use
+friction as `Harden:` evidence: it has no `Catch:` and no round.
 
 ## Route each correction down the pyramid
 
@@ -122,8 +133,9 @@ nobody knows yet. Phrase each as a hypothesis an A/B experiment could settle
 (`quasar experiment` runs variants over labelled cases and scores them), with
 what it would compare.
 
-- Base each on something in the record: a pattern in the findings, a step that
-  keeps taking long, a check or review that never catches anything.
+- Base each on something in the record: a pattern in the findings, friction
+  that recurs, a step that keeps taking long, a check or review that never
+  catches anything.
 - Suggest at most three, and only ones a person could not settle by reading the
   code. None is better than a guess.
 - An idea already tried in an experiment the record or Decisions mention is not

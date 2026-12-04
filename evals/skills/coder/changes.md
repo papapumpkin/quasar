@@ -17,3 +17,6 @@
   commits, and reports SPEC-DEFECT when a criterion contradicts it on a point no
   Decisions entry settles. Re-probed: strict 2 / 0 / 25 / 0, no regressions, no
   waivers, $0.4657.
+- friction (run-costs): the READY report gains a last line, `Friction:`, saying
+  what made the whole phase harder or slower than it needed to be, or "none".
+  Re-probed: strict 2 / 0 / 24 / 1, no regressions, no waivers, $0.4688.

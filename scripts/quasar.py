@@ -573,6 +573,7 @@ def cmd_start(args) -> int:
             ph["review_stale"] = True
     ph.update({"status": "running", "branch": branch, "worktree": str(worktree), **hashes})
     ph.pop("note", None)
+    ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
     neb.save_state(state)
@@ -919,6 +920,11 @@ def cmd_review(args) -> int:
     return 0
 
 
+def _friction(ph: dict) -> dict:
+    """The phase's friction for its passing `land` event, when one was given."""
+    return {"friction": ph["friction"]} if "friction" in ph else {}
+
+
 @locked
 def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
@@ -929,6 +935,8 @@ def cmd_land(args) -> int:
     if sha != head:
         raise QuasarError(f"{sha[:10]} is not the head of {ph['branch']} ({head[:10]}); "
                           "only the branch head can land")
+    if args.friction is not None:
+        ph["friction"] = args.friction
     if lands and not is_ancestor(neb.repo, neb.branch, head):
         count(ph, "rebases")
         neb.save_state(state)
@@ -943,6 +951,7 @@ def cmd_land(args) -> int:
     if approved != head:
         # A clean rebase keeps an approval only when the phase's changes are identical.
         if not approved or phase_changes(neb, approved) != phase_changes(neb, head):
+            neb.save_state(state)
             _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
                                        "outcome": "needs-review"})
             print(f"review: {head[:10]} has not been approved"
@@ -958,7 +967,7 @@ def cmd_land(args) -> int:
             ph["note"] = args.note
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
-                                   "outcome": "passed-no-land"})
+                                   "outcome": "passed-no-land", **_friction(ph)})
         git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
               f"{neb.branch} is unchanged")
@@ -978,7 +987,8 @@ def cmd_land(args) -> int:
     if args.note:
         ph["note"] = args.note
     neb.save_state(state)
-    _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "landed"})
+    _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "landed",
+                               **_friction(ph)})
     # The phase branch stays: it marks where this phase ends on the nebula branch,
     # which is the head of its pull request when PRs are stacked.
     git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
@@ -2022,8 +2032,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.description = ("Print what the named nebulas, or every nebula of the current repository, can "
                       "teach: human comments and decisions, review findings with their Catch: tags, "
                       "failed checks, rebases and spec defects from the ledger and state, outcomes "
-                      "after merge (merged, reverted, follow-up commits), clean phases and the "
-                      "first-review pass rate. Reads files and git only; changes nothing.")
+                      "after merge (merged, reverted, follow-up commits), clean phases, the "
+                      "first-review pass rate, and each phase's wall time and its agents' tokens "
+                      "(from their transcripts, once per request). Reads files and git only; "
+                      "changes nothing.")
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="everything as one JSON object")
     sp.set_defaults(func=cmd_signals)
@@ -2125,6 +2137,8 @@ def build_parser() -> argparse.ArgumentParser:
              "approved head (exit 3: rebase; exit 4: needs review)", phase=True)
     sp.add_argument("sha", help="the phase branch's head")
     sp.add_argument("--note", help="handoff note for dependent phases")
+    sp.add_argument("--friction", help="the coder's Friction line: what made the phase harder or "
+                                       "slower than it needed to be, or \"none\"")
     sp.description = ("Pass the phase and fast-forward the nebula branch to it (or, for lands: "
                       f"false, record the pass). Exit 0: passed; {EXIT_BEHIND}: rebase onto the "
                       f"nebula branch, check, land again; {EXIT_REVIEW}: the sha needs a review; "

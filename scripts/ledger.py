@@ -17,10 +17,12 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 LEDGER_FILE = "ledger.jsonl"
+TOKEN_KINDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 PROMPT_DIRS = ("agents", "skills")
 GUIDANCE_PATHS = ("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", ".claude/skills", ".claude/agents")
 
@@ -79,6 +81,66 @@ def find_transcript(agent_id: str) -> Path | None:
         return max(found, key=lambda p: p.stat().st_mtime, default=None)
     except OSError:
         return None
+
+
+def parse_time(value) -> datetime | None:
+    """An ISO 8601 timestamp (`2026-12-03T15:55:03Z`) as an aware datetime, or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def transcript_usage(path) -> dict | None:
+    """The tokens and time an agent's transcript records, or None when the file can't be
+    read or has no usage line. A request's usage is repeated over several lines, so it is
+    counted once: per `requestId` (or `message.id`), the last line's usage wins."""
+    requests: dict = {}
+    model = None
+    first = last = None
+    try:
+        with open(path, errors="replace") as f:
+            for n, line in enumerate(f):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                stamp = parse_time(entry.get("timestamp"))
+                if stamp is not None:
+                    if first is None or stamp < first[0]:
+                        first = (stamp, entry["timestamp"])
+                    if last is None or stamp > last[0]:
+                        last = (stamp, entry["timestamp"])
+                message = entry.get("message")
+                if not isinstance(message, dict):
+                    continue
+                if isinstance(message.get("model"), str):
+                    model = message["model"]
+                usage = message.get("usage")
+                if not isinstance(usage, dict):
+                    continue
+                key = entry.get("requestId") or message.get("id") or ("line", n)
+                requests[key if isinstance(key, (str, tuple)) else ("line", n)] = usage
+    except OSError:
+        return None
+    if not requests:
+        return None
+
+    def count(usage: dict, kind: str) -> int:
+        value = usage.get(kind)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+    out = {"model": model, "requests": len(requests)}
+    out.update({kind: sum(count(u, kind) for u in requests.values()) for kind in TOKEN_KINDS})
+    out["started"] = first[1] if first else None
+    out["ended"] = last[1] if last else None
+    out["active_seconds"] = (last[0] - first[0]).total_seconds() if first else None
+    return out
 
 
 def record(neb_dir: Path, event: dict) -> None:

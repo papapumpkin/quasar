@@ -104,7 +104,8 @@ captured the phase's proof.
      spec is right, run `quasar set <name> <phase> spec-defect --note "<why>"` and
      keep running the other phases. When nothing else can run, stop and tell the
      user which phases are stuck and why.
-3. On `pass`, run `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>"`:
+3. On `pass`, run `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>" --friction "<the coder's Friction text>"`,
+   from the coder's latest report. Pass both on every `land` call below too:
    - Exit 0: the phase passed. Go back to section 2, since new phases may be ready.
      For a `lands: false` phase this records the pass without moving the nebula branch.
    - Exit 3: another phase landed first. Resume the coder: "Rebase onto
