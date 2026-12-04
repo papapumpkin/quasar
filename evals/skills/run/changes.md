@@ -41,3 +41,11 @@
   every `land` call including after exit 3 or 4. Re-probed: strict 1 / 0 / 37 / 3,
   $0.7258; `compare` passes with no new regressions and no new waivers (a12, a15
   and a30 are the existing waivers).
+- run-skill (next-adopt): sections 2–5 now take the next action from `quasar
+  next` (run at the start and after every recorded event) instead of restating
+  which action follows which event or exit code; section 2 says what each
+  action kind needs beyond its command, and the skill drops from 2,513 to 2,478
+  words. Re-probed: strict 1 / 0 / 31 / 9, $0.7230 (an earlier probe of a draft
+  cost $0.7308). a16, a18, a19, a20 and a21 waived as moved to `quasar next`
+  (the `review`, `review-cap`, `start`, `rebase` and `land` actions); a35 waived
+  as a sampling flip on untouched text.

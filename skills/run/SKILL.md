@@ -39,91 +39,91 @@ check that cannot run on this machine).
   for any decision. It installs, starts and configures a local decision model,
   which can take many minutes the first time; the run goes on without it, and
   the judge's setup never delays or blocks the run, even if it fails.
-- **Resuming:** a phase already `running` from an earlier session has no live
-  coder. Run `quasar start <name> <phase>` (it reuses the worktree and keeps its
-  commits) and spawn a fresh coder as below, telling it to read `git log` and
-  `git diff quasar/<name>...HEAD` in the worktree to see what was already done.
-  A phase in `spec-defect` needs the defect fixed first (section 4).
+- **Resuming:** coders and reviewers from an earlier session are gone. Tell each
+  coder you spawn for a phase that already has commits to read `git log` and
+  `git diff quasar/<name>...HEAD` in its worktree to see what was already done.
 
-## 2. Start every ready phase
+## 2. Follow `quasar next`
 
-Run `quasar ready <name>`. For each phase listed:
+`quasar next <name>` reads the phase files and the ledger and prints what is due,
+one line per phase: `<action> <phase> [<sha>]: <command or what to do>`. It
+decides what follows every event; don't work that out yourself.
 
-1. `quasar start <name> <phase>`. It prints JSON with `worktree`, `branch`,
-   `nebula_branch`, `spec`, `nebula_md`, `proof` (where the phase's proof
-   will be recorded) and `scratch`.
-2. Spawn a `quasar:coder` agent in the background. Give it: the nebula name,
-   the phase id, the JSON above, the full path to `quasar.py`, and the handoff
-   notes of the phases it depends on (from `quasar status <name> --json`, field
-   `note`). Nothing else from this conversation.
-3. Remember which agent ID belongs to which phase, and record it in the ledger:
-   `quasar agent <name> <phase> coder <agent-id>`. Do this for every coder you
-   spawn, including on resume. It only records; carry on whatever it prints.
+Run `quasar next <name>` now (and on resume), after handling each coder report,
+and after any `land`, `review`, `set` or `start`, run `quasar next`. Do every
+action it prints, all at once; phases run in parallel. Fill in the `<...>`
+placeholders. An action you have already begun (a coder or reviewer still on it)
+stays listed until its result is recorded: don't begin it twice.
 
-Start all ready phases at once; they run in parallel.
+If any command exits 1, read the error and act on it. Usually the coder must
+run check on its current commit: resume it ("Run check on your current commit
+and report READY."), then run `quasar next` again. Never record a review that
+didn't happen. Any other exit code is an outcome the command recorded: run
+`quasar next`.
 
-## 3. The quasar loop: handle each coder report
+What each action needs beyond its command:
 
-Coders end their turn with one of these reports. Handle each as it arrives.
+- **`start`**: run the command, then spawn a `quasar:coder` agent in the
+  background (after a spec fix, see section 4). Give it: the nebula name, the
+  phase id, the JSON `start` printed, the full path to `quasar.py`, and the
+  handoff notes of the phases it depends on (from `quasar status <name>
+  --json`, field `note`). Nothing else from this conversation. Remember which
+  agent ID belongs to which phase, and record it in the ledger:
+  `quasar agent <name> <phase> coder <agent-id>`. Do this for every coder you
+  spawn, including on resume. It only records; carry on whatever it prints.
+- **`wait`**: do nothing unless this session has no coder for the phase; then
+  do what the action says.
+- **`review`**:
+  1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`.
+     Spawn a **new** `quasar:reviewer` agent in the background (never reuse one).
+     Give it: the phase file path, the `nebula.md` path, the worktree path, the
+     nebula branch, the proof file path, and the notes file's path, saying that
+     its `Notes` section holds the coder's claims to verify. Nothing else: no text
+     from the notes, and never earlier reviews. Then run
+     `quasar agent <name> <phase> reviewer <agent-id>`, as for every reviewer you spawn.
+  2. While it works, run the fast judge on the same sha:
+     `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`.
+     This is shadow mode: nothing about the judge, its output or its records is
+     ever given to any agent or used for any decision. If it is cut off or fails,
+     carry on. Do this every time you spawn a reviewer for a sha, always before
+     recording that review. The user compares the two judges later with
+     `quasar judge-report <name>`.
+  3. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
+     Record its verdict with the sha that was reviewed:
+     `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`,
+     or `... fail --report ...`. Pass `--report` on every `review` call: the
+     script keeps the latest report per phase for the review page. Then delete
+     both files, `rm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md`,
+     so a later round can't record them again.
+- **`land`**: pass the coder's latest `Handoff` and `Friction` text. Pass both
+  on every `land` call: `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>" --friction "<the coder's Friction text>"`.
+- **`fix`**: resume the same coder with SendMessage (its agent ID) and send the
+  reviewer's blocking findings verbatim. It fixes them and reports again.
+- **`rebase`**: resume the coder with the action's message.
+- **`review-cap`**: read the reviews and the spec as the planner. If a criterion
+  is ambiguous or wrong, fix it (section 4). If the spec is right, run
+  `quasar set <name> <phase> spec-defect --note "<why>"` and leave its
+  `fix-spec` action alone. When nothing else is due, stop and tell the user
+  which phases are stuck and why.
+- **`fix-spec`**: fix the spec as the planner (section 4), then run the command.
+- **`check-state`**: the ledger and `state.json` disagree. Trust the status
+  `quasar status <name>` shows: a `running` phase with no live coder gets
+  `quasar start` and a fresh coder; a `spec-defect` one, section 4.
+- **`final-review`**: section 5.
 
-**`READY <sha>`**: the coder has committed, and `quasar check` passes and has
-captured the phase's proof.
-1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`.
-   Spawn a **new** `quasar:reviewer` agent in the background (never reuse one). Give it: the phase
-   file path, the `nebula.md` path, the worktree path, the nebula branch, the
-   proof file path, and the notes file's path, saying that its `Notes` section
-   holds the coder's claims to verify. Nothing else: no text from the notes, and
-   never earlier reviews. Then run `quasar agent <name> <phase> reviewer <agent-id>`,
-   as for every reviewer you spawn, including after `review pass` exits 1 and after
-   `land` exits 4 below.
+## 3. Coder reports
 
-   While it works, run the fast judge on the same sha:
-   `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`.
-   This is shadow mode: nothing about the judge, its output or its records is
-   ever given to any agent or used for any decision. If the command is cut off
-   or fails, carry on and record the review as normal. Do this every time you
-   spawn a reviewer for a sha, including after `review pass` exits 1 and after
-   `land` exits 4 below, always before recording that review. The user compares
-   the two judges later with `quasar judge-report <name>`.
-2. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
-   Record its verdict with the sha that was reviewed:
-   `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`,
-   or `... fail --report ...`. Pass `--report` on every `review` call: the script
-   keeps the latest report per phase for the review page. Then delete both files,
-   `rm -f <scratch>/<phase>-review.md <scratch>/<phase>-notes.md`, so a later
-   round can't record them again.
-   - `pass`, exit 1: the commit's checks or proof aren't current. Resume the coder:
-     "Run check on your current commit and report READY." Then review the sha it
-     reports with a new reviewer and the fast judge, as in step 1.
-   - `fail`, exit 0: resume the same coder with SendMessage (its agent ID) and
-     send the reviewer's blocking findings verbatim. It fixes them and reports again.
-   - `fail`, exit 5: the phase has failed 5 reviews. Read the reviews and the spec
-     as the planner. If a criterion is ambiguous or wrong, fix it (section 4), then
-     run `quasar start <name> <phase>` to accept the new spec and resume the same
-     coder: "The phase file was updated; re-read it and continue." If the
-     spec is right, run `quasar set <name> <phase> spec-defect --note "<why>"` and
-     keep running the other phases. When nothing else can run, stop and tell the
-     user which phases are stuck and why.
-3. On `pass`, run `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>" --friction "<the coder's Friction text>"`,
-   from the coder's latest report. Pass both on every `land` call below too:
-   - Exit 0: the phase passed. Go back to section 2, since new phases may be ready.
-     For a `lands: false` phase this records the pass without moving the nebula branch.
-   - Exit 3: another phase landed first. Resume the coder: "Rebase onto
-     `<nebula_branch>`, run check, report READY." `land` that new sha with no
-     reviewer: the review carries over if the phase's changes are identical.
-   - Exit 4: the sha needs a review. Spawn a new reviewer for it and run the fast
-     judge, as in step 1, then `review` and `land` again as above.
-   - Exit 1: read the error. Usually the coder must run check on its current
-     commit: resume it, then retry. Never record a review that didn't happen.
+Coders end their turn with one of these reports. Handle each as it arrives, then
+run `quasar next`.
+
+**`READY <sha>`**: `quasar check` passed on that commit and captured its proof.
+The `review` and `land` actions use this report.
 
 **`SPEC-DEFECT`**: the coder believes a criterion cannot be met as written.
-1. Write the coder's full report, unchanged, to `<scratch>/<phase>-defect.md`, then run
-   `quasar set <name> <phase> spec-defect --note "<one-line summary>" --report <scratch>/<phase>-defect.md`.
-   The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.
-   Then `rm -f <scratch>/<phase>-defect.md`.
-2. Fix the spec as the planner (section 4).
-3. `quasar start <name> <phase>` to accept the new spec, then resume the same
-   coder: "The phase file was updated; re-read it and continue."
+Write its full report, unchanged, to `<scratch>/<phase>-defect.md`, then run
+`quasar set <name> <phase> spec-defect --note "<one-line summary>" --report <scratch>/<phase>-defect.md`.
+The script keeps the report for the planner as `defects/<phase>/<NNN>.md`.
+Then `rm -f <scratch>/<phase>-defect.md`.
 
 **Anything else** (the coder stopped without a report or asked a question):
 resume it with a direct answer or "Continue until you can report READY or
@@ -132,12 +132,15 @@ SPEC-DEFECT."
 ## 4. Fixing a spec defect
 
 Follow "Fixing a spec defect" in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md`.
-Only you, as the planner, edit spec files. If the fix changes the contracts of
-phases that are already running, resume their coders with the same message.
+Only you, as the planner, edit spec files. After a fix,
+`quasar start <name> <phase>` accepts the new spec. If the phase's coder is
+still live, resume that same coder instead of spawning one: "The phase file was
+updated; re-read it and continue." If the fix changes the contracts of phases
+that are already running, resume their coders with the same message.
 
 ## 5. Final review
 
-When `quasar status <name>` shows every phase `passed`:
+When `quasar next` prints `final-review`:
 
 1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
    path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
