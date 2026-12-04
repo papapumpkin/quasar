@@ -1001,7 +1001,8 @@ def worktree_index_without_flags(worktree: str):
         private_index = str(Path(tmp) / "index")
         shutil.copyfile(index, private_index)
         env = {**os.environ, "GIT_INDEX_FILE": private_index}
-        config = ("-c", "core.fsmonitor=false", "-c", "core.splitIndex=false")
+        config = ("-c", "core.fsmonitor=false", "-c", "core.splitIndex=false",
+                  "-c", "core.ignoreStat=false")
         # Rebuild flagged entries from their staged data, clearing cached stat
         # information as well as the flags so Git must compare the file contents.
         run(*config, "update-index", "-z", "--index-info", env=env,

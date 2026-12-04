@@ -393,15 +393,17 @@ class FlowTests(Fixture):
             edited = wt / f"{mode}.txt"
             index = Path(self.out("git", "rev-parse", "--path-format=absolute", "--git-path",
                                   "index", cwd=wt))
-            edits = (("unstaged", " M"), ("staged", "M "), ("assume-unchanged", ""),
-                     ("skip-worktree", ""))
-            for edit, status in edits:
+            edits = (("unstaged", " M", None), ("staged", "M ", None),
+                     ("assume-unchanged", "", "--assume-unchanged"),
+                     ("skip-worktree", "", "--skip-worktree"),
+                     ("core.ignoreStat=true", "", "--assume-unchanged"))
+            for edit, status, flag in edits:
                 with self.subTest(mode=mode, edit=edit):
                     if status:
                         content = b"edit after approval\n"
                         edited.write_bytes(content)
                     else:
-                        content = edit_preserving_stat(wt, edited, f"--{edit}")
+                        content = edit_preserving_stat(wt, edited, flag)
                     if edit == "staged":
                         sh("git", "add", edited.name, cwd=wt)
                     before = refs(info)
@@ -409,7 +411,14 @@ class FlowTests(Fixture):
                     ledger = (d / "ledger.jsonl").read_bytes()
                     index_bytes = index.read_bytes()
                     due = self.run_cli("next", "demo", "--json")
-                    code, out = self.run_cli("land", "demo", mode, sha, "--friction", "edit")
+                    ignore_stat = edit == "core.ignoreStat=true"
+                    if ignore_stat:
+                        sh("git", "config", "core.ignoreStat", "true", cwd=wt)
+                    try:
+                        code, out = self.run_cli("land", "demo", mode, sha, "--friction", "edit")
+                    finally:
+                        if ignore_stat:
+                            sh("git", "config", "core.ignoreStat", "false", cwd=wt)
                     self.assertEqual(code, 1, out)
                     self.assertIn("worktree has tracked changes", out)
                     self.assertIn("Commit or stash", out)
@@ -429,7 +438,7 @@ class FlowTests(Fixture):
                     evidence.append(f"{mode} {edit_name}: land={code}, running, "
                                     "index, file, refs, state, ledger and next action preserved")
                     if not status:
-                        sh("git", "update-index", f"--no-{edit}", edited.name, cwd=wt)
+                        sh("git", "update-index", f"--no-{flag[2:]}", edited.name, cwd=wt)
                     sh("git", "restore", "--staged", "--worktree", edited.name, cwd=wt)
             land_retained(mode, info, wt, sha)
 
