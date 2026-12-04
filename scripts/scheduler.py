@@ -71,6 +71,12 @@ def phase_specs(neb) -> list[dict]:
     if errors:
         raise quasar.QuasarError("nebula is invalid; run `validate` for details:\n  "
                                  + "\n  ".join(errors))
+    return specs_of(phases)
+
+
+def specs_of(phases: dict[str, dict]) -> list[dict]:
+    """Phases as quasar.py's spec reader returns them, as [{id, depends_on, lands}]
+    in phase order."""
     return [{"id": p["id"], "depends_on": list(p["depends_on"]), "lands": p["lands"]}
             for p in sorted(phases.values(), key=lambda p: p["file"])]
 

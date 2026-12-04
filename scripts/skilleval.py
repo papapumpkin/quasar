@@ -115,7 +115,12 @@ RESULTS_VERSION = 1
 
 
 class ModelError(Exception):
-    """A model call failed: the executable is missing, failed, timed out or printed bad output."""
+    """A model call failed: the executable is missing, failed, timed out or printed bad output.
+    cost_usd is what the failed call spent: nonzero when a paid reply failed validation."""
+
+    def __init__(self, message: str, cost_usd: float = 0.0):
+        super().__init__(message)
+        self.cost_usd = cost_usd
 
 
 def default_cache_dir() -> Path:
@@ -220,7 +225,8 @@ def call_model(model: str, system: str, prompt: str, schema: dict | None = None,
     Returns {"text", "data", "cost_usd", "cached"}; data is the structured output when
     schema is given, else None. A cached call costs 0.0. Raises ModelError on failure.
     validate, when given, is called with data and raises ModelError for a reply that
-    fails validation: such a reply is never cached, and a cached one is asked again.
+    fails validation: such a reply is never cached, and a cached one is asked again. That
+    ModelError's cost_usd is what the call spent.
     """
     path = None
     if cache_dir is not None:
@@ -234,7 +240,11 @@ def call_model(model: str, system: str, prompt: str, schema: dict | None = None,
             return {"text": stored["text"], "data": stored.get("data"), "cost_usd": 0.0, "cached": True}
     result = run_claude(model, system, prompt, schema)
     if validate is not None:
-        validate(result["data"])
+        try:
+            validate(result["data"])
+        except ModelError as e:
+            e.cost_usd = result["cost_usd"]
+            raise
     if path is not None:
         write_atomic(path, json.dumps(result))
     return {**result, "cached": False}
@@ -439,7 +449,7 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
             try:
                 return func(item)
             except ModelError as e:
-                raise ModelError(f"atom {item[0]['id']}: {e}") from None
+                raise ModelError(f"atom {item[0]['id']}: {e}", e.cost_usd) from None
         return run
 
     @guarded

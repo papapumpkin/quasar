@@ -5,6 +5,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -318,6 +319,15 @@ class NextCommandCliTests(Fixture):
         self.assertEqual(scheduler.phase_specs(quasar.Nebula("demo")),
                          [{"id": "a", "depends_on": [], "lands": True},
                           {"id": "b", "depends_on": ["a"], "lands": False}])
+
+    def test_cleanups_next_command_loads_the_spec_once(self):
+        self.write_nebula([phase("a"), phase("b", deps=["a"])])
+        with mock.patch.object(quasar.Nebula, "load_spec", autospec=True,
+                               side_effect=quasar.Nebula.load_spec) as load_spec:
+            code, out = self.run_cli("next", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("start a: "), out)
+        self.assertEqual(load_spec.call_count, 1)
 
     def test_next_command_invalid_spec_exits_1(self):
         d = self.write_nebula([phase("a", deps=["missing"])])

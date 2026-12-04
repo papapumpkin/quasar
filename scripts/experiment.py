@@ -685,8 +685,8 @@ def ledger_next_cases(name: str, specs: list[dict], raw: list[dict]) -> tuple[li
 
     def add(end, focus, label):
         phases = phases_at(end)
-        cases.append(next_case(f"next-{name}-{name if focus == scheduler.FINAL else focus}-{end + 1}",
-                               name, "real", phases, events_to(end), focus, label))
+        cid = f"next-{name}--{end + 1}" if focus == scheduler.FINAL else f"next-{name}-{focus}-{end + 1}"
+        cases.append(next_case(cid, name, "real", phases, events_to(end), focus, label))
 
     for i, e in steps:
         pid = e.get("phase")
@@ -933,7 +933,7 @@ def claude_arm(options: dict, case: dict) -> dict:
         return result(error="claude arm: the case's data has no string prompt")
     system = ""
     if system_file is not None:
-        if not isinstance(system_file, str):
+        if not isinstance(system_file, str) or Path(system_file).is_absolute():
             return result(error="claude arm: system_file must be a path relative to the repository")
         try:
             system = (quasar.repo_root(".") / system_file).read_text()
@@ -945,7 +945,10 @@ def claude_arm(options: dict, case: dict) -> dict:
             reply = skilleval.call_model(model, system, prompt, LABEL_SCHEMA,
                                          cache_dir=skilleval.default_cache_dir(), sample=i,
                                          validate=_label_reply)
-        except (skilleval.ModelError, OSError) as e:
+        except skilleval.ModelError as e:
+            cost += e.cost_usd
+            return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
+        except OSError as e:
             return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
         cost += reply["cost_usd"]
         labels.append(reply["data"]["label"])

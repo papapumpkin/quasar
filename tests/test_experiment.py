@@ -633,6 +633,22 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertEqual(unwritable["cost_usd"], 0.0)
         self.assertIn("sample 1 of 1", unwritable["error"])
 
+    def test_cleanups_claude_arm_rejects_absolute_system_file(self):
+        outside = Path(self.tmp.name) / "outside.md"
+        outside.write_text("Not in the repository.\n")
+        result = self.ask({"system_file": str(outside)})
+        self.assertIsNone(result["output"])
+        self.assertIn("system_file must be a path relative to the repository", result["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_cleanups_claude_arm_counts_cost_of_reply_failing_validation(self):
+        self.replies = ["yes", {"answer": "yes"}]
+        result = self.ask({"samples": 3})
+        self.assertIsNone(result["output"])
+        self.assertIn("no string label", result["error"])
+        self.assertEqual(result["cost_usd"], 0.5)
+        self.assertEqual(len(self.calls), 2)
+
     def test_claude_arm_missing_prompt(self):
         for data in ({}, {"prompt": 3}):
             result = self.ask(case=self.quiz(data=data))
@@ -774,7 +790,7 @@ REPLAY_LABELS = {
     "four-21": "start", "four-23": "fix-spec", "four-24": "blocked",
     "five-25": "wait", "five-26": "review", "five-27": "land",
     "four-29": "wait", "four-30": "review", "four-32": "wait", "four-33": "review", "four-34": "land",
-    "replay-35": "final-review",
+    "-35": "final-review",
 }
 
 
@@ -819,7 +835,7 @@ class NextCasesTests(ExperimentFixture):
         blocked = got["next-replay-four-24"]["data"]
         self.assertIn("five", [p["id"] for p in blocked["phases"]])
         self.assertEqual(blocked["phases"][3]["depends_on"], ["two", "three", "five"])
-        final = got["next-replay-replay-35"]["data"]
+        final = got["next-replay--35"]["data"]
         self.assertEqual(final["focus"], "-")
         self.assertEqual(final["events"][-1]["event"], "land")
         whole = got["next-replay-four-34"]["data"]
@@ -877,6 +893,25 @@ class NextCasesTests(ExperimentFixture):
         self.assertIn("for phase a?", prompt)
         self.assertIn("3. review a sha=111111111111 verdict=fail round=1", prompt)
         self.assertNotIn("/", prompt)
+
+    def test_cleanups_final_review_case_id_differs_from_phase_ids(self):
+        events = []
+        for k, pid in enumerate(("demo", "b--5", "c-")):
+            events += [ev("start", pid, spec_hash="h"), ev("check", pid, sha=str(k) * 40, ok=True),
+                       ev("review", pid, sha=str(k) * 40, verdict="pass", round=1),
+                       ev("land", pid, sha=str(k) * 40, outcome="landed")]
+        events.append(ev("agent", "-", role="reviewer", agent_id="a1"))
+        specs = [{"id": p, "depends_on": [], "lands": True} for p in ("demo", "b--5", "c-")]
+        cases, _ = experiment.ledger_next_cases("demo", specs, events)
+        ids = [c["id"] for c in cases]
+        self.assertEqual(len(ids), len(set(ids)))
+        (final,) = [c for c in cases if c["data"]["focus"] == "-"]
+        n = len(events) - 1
+        self.assertEqual(final["id"], f"next-demo--{n}")
+        self.assertTrue(experiment.NAME_RE.match(final["id"]))
+        for pid in ("demo", "b--5", "c-"):
+            for i in range(n + 2):
+                self.assertNotEqual(f"next-demo-{pid}-{i}", final["id"])
 
     def test_next_cases_check_rejects_bad_shapes(self):
         good = self.next_case()
