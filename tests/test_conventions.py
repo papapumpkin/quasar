@@ -10,8 +10,11 @@ Run: python3 -m unittest tests/test_conventions.py (also picked up by discovery)
 import argparse
 import ast
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -186,6 +189,48 @@ def host_neutral_files() -> list[Path]:
 
 def skill_files() -> list[Path]:
     return sorted((ROOT / "skills").glob("*/SKILL.md"))
+
+
+class CompactProofTests(unittest.TestCase):
+
+    def test_compact_proof_example(self):
+        format_doc = (ROOT / "skills" / "nebula" / "FORMAT.md").read_text()
+        example = format_doc.split("### Compact proof for a multi-target report", 1)[1]
+        command = example.split("```sh\n", 1)[1].split("```", 1)[0]
+
+        with tempfile.TemporaryDirectory() as directory:
+            success = subprocess.run(
+                ["sh", "-c", command], cwd=directory,
+                env={**os.environ, "DEMO_REPORT_EXIT": "0"},
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(success.returncode, 0, success.stderr)
+            self.assertEqual(success.stderr, "")
+            raw_lines = (Path(directory) / "demo-report.txt").read_text().splitlines()
+            summary = success.stdout.splitlines()
+            self.assertEqual(summary, [
+                "RESULT alpha pass samples=71",
+                "RESULT beta pass samples=72",
+                "RESULT gamma pass samples=73",
+            ])
+            self.assertEqual(len(raw_lines), 219)
+            self.assertGreater(len(raw_lines), quasar.PROOF_KEEP_LINES)
+
+            # Allow eight additional lines for verbose unittest framing and counts.
+            proof_lines = len(summary) + 8
+            self.assertLessEqual(proof_lines, quasar.PROOF_KEEP_LINES)
+            self.assertLessEqual(proof_lines, quasar.PROOF_PR_LINES)
+
+            failure = subprocess.run(
+                ["sh", "-c", command], cwd=directory,
+                env={**os.environ, "DEMO_REPORT_EXIT": "7"},
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(failure.returncode, 7, failure.stderr)
+            self.assertEqual(failure.stdout, "")
+
+        print(f"Synthetic report: {len(raw_lines)} raw lines, {len(summary)} summary lines")
+        print(success.stdout, end="")
 
 
 class HostNeutralTests(unittest.TestCase):

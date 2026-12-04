@@ -218,8 +218,10 @@ what it says?", for the reviewer and for whoever reads the pull request.
   personal data or the nebula's Request.
 - A proof must exit 0 and must not change tracked files.
 - Each proof command may print at most 200 lines. A command that prints more
-  fails the check rather than being cut off, so filter its output in the command
-  (`... 2>&1 | tail -n 80`, `grep`) to keep the lines that show the result.
+  fails the check. For a large report, select records that demonstrate the
+  criterion for every required target and propagate the report producer's exit
+  status. Allow room for any test runner output and keep the required evidence
+  within the pull request excerpt, which shows up to 60 lines per command.
 - Good proof exercises the new behaviour and prints evidence a person can read:
   run the new command or endpoint against sample input, run the new tests
   verbosely, show before/after output, or print a benchmark. Plain `go test ./...`
@@ -235,6 +237,34 @@ what it says?", for the reviewer and for whoever reads the pull request.
 - For a refactor with no new behaviour, prove the behaviour is unchanged: run the
   affected tests verbosely, or show the old and new outputs match.
 
+
+### Compact proof for a multi-target report
+
+Suppose the criterion is that each of three targets passes and reports how many
+samples it checked. This synthetic producer writes progress and result records
+to `demo-report.txt` in the clean checkout. The full report stays in that file
+for inspection during the check. The pull request excerpt needs the result
+record for each target, with its status and sample count.
+
+```sh
+python3 - "${DEMO_REPORT_EXIT:-0}" > demo-report.txt <<'PYTHON' &&
+import sys
+
+for target, samples in (("alpha", 71), ("beta", 72), ("gamma", 73)):
+    for sample in range(1, samples + 1):
+        print(f"DETAIL {target} sample={sample}")
+    print(f"RESULT {target} pass samples={samples}")
+
+# Simulate a producer error even after all result records have been written.
+sys.exit(int(sys.argv[1]))
+PYTHON
+awk '$1 == "RESULT"' demo-report.txt
+```
+
+The report has 219 lines. Selecting records by type keeps three lines, including
+the last target's result. The shell runs the selector only if the producer
+succeeds, so a producer failure fails the proof even if the file contains all
+three result records. Set `DEMO_REPORT_EXIT=7` in the environment to try that path.
 
 ## What lands
 

@@ -70,7 +70,10 @@ way.
    they pass on the base branch now, so a failing check always means the phase.
    Checks run in a clean checkout, so add `setup:` commands for anything git
    doesn't track, such as installed dependencies, and test them in one.
-   Work out how each phase's result can be shown running: that becomes its proof.
+   Work out how to show each phase's result in its proof. For a large report, use
+   the compact proof example in FORMAT.md. During planning, check the command's
+   output length and confirm that the PR excerpt covers every required target
+   and includes the evidence for each criterion.
    Don't prototype the phases or rehearse their merges: that's the coders' job.
    Then learn from past runs: `quasar lessons` prints what planning here has
    taught, and `quasar findings` what reviewers kept rejecting. Plan with them:
