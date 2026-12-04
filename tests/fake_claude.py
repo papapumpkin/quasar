@@ -74,13 +74,33 @@ atomizer strips an answer (empty when the block has no line N).
   transcript judge's verdict with applicable flipped for about a quarter of
   prompts (complied then true when applicable, else null).
 
+With --output-format stream-json the call is a task run (skilleval's tasks command):
+the fake acts as an agent with tools in its cwd and prints a stream-json transcript,
+one event per line: a system init event, an assistant event per tool_use, then a
+result event {"type": "result", "subtype": "success", "is_error": false,
+"num_turns": int, "total_cost_usd": float, "result": str}. It knows the skill when
+--append-system-prompt gives it (the inline arm) or when it "loads" an installed
+one: if .claude/skills/<name>/SKILL.md exists in its cwd, it emits a Skill
+tool_use naming <name> and reads the file. It then writes everything it knows
+(or "I am not sure." when it knows nothing) to the first `backticked` path in
+the prompt, with a Write tool_use. Each task run takes the next step, if any,
+from the JSON list in FAKE_CLAUDE_TASK_SCRIPT (and writes the rest back), whose
+keys change that run: "load" (bool, default true: load an installed skill),
+"write" (text to write instead), "tamper" (bool: also append a line to
+README.md), "error" ("exit": exit 3; "garbage": print no JSON; "is_error": the
+result reports is_error with subtype "error_during_execution"), "cost" (its
+total_cost_usd, default 0.0125) and "turns" (its num_turns, default the number
+of tool_use events plus one).
+
 Later phases add their own schemas here by their top-level property.
 
 Environment:
 - FAKE_CLAUDE_LOG: a file to append one JSON line per invocation to, so tests can
   count calls and check how they were run:
   {"argv": [...], "stdin": str, "cwd_in_git": bool, "cwd_is_temp": bool,
-   "auto_memory_disabled": bool}. cwd_in_git: `git rev-parse --is-inside-work-tree`
+   "auto_memory_disabled": bool}, plus for a task run "cwd": its cwd, "cwd_files":
+  the sorted relative paths of the files in it (outside .git), and "git_author":
+  the last commit's "name <email>". cwd_in_git: `git rev-parse --is-inside-work-tree`
   succeeds in the cwd. cwd_is_temp: the cwd is under tempfile.gettempdir() or /tmp,
   symlinks resolved. auto_memory_disabled: CLAUDE_CODE_DISABLE_AUTO_MEMORY is "1".
 - FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
@@ -98,6 +118,7 @@ Environment:
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
@@ -245,6 +266,68 @@ def label(prompt: str, verdict_props: dict, mode: str) -> dict:
     return {"label": data}
 
 
+def cwd_files() -> list[str]:
+    return sorted(os.path.relpath(os.path.join(d, f)) for d, dirs, files in os.walk(".")
+                  for f in files if ".git" not in os.path.relpath(d).split(os.sep))
+
+
+def git_author() -> str:
+    proc = subprocess.run(["git", "log", "-1", "--format=%an <%ae>"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return proc.stdout.strip()
+
+
+def next_step() -> dict:
+    """The next step of FAKE_CLAUDE_TASK_SCRIPT, written back without it; {} when there is none."""
+    path = os.environ.get("FAKE_CLAUDE_TASK_SCRIPT")
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        steps = json.load(f)
+    with open(path, "w") as f:
+        json.dump(steps[1:], f)
+    return steps[0] if steps else {}
+
+
+def tool_use(name: str, tool_input: dict) -> dict:
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": f"toolu_{name}", "name": name, "input": tool_input}]}}
+
+
+def task_run(argv: list[str], prompt: str) -> int:
+    step = next_step()
+    if step.get("error") == "exit":
+        print("fake failure", file=sys.stderr)
+        return 3
+    if step.get("error") == "garbage":
+        print("this is not json")
+        return 0
+    events = [{"type": "system", "subtype": "init", "cwd": os.getcwd()}]
+    known = flag(argv, "--append-system-prompt") or ""
+    skills = sorted(glob.glob(os.path.join(".claude", "skills", "*", "SKILL.md")))
+    if skills and step.get("load", True):
+        events.append(tool_use("Skill", {"skill": skills[0].split(os.sep)[-2]}))
+        with open(skills[0]) as f:
+            known += f.read()
+    target = re.search(r"`([^`]+)`", prompt)
+    if target:
+        text = step.get("write", known or "I am not sure.")
+        events.append(tool_use("Write", {"file_path": os.path.abspath(target.group(1)), "content": text}))
+        with open(target.group(1), "w") as f:
+            f.write(text)
+    if step.get("tamper"):
+        events.append(tool_use("Edit", {"file_path": os.path.abspath("README.md")}))
+        with open("README.md", "a") as f:
+            f.write("Changed.\n")
+    failed = step.get("error") == "is_error"
+    events.append({"type": "result", "subtype": "error_during_execution" if failed else "success",
+                   "is_error": failed, "num_turns": step.get("turns", len(events)),
+                   "total_cost_usd": step.get("cost", COST), "result": "Something broke." if failed else "Done."})
+    for event in events:
+        print(json.dumps(event))
+    return 0
+
+
 def cwd_in_git() -> bool:
     proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True,
                           text=True, stdin=subprocess.DEVNULL)
@@ -263,13 +346,15 @@ def cwd_is_temp() -> bool:
 def main() -> int:
     argv = sys.argv[1:]
     prompt = sys.stdin.read()
+    task = flag(argv, "--output-format") == "stream-json"
     log = os.environ.get("FAKE_CLAUDE_LOG")
     if log:
+        entry = {"argv": argv, "stdin": prompt, "cwd_in_git": cwd_in_git(), "cwd_is_temp": cwd_is_temp(),
+                 "auto_memory_disabled": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"}
+        if task:
+            entry.update(cwd=os.getcwd(), cwd_files=cwd_files(), git_author=git_author())
         with open(log, "a") as f:
-            f.write(json.dumps({"argv": argv, "stdin": prompt, "cwd_in_git": cwd_in_git(),
-                                "cwd_is_temp": cwd_is_temp(),
-                                "auto_memory_disabled": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"})
-                    + "\n")
+            f.write(json.dumps(entry) + "\n")
     mode = os.environ.get("FAKE_CLAUDE_MODE", "")
     if mode == "exit":
         print("fake failure", file=sys.stderr)
@@ -279,6 +364,8 @@ def main() -> int:
         return 0
     if mode == "sleep":
         time.sleep(30)
+    if task:
+        return task_run(argv, prompt)
     out = {"type": "result", "result": "", "is_error": mode == "is_error", "total_cost_usd": COST}
     raw = flag(argv, "--json-schema")
     if raw is not None and mode != "no_structured":

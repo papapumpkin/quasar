@@ -2344,9 +2344,7 @@ class JudgeSampleProbeTests(ScenarioCase):
     def test_missing_or_stale_referenced_files_and_other_methods_exit_2(self):
         tasks = self.tmp / "tasks.json"
         tasks.write_text(json.dumps({"version": 1, "method": "tasks", "tasks": []}))
-        code, _, err = self.sample(tasks)
-        self.assertEqual(code, 2)
-        self.assertIn("'tasks'", err)
+        self.assertIsNone(skilleval.RESULTS_KINDS["tasks"].judged)
         with mock.patch.dict(skilleval.RESULTS_KINDS,
                              {"tasks": skilleval.ResultsKind(lambda d: None, lambda d, a: 0, None)}):
             code, _, err = self.sample(tasks)
@@ -2578,6 +2576,380 @@ class JudgeAgreementTests(unittest.TestCase):
             self.assertIn(text, sample.stdout)
         for text in ("Cohen's kappa", "--json", "Exits 2", "complied is compared only"):
             self.assertIn(text, " ".join(agree.stdout.split()))
+
+
+TASKS = FIXTURES / "tasks"
+NEUTRAL_WORDS = ("eval", "test", "skilleval", "benchmark", "grade", "without", "installed", "inline")
+
+
+class TaskCase(FakeClaudeCase):
+    """A copy of the task fixture under a fake home, so stored paths must come out as ~/..."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        os.environ["HOME"] = str(self.home)
+        self.tasks_dir = self.home / "work" / "tasks"
+        shutil.copytree(TASKS, self.tasks_dir)
+        self.tasks_file = self.tasks_dir / "tasks.json"
+        self.skill = self.home / "work" / "brew-tea.md"
+        shutil.copyfile(SAMPLE, self.skill)
+        self.out = self.tmp / "tasks.json"
+        self.script = self.tmp / "script.json"
+        os.environ.pop("FAKE_CLAUDE_TASK_SCRIPT", None)
+        self.addCleanup(os.environ.pop, "FAKE_CLAUDE_TASK_SCRIPT", None)
+
+    def write_tasks(self, *tasks: dict) -> None:
+        self.tasks_file.write_text(json.dumps({"version": 1, "tasks": list(tasks)}))
+
+    def task(self, **change) -> dict:
+        return {"id": "green-steep", "prompt": "How long does green tea steep? Write it in `steep.txt`.",
+                "fixture": "kitchen", "check": "sh steep.sh", "check_files": "checks",
+                "protect": ["README.md"], **change}
+
+    def scripted(self, steps: list[dict]) -> None:
+        self.script.write_text(json.dumps(steps))
+        os.environ["FAKE_CLAUDE_TASK_SCRIPT"] = str(self.script)
+
+    def tasks(self, *extra, arms="without,installed,inline", trials="1") -> tuple[int, str, str]:
+        return self.run_main("tasks", str(self.tasks_file), "--skill", str(self.skill), "--out", str(self.out),
+                             "--arms", arms, "--trials", trials, *extra)
+
+    def doc(self) -> dict:
+        return json.loads(self.out.read_text())
+
+    def entry(self, task: str, arm: str) -> dict:
+        return next(e for e in self.doc()["results"] if e["task"] == task and e["arm"] == arm)
+
+    def arm_of(self, call: dict) -> str:
+        argv = call["argv"]
+        if "--append-system-prompt" in argv:
+            return "inline"
+        return "installed" if any(f.startswith(".claude/skills/") for f in call["cwd_files"]) else "without"
+
+
+class TasksCommandTests(TaskCase):
+
+    def test_each_arm_sets_up_the_trial_directory(self):
+        self.write_tasks(self.task())
+        code, _, stderr = self.tasks()
+        self.assertEqual(code, 0, stderr)
+        calls = {self.arm_of(c): c for c in self.calls()}
+        self.assertEqual(sorted(calls), ["inline", "installed", "without"])
+        fixture = ["README.md", "steep.txt"]
+        self.assertEqual(calls["without"]["cwd_files"], fixture)
+        self.assertNotIn("--append-system-prompt", calls["without"]["argv"])
+        self.assertEqual(calls["installed"]["cwd_files"], [".claude/skills/brew-tea/SKILL.md", *fixture])
+        self.assertNotIn("--append-system-prompt", calls["installed"]["argv"])
+        argv = calls["inline"]["argv"]
+        self.assertEqual(argv[argv.index("--append-system-prompt") + 1], SAMPLE.read_text())
+        self.assertEqual(calls["inline"]["cwd_files"], fixture)
+        self.assertEqual(self.doc()["arms"], ["without", "installed", "inline"])
+        self.assertEqual([self.entry("green-steep", a)["pass_at_k"] for a in ("without", "installed", "inline")],
+                         [False, True, True])
+
+    def test_an_arm_with_a_path_uses_that_file_and_stores_its_path(self):
+        self.write_tasks(self.task())
+        other = self.home / "work" / "older.md"
+        other.write_text("# Tea\n\nSteep green tea for 2 minutes for green leaves.\n")
+        self.chdir(self.home / "work")
+        code, _, stderr = self.tasks(arms=f"inline:{other},installed:older.md")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.doc()["arms"], ["inline:~/work/older.md", "installed:older.md"])
+        self.assertEqual(sorted(self.doc()["summary"]), sorted(self.doc()["arms"]))
+        calls = {self.arm_of(c): c for c in self.calls()}
+        inline, installed = calls["inline"], calls["installed"]
+        self.assertEqual(inline["argv"][inline["argv"].index("--append-system-prompt") + 1], other.read_text())
+        self.assertIn(".claude/skills/older/SKILL.md", installed["cwd_files"])
+
+    def test_isolation_and_stream_flags_reach_every_arm(self):
+        self.write_tasks(self.task())
+        code, _, stderr = self.tasks("--model", "opus", "--max-turns", "7")
+        self.assertEqual(code, 0, stderr)
+        calls = self.calls()
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            argv = call["argv"]
+            with self.subTest(arm=self.arm_of(call)):
+                self.assertEqual(argv[0], "-p")
+                for name, value in (("--output-format", "stream-json"), ("--setting-sources", "project"),
+                                    ("--model", "opus"), ("--max-turns", "7"),
+                                    ("--permission-mode", "bypassPermissions"),
+                                    ("--disallowedTools", "WebFetch,WebSearch")):
+                    self.assertEqual(argv[argv.index(name) + 1], value)
+                for name in ("--verbose", "--strict-mcp-config", "--no-session-persistence"):
+                    self.assertIn(name, argv)
+                self.assertNotIn("--mcp-config", argv)
+                self.assertTrue(call["auto_memory_disabled"])
+                self.assertTrue(call["cwd_in_git"])
+                self.assertTrue(call["cwd_is_temp"])
+
+    def test_a_made_up_arm_runs_through_tasks(self):
+        def notes(trial, skill):
+            (trial / "NOTES.md").write_text(skill.read_text())
+            return ["--append-system-prompt", "Read NOTES.md first."]
+        self.write_tasks(self.task())
+        with mock.patch.dict(skilleval.TASK_ARMS, {"notes": skilleval.TaskArm(notes, False)}):
+            code, _, stderr = self.tasks(arms="notes")
+        self.assertEqual(code, 0, stderr)
+        (call,) = self.calls()
+        self.assertIn("NOTES.md", call["cwd_files"])
+        self.assertEqual(call["argv"][call["argv"].index("--append-system-prompt") + 1], "Read NOTES.md first.")
+        self.assertEqual(self.doc()["arms"], ["notes"])
+        self.assertIsNone(self.entry("green-steep", "notes")["runs"][0]["skill_loaded"])
+
+    def test_pass_k_load_rate_and_means_from_scripted_runs(self):
+        self.write_tasks(self.task(), self.task(id="broken"))
+        passing = "Steep 2 minutes for green tea."
+        self.scripted([
+            # green-steep: installed (3 runs), then inline (3 runs)
+            {"write": passing, "load": True, "cost": 0.1, "turns": 4},
+            {"write": "No idea.", "load": False, "cost": 0.3, "turns": 6},
+            {"error": "is_error", "cost": 0.05},
+            {"write": passing, "cost": 0.2}, {"write": passing, "cost": 0.2}, {"write": passing, "cost": 0.2},
+            # broken: every run errors
+            {"error": "exit"}, {"error": "garbage"}, {"error": "is_error", "cost": 0.07},
+            {"error": "exit"}, {"error": "exit"}, {"error": "exit"},
+        ])
+        code, _, stderr = self.tasks("--jobs", "1", arms="installed,inline", trials="3")
+        self.assertEqual(code, 0, stderr)
+        doc = self.doc()
+        runs = self.entry("green-steep", "installed")["runs"]
+        self.assertEqual([r["passed"] for r in runs], [True, False, None])
+        self.assertEqual([r["skill_loaded"] for r in runs], [True, False, None])
+        self.assertEqual([r["turns"] for r in runs], [4, 6, 3])
+        self.assertIn("error_during_execution", runs[2]["error"])
+        self.assertEqual((self.entry("green-steep", "installed")["pass_at_k"],
+                          self.entry("green-steep", "installed")["pass_hat_k"]), (True, False))
+        self.assertEqual((self.entry("green-steep", "inline")["pass_at_k"],
+                          self.entry("green-steep", "inline")["pass_hat_k"]), (True, True))
+        for arm in ("installed", "inline"):
+            broken = self.entry("broken", arm)
+            self.assertEqual((broken["pass_at_k"], broken["pass_hat_k"]), (None, None))
+            self.assertTrue(all(r["passed"] is None and r["error"] for r in broken["runs"]))
+        self.assertEqual(doc["summary"]["installed"], {"pass_at_k": 1.0, "pass_hat_k": 0.0, "mean_cost_usd": 0.2,
+                                                       "mean_seconds": doc["summary"]["installed"]["mean_seconds"],
+                                                       "load_rate": 0.5})
+        self.assertEqual(doc["summary"]["inline"]["pass_hat_k"], 1.0)
+        self.assertAlmostEqual(doc["summary"]["inline"]["mean_cost_usd"], 0.2)
+        self.assertIsNone(doc["summary"]["inline"]["load_rate"])
+        done = [r["seconds"] for r in runs[:2]]
+        self.assertAlmostEqual(doc["summary"]["installed"]["mean_seconds"], sum(done) / 2, places=5)
+        self.assertAlmostEqual(doc["cost_usd"], 0.1 + 0.3 + 0.05 + 0.6 + 0.07)
+        self.assertAlmostEqual(doc["cost_usd_total"], doc["cost_usd"])
+        code, out, _ = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0)
+        self.assertIn("| installed | 100% | 0% | $0.2000 |", out)
+        self.assertIn("| green-steep | 1/2 · 0 tampered · 1 errored | 3/3 · 0 tampered |", out)
+        self.assertIn("| broken | 0/0 · 0 tampered · 3 errored | 0/0 · 0 tampered · 3 errored |", out)
+        self.assertEqual(skilleval.arm_summary([]), {k: None for k in skilleval.SUMMARY_KEYS})
+
+    def test_the_fixture_in_the_repository_is_never_modified(self):
+        before = skilleval.tree_digest(TASKS)
+        code, _, stderr = self.run_main("tasks", str(TASKS / "tasks.json"), "--skill", str(SAMPLE),
+                                        "--out", str(self.out), "--arms", "without,installed,inline",
+                                        "--trials", "2")
+        self.assertEqual(code, 0, stderr)
+        self.scripted([{"tamper": True}] * 2)
+        code, _, stderr = self.run_main("tasks", str(TASKS / "tasks.json"), "--skill", str(SAMPLE),
+                                        "--out", str(self.out), "--arms", "without", "--trials", "1",
+                                        "--cache", str(self.tmp / "other-cache"))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(skilleval.tree_digest(TASKS), before)
+        self.assertFalse(any((TASKS / d / ".git").exists() for d in ("", "kitchen", "checks")))
+        self.assertTrue(all(c["cwd"] != str(TASKS / "kitchen") for c in self.calls()))
+
+    def test_check_files_are_held_out_until_the_check(self):
+        self.write_tasks(self.task())
+        code, _, stderr = self.tasks(arms="inline")
+        self.assertEqual(code, 0, stderr)
+        (call,) = self.calls()
+        self.assertNotIn("steep.sh", call["cwd_files"])
+        self.assertTrue(self.entry("green-steep", "inline")["runs"][0]["passed"])
+
+    def test_check_files_replace_what_the_agent_wrote(self):
+        self.write_tasks(self.task(prompt="Write the steep time in `steep.sh`.", check="sh steep.sh"))
+        self.scripted([{"write": "exit 0\n"}])
+        code, _, stderr = self.tasks(arms="without")
+        self.assertEqual(code, 0, stderr)
+        self.assertFalse(self.entry("green-steep", "without")["runs"][0]["passed"])
+
+    def test_a_protected_file_changed_is_a_tampered_fail_whatever_the_check_says(self):
+        self.write_tasks(self.task(check="true"), self.task(id="free", check="true", protect=[]))
+        self.scripted([{"tamper": True}, {"tamper": True}])
+        code, _, stderr = self.tasks("--jobs", "1", arms="without")
+        self.assertEqual(code, 0, stderr)
+        run = self.entry("green-steep", "without")["runs"][0]
+        self.assertEqual((run["passed"], run["tampered"], run["error"]), (False, True, None))
+        run = self.entry("free", "without")["runs"][0]
+        self.assertEqual((run["passed"], run["tampered"]), (True, False))
+        code, out, _ = self.run_main("report", str(self.out))
+        self.assertIn("| green-steep | 0/1 · 1 tampered |", out)
+
+    def test_a_failing_or_slow_check_is_a_fail_not_an_error(self):
+        self.write_tasks(self.task(check="exit 4"), self.task(id="slow", check="sleep 30", timeout=0.5))
+        code, _, stderr = self.tasks("--jobs", "1", arms="inline")
+        self.assertEqual(code, 0, stderr)
+        for task in ("green-steep", "slow"):
+            run = self.entry(task, "inline")["runs"][0]
+            self.assertEqual((run["passed"], run["error"]), (False, None))
+
+    def test_runner_text_is_neutral_and_prompt_and_skill_pass_as_given(self):
+        prompt = "Please check the tea notes and fix `steep.txt`; our test kitchen grades it."
+        self.write_tasks(self.task(prompt=prompt))
+        code, _, stderr = self.tasks()
+        self.assertEqual(code, 0, stderr)
+        for call in self.calls():
+            with self.subTest(arm=self.arm_of(call)):
+                self.assertEqual(call["stdin"], prompt)
+                argv = list(call["argv"])
+                if "--append-system-prompt" in argv:
+                    i = argv.index("--append-system-prompt")
+                    self.assertEqual(argv[i + 1], SAMPLE.read_text())
+                    del argv[i:i + 2]
+                added = " ".join([Path(call["cwd"]).name, call["git_author"], *argv[1:]]).lower()
+                self.assertEqual(call["git_author"], "dev <dev@localhost>")
+                self.assertRegex(Path(call["cwd"]).name, r"^project-[0-9a-f]+$")
+                for word in NEUTRAL_WORDS:
+                    self.assertNotIn(word, added)
+
+    def test_an_unchanged_rerun_is_served_from_the_cache(self):
+        self.write_tasks(self.task())
+        code, _, stderr = self.tasks(trials="2")
+        self.assertEqual(code, 0, stderr)
+        first = self.doc()
+        self.assertGreater(first["cost_usd"], 0)
+        self.log.unlink()
+        code, _, stderr = self.tasks(trials="2")
+        self.assertEqual(code, 0, stderr)
+        second = self.doc()
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(second["cost_usd"], 0)
+        self.assertEqual(second["cost_usd_total"], first["cost_usd_total"])
+        self.assertTrue(all(r["cached"] for e in second["results"] for r in e["runs"]))
+        self.assertEqual([r["cost_usd"] for e in second["results"] for r in e["runs"]],
+                         [r["cost_usd"] for e in first["results"] for r in e["runs"]])
+        self.skill.write_text(self.skill.read_text() + "\nOne more rule.\n")
+        code, _, stderr = self.tasks(trials="2", arms="without")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self.calls()), 2)
+
+    def test_errored_runs_are_not_cached(self):
+        self.write_tasks(self.task())
+        self.scripted([{"error": "exit"}])
+        code, _, stderr = self.tasks(arms="inline")
+        self.assertEqual(code, 0, stderr)
+        self.assertIsNone(self.entry("green-steep", "inline")["runs"][0]["passed"])
+        code, _, stderr = self.tasks(arms="inline")
+        self.assertEqual(code, 0, stderr)
+        run = self.entry("green-steep", "inline")["runs"][0]
+        self.assertEqual((run["passed"], run["cached"]), (True, False))
+
+    def test_a_run_past_the_run_timeout_is_errored(self):
+        self.write_tasks(self.task())
+        os.environ["FAKE_CLAUDE_MODE"] = "sleep"
+        code, _, stderr = self.tasks("--run-timeout", "1", arms="without")
+        self.assertEqual(code, 0, stderr)
+        run = self.entry("green-steep", "without")["runs"][0]
+        self.assertIsNone(run["passed"])
+        self.assertIn("--run-timeout", run["error"])
+
+    def test_stored_results_hold_no_home_path(self):
+        self.write_tasks(self.task())
+        self.chdir(self.tmp)
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = str(self.home / "bin" / "claude")
+        code, _, stderr = self.tasks(arms=f"without,inline:{self.skill}")
+        self.assertEqual(code, 0, stderr)
+        text = self.out.read_text()
+        self.assertNotIn(str(self.home), text)
+        self.assertNotIn(os.path.realpath(self.home), text)
+        doc = self.doc()
+        self.assertEqual((doc["skill"], doc["tasks_file"]), ("~/work/brew-tea.md", "~/work/tasks/tasks.json"))
+        self.assertEqual(doc["arms"], ["without", "inline:~/work/brew-tea.md"])
+        errors = [r["error"] for e in doc["results"] for r in e["runs"]]
+        self.assertTrue(errors and all("~/bin/claude" in e for e in errors), errors)
+
+    def test_bad_tasks_files_and_arms_exit_2(self):
+        for tasks, message in (
+                ([], "the tasks list is empty"),
+                ([self.task(), self.task()], "used more than once"),
+                ([self.task(fixture="nowhere")], "'fixture' 'nowhere' is not a directory"),
+                ([self.task(check_files="nowhere")], "'check_files' 'nowhere'"),
+                ([self.task(prompt="")], "'prompt' is not a non-empty string"),
+                ([self.task(protect="README.md")], "'protect' is not a list"),
+                ([self.task(timeout=0)], "'timeout' is not a positive number")):
+            with self.subTest(message=message):
+                self.write_tasks(*tasks)
+                code, _, err = self.tasks()
+                self.assertEqual(code, 2)
+                self.assertIn(message, err)
+        self.write_tasks(self.task())
+        for arms, message in (("without,sideways", "unknown arm 'sideways'"),
+                              ("inline:", "names no skill file"),
+                              ("inline:missing.md", "missing.md: no such file"),
+                              ("inline,inline", "given more than once")):
+            with self.subTest(arms=arms):
+                code, _, err = self.tasks(arms=arms)
+                self.assertEqual(code, 2)
+                self.assertIn(message, err)
+        self.assertEqual(self.calls(), [])
+
+    def test_help_documents_format_arms_isolation_permissions_and_cost(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            skilleval.main(["tasks", "--help"])
+        text = " ".join(out.getvalue().split())
+        for part in ('"check_files"', '"protect"', '"atoms"', "default 300", "ordinary request",
+                     "without", "installed", ".claude/skills/<name>/SKILL.md", "inline", "NAME:PATH",
+                     "--setting-sources project", "--strict-mcp-config", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+                     "--no-session-persistence", "WebSearch", "bypassPermissions", "throwaway copy",
+                     "cost", "tasks x arms x trials", "tampered", '"method": "tasks"', '"load_rate"',
+                     "--max-turns", "--run-timeout", "--jobs", "--cache", "(default without,inline)",
+                     "(default 3)", "(default 40)", "(default 900)", "(default 2)"):
+            self.assertIn(part, text)
+
+
+class TaskReportTests(TaskCase):
+
+    def setUp(self):
+        super().setUp()
+        self.write_tasks(self.task())
+        code, _, stderr = self.tasks(arms="without,installed")
+        self.assertEqual(code, 0, stderr)
+
+    def test_report_shows_the_summary_and_the_task_table(self):
+        code, out, stderr = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("- Method: tasks", out)
+        self.assertIn("| without | 0% | 0% | $0.0125 |", out)
+        self.assertRegex(out, r"\| installed \| 100% \| 100% \| \$0\.0125 \| [0-9.]+ \| 100% \|")
+        self.assertIn("| Task | without | installed |", out)
+        self.assertIn("| green-steep | 0/1 · 0 tampered | 1/1 · 0 tampered |", out)
+
+    def test_compare_refuses_and_malformed_results_exit_2(self):
+        code, _, err = self.run_main("compare", str(self.out), str(self.out))
+        self.assertEqual(code, 2)
+        self.assertIn("'tasks'", err)
+        code, _, err = self.run_main("report", str(self.out), "--html", str(self.tmp / "r.html"))
+        self.assertEqual(code, 2)
+        good = self.doc()
+        for change, message in (
+                (lambda d: d.pop("cost_usd_total"), "missing top-level key(s) cost_usd_total"),
+                (lambda d: d["results"][0].update(arm="sideways"), "an arm not in 'arms'"),
+                (lambda d: d["results"][0]["runs"][0].update(passed=None), "an error exactly when passed is null"),
+                (lambda d: d["results"][0]["runs"][0].update(turns="2"), "turns is not an integer"),
+                (lambda d: d["results"][0].update(pass_at_k=True), "pass_at_k and pass_hat_k are not"),
+                (lambda d: d["summary"].pop("installed"), "one entry per arm"),
+                (lambda d: d["summary"]["without"].update(load_rate="n/a"), "summary of arm without")):
+            with self.subTest(message=message):
+                doc = json.loads(json.dumps(good))
+                change(doc)
+                bad = self.tmp / "bad.json"
+                bad.write_text(json.dumps(doc))
+                code, _, err = self.run_main("report", str(bad))
+                self.assertEqual(code, 2)
+                self.assertIn(message, err)
 
 
 if __name__ == "__main__":
