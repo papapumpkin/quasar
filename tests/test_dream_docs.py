@@ -150,13 +150,14 @@ class FrictionDocTests(unittest.TestCase):
         self.assertNotIn("Friction", defect, f"{CODER}: the SPEC-DEFECT report has no Friction line")
 
     def test_friction_is_passed_on_every_land_in_the_run_skill(self):
-        loop = section(RUN_SKILL, "3.")
+        loop = section(RUN_SKILL, "2.")
         self.assertIn('quasar land <name> <phase> <sha> --note "<the coder\'s Handoff text>" '
                       '--friction "<the coder\'s Friction text>"', loop,
-                      f"{RUN_SKILL}: section 3 step 3 must pass the coder's Friction text to `land`")
-        self.assertIn("Pass both on every `land` call", loop,
-                      f"{RUN_SKILL}: say that every `land` call, after exit 3 or 4 too, passes "
-                      "--note and --friction")
+                      f"{RUN_SKILL}: section 2's `land` action must pass the coder's Friction "
+                      "text to `land`")
+        self.assertIn("Pass both\n  on every `land` call", loop,
+                      f"{RUN_SKILL}: say that every `land` call, a rebased or re-reviewed sha's "
+                      "too, passes --note and --friction")
 
     def test_friction_is_weighed_by_the_dreamer_but_never_hardens(self):
         weigh = section(DREAMER, "Weigh the evidence")

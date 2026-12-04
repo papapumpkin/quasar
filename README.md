@@ -137,6 +137,7 @@ quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's 
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
+quasar.py ready <name>                      # the phases whose dependencies have all passed
 ```
 
 `quasar.py next` reads the nebula's phase files and its ledger and prints the
@@ -146,7 +147,8 @@ commit, send findings back, ask for a rebase, fix a spec, or start the final
 review. It decides from the ledger alone, so a ledger prefix replays exactly,
 and reports `check-state` for any phase whose `state.json` status disagrees.
 `--json` prints every action, done and blocked phases included. It only reads.
-The run skill doesn't use it yet.
+The run skill runs it at the start of a run and after every recorded event, and
+does what it prints.
 
 `quasar.py signals` gathers what the repository's nebulas can teach, from their
 files and git: your comments and the Decisions, review findings with their
@@ -197,8 +199,12 @@ how many of those only it found.
 
 ## How a run works
 
-1. The scheduler lists the phases whose dependencies have passed and starts each
-   one in its own git worktree, on a branch off `quasar/<nebula>`.
+1. The scheduler follows `quasar.py next`: it runs it at the start and after every
+   recorded event, and does the actions it prints. The script, not the scheduler's
+   reading of the skill, decides what is due: which phases start, when a commit is
+   reviewed or landed, when findings go back or a coder rebases, and when the review
+   cap or the final review is reached. Each phase whose dependencies have passed
+   starts in its own git worktree, on a branch off `quasar/<nebula>`.
 2. **The quasar loop** for each phase:
    - the coder implements, commits and runs the phase's checks until they pass;
    - the checks and then the phase's **proof** commands run in a clean checkout of
@@ -211,13 +217,14 @@ how many of those only it found.
      on the same commit in shadow mode: nothing acts on it;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
-     the scheduler checks whether the spec is at fault, fixes it or marks the phase
-     a spec defect;
+     `next` reports the review cap, and the scheduler checks whether the spec is at
+     fault, fixes it or marks the phase a spec defect;
    - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
      approved commit. Any other commit is refused. If another phase got there
-     first, the coder rebases and checks again. The approval carries over only if the
-     phase's changed lines are identical (unchanged lines around them, such as
-     another phase's edit nearby, don't count); otherwise, a new reviewer checks them.
+     first, `next` asks the coder to rebase and check again. The approval carries over
+     only if the phase's changed lines are identical (unchanged lines around them,
+     such as another phase's edit nearby, don't count); otherwise, `land` refuses
+     and `next` asks for a new review.
    - every coder report ends with a `Friction:` line: what made the phase harder
      or slower than it needed to be over the whole phase (slow or flaky checks,
      missing or wrong context, confusing commands or errors, workarounds), or

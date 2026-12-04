@@ -177,7 +177,7 @@ class RunPromptTests(unittest.TestCase):
                         "the notes and review files are deleted only after the review is recorded")
 
     def test_audit_run_prompts_reviewer_gets_notes_path_not_text(self):
-        ready = section(self.run_skill, "## 3. The quasar loop: handle each coder report")
+        ready = section(self.run_skill, "## 2. Follow `quasar next`")
         write = ready.index("to `<scratch>/<phase>-notes.md`")
         spawn = ready.index("Spawn a **new** `quasar:reviewer`")
         self.assertLess(write, spawn, "the notes file is written before the reviewer is spawned")
@@ -189,10 +189,12 @@ class RunPromptTests(unittest.TestCase):
         self.assertIn("at the path you\n   were given", step5)
 
     def test_audit_run_prompts_review_cap_resumes_same_coder(self):
-        cap = re.search(r"`fail`, exit 5:(.*?)If the\s+spec is right", self.run_skill, re.S)
+        cap = re.search(r"\*\*`review-cap`\*\*:(.*?)If the spec is right", self.run_skill, re.S)
         self.assertIsNotNone(cap)
-        self.assertIn("quasar start <name> <phase>", cap.group(1))
-        self.assertIn("resume the same\n     coder", cap.group(1))
+        self.assertIn("(section 4)", cap.group(1))
+        fix = section(self.run_skill, "## 4. Fixing a spec defect")
+        self.assertIn("`quasar start <name> <phase>` accepts the new spec", fix)
+        self.assertIn("resume that same coder", fix)
 
     def test_audit_run_prompts_reviewer_none_has_no_catch(self):
         template = re.search(r"^```\nVERDICT:.*?^```", self.reviewer, re.M | re.S).group(0)

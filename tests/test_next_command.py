@@ -340,5 +340,73 @@ class NextCommandCliTests(Fixture):
         self.assertEqual(self.snapshot(d), before)
 
 
+ROOT = Path(__file__).resolve().parent.parent
+RUN_SKILL = "skills/run/SKILL.md"
+
+
+def flat(rel: str) -> str:
+    """The file's text with every run of whitespace made one space."""
+    return " ".join((ROOT / rel).read_text().split())
+
+
+def skill_section(text: str, number: str) -> str:
+    """The flattened text of `## <number>. ...` up to the next `## ` heading."""
+    start = text.index(f"## {number}. ")
+    end = text.find(" ## ", start + 1)
+    return text[start:end if end != -1 else None]
+
+
+class RunSkillNextTests(unittest.TestCase):
+    """The run skill takes the next action from `quasar next` instead of its own prose."""
+
+    skill = flat(RUN_SKILL)
+
+    def test_run_skill_next_names_quasar_next(self):
+        self.assertIn("## 2. Follow `quasar next`", self.skill,
+                      f"{RUN_SKILL}: section 2 must be the loop that follows `quasar next`")
+        self.assertIn("Run `quasar next <name>` now (and on resume)", self.skill)
+        self.assertIn("When `quasar next` prints `final-review`", skill_section(self.skill, "5"),
+                      f"{RUN_SKILL}: the final review starts on `quasar next`'s `final-review`")
+
+    def test_run_skill_next_runs_after_recorded_events(self):
+        loop = skill_section(self.skill, "2")
+        self.assertIn("after any `land`, `review`, `set` or `start`, run `quasar next`", loop,
+                      f"{RUN_SKILL}: run `quasar next` again after every command that records")
+        self.assertIn("after handling each coder report", loop)
+        self.assertIn("Handle each as it arrives, then run `quasar next`",
+                      skill_section(self.skill, "3"))
+
+    def test_run_skill_next_covers_every_action_kind(self):
+        loop = skill_section(self.skill, "2")
+        for kind in set(scheduler.ACTIONS) - {"done", "blocked", "final-review-started"}:
+            self.assertIn(f"**`{kind}`**", loop,
+                          f"{RUN_SKILL}: section 2 must say what the `{kind}` action needs")
+
+    def test_run_skill_next_keeps_note_and_friction_on_land(self):
+        self.assertIn('quasar land <name> <phase> <sha> --note "<the coder\'s Handoff text>" '
+                      '--friction "<the coder\'s Friction text>"', self.skill)
+        self.assertIn("Pass both on every `land` call", self.skill)
+
+    def test_run_skill_next_keeps_the_shadow_judge_rule(self):
+        self.assertIn("quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md "
+                      "> /dev/null 2>&1 || true", self.skill)
+        self.assertIn("nothing about the judge, its output or its records is ever given to any "
+                      "agent or used for any decision", self.skill)
+
+    def test_run_skill_next_restates_no_exit_codes(self):
+        for token in ("exit 3", "exit 4", "exit 5"):
+            self.assertNotIn(token, self.skill.lower(), (
+                f"{RUN_SKILL}: {token!r} restates a decision `quasar next` makes; tell the "
+                "scheduler to run `quasar next` instead"))
+
+    def test_run_skill_next_readme_says_the_run_follows_it(self):
+        readme = flat("README.md")
+        self.assertNotIn("doesn't use it yet", readme)
+        self.assertIn("The run skill runs it at the start of a run and after every recorded "
+                      "event", readme)
+        how = readme[readme.index("## How a run works"):]
+        self.assertIn("1. The scheduler follows `quasar.py next`", how)
+
+
 if __name__ == "__main__":
     unittest.main()
