@@ -2,13 +2,17 @@
 """PreToolUse hook for Bash: stops coders' git mistakes in quasar worktrees.
 
 For commands run in QUASAR_HOME (default ~/.quasar), or that mention it, this
-blocks git push, gh pr create/merge, git update-ref, git branch with -d, -D,
+blocks git push, git update-ref, git branch with -d, -D,
 --delete, -m, -M, --move, -f or --force, git worktree remove/prune/move, and
 --no-verify on any git command, also after shell keywords and wrappers (`do`,
 `then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `sudo -u root`, `xargs -n1`
 and the like). Other commands are never touched. Quoted text and heredoc
 bodies are data, so `git commit -m "do not push"` is allowed, except a heredoc
-run by a shell (`bash <<EOF`), whose lines are checked as commands.
+run by a shell (`bash <<EOF`), whose lines are checked as commands. It also
+blocks gh pr create/merge, but only for commands run in QUASAR_HOME or that cd
+into it: gh acts on its working directory's repository, so the scheduler may
+pass a file under QUASAR_HOME (a PR body in a nebula's scratch folder) from the
+repository.
 
 This catches mistakes; it is not a sandbox. Known gaps: commands inside
 `bash -c "..."`, `eval` or `$(...)`; git options other than -C before the
@@ -51,14 +55,24 @@ def quasar_home() -> str:
     return str(Path(os.environ.get("QUASAR_HOME") or Path.home() / ".quasar").expanduser())
 
 
-def in_scope(command: str, cwd: str) -> bool:
+def _needles() -> list[str]:
     home = quasar_home()
-    home_real = os.path.realpath(home)
-    if cwd and (os.path.realpath(cwd) + os.sep).startswith(home_real + os.sep):
-        return True
     short = "~/" + os.path.relpath(home, str(Path.home())) if home.startswith(str(Path.home())) else None
-    needles = [home, home_real, "$QUASAR_HOME", "${QUASAR_HOME}"] + ([short] if short else [])
-    return any(n and n in command for n in needles)
+    return [n for n in [home, os.path.realpath(home), "$QUASAR_HOME", "${QUASAR_HOME}", short] if n]
+
+
+def cwd_in_home(cwd: str) -> bool:
+    home_real = os.path.realpath(quasar_home())
+    return bool(cwd) and (os.path.realpath(cwd) + os.sep).startswith(home_real + os.sep)
+
+
+def in_scope(command: str, cwd: str) -> bool:
+    return cwd_in_home(cwd) or any(n in command for n in _needles())
+
+
+def enters_home(command: str) -> bool:
+    """Whether the command changes directory into QUASAR_HOME, as a coder's worktree command would."""
+    return any(re.search(r"(?:^|[;&|(\s])(?:cd|pushd)\s+['\"]?" + re.escape(n), command) for n in _needles())
 
 
 def git_violation(args: list[str]) -> str | None:
@@ -122,21 +136,27 @@ def drop_heredocs(command: str) -> str:
     return HEREDOC.sub(replace, command)
 
 
-def command_violation(command: str) -> str | None:
+def command_violation(command: str, gh: bool = True) -> str | None:
     # Heredoc bodies and quoted text are data: drop them, then split into commands.
     command = drop_heredocs(command.replace("\\\n", " "))
     command = QUOTED.sub("''", command)
     for part in SEPARATORS.split(command):
         words = strip_prefixes(part.split())
         name, args = (os.path.basename(words[0]), words[1:]) if words else ("", [])
-        reason = git_violation(args) if name == "git" else gh_violation(args) if name == "gh" else None
+        reason = (git_violation(args) if name == "git"
+                  else gh_violation(args) if name == "gh" and gh else None)
         if reason:
             return reason
     return None
 
 
 def violation(command: str, cwd: str) -> str | None:
-    return command_violation(command) if in_scope(command, cwd) else None
+    # gh acts on the repository of its working directory, so a path into QUASAR_HOME that
+    # is only an argument (the scheduler's `gh pr create --body-file <nebula>/scratch/pr.md`)
+    # doesn't make it a coder's command: gh is checked only when run in or cd'd into it.
+    if not in_scope(command, cwd):
+        return None
+    return command_violation(command, gh=cwd_in_home(cwd) or enters_home(command))
 
 
 def main() -> int:
