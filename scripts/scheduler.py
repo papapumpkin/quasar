@@ -30,18 +30,23 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
                "`quasar agent {name} {phase} reviewer <agent-id>`, then record its verdict."),
     "land": ('quasar land {name} {phase} {sha} --note "<the coder\'s Handoff text>" '
              '--friction "<the coder\'s Friction text>"', None),
-    "fix": (None, "Send the blocking findings in reviews/{phase}.md to the same coder."),
+    "fix": (None, "Send the blocking findings in reviews/{phase}.md to the live coder. "
+                  "If none is live, use `quasar status {name} --handoff {phase}` and spawn a replacement with "
+                  "those findings. Record it with `quasar agent {name} {phase} coder <agent-id>`."),
     "review-cap": (None, "The phase has failed {fails} reviews under this spec (cap {cap}): as "
                          "the planner, fix the spec and run `quasar start`, or mark it spec-defect."),
-    "rebase": (None, "Resume the coder: rebase onto quasar/{name}, run check, report READY."),
+    "rebase": (None, "Ask the live coder to rebase onto quasar/{name}, run check and report READY. "
+                     "If none is live, use `quasar status {name} --handoff {phase}` and spawn a replacement with "
+                     "that instruction. If the handoff reports a rebase in progress, resolve conflicts and "
+                     "run `git rebase --continue`. Record the coder with "
+                     "`quasar agent {name} {phase} coder <agent-id>`."),
     "fix-spec": ("quasar set {name} {phase} pending",
                  "Fix the spec as the planner, then set the phase pending so it can start again."),
     "done": (None, None),
     "final-review": ("quasar agent {name} - reviewer <agent-id>",
-                     "Every phase has passed: spawn one reviewer agent with fresh context in nebula mode "
-                     "and record it."),
-    "final-review-started": (None, "The final review was started; the run skill's sections 5 to 7 "
-                                   "continue from its verdict."),
+                     "Wait for a live final reviewer. If none is live and you have no verdict, "
+                     "spawn a fresh reviewer in nebula mode and record it with "
+                     "`quasar agent {name} - reviewer <agent-id>`. A PASS is required for publication."),
     "check-state": (None, "The ledger says {derived} but state.json says {status}, so the two "
                           "disagree: follow the run skill for this phase."),
 }
@@ -54,9 +59,9 @@ PHASE_EVENTS = ("start", "check", "review", "land", "set")
 
 
 def action(kind: str, phase: str, sha: str | None = None, name: str = "<name>",
-           template: str | None = None, **fields) -> dict:
+           **fields) -> dict:
     """One action of `kind`, its command and say filled in from ACTIONS."""
-    command, say = ACTIONS[template or kind]
+    command, say = ACTIONS[kind]
     values = {"name": name, "phase": phase, "sha": sha, "sha10": (sha or "")[:10],
               "cap": quasar.REVIEW_CAP, **fields}
     return {"action": kind, "phase": phase, "sha": sha,
@@ -84,21 +89,7 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
 def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     """The action for one phase from its own events, before dependencies are
     considered: "start" here means the phase is pending."""
-    last = None           # the latest event that decides the action
-    last_verdict = None   # the latest land or review event
-    fails = 0             # failed reviews since the spec last changed
-    spec_hash = None
-    for e in events:
-        kind = e.get("event")
-        if kind == "start":
-            if e.get("spec_hash") != spec_hash:
-                fails = 0
-            spec_hash = e.get("spec_hash")
-        elif kind == "review" and e.get("verdict") == "fail":
-            fails += 1
-        if kind in ("land", "review"):
-            last_verdict = e
-        last = e
+    last = events[-1] if events else None
     if last is None:
         return action("start", pid, name=name)
     kind, sha = last.get("event"), last.get("sha")
@@ -114,6 +105,7 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     if kind == "check":
         if last.get("ok") is not True:
             return action("wait", pid, name=name)
+        last_verdict = next((e for e in reversed(events) if e.get("event") in ("land", "review")), None)
         # A rebased commit after a pass or a `behind` lands again with no review.
         rebased = last_verdict is not None and (
             (last_verdict.get("event") == "land" and last_verdict.get("outcome") == "behind")
@@ -122,6 +114,7 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     if kind == "review":
         if last.get("verdict") == "pass":
             return action("land", pid, sha, name)
+        fails = quasar.failed_reviews(events)
         if fails >= quasar.REVIEW_CAP:
             return action("review-cap", pid, sha, name, fails=fails)
         return action("fix", pid, sha, name)
@@ -152,11 +145,7 @@ def next_actions(phases: list[dict], events: list[dict], name: str = "<name>") -
             a = action("blocked", p["id"], name=name, deps=", ".join(unmet))
         out.append(a)
     if out and len(done) == len(out):
-        last_land = max(i for i, e in enumerate(events) if e.get("event") == "land")
-        started = any(e.get("event") == "agent" and e.get("phase") == FINAL
-                      and e.get("role") == "reviewer" for e in events[last_land + 1:])
-        out.append(action("final-review", FINAL, name=name,
-                          template="final-review-started" if started else None))
+        out.append(action("final-review", FINAL, name=name))
     return out
 
 
@@ -178,12 +167,12 @@ def with_state(actions: list[dict], statuses: dict[str, str], name: str = "<name
 
 
 def text(actions: list[dict]) -> str:
-    """One line per action, `<action> <phase>[ <sha first 10>]: <command or say>`,
-    leaving out done and blocked phases."""
+    """One line per action with its command or instruction, omitting done and blocked."""
     lines = []
     for a in actions:
         if a["action"] in ("done", "blocked"):
             continue
         sha = f" {a['sha'][:10]}" if a["sha"] else ""
-        lines.append(f"{a['action']} {a['phase']}{sha}: {a['command'] or a['say']}")
+        instruction = a["say"] if a["action"] == "final-review" else a["command"] or a["say"]
+        lines.append(f"{a['action']} {a['phase']}{sha}: {instruction}")
     return "".join(line + "\n" for line in lines)

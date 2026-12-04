@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -12,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, phase  # noqa: E402
 
+import experiment  # noqa: E402
+import ledger  # noqa: E402
 import quasar  # noqa: E402
 import scheduler  # noqa: E402
 
@@ -162,9 +165,8 @@ class NextCommandRuleTests(unittest.TestCase):
         self.assertIn("nebula mode", final["say"])
         events += [agent("b", "reviewer"), agent("-", "dreamer"), agent("-", "reviewer")]
         final = scheduler.next_actions(phases, events)[-1]
-        self.assertEqual((final["action"], final["phase"], final["command"]), ("final-review", "-", None))
-        self.assertIn("final review was started", final["say"])
-        self.assertIn("sections 5 to 7", final["say"])
+        self.assertEqual(final, scheduler.next_actions(phases, events[:-3])[-1])
+        self.assertIn("Wait for a live final reviewer", final["say"])
         self.assertEqual(len(scheduler.next_actions(phases, events[:4])), 2)
 
     def test_next_command_ignores_unknown_events_keys_and_phases(self):
@@ -185,7 +187,7 @@ class NextCommandRuleTests(unittest.TestCase):
                      f'quasar land neb p {A} --note "<the coder\'s Handoff text>" '
                      '--friction "<the coder\'s Friction text>"', None),
             "fix": ([start(pid), check(pid, A), review(pid, A, "fail")], None,
-                    "blocking findings in reviews/p.md to the same coder"),
+                    "blocking findings in reviews/p.md to the live coder"),
             "review-cap": ([start(pid)] + [review(pid, A, "fail")] * quasar.REVIEW_CAP, None,
                            "spec-defect"),
             "rebase": ([start(pid), check(pid, A), review(pid, A, "pass"), land(pid, A, "behind")],
@@ -210,7 +212,7 @@ class NextCommandRuleTests(unittest.TestCase):
         mismatch = scheduler.with_state([self.one([start(pid)])], {pid: "passed"}, name)[0]
         self.assertEqual((mismatch["action"], mismatch["command"]), ("check-state", None))
         self.assertIn("follow the run skill", mismatch["say"])
-        seen |= {"blocked", "check-state", "final-review", "final-review-started"}
+        seen |= {"blocked", "check-state", "final-review"}
         self.assertEqual(seen, set(scheduler.ACTIONS))
         for kind in scheduler.ACTIONS:
             filled = scheduler.action(kind, pid, A, name, deps="a", fails=5, derived="running",
@@ -270,7 +272,6 @@ class NextCommandReplayTests(unittest.TestCase):
         for i in range(len(REPLAY) + 1):
             actions = scheduler.next_actions(REPLAY_PHASES, REPLAY[:i], "demo")
             shown = ", ".join(f"{a['action']} {a['phase']}" + (f"@{a['sha'][:7]}" if a["sha"] else "")
-                              + (" (started)" if a["phase"] == "-" and not a["command"] else "")
                               for a in actions)
             lines.append(f"{i:2} {brief(REPLAY[i - 1]) if i else '(no events)':<32} -> {shown}")
         print("\n" + "\n".join(lines))
@@ -284,13 +285,323 @@ class NextCommandReplayTests(unittest.TestCase):
         self.assertEqual(steps[17], ["done", "done", "start"])
         self.assertEqual(steps[21], ["done", "done", "done", "final-review"])
         final = scheduler.next_actions(REPLAY_PHASES, REPLAY)[-1]
-        self.assertIn("final review was started", final["say"])
+        self.assertIn("Wait for a live final reviewer", final["say"])
 
 
 class NextCommandCliTests(Fixture):
     def snapshot(self, d):
         return {str(p.relative_to(d)): (p.read_bytes(), p.stat().st_mtime_ns)
                 if p.is_file() else (None, None) for p in sorted(d.rglob("*"))}
+
+    def test_audit_run_recovery(self):
+        def cli(*argv, code=0):
+            actual, out = self.run_cli(*argv)
+            self.assertEqual(actual, code, out)
+            return out
+
+        def next_text():
+            return cli("next", "demo")
+
+        skill = flat(RUN_SKILL)
+        recovery = skill_section(skill, "2")
+        self.assertIn("`quasar status <name> --handoff <phase>`", recovery)
+        self.assertIn("`quasar agent <name> <phase> coder <agent-id>`", recovery)
+        self.assertIn("resolve or preserve its edits", recovery)
+        self.assertIn("Wait for its report before trying to land again", recovery)
+        self.assertIn("`rebase_in_progress: true`", recovery)
+        self.assertIn("`git rebase --continue`", recovery)
+        self.assertIn("`git rebase --continue`", flat("agents/coder.md"))
+        self.assertIn("A PASS is required for publication", skill_section(skill, "5"))
+
+        d = self.write_nebula([phase("prep"), phase("p", deps=["prep"])])
+        self.pass_phase("prep", "prep.txt", note="Synthetic dependency handoff")
+        started = self.start("p")
+        self.assertEqual(started["branch"], "quasar-phases/demo/p")
+        head = self.commit_in(started["worktree"], "patch.txt")
+        cli("check", "demo", "p")
+        cli("agent", "demo", "p", "coder", "historical")
+        report = Path(started["scratch"]) / "review.md"
+        report.write_text("FAIL\nRestore the synthetic example.\n")
+        cli("review", "demo", "p", head, "fail", "--report", str(report))
+        for spec_path, original, updated, diagnostic in (
+            (started["spec"], "Do p.", "Revised phase goal.", "phase file"),
+            (started["nebula_md"], "Demonstrate the scheduler.", "Revised nebula goal.", "nebula.md"),
+        ):
+            path = Path(spec_path)
+            accepted = path.read_text()
+            pending = next_text()
+            self.assertTrue(pending.startswith("fix p "))
+            path.write_text(accepted.replace(original, updated))
+            before = self.snapshot(d)
+            error = cli("status", "demo", "--handoff", "p", code=1)
+            self.assertIn(diagnostic, error)
+            self.assertIn("changed after the phase started", error)
+            self.assertEqual(next_text(), pending)
+            self.assertEqual(self.snapshot(d), before)
+            path.write_text(accepted)
+        print("handoff: unaccepted phase and nebula specs refused with fix unchanged")
+
+        for kind, instruction in (("fix", "reviews/p.md"), ("rebase", "rebase onto quasar/demo")):
+            before = self.snapshot(d)
+            handoff = json.loads(cli("status", "demo", "--handoff", "p"))
+            self.assertEqual(handoff["start"], started)
+            self.assertFalse(handoff["rebase_in_progress"])
+            self.assertEqual(handoff["dependency_notes"], {"prep": "Synthetic dependency handoff"})
+            self.assertIn("Restore the synthetic example.", Path(handoff["review"]).read_text())
+            line = next_text()
+            self.assertTrue(line.startswith(f"{kind} p {head[:10]}: "), line)
+            self.assertIn(instruction, line)
+            self.assertIn("If none is live", line)
+            self.assertIn("quasar status demo --handoff p", line)
+            self.assertEqual(self.snapshot(d), before)
+            print(line.replace(head[:10], "<commit>").strip())
+            cli("agent", "demo", "p", "coder", f"replacement-{kind}")
+            self.assertEqual(next_text(), line)
+            if kind == "fix":
+                ledger.record(d, land("p", head, "behind"))
+
+        other = self.write_nebula([phase("foreign")], "other")
+        foreign_state = other / "state.json"
+        for branch in (started["branch"], started["nebula_branch"]):
+            foreign_state.write_text(json.dumps({
+                "phases": {"foreign": {"status": "running", "branch": branch}},
+            }))
+            before, other_before = self.snapshot(d), self.snapshot(other)
+            error = cli("status", "demo", "--handoff", "p", code=1)
+            self.assertIn(f"branch {branch} has conflicting ownership", error)
+            self.assertIn("resolve the branch ownership records", error)
+            self.assertEqual((self.snapshot(d), self.snapshot(other)), (before, other_before))
+        foreign_state.unlink()
+        print("handoff: conflicting phase and nebula branch ownership refused with state unchanged")
+
+        with mock.patch.object(quasar, "_is_repo_worktree", return_value=False):
+            error = cli("status", "demo", "--handoff", "p", code=1)
+            self.assertIn("restore the recorded phase worktree", error)
+
+        # Land refuses edits before changing state or the pending land action.
+        cli("review", "demo", "p", head, "pass")
+        dirty = Path(started["worktree"]) / "patch.txt"
+        old_bytes = dirty.read_bytes()
+        dirty.write_text("Preserve this edit.\n")
+        state_files = (d / "state.json", d / ledger.LEDGER_FILE)
+        before = [path.read_bytes() for path in state_files]
+        self.assertIn("worktree has tracked changes",
+                      cli("land", "demo", "p", head, code=1))
+        self.assertEqual([path.read_bytes() for path in state_files], before)
+        self.assertEqual(dirty.read_text(), "Preserve this edit.\n")
+        self.assertTrue(next_text().startswith("land p "))
+        print("dirty land: resolve or preserve tracked edits before another land attempt")
+        dirty.write_bytes(old_bytes)
+        cli("land", "demo", "p", head)
+        final = next_text()
+        self.assertIn("Wait for a live final reviewer", final)
+        self.assertIn("A PASS is required for publication", final)
+        cli("agent", "demo", "-", "reviewer", "historical-final")
+        cli("agent", "demo", "-", "reviewer", "replacement-final")
+        self.assertEqual(next_text(), final)
+        print(final.strip())
+
+        for backend in ("merge", "apply"):
+            with self.subTest(rebase_backend=backend):
+                name = f"interrupted-rebase-{backend}"
+                folder = self.write_nebula([phase("p"), phase("onto")], name)
+                info = self.start("p", name)
+                wt = Path(info["worktree"])
+
+                def git(*args, code=0):
+                    proc = subprocess.run(["git", *args], cwd=wt, capture_output=True, text=True,
+                                          stdin=subprocess.DEVNULL, timeout=30)
+                    self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+                    return proc.stdout.strip()
+
+                checked = self.commit_in(wt, "README.md", "Phase change.\n")
+                cli("check", name, "p")
+                cli("review", name, "p", checked, "pass")
+                self.pass_phase("onto", "README.md", name=name)
+                cli("land", name, "p", checked, code=quasar.EXIT_BEHIND)
+                pending = cli("next", name)
+                self.assertTrue(pending.startswith("rebase p "))
+                self.assertIn("git rebase --continue", pending)
+
+                git("rebase", f"--{backend}", info["nebula_branch"], code=1)
+                self.assertEqual(git("symbolic-ref", "--quiet", "HEAD", code=1), "")
+                gitdir = Path(git("rev-parse", "--absolute-git-dir"))
+                head_name = gitdir / f"rebase-{backend}" / "head-name"
+                self.assertEqual(head_name.read_text().strip(), f"refs/heads/{info['branch']}")
+                self.assertTrue(git("ls-files", "-u", "--", "README.md"))
+                (wt / "preserve.txt").write_text("Keep this untracked file.\n")
+
+                def rebase_snapshot():
+                    return self.snapshot(wt), self.snapshot(gitdir), self.snapshot(folder)
+
+                before = rebase_snapshot()
+                handoff = json.loads(cli("status", name, "--handoff", "p"))
+                self.assertTrue(handoff["rebase_in_progress"])
+                self.assertEqual(handoff["start"], info)
+                self.assertEqual(cli("next", name), pending)
+                self.assertEqual(rebase_snapshot(), before)
+
+                (wt / "README.md").write_text("Resolved phase and integration edits.\n")
+                git("add", "README.md")
+                git("-c", "core.editor=true", "rebase", "--continue")
+                self.assertEqual(git("symbolic-ref", "HEAD"), f"refs/heads/{info['branch']}")
+                git("switch", "--detach", checked)
+                before = rebase_snapshot()
+                error = cli("status", name, "--handoff", "p", code=1)
+                self.assertIn("recorded phase branch", error)
+                self.assertEqual(rebase_snapshot(), before)
+                unrelated = f"unrelated-{backend}"
+                git("switch", "-c", unrelated)
+                git("rebase", f"--{backend}", info["nebula_branch"], code=1)
+                self.assertEqual(head_name.read_text().strip(), f"refs/heads/{unrelated}")
+                before = rebase_snapshot()
+                error = cli("status", name, "--handoff", "p", code=1)
+                self.assertIn("recorded phase branch", error)
+                self.assertEqual(rebase_snapshot(), before)
+                print(f"rebase --{backend}: handoff left worktree, index and ledger untouched, "
+                      "then rebase --continue restored the phase branch. Unrelated detached states refused.")
+
+        for label, legacy, edit, missing in (
+            ("new shared-spec change", False, "shared", ()),
+            ("new unchanged restart", False, "same", ()),
+            ("new Decisions-only edit", False, "decisions", ()),
+            ("legacy shared-spec change", True, "shared", ()),
+            ("legacy unchanged restart", True, "same", ()),
+            ("legacy Decisions-only edit", True, "decisions", ()),
+            ("legacy unknown shared hash and count", True, "shared", ("nebula_hash", "fails_since_start")),
+            ("legacy unknown phase hash and count", True, "same", ("spec_hash", "fails_since_start")),
+            ("legacy unknown hashes and count", True, "same", ("spec_hash", "nebula_hash", "fails_since_start")),
+            ("legacy changed phase without state hash or count", True, "phase", ("spec_hash", "fails_since_start")),
+        ):
+            with self.subTest(label=label):
+                name = label.lower().replace(" ", "-")
+                folder = self.write_nebula([phase("p")], name)
+                info = self.start("p", name)
+                sha_ = self.commit_in(info["worktree"], "example.txt")
+                cli("check", name, "p")
+                for _ in range(quasar.REVIEW_CAP - 1):
+                    cli("review", name, "p", sha_, "fail")
+                if legacy:
+                    path = folder / ledger.LEDGER_FILE
+                    events = ledger.read_ledger(folder)
+                    events[0].pop("nebula_hash")
+                    events[0].pop("review_reset")
+                    path.write_text("".join(json.dumps(e) + "\n" for e in events))
+                if missing:
+                    path = folder / "state.json"
+                    state = json.loads(path.read_text())
+                    for key in missing:
+                        state["phases"]["p"].pop(key)
+                    path.write_text(json.dumps(state))
+                spec = folder / "nebula.md"
+                if edit == "shared":
+                    spec.write_text(spec.read_text().replace("Demonstrate the scheduler.", "New shared guidance."))
+                elif edit == "decisions":
+                    spec.write_text(spec.read_text() + "\n- A synthetic decision.\n")
+                elif edit == "phase":
+                    phase_spec = Path(info["spec"])
+                    phase_spec.write_text(phase_spec.read_text().replace("Do p.", "Updated phase goal."))
+                self.start("p", name)
+                self.assertEqual(json.loads(cli("next", name, "--json"))[0]["action"], "wait")
+                reset = edit == "phase" or (edit == "shared" and "nebula_hash" not in missing)
+                baseline = self.phase_state(folder, "p").get("fails_since_start", 0)
+                self.assertEqual(baseline, 0 if reset else quasar.REVIEW_CAP - 1)
+                if reset or missing:
+                    self.assertNotIn("checked_sha", self.phase_state(folder, "p"))
+                    cli("check", name, "p")
+                review_output = cli("review", name, "p", sha_, "fail", code=0 if reset else quasar.EXIT_CAP)
+                reported = f"failed review 1 of {quasar.REVIEW_CAP}" if reset else (
+                    f"failed review {quasar.REVIEW_CAP} times")
+                self.assertIn(reported, review_output)
+                events = ledger.read_ledger(folder)
+                restart = next(e for e in reversed(events) if e["event"] == "start")
+                self.assertIs(restart["review_reset"], reset)
+                if legacy and not reset:
+                    self.assertEqual(restart["review_count"], baseline)
+                action = json.loads(cli("next", name, "--json"))[0]["action"]
+                fails = quasar.failed_reviews(events)
+                expected = ("fix", 1) if reset else ("review-cap", quasar.REVIEW_CAP)
+                self.assertEqual((action, fails), expected)
+                self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
+                print(f"{label}: wait -> {action}, failed reviews={fails}")
+
+        # The old CLI accepted a shared edit and saved the reset in phase state,
+        # but its start event recorded only the unchanged phase hash.
+        name = "legacy-accepted-shared-edit"
+        folder = self.write_nebula([phase("p")], name)
+        info = self.start("p", name)
+        checked = self.commit_in(info["worktree"], "example.txt")
+        cli("check", name, "p")
+        for _ in range(quasar.REVIEW_CAP - 1):
+            cli("review", name, "p", checked, "fail")
+        spec = folder / "nebula.md"
+        spec.write_text(spec.read_text().replace("Demonstrate the scheduler.", "Accepted shared guidance."))
+        self.start("p", name)
+        self.assertNotIn("fails_since_start", self.phase_state(folder, "p"))
+        events = ledger.read_ledger(folder)
+        for event in events:
+            if event["event"] == "start":
+                event.pop("nebula_hash")
+                event.pop("review_reset")
+        (folder / ledger.LEDGER_FILE).write_text("".join(json.dumps(e) + "\n" for e in events))
+        self.start("p", name)
+        self.assertEqual(json.loads(cli("next", name, "--json"))[0]["action"], "wait")
+        check_output = cli("check", name, "p")
+        self.assertIn("all checks pass", check_output)
+        self.assertIn("failed review 1 of 5", cli("review", name, "p", checked, "fail"))
+        events = ledger.read_ledger(folder)
+        checkpoint = next(e for e in reversed(events) if e["event"] == "start")
+        self.assertFalse(checkpoint["review_reset"])
+        self.assertEqual(checkpoint["review_count"], 0)
+        action = json.loads(cli("next", name, "--json"))[0]["action"]
+        self.assertEqual((action, quasar.failed_reviews(events)), ("fix", 1))
+        cases, _ = experiment.ledger_next_cases(name, [P("p")], events + [check("p", B)])
+        (migration,) = [case for case in cases if case["label"] == "fix"]
+        self.assertIsNone(experiment.case_problem(migration))
+        self.assertIn("review_count=0", migration["data"]["prompt"])
+        self.assertEqual(quasar.failed_reviews(migration["data"]["events"]), 1)
+        self.assertEqual(experiment.ARMS["next"]({}, migration)["output"], {"label": "fix"})
+        print("legacy previously accepted shared edit: wait -> fix, failed reviews=1, replay=fix")
+
+        for reset, expected in ((False, 2), (True, 1)):
+            if reset:
+                spec.write_text(spec.read_text().replace("Accepted shared guidance.", "Later shared guidance."))
+                self.start("p", name)
+                self.assertTrue(ledger.read_ledger(folder)[-1]["review_reset"])
+            path = folder / "state.json"
+            state = json.loads(path.read_text())
+            for key in ("spec_hash", "nebula_hash", "fails_since_start"):
+                state["phases"]["p"].pop(key, None)
+            path.write_text(json.dumps(state))
+            self.start("p", name)
+            self.assertEqual(self.phase_state(folder, "p").get("fails_since_start", 0), expected - 1)
+            cli("check", name, "p")
+            self.assertIn(f"failed review {expected} of {quasar.REVIEW_CAP}",
+                          cli("review", name, "p", checked, "fail"))
+            action = json.loads(cli("next", name, "--json"))[0]["action"]
+            fails = quasar.failed_reviews(ledger.read_ledger(folder))
+            self.assertEqual((action, fails), ("fix", expected))
+            boundary = "recorded reset" if reset else "migration checkpoint"
+            print(f"mixed history recovered from {boundary}: wait -> {action}, failed reviews={fails}")
+
+        # Classify and sanitize replay cases using the same spec boundaries.
+        specs = [P("p")]
+        first = {**start("p"), "nebula_hash": "shared-1", "private": "/synthetic/path"}
+        second = {**start("p"), "nebula_hash": "shared-2", "review_reset": True}
+        failing = [check("p", A), review("p", A, "fail")]
+        events = [first] + failing * quasar.REVIEW_CAP + [second] + failing + [check("p", B)]
+        cases, _ = experiment.ledger_next_cases("demo", specs, events)
+        by_label = {case["label"]: case for case in cases}
+        for label, fails in (("review-cap", quasar.REVIEW_CAP), ("fix", 1)):
+            case = by_label[label]
+            self.assertIsNone(experiment.case_problem(case))
+            saved = case["data"]["events"]
+            self.assertNotIn("private", saved[0])
+            self.assertEqual(saved[0]["nebula_hash"], "shared-1")
+            self.assertEqual(quasar.failed_reviews(saved), fails)
+            self.assertEqual(experiment.ARMS["next"]({}, case)["output"], {"label": label})
+        self.assertIn(second, by_label["fix"]["data"]["events"])
+        print("experiment replay: shared hashes and reset retained, review-cap=5, fix=1")
 
     def test_next_command_cli_follows_a_run(self):
         d = self.write_nebula([phase("a"), phase("b", deps=["a"])])
@@ -388,7 +699,7 @@ class RunSkillNextTests(unittest.TestCase):
 
     def test_run_skill_next_covers_every_action_kind(self):
         loop = skill_section(self.skill, "2")
-        for kind in set(scheduler.ACTIONS) - {"done", "blocked", "final-review-started"}:
+        for kind in set(scheduler.ACTIONS) - {"done", "blocked"}:
             self.assertIn(f"**`{kind}`**", loop,
                           f"{RUN_SKILL}: section 2 must say what the `{kind}` action needs")
 

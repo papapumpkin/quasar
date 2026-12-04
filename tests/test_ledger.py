@@ -24,7 +24,7 @@ import ledger  # noqa: E402
 
 COMMON = {"ts", "version", "config_hash", "phase", "event"}
 FIELDS = {
-    "start": {"spec_hash", "guidance_hash"},
+    "start": {"spec_hash", "nebula_hash", "review_reset", "guidance_hash"},
     "check": {"sha", "ok", "failed", "seconds"},
     "review": {"sha", "verdict", "round"},
     "land": {"sha", "outcome"},
@@ -122,6 +122,8 @@ class FlowTests(LedgerFixture):
         start = events[0]
         state = json.loads((d / "state.json").read_text())
         self.assertEqual(start["spec_hash"], state["phases"]["a"]["spec_hash"])
+        self.assertEqual(start["nebula_hash"], state["phases"]["a"]["nebula_hash"])
+        self.assertIs(start["review_reset"], False)
         self.assertRegex(start["guidance_hash"], r"^[0-9a-f]{12}$")
         checks = self.events(d, "check")
         self.assertTrue(all(isinstance(c["seconds"], (int, float)) for c in checks))
