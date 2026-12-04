@@ -111,6 +111,8 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
             errors.append((n, eid, "no seen list: end the entry with '(seen: <nebula>, <nebula>)'"))
         else:
             e["text"] = joined[:s.start()].strip()
+            if not e["text"]:
+                errors.append((n, eid, "add text before the evidence list"))
             e["seen"] = list(dict.fromkeys(x.strip() for x in s.group(1).split(",") if x.strip()))
             if len(e["seen"]) < need:
                 if key == "lessons":
