@@ -2484,6 +2484,21 @@ class GuardTests(unittest.TestCase):
                              "git -C /tmp/qhome/r/x push", "git -C $QUASAR_HOME/r/x push"],
                             cwd="/src/repo")
 
+    def test_scheduler_may_open_a_pr_with_a_body_in_quasar_home(self):
+        body = "/tmp/qhome/r/demo/scratch/pr.md"
+        self.assert_allowed([f"gh pr create --base main --head quasar/demo --title T --body-file {body}",
+                             f"gh pr create --body-file {body} && rm -f {body}",
+                             "gh pr create --body-file $QUASAR_HOME/r/demo/scratch/pr.md"], cwd="/src/repo")
+        # git commands that name QUASAR_HOME are still checked from anywhere.
+        self.assert_blocked([f"gh pr create --body-file {body} && git -C /tmp/qhome/r/x push"],
+                            cwd="/src/repo")
+
+    def test_gh_in_or_into_quasar_home_is_still_blocked(self):
+        self.assert_blocked(["gh pr create --fill", "gh pr merge 3"])
+        self.assert_blocked(["cd /tmp/qhome/r/demo/worktrees/a && gh pr create --fill",
+                             "cd '/tmp/qhome/r/demo/worktrees/a'; gh pr merge 3",
+                             "pushd $QUASAR_HOME/r/demo/worktrees/a && gh pr create"], cwd="/src/repo")
+
     def test_quoted_text_and_heredocs_are_data(self):
         self.assert_allowed(['git commit -m "do not push this"', "git commit -m 'gh pr merge'",
                              "git commit -F - <<'EOF'\ngit push\nEOF",

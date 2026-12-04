@@ -727,14 +727,16 @@ read, and refuses an invalid file.
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `gh pr create`,
-`gh pr merge`, `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
+`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
 `-M`, `--move`, `-f` or `--force`, `git worktree remove`, `prune` or `move`, and
 `--no-verify` on any git command, also after a shell keyword or wrapper such as
 `do`, `then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `nice -n 10`,
 `sudo -u root` or `xargs -n1`. Text in quotes and heredoc bodies is ignored, so a
 commit message can mention these, except a heredoc run by a shell (`bash <<EOF`),
-whose lines are checked as commands. Only the scheduler pushes, and only
+whose lines are checked as commands. It also blocks `gh pr create` and
+`gh pr merge` run in `QUASAR_HOME` or after a `cd` into it; from your repository
+they are allowed even when an argument names a file there, such as a PR body in
+a nebula's scratch folder. Only the scheduler pushes, and only
 `quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
 untouched, so the plugin doesn't change git in your other sessions.
 
