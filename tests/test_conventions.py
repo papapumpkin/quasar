@@ -143,6 +143,84 @@ class ConventionTests(unittest.TestCase):
             "MINOR and resets PATCH to 0."))
 
 
+# Strings only one host understands, and what the skills, agents and the scripts that
+# speak to a scheduler or user write instead. Host-specific wording lives in hosts/<host>.md.
+HOST_ONLY = [
+    (r"CLAUDE_PLUGIN_ROOT", "`<plugin-root>`, which each skill defines from its own file's folder"),
+    (r"SendMessage", "'resume the same agent with a message'"),
+    (r"Agent tool|Task tool|subagent_type",
+     "'spawn a `<role>` agent with fresh context' and list the inputs it gets"),
+    (r"quasar:(?:coder|reviewer|spec-reviewer|dreamer|auditor|verifier)\b",
+     "the role, as in 'a `reviewer` agent'"),
+    (r"/quasar:", "the skill's name, as in 'the `quasar:run` skill'"),
+]
+HOST_NEUTRAL_SCRIPTS = ["scripts/scheduler.py", "scripts/view.py", "scripts/quasar.py"]
+
+
+def host_neutral_files() -> list[Path]:
+    """The files read by an agent or shown to a user on any host."""
+    files = sorted((ROOT / "skills").rglob("*.md")) + sorted((ROOT / "agents").glob("*.md"))
+    return files + [ROOT / rel for rel in HOST_NEUTRAL_SCRIPTS]
+
+
+def skill_files() -> list[Path]:
+    return sorted((ROOT / "skills").glob("*/SKILL.md"))
+
+
+class HostNeutralTests(unittest.TestCase):
+    """One set of skills and agent prompts serves every host; hosts/<host>.md maps the
+    neutral words onto that host's tools."""
+
+    def test_host_neutral_no_host_only_strings(self):
+        problems = []
+        for path in host_neutral_files():
+            rel = path.relative_to(ROOT)
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                for pattern, instead in HOST_ONLY:
+                    m = re.search(pattern, line)
+                    if m:
+                        problems.append(f"{rel}:{n}: '{m.group(0)}': write {instead}")
+        self.assertFalse(problems, (
+            "Skills, agent prompts and the scheduler's and review page's messages must read the "
+            "same on every host, but these name something only one host understands:\n  "
+            + "\n  ".join(problems) + "\n"
+            "Fix: write the neutral wording given for each. How a host does it (agent types, "
+            "tools, slash commands, environment variables) goes in hosts/<host>.md."))
+
+    def test_host_neutral_skills_define_plugin_root(self):
+        for path in skill_files():
+            text = path.read_text()
+            if "<plugin-root>" not in text:
+                continue
+            with self.subTest(skill=str(path.relative_to(ROOT))):
+                self.assertIn("`<plugin-root>` below is the plugin's folder, two levels above "
+                              "the folder that\nholds this skill file", text, (
+                    f"{path.relative_to(ROOT)}: uses `<plugin-root>` without saying how to find "
+                    "it. Fix: copy the paragraph that starts \"`<plugin-root>` below is the "
+                    "plugin's folder\" from skills/run/SKILL.md, before its first use."))
+
+    def test_host_neutral_spawning_skills_point_to_host_notes(self):
+        spawn = re.compile(r"\b[Ss]pawn (?:a|an|one|three)\b")
+        for path in skill_files():
+            text = path.read_text()
+            if not spawn.search(text):
+                continue
+            with self.subTest(skill=str(path.relative_to(ROOT))):
+                self.assertIn("`<plugin-root>/hosts/`", text, (
+                    f"{path.relative_to(ROOT)}: spawns agents but doesn't point to the host "
+                    "notes. Fix: copy the paragraph that starts 'Spawning, resuming and waiting "
+                    "for agents' from skills/run/SKILL.md."))
+
+    def test_host_neutral_claude_code_notes_exist(self):
+        notes = ROOT / "hosts" / "claude-code.md"
+        self.assertTrue(notes.is_file(), (
+            "hosts/claude-code.md is missing: the skills point there for how Claude Code "
+            "spawns, resumes and waits for agents. Fix: restore it from git history."))
+        text = notes.read_text()
+        for role in ("coder", "reviewer", "spec-reviewer", "dreamer", "auditor", "verifier"):
+            self.assertIn(f"`quasar:{role}`", text, f"hosts/claude-code.md: give the agent type of {role}")
+
+
 def section(text: str, heading: str) -> str:
     """The body of the markdown section that starts with heading, up to the next heading of its level."""
     level = heading.split(" ")[0]
@@ -179,7 +257,7 @@ class RunPromptTests(unittest.TestCase):
     def test_audit_run_prompts_reviewer_gets_notes_path_not_text(self):
         ready = section(self.run_skill, "## 2. Follow `quasar next`")
         write = ready.index("to `<scratch>/<phase>-notes.md`")
-        spawn = ready.index("Spawn a **new** `quasar:reviewer`")
+        spawn = ready.index("Spawn a **new** `reviewer` agent")
         self.assertLess(write, spawn, "the notes file is written before the reviewer is spawned")
         spawn_text = ready[spawn:ready.index("quasar agent <name> <phase> reviewer")]
         self.assertIn("the notes file's path", spawn_text)

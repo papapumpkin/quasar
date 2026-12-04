@@ -38,7 +38,7 @@ TOOLS = {
 
 # The audit reviews any repository, so the prompts must not point at quasar's own files.
 QUASAR_FILES = ["scripts/", "skills/", "agents/", "quasar.py", "SKILL.md", "guard.py",
-                "${CLAUDE_PLUGIN_ROOT}"]
+                "${CLAUDE_PLUGIN_ROOT}", "<plugin-root>"]
 
 
 def frontmatter(rel: str) -> tuple[dict, str]:

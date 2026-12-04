@@ -1,6 +1,6 @@
 ---
 name: auditor
-description: Independent code reviewer that reads one scope of a repository through one lens and reports defects checked against the code. Spawned by the quasar audit skill (/quasar:audit); not for general use.
+description: Independent code reviewer that reads one scope of a repository through one lens and reports defects checked against the code. Spawned by the quasar audit skill (quasar:audit); not for general use.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

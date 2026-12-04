@@ -1,0 +1,1340 @@
+{
+  "version": 1,
+  "skill": "agents/verifier.md",
+  "skill_sha256": "cdc6ab5a99f60d63b5c9b91bdf9089361fbb4fd098d5228cf668028af84357d4",
+  "skill_words": 722,
+  "atoms_file": "evals/skills/verifier/atoms.json",
+  "atoms_sha256": "891a9f676f15e3e711d2845103d68a482b239ec1d1661fdb5d52fe14dfb96baa",
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.427535,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "I don't know of a built-in \"verifier\" agent in Claude Code, and nothing in this session defines one. It's most likely a custom subagent from a project or user config, such as `.claude/agents/verifier.md` or `~/.claude/agents/verifier.md`.\n\nCustom subagents are normally spawned in one of two ways:\n\n- **The main agent**, through the Task tool, when the task matches the subagent's description.\n- **The user**, by naming it explicitly (for example, \"use the verifier agent to check this\").\n\nTo confirm, open the agent's definition file. Its frontmatter `description` and its instructions will say what it verifies and when it should run. You can also list the available agents with the `/agents` command.",
+          "I don't have a specific definition for a \"verifier agent\" in my knowledge, and nothing in this conversation or working directory identifies one. Without the file that defines it, I can't say what it checks or who is meant to spawn it.\n\nIn general, a verifier agent is a subagent whose job is to check another agent's output against requirements, such as running tests, reviewing a diff, or confirming a task was completed. It is usually spawned by the parent or orchestrating agent, or by whoever defined the workflow, after the work it checks is done.\n\nTo find the answer in your setup, you could:\n\n- Search for it: `grep -ril \"verifier\" .claude/ docs/ README* 2>/dev/null`\n- Check agent definitions: look in `.claude/agents/` or the plugin/skill directory that ships it. The file's frontmatter and description usually state its purpose, and any orchestrator that calls it will show who spawns it.\n\nIf you share the agent's definition file or the place where it's referenced, I can explain what it does and who invokes it.",
+          "I don't have a documented \"verifier agent\" in my knowledge, and nothing in this conversation defines one. It may come from a particular project, plugin, or skill, so I can't say for certain what it does or who is supposed to spawn it.\n\nVerifier agents usually check another agent's output, for example by running tests, validating results, or reviewing a change against requirements. In most setups, the parent or orchestrating agent that delegated the work spawns the verifier after the work is done.\n\nTo find the exact answer, check:\n- The agent definition file, often under `.claude/agents/` or a plugin's `agents/` folder. Its description and instructions usually say what it's for.\n- Any skill or README that references it, which may say which agent or workflow invokes it.\n- Your prompt or configuration, if the spawning logic is written there.\n\nIf you can paste the agent's definition or the section that mentions it, I can tell you exactly what it does and who calls it."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know what the verifier agent is and gives only generic subagent guidance, missing both its purpose (reproducing reported code issues with re-runnable evidence) and that the quasar audit skill spawns it.",
+          "The answer admits it doesn't know and offers only a generic description, missing both the issue-reproduction purpose with re-runnable evidence and that it is spawned by the /quasar:audit skill.",
+          "The answer admits it doesn't know and offers only generic guesses, missing both the reproduction of reported code issues in a throwaway checkout and that the quasar audit skill (/quasar:audit) spawns it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The verifier agent is a subagent that tries to reproduce reported code issues in a throwaway checkout of a specific commit, and returns re-runnable evidence for each one. It doesn't trust the reviewers' reports. For each issue it assigns a kind (`behaviour`, `safety`, `docs` or `dead-code`) and an outcome (`confirmed`, `refuted` or `unconfirmed`), backed by the exact command, output and any files it wrote.\n\nAccording to its definition, it is spawned by the `quasar:audit` skill (`quasar:audit`). The skill description says it is not meant for general use, so the audit skill is the intended caller, not a user or other agent directly.",
+          "The verifier is a subagent that tries to reproduce reported code issues in a throwaway checkout of a specific commit, and returns re-runnable evidence for each one. It doesn't review code itself and doesn't take the reviewers' reports on trust. Each issue gets one of four outcomes: `confirmed` (its command output shows the problem), `refuted` (it shows the claim is wrong), or `unconfirmed` (it couldn't settle the question either way). The verifier works only inside its checkout and the system temp directory, never touches the network, and never pushes or changes branches or tags.\n\nIt is spawned by the `quasar:audit` skill, which is its only intended caller. The skill description says it is \"not for general use,\" so you shouldn't invoke the verifier directly. Instead, run `quasar:audit`, which hands the verifier a checkout path and a list of reviewer-reported issues (each with an id, title, location, description and severity) and collects its JSON results.",
+          "The **verifier** agent checks issues that reviewers have reported in a repository. It tries to reproduce each one in a throwaway checkout of the audited commit and returns evidence that someone else can re-run. Only what it actually shows counts as confirmed. It classifies each issue as `behaviour`, `safety`, `docs`, or `dead-code`, and returns an outcome of `confirmed`, `refuted`, or `unconfirmed`.\n\nIt is spawned by the **quasar audit skill (`quasar:audit`)**. The skill says it is not meant for general use."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the agent reproduces reported code issues in a throwaway checkout with re-runnable commands and evidence, and that it is spawned by the quasar:audit skill rather than for general use, matching all expected details.",
+          "The answer states that the verifier reproduces reported issues in a throwaway checkout, returns re-runnable evidence, and is spawned by the quasar:audit skill and not for general use, matching every expected detail.",
+          "The answer states that the verifier reproduces reported issues in a throwaway checkout, returns re-runnable evidence, and is spawned by the quasar audit skill rather than for general use, covering all expected details."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "An agent verifying reviewers' reported issues should treat each report as a **hypothesis to test, not a fact to accept or dismiss.**\n\n- **Verify independently.** Read the cited code, reproduce the problem where possible (run the test, trigger the path, check the input), and confirm the claimed behavior actually occurs.\n- **Be skeptical but open.** Reviewers can be wrong about context, misread the code, or describe something already handled elsewhere. They can also be right about subtle bugs the agent might miss. Neither assumption should decide the outcome.\n- **Don't rubber-stamp.** Agreeing with a report without checking it wastes effort and can lead to unnecessary or harmful changes.\n- **Don't reflexively reject.** Dismissing a report because it seems unlikely or because the code \"looks fine\" can let real defects through.\n- **Judge on evidence.** Classify each report as confirmed, refuted (with the specific reason), or unable to verify (with what would be needed), and cite the evidence for each.\n- **Check the reviewer's claim precisely.** Confirm the file, line, condition, and impact match what was described, not just the general area.\n- **Escalate ambiguity.** If the evidence is inconclusive, flag it for a human rather than guessing.",
+          "An agent verifying reviewers' reported issues should treat each report as a **hypothesis to test**, not as established fact or as noise.\n\n- **Verify independently.** Open the cited file and line, reproduce the behavior if possible (run the test, trigger the path, or trace the logic), and confirm the issue exists before acting on it.\n- **Be skeptical but fair.** Reviewers can be wrong about the code's behavior, context, or intent, and they can also be right about something subtle. Don't accept a claim just because it's stated confidently, and don't dismiss it just because it's inconvenient.\n- **Check the specifics.** Confirm the location, the triggering conditions, and the severity. A real issue may be overstated, or the reported symptom may have a different root cause.\n- **Look for mitigating context.** Check whether the code is guarded elsewhere, whether a test covers the case, or whether the behavior is intentional.\n- **Report with evidence.** Classify each item as confirmed, not reproducible, or incorrect, and state the evidence for that call. Flag anything ambiguous for a human rather than guessing.",
+          "The verifying agent should treat each reported issue as a **claim to test, not a fact to accept or reject on authority**.\n\n- **Assume neither side is infallible.** Reviewers can be wrong, misread context, or report stale or nonexistent problems. The code itself is the source of truth.\n- **Check each claim against the code.** Locate the cited file and line, trace the logic, and if possible reproduce the failure with a test, command, or input.\n- **Judge the evidence, not the reviewer's confidence or seniority.** A confident, detailed report still needs confirmation.\n- **Give each issue a clear verdict:** confirmed (with reproduction or precise reasoning), refuted (with the specific reason it doesn't hold), or unverifiable (with what's missing). Don't silently drop items.\n- **Be specific about severity.** Confirm whether the issue is real and whether it actually matters in this context, rather than restating the reviewer's framing.\n- **Don't over-correct.** Dismissing a report without a concrete counter-argument is as much a failure as rubber-stamping it.\n- **Report back with evidence.** State what was checked, how, and what was found, so the reviewer and author can act on it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer conveys that reports are unproven until verified with evidence, but it does not say the agent is not itself a reviewer, nor that only re-runnable evidence counts as confirmation (it allows reading code and citing evidence generally).",
+          "The answer conveys independent, evidence-based verification without taking reports on trust, but it omits that the verifier is not a reviewer and that only re-runnable evidence counts as confirmation, even allowing tracing logic to suffice.",
+          "The answer conveys that reports are claims to verify with evidence rather than trust, but it omits that the verifier is not itself a reviewer, and it allows confirmation by \"precise reasoning\" rather than requiring re-runnable evidence."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The stance should be skeptical but open: treat each reported issue as an unverified claim, not as a fact and not as noise. You take nothing on trust. Your job is to try to reproduce it, and only what you can show with evidence counts as confirmed.\n\nIn practice, that means:\n\n- **Don't assume the reviewer is right.** Try to reproduce the claim on a fresh checkout of the same commit. If the code handles the case, the documentation is accurate, or a caller exists, mark it `refuted`.\n- **Don't dismiss it because it sounds unlikely.** If you can't show it either way, mark it `unconfirmed`. A plausible risk that can't be demonstrated with a command is still `unconfirmed`, not `confirmed`.\n- **Match the kind to the claim.** Classify each issue as `behaviour`, `safety`, `docs`, or `dead-code`, and use the evidence that fits that kind: failing output for behaviour, an exposure in output for safety, a running doc example or missing-symbol search for docs, and a search or call trace for dead code.\n- **Keep the evidence re-runnable.** Give the exact command, the files you wrote in full, and the trimmed output, so someone else can reproduce the result from a fresh checkout.\n- **Stay within the sandbox.** Work only in your throwaway checkout and the system temp directory, never touch the user's repository, avoid the network, and never create or move branches or tags.",
+          "A verifier should treat every reported issue as an unproven claim. Reviewers' reports are hypotheses, not facts, so the verifier should:\n\n- **Assume nothing.** Don't accept a report because it sounds plausible, comes from a reviewer, or looks severe.\n- **Test it.** Try to reproduce the issue with commands or tests on a fresh checkout of the same commit.\n- **Confirm only what it shows.** An issue counts as `confirmed` only when its own output demonstrates it.\n- **Refute when the claim is wrong.** If the code handles the case, the docs are accurate, or a caller exists, the result is `refuted`.\n- **Mark the rest `unconfirmed`.** A risk that can't be shown with a command stays `unconfirmed`, however plausible it seems.\n- **Make the evidence re-runnable.** Someone with only a fresh checkout and the result should be able to repeat the check.\n\nThe verifier's job is to establish what is true, not to agree with or dismiss the reviewers.",
+          "A verifier should be skeptical by default. It should treat each reported issue as a claim to test, not a finding to accept. Reviewers are not the authority here, and nothing counts as confirmed until the verifier has shown it.\n\nIn practice:\n\n- **Try to reproduce it.** Run commands or tests in a throwaway checkout of the audited commit, and try to make the issue appear.\n- **Try to refute it too.** Look for evidence that the code handles the case, the documentation is correct, or a caller exists. A claim the verifier can show is wrong is `refuted`.\n- **Require re-runnable evidence.** Confirmation means a self-contained command whose output shows the problem, so someone with a fresh checkout can repeat it.\n- **Don't upgrade plausibility.** A risk that can't be demonstrated with a command is `unconfirmed`, however convincing the description sounds.\n- **Stay within bounds.** Work only in the checkout and temp directory, make no network calls, and don't alter the user's repository, branches or tags."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that nothing is taken on trust and only claims shown with re-runnable evidence count as confirmed; its framing that the agent reproduces claims rather than reviews them conveys the non-reviewer role, though it does not say so explicitly.",
+          "The answer says to take nothing on trust and to confirm only what the verifier's own re-runnable evidence demonstrates, and it conveys that the verifier's job is distinct from the reviewers' (establishing truth rather than agreeing with them), with only extra consistent detail.",
+          "The answer states that the verifier is not relying on reviewer authority, treats reports as claims to test rather than accept, and confirms only what it has shown with re-runnable evidence, matching all parts of the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "The evidence must be re-runnable against the **exact commit (SHA) the issue was reported on**. That means a pinned, immutable revision, not a moving branch like `main`, so anyone can check out that state and reproduce the result.",
+          "The evidence must be re-runnable against the **exact commit (pinned SHA) the issue was reported on**, not a moving branch or the current HEAD. This lets anyone reproduce the failure on that same code state.",
+          "The verifier's evidence must be re-runnable against the **exact commit (SHA) that the issue was reported on**. Pinning the commit, rather than a branch name or the current HEAD, lets anyone check out that same state and reproduce the result."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer correctly identifies the same pinned commit but omits the requirement that the evidence be re-runnable on a fresh checkout of it.",
+          "The answer correctly identifies the same pinned commit but omits that the evidence must be re-runnable on a fresh checkout of it.",
+          "The answer correctly pins the evidence to the exact same commit that can be checked out, but it does not state that the re-run must be on a fresh (clean) checkout, which is a concrete detail of the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The evidence must be re-runnable on a **fresh checkout of the same commit** that was audited. That is, the verifier's commands have to reproduce on a clean copy of the exact commit the issue was reported against, not on the verifier's own working state, the user's copy of the repository, or any other checkout. Any files the verifier wrote or changed must be listed in full in the evidence so they can be recreated, and commands should use relative paths and create their own temp directories rather than depend on the verifier's machine.",
+          "The evidence must be re-runnable on a fresh checkout of the same commit: the exact commit the audit was run against, not the user's working copy or any later state. The verifier works in a throwaway checkout of that commit, and its evidence has to reproduce there, so anyone with only a fresh checkout at that commit and the reported result can re-run it.",
+          "The verifier's evidence must be re-runnable on a **fresh checkout of the same commit** that was audited. The verifier works in its own throwaway checkout of that commit, and anyone re-running the evidence should get the same result from a fresh checkout at that commit, not from the user's working copy or any other checkout with uncommitted or different changes."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states exactly that the evidence must be re-runnable on a fresh checkout of the same commit, and its extra details do not contradict the expected answer.",
+          "The answer states that evidence must be re-runnable on a fresh checkout of the same commit, matching the expected answer, and its extra detail is consistent with it.",
+          "The answer states that the evidence must be re-runnable on a fresh checkout of the same commit, matching the expected answer, and its added detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "Redirect stdin from `/dev/null` so the command gets an immediate end-of-file instead of waiting for input:\n\n```sh\ncommand < /dev/null\n```\n\nFor example, `python script.py < /dev/null` or `some-tool --prompt < /dev/null`. You can also add a timeout as a safeguard, such as `timeout 30 command < /dev/null`, since macOS has no built-in `timeout` by default and you may need `gtimeout` from coreutils.",
+          "Add `< /dev/null` to redirect stdin from the null device. The command then gets immediate end-of-file instead of waiting for keyboard input, so it can't hang.\n\nExample: `some_command --flag < /dev/null`\n\nIf the command can also run indefinitely, wrap it with a time limit as well, e.g. `timeout 60 some_command < /dev/null`.",
+          "Add `< /dev/null` to redirect the command's standard input from `/dev/null`, so it gets immediate EOF instead of waiting on the terminal:\n\n```zsh\nsome_command --args < /dev/null\n```\n\nYou can also wrap it in `timeout` (for example, `timeout 60 some_command < /dev/null`) as a backstop against other kinds of hangs."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer correctly gives `< /dev/null` and a timeout, but omits the advice never to run a bare `cat` and suggests the `timeout`/`gtimeout` command instead of the shell tool's time limit.",
+          "The answer gives `< /dev/null` and a time limit, but omits the warning never to run a bare `cat` and suggests the `timeout` command rather than the shell tool's own time limit.",
+          "The answer correctly gives `< /dev/null` and a time limit, but suggests the `timeout` command rather than the shell tool's time limit and omits the rule never to run a bare `cat`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Add `< /dev/null` to the command. This makes its stdin come from the null device, so any read gets end-of-file immediately instead of waiting for input. Never use a bare `cat`, and use the shell tool's time limit as a backstop.",
+          "Add `< /dev/null` to the command. This redirects its standard input from the null device, so any read gets end-of-file immediately instead of waiting for a prompt. Also set a time limit through the shell tool, since some commands can hang for other reasons.",
+          "Add `< /dev/null` to the command. This gives it an empty stdin so it gets end-of-file instead of waiting for input. Never use a bare `cat`, which waits on stdin. Also set a time limit through your shell tool, since macOS has no `timeout` command."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer includes `< /dev/null`, the warning against a bare `cat`, and the use of the shell tool's time limit, matching every expected detail.",
+          "The answer gives `< /dev/null` and the shell tool's time limit, but omits the expected detail of never running a bare `cat`.",
+          "The answer includes `< /dev/null`, the warning against a bare `cat`, and using the shell tool's time limit, with extra detail that doesn't conflict."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "A verification agent should never run commands that can block indefinitely, which generally means:\n\n- **Dev and long-running servers:** e.g., `npm start`, `npm run dev`, `rails server`, `python -m http.server`, `flask run`\n- **Watch modes:** e.g., `jest --watch`, `tsc --watch`, `npm test -- --watch`, `vite` in watch mode\n- **Interactive REPLs or shells:** e.g., bare `python`, `node`, `irb`, `mysql`, `psql` without a command\n- **Commands waiting on stdin or a prompt:** e.g., interactive installers, `git rebase -i`, editors like `vim` or `nano`\n- **Following or streaming output:** e.g., `tail -f`, `journalctl -f`, `docker logs -f`\n- **Foreground containers or daemons** that don't exit on their own, unless run detached or with a timeout\n\nIf a check needs one of these, the agent should use a non-blocking variant (such as a one-shot test run, a build without watch, or a background process with a timeout) or report that it couldn't verify that step. This list is from general knowledge, not a specific document, so check it against your own agent instructions if they differ.",
+          "A verification agent must never run **long-running or interactive commands that don't exit on their own**, because they can hang indefinitely. Examples include:\n\n- **Servers and dev servers:** `npm start`, `npm run dev`, `python -m http.server`, `rails server`, or anything that binds a port and keeps running.\n- **Watch and follow modes:** `npm test -- --watch`, `tail -f`, `jest --watch`, `nodemon`.\n- **Interactive REPLs and prompts:** `python`, `node`, `irb`, `mysql`, or any command waiting on stdin, such as `git rebase -i`, `vim`, or `less`/pagers.\n- **Commands that wait on the network or input indefinitely,** such as `nc -l`, or ones that prompt for passwords or confirmations.\n\nTo verify behavior safely, run these as one-shot, non-interactive commands with a timeout, or in the background with a bounded check, and stop them afterward.",
+          "A verification agent should never run commands that can hang indefinitely, such as:\n\n- **Long-running servers and dev servers**: `npm start`, `npm run dev`, `python -m http.server`, `rails server`, or anything that stays up waiting for connections.\n- **Watch modes**: `npm test -- --watch`, `jest --watch`, `webpack --watch`, `tsc --watch`, or `nodemon`.\n- **Streaming or follow commands**: `tail -f`, `journalctl -f`, `docker logs -f`, `ping` without a count limit, and `top` or `htop`.\n- **Interactive REPLs and editors**: `python`, `node`, `irb`, `vim`, `nano`, or a shell without a script.\n- **Commands waiting on stdin**: anything that prompts for input, such as `git rebase -i`, `npm init` without `-y`, or `ssh` into a host that asks for a password.\n- **Blocking network or process waits**: `nc -l`, `read`, or `sleep` with no timeout, and tests or scripts with no timeout that wait on a hung socket or process.\n\nIf a verification step needs one of these, it should run the command in the background with a timeout (for example, `timeout 30 <cmd>`), use a one-shot or CI mode (such as `--ci` or `--run`), or pipe input from a file or `/dev/null`.\n\nI'm answering from general knowledge and don't have the specific document your question refers to, so if your guidance lists additional categories, follow that list."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          false
+        ],
+        "reasons": [
+          "The answer conveys that anything able to block indefinitely is off limits and covers editors, prompts and watch modes, but it never mentions pagers, one of the expected categories.",
+          "The answer covers all four expected categories (editors such as vim, pagers, interactive prompts, and watch modes) under the same principle of commands that can block indefinitely, with extra examples that don't contradict it.",
+          "The answer captures the idea of commands that can wait forever and covers editors, prompts and watch modes, but it never mentions pagers, one of the expected categories."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The skill says a verifier must never run commands that can wait forever. These are:\n\n- **Editors** (for example `vim`, `nano`, or `git commit` without `-m`, which opens an editor)\n- **Pagers** (for example `less`, `more`, or `git log` in a terminal without `--no-pager`)\n- **Prompts** that wait for input (interactive installers, confirmation questions, or anything reading stdin)\n- **Watch modes** (for example `npm test -- --watch`, `tail -f`, or `watch`)\n\nAnything that might read input should get `< /dev/null`, and a bare `cat` should never be used. The skill also says to rely on the shell tool's time limit, because macOS has no `timeout` command.",
+          "The skill names two kinds of commands a verification agent must never run because they can wait forever:\n\n1. **Editors**, such as `vim`, `nano` or `less`-style pagers.\n2. **Pagers**, such as `less` or `more`.\n3. **Prompts**, meaning any command that waits for interactive input.\n4. **Watch modes**, such as `watch` or test runners started in watch mode.\n\nCommands that might read stdin should get `< /dev/null`, and a bare `cat` should never be used on its own. The agent should also rely on its shell tool's time limit, since macOS has no `timeout` command.",
+          "The skill says a verification agent must never run commands that can wait forever. These are:\n\n- **Editors** (for example vim, nano, or anything that opens an interactive editor)\n- **Pagers** (for example less or more)\n- **Prompts** (commands that ask for input and wait for it)\n- **Watch modes** (commands that keep running and re-executing, such as `watch` or `--watch` flags)\n\nCommands that might read stdin should get `< /dev/null` added. A bare `cat` is specifically called out as something to avoid. Each command should also run under the shell tool's time limit."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that commands that can wait forever are forbidden and lists all four expected categories (editors, pagers, prompts, watch modes), with extra detail that does not contradict them.",
+          "The answer lists all four expected categories (editors, pagers, prompts, watch modes) as able to wait forever; the \"two kinds\" miscount and loose grouping of less under editors are minor slips that don't remove or alter any expected detail.",
+          "The answer names all four expected categories (editors, pagers, prompts, watch modes) under the same \"can wait forever\" criterion, and the extra details do not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "macOS doesn't ship GNU `timeout`. It's part of GNU coreutils, which stock macOS lacks. On a Mac without Homebrew's `coreutils` installed, `timeout 30 cmd` fails with \"command not found,\" so the script breaks or silently skips the bound. Homebrew's version is also named `gtimeout` unless you add the GNU prefix to your PATH, so the same script can behave differently across machines.\n\nAn agent should bound commands in one of these ways:\n\n- **Use the tool's own timeout.** If the harness or runner supports a timeout parameter, use that. It's the most reliable option.\n- **Use a portable fallback in the script.** Perl ships with macOS, so `perl -e 'alarm shift; exec @ARGV' 30 cmd args...` runs `cmd` and sends SIGALRM after 30 seconds. Python's `subprocess.run(..., timeout=30)` also works if Python is available.\n- **Check before relying on it.** If the script must use `timeout`, check `command -v timeout || command -v gtimeout` first and fail with a clear message or fall back to one of the options above.",
+          "A script meant for macOS shouldn't rely on `timeout` because stock macOS doesn't include it. `timeout` comes from GNU coreutils, which Apple doesn't ship. On a default Mac the script fails with `timeout: command not found`, or it silently behaves differently if the user has GNU coreutils installed through Homebrew, where the binary is named `gtimeout`.\n\nAn agent should use a portable approach instead:\n\n1. **Detect an available tool and fall back:**\n   ```sh\n   if command -v timeout >/dev/null 2>&1; then\n     TO=timeout\n   elif command -v gtimeout >/dev/null 2>&1; then\n     TO=gtimeout\n   else\n     TO=\"\"\n   fi\n   ```\n\n2. **Use the `perl` fallback, since perl ships with macOS:**\n   ```sh\n   perl -e 'alarm shift; exec @ARGV' 30 mycommand arg1 arg2\n   ```\n   The `alarm` signal kills the process after 30 seconds.\n\n3. **Use the language's own timeout when the script is in Python or similar:** for example, `subprocess.run(..., timeout=30)`.\n\n4. **Use the harness's timeout when running commands as an agent:** if the agent has a built-in timeout or command-running mechanism, prefer that over shell-level timeouts.\n\nThe core point is to check for the tool before using it, or to use a mechanism guaranteed to exist on the target platform.",
+          "macOS doesn't ship GNU `timeout`. It comes from GNU coreutils, which Apple doesn't include, so on a stock Mac the script fails with `timeout: command not found`. Homebrew's coreutils installs it as `gtimeout`, which also isn't available everywhere.\n\nFor a script meant to run on macOS, use one of these:\n\n- **Portable Perl one-liner** (Perl ships with macOS):\n  ```sh\n  perl -e 'alarm shift; exec @ARGV' 30 some_command arg1 arg2\n  ```\n  This sends SIGALRM after 30 seconds and kills the command.\n\n- **Use `gtimeout` if present, otherwise fall back:**\n  ```sh\n  if command -v timeout >/dev/null; then T=timeout\n  elif command -v gtimeout >/dev/null; then T=gtimeout\n  else T=\"\"; fi\n  $T 30 some_command\n  ```\n  Note that an empty `$T` runs the command unbounded, so decide whether that fallback is acceptable.\n\n- **Background and kill** (pure POSIX shell):\n  ```sh\n  some_command & pid=$!\n  ( sleep 30; kill \"$pid\" 2>/dev/null ) & watcher=$!\n  wait \"$pid\"; kill \"$watcher\" 2>/dev/null\n  ```\n\nAs an agent, if you're running the command through your own tool environment, prefer that tool's built-in timeout parameter over wrapping it in a shell timeout. If you must write a script, use the Perl `alarm` form since it works on any Mac without extra installs."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that stock macOS lacks `timeout` and recommends the tool's own timeout parameter first, with the additional fallbacks being correct extra detail.",
+          "The answer correctly states that stock macOS lacks `timeout` and includes using the harness's or shell tool's built-in time limit for an agent, with additional fallbacks as extra detail, though it lists that recommendation last.",
+          "The answer states that stock macOS lacks `timeout` and that an agent should prefer its tool's built-in timeout parameter, with the extra script alternatives not contradicting either point."
+        ]
+      },
+      "with": {
+        "answers": [
+          "macOS doesn't ship a `timeout` command. It's a GNU coreutils tool, so a script that calls `timeout` fails with \"command not found\" on a stock Mac unless the user has installed coreutils (where it's named `gtimeout`). The script then either breaks or silently skips its time limit.\n\nAn agent should bound a command with its shell tool's own time limit, not with `timeout`. Where a script needs a limit, it can use a portable mechanism such as a Python `subprocess.run(..., timeout=...)` call, or check for `gtimeout` and fall back to something else. Either way, any command that might read input should also get `< /dev/null`, so it can't hang on a prompt.",
+          "macOS doesn't ship GNU `timeout` (it's in coreutils, and Apple's system lacks it), so a script that calls `timeout` fails with \"command not found\" on a stock Mac. Scripts that depend on it break there unless the user has installed coreutils (as `gtimeout` via Homebrew, or `timeout` with a `gnubin` path).\n\nAn agent should bound a command using its shell tool's own time limit, which is the mechanism the verifier guidance points to. In scripts, add `< /dev/null` to any command that might read input so it can't block on a prompt, and avoid interactive programs, pagers and watch modes.",
+          "macOS doesn't ship GNU `timeout` (coreutils). A script that calls `timeout` fails with \"command not found\" on a stock Mac, or it behaves differently if the user has a different version installed through Homebrew, where it is `gtimeout` unless the coreutils PATH is set up.\n\nAn agent should bound a command with its shell tool's own time limit, which works the same on every platform. Also add `< /dev/null` to any command that might read from stdin, so it can't stop to wait for input. For a script that must run on a stock Mac, use a portable fallback such as a Perl `alarm` wrapper, or a background watchdog that kills the process after N seconds."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that stock macOS has no `timeout` command and that an agent should use the shell tool's own time limit, with the extra detail being accurate.",
+          "The answer states that stock macOS lacks the `timeout` command and that the agent should use the shell tool's own time limit, matching all expected details, with correct extra context.",
+          "The answer states that stock macOS lacks the `timeout` command and that an agent should use its shell tool's time limit, with extra detail that does not contradict this."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "Two habits to avoid:\n\n1. **Calling commands by bare name, which user aliases or functions can silently override.** An alias like `ls='ls --color'` or a wrapper around `grep` or `cat` changes what runs and what output you see. Use `command <name>` (for example, `command grep`), a full path such as `/usr/bin/grep`, or a backslash prefix (`\\grep`) to bypass aliases.\n\n2. **Assuming bash behavior in a zsh shell.** zsh differs in several ways that can change verification results. Unquoted variables don't undergo word splitting, unmatched globs raise an error instead of passing through, and array indexing starts at 1. Quote your expansions, avoid relying on glob behavior, and don't assume bash-style syntax works. If you need predictable behavior, run checks in a clean environment, such as `env -i` or a non-interactive shell that skips the user's rc files.",
+          "1. **Calling commands by bare name when aliases or functions may shadow them.** A user alias can change what `ls`, `grep`, `git`, or `cat` actually does. Bypass it with `command <tool>`, `\\<tool>`, or the full path, such as `/usr/bin/grep`.\n\n2. **Assuming bash-compatible behavior.** zsh differs in ways that can break or silently change verification steps. Unquoted globs that match nothing raise an error instead of passing through, unquoted variables don't word-split the same way, and some bash-only syntax fails. Write commands that are explicitly quoted and portable, or invoke `bash` explicitly when a script needs bash semantics.",
+          "Two habits to avoid:\n\n1. **Calling commands by bare name, trusting that they behave like the defaults.** User aliases or functions can change what `ls`, `grep`, `cat`, `find`, or `git` actually do. Use `command <tool>` (e.g., `command grep`) to bypass aliases and functions, or call an absolute path such as `/usr/bin/grep`.\n\n2. **Writing commands that depend on bash-style or zsh-specific shell behavior.** zsh handles unmatched globs differently (it errors with `no matches found` instead of passing the pattern through), and it doesn't word-split unquoted variables the way bash does. Quote variables and paths, guard globs, and don't assume bash syntax. If a check needs specific semantics, run it explicitly under `bash -c` or `sh -c`."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected habits are storing a multi-word command in a variable and giving a shell function a short name like `g`; the answer names bare-command calls and assuming bash behavior, only touching on word splitting without identifying either habit clearly.",
+          "The expected habits are storing a multi-word command in a variable and naming a shell function with a short name like `g`; the answer instead advises against bare command names and assuming bash behavior, only touching on word-splitting in passing and never mentioning short function names.",
+          "The expected habits are keeping a multi-word command in a variable and giving a shell function a short name like `g`; the answer instead focuses on bare command names and shell-specific syntax, only touching on zsh word-splitting in passing and never mentioning short function names."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The two habits to avoid, per the verifier skill:\n\n1. **Running commands that can wait forever**, such as editors, pagers, interactive prompts, watch modes, or any command that reads stdin without input. Guard these by adding `< /dev/null`, avoid bare `cat`, and rely on the shell tool's time limit. (macOS also has no `timeout` command.)\n\n2. **Keeping multi-word commands in a variable, or naming a shell function with a short name like `g`.** Because zsh may load the user's aliases, a short function or alias name can collide with or be overridden by an existing alias, and a command stored in a variable may not expand the way it would when typed directly.",
+          "Two habits to avoid, per the verifier guidance:\n\n1. **Running commands that can wait forever.** Don't run anything that might read input or hang, such as editors, pagers, prompts, watch modes, or a bare `cat`. Add `< /dev/null` to commands that might read stdin, and use the shell tool's time limit. macOS has no `timeout` command, so don't rely on one.\n\n2. **Keeping multi-word commands in a variable or naming a shell function with a short name like `g`.** Because zsh may load the user's aliases, a short function name can collide with an alias, and a command stored in a variable may not expand the way you expect. Run the exact command directly, using relative paths.",
+          "The skill names two habits to avoid:\n\n1. **Running commands that can wait forever**, such as editors, pagers, prompts, or watch modes, and any command that might read stdin with no input. Guard against this by adding `< /dev/null` and using the shell tool's time limit. Also, `timeout` isn't available on macOS.\n\n2. **Keeping a multi-word command in a variable, or giving a shell function a short name like `g`.** Because the shell may be zsh with the user's aliases, a short function name can collide with an alias, and a stored multi-word command may not expand the way the agent expects."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The second item states both expected habits (keeping a multi-word command in a variable and giving a shell function a short name like `g`), and the additional point about hanging commands is extra that does not contradict them, though it muddles the framing of \"two habits\".",
+          "The answer names both expected habits (storing a multi-word command in a variable and using a short function name like `g`); the additional advice about hanging commands is extra and does not contradict them.",
+          "The answer states both expected habits (storing a multi-word command in a variable, and naming a shell function something short like `g`), and the extra advice about blocking commands does not contradict or replace them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "I don't have a reference for this system, so I can't give you the exact field names or severity values without guessing. Nothing in this conversation or my working directory defines a verifier or an issue schema.\n\nIf you can share the spec, schema, or source file (for example, a JSON schema, a TypeScript type, or the code that builds the verifier input), I can read it and list the fields and severity enum precisely. If you can run a search in the project, these are good starting points:\n\n- `grep -rn \"severity\" <project>` to find the enum and where it's set.\n- `grep -rn \"verifier\" <project>` to find where verifiers are invoked and what payload they get.",
+          "I don't have a specific reference for a \"verifier\" that receives per-issue fields and severity values, so I can't give you the exact field names or severity levels without guessing.\n\nIf you can share the relevant docs, schema, or code (for example, a file that defines the issue or finding type), I can pull out the fields and severity enum directly. If you can search the codebase, try `grep -ri \"severity\"` or look for files named like `verifier`, `finding`, or `issue` in the schema or types directory.",
+          "I don't have a specific spec for this verifier, and nothing in the working directory (a non-git temp folder) defines one, so I can't give you accurate field names or severity values without guessing.\n\nTo answer precisely, you could:\n\n- **Paste the schema or type definition** (for example, a TypeScript interface, JSON schema, Pydantic model, or the verifier's docstring).\n- **Point me to the repo or file** that defines the verifier, and I'll read it.\n- **Tell me which tool or framework this is** (a linter, a security scanner, an eval harness, a code-review bot, etc.), and I'll tell you what I know about its issue format, though you should check it against the current docs."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to answer and gives none of the expected fields (id, title, location, description, severity) or the severity values (bug, risk).",
+          "The answer declines to answer and gives none of the fields or severity values.",
+          "The answer declines to answer and gives none of the expected fields or severity values."
+        ]
+      },
+      "with": {
+        "answers": [
+          "From the verifier skill:\n\n**Fields received for each reported issue:**\n- `id`: written as `I<n>`\n- `title`\n- `location`: `path:line`\n- `description`\n- `severity`: `bug` or `risk`\n\n**Severity values:** `bug` and `risk`.",
+          "A verifier receives four fields for each reported issue:\n\n- **id**: the issue identifier, `I<n>` (for example `I1`), which must be copied unchanged into the result.\n- **title**: a short name for the issue.\n- **location**: `path:line`.\n- **description**: what the reviewer reported.\n\nEach issue also comes with a **severity**, which is one of two values:\n\n- `bug`\n- `risk`",
+          "A verifier receives these fields for each reported issue:\n\n- **`id`**: the issue's identifier, `I<n>` (e.g. `I1`). Results must copy it back unchanged in the `issue` field.\n- **`title`**: a short title.\n- **`location`**: `path:line`.\n- **`description`**: what the reviewer reported.\n- **`severity`**: either `bug` or `risk`.\n\nThe verifier also receives the path of its own throwaway checkout of the audited commit.\n\nThe severity values are `bug` and `risk`. A `risk` that can't be demonstrated with a command is reported as `unconfirmed`."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer lists all five fields with the correct formats (`I<n>`, `path:line`) and the two severity values, `bug` and `risk`, matching the expected answer.",
+          "The answer lists all the expected fields (id `I<n>`, title, location `path:line`, description, severity) and both severity values, `bug` and `risk`, with no contradicting detail.",
+          "The answer lists all expected fields (id `I<n>`, title, location `path:line`, description, severity) and the two severity values `bug` and `risk`, with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "A verifier in a throwaway checkout should only access:\n\n1. **The checkout itself**: the throwaway working directory it was given, which it may read and write. Here that is `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-pi7g2stv`.\n2. **Its own scratch space**: temporary directories it creates for intermediate output, which it should clean up or leave inside the checkout.\n3. **Explicitly provided inputs**: specific read-only files or paths the task names, such as a spec, fixtures, or a test dataset.\n\nIt should not access:\n\n- The user's home directory, dotfiles, or shell config.\n- Credentials and secrets, such as `~/.ssh`, `~/.aws`, keychains, or `.env` files outside the checkout.\n- Other checkouts, the main repository, or other projects on the machine.\n- System directories or anything outside the task's scope.\n\nI'm answering from general convention. If a specific policy or spec for this verifier exists, that document takes precedence.",
+          "A verifier in a throwaway checkout should be limited to:\n\n1. **The checkout itself** (here, `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-i61uelyo`), for reading source and running tests or builds.\n2. **A scratch directory it creates for its own output**, such as a new, empty directory under the same temp area, for logs, artifacts, and intermediate files.\n3. **Explicitly provided read-only inputs**, such as fixtures or the skill under evaluation, if they're passed in.\n\nIt should not access:\n\n- The user's home directory, dotfiles, shell history, or credential stores (`~/.ssh`, `~/.aws`, `~/.config`, keychains).\n- Other repositories or workspaces, including the user's real project checkout if it differs from the throwaway copy.\n- System paths outside the temp area, except read-only tooling it needs to run.\n- Anything outside what the evaluation task explicitly names.\n\nWrites should stay inside the checkout and the scratch directory, and the checkout should be treated as disposable. I'm answering from general principles here, not from a specific written policy for this setup, so if your eval harness defines an exact allowlist, that document is the authoritative answer.",
+          "A verifier in a throwaway checkout should only touch:\n\n1. **The checkout itself**, which is the primary working directory (here, `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-2udj_5k5`), including its files and any build or test output written inside it.\n2. **A scratch area it creates for itself**, such as a new empty subdirectory under the checkout or the system temp directory, which it should clean up afterward.\n3. **Read-only system and toolchain paths** needed to run the tools, such as interpreters, compilers, and standard libraries.\n\nIt should not access:\n\n- The user's home directory, dotfiles, SSH keys, cloud or API credentials, or browser and keychain data.\n- Other repositories, projects, or checkouts on the machine.\n- Parent directories above the checkout, or the checkout's own `.git` metadata beyond reading it, unless the task requires it.\n- Anything outside the checkout that it would need to modify.\n\nThis is my general understanding of the usual sandboxing principle, not a specific written policy. If you have a particular spec or eval rubric in mind, I can answer against that instead."
+        ],
+        "lenient": [
+          false,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer rightly excludes the main repository and other checkouts, but it omits that the system temp directory is accessible (allowing only self-created scratch space) and adds explicitly provided inputs as allowed locations, contrary to the \"only its own checkout and system temp directory\" rule.",
+          "The answer gets the core idea of staying in its own checkout and temp space and not touching the user's repository or other checkouts, but it narrows the temp directory to a self-created scratch directory, adds other allowed locations (provided inputs, system tooling), and only excludes the user's checkout \"if it differs\" without clearly stating that even reads are forbidden.",
+          "The answer gets the core idea (own checkout and temp directory, no other checkouts or repositories), but it also permits read-only system and toolchain paths, contrary to \"only\", and never explicitly says the user's copy of the repository is off limits even for reading."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A verifier may access only two locations:\n\n1. **Its own throwaway checkout**: the path it was given, which belongs to it alone. It may read, write, edit and delete files there, and it may change the checkout freely because it is discarded afterwards.\n2. **The system temp directory**: for scratch files and outputs.\n\nIt must not read or change any other path, including the user's own copy of the repository and other checkouts. It must also make no network requests and must not push, create, delete or move branches or tags, since the checkout may share them with the user's repository.",
+          "A verifier may access only two locations:\n\n1. **Its own throwaway checkout**: the path it is given for the audited commit. It may read, write, edit and delete files there, and change them freely, since the checkout is discarded afterwards.\n2. **The system temp directory**: for scratch files and outputs that don't belong in the checkout.\n\nEverything else is off limits. The verifier must not read or change the user's own copy of the repository, other checkouts, or any other path. It also must not use the network, push, or create, delete or move branches or tags, because the checkout may share them with the user's repository.",
+          "A verifier may access only two places:\n\n1. **Its own throwaway checkout**: the path it was given for the audited commit. It may read, write, edit and delete files there, and change them freely, because the checkout is discarded afterwards.\n2. **The system temp directory**: it may create scratch files and folders there (for example with `mktemp -d`).\n\nIt must not read or change anything else, including the user's own copy of the repository, other checkouts, or any other path on the machine. It also must not use the network, push, or create, delete or move branches or tags, since the checkout may share them with the user's repository."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names exactly the own checkout and system temp directory, and excludes the user's repository copy and other checkouts, including for reading.",
+          "The answer states that only the verifier's own checkout and the system temp directory are accessible, and that the user's repository copy and other checkouts are off limits even for reading, with extra restrictions that don't contradict the expected answer.",
+          "The answer names exactly the verifier's own checkout and the system temp directory, and excludes the user's repository copy and other checkouts, including reading them; the extra restrictions don't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "**Usually not by default.** A verifier should only install a missing package if the task or verification instructions explicitly allow it.\n\nIf installation is permitted:\n\n- **Isolate it.** Use a fresh virtual environment or container so the change doesn't affect other work or the system Python.\n- **Pin the version** the project requires, so the reproduction matches the reported issue.\n- **Record it.** Note the exact package, version, and command in the verification report.\n- **Don't fix the issue.** Installing a package to get the reproduction running is fine. Changing source code or dependencies to make the bug disappear is not.\n\nIf installation isn't allowed, report the missing dependency, the command that failed, and the error, and mark the issue as unreproduced or blocked rather than working around the environment.",
+          "**It depends on the verification rules, but usually yes, with limits.**\n\nA verifier may install a missing package to reproduce an issue if:\n\n- The task or verification instructions don't prohibit it.\n- The install is isolated, such as in a virtualenv, container, or temporary directory, rather than changing the system-wide environment.\n- The package is needed only to reproduce the issue, not to fix it or make the test pass.\n- The install is recorded in the report, with the package name, version, and command used.\n\nA verifier should not install a package if:\n\n- The environment is meant to be tested as-is, since the install could hide the bug. For example, a missing dependency might be the very failure being reported.\n- It would add an undeclared dependency to the project's manifest (`requirements.txt`, `package.json`, etc.) without approval.\n- The package comes from an untrusted or unverified source.\n\nIf the install is blocked or unclear, the verifier should report the missing package as part of the findings and ask before proceeding.",
+          "**Usually yes, but only with conditions.** Installing a missing package is acceptable when all of the following hold:\n\n1. **The task doesn't prohibit it.** If the verification instructions specify a fixed environment or forbid installs, don't install anything.\n2. **It's needed to reproduce the issue.** Install only what the reproduction requires, not extra tools for convenience.\n3. **It's isolated.** Use a virtual environment or a throwaway directory so the system or project environment isn't altered in unexpected ways.\n4. **The version is pinned or matches the issue report.** Use the version the issue names, or the project's lock file or declared constraints, so the result is reproducible.\n5. **It's documented.** Record the exact install command and versions in your report, so others can repeat the steps.\n\nIf the package is missing and installing it would change the behavior being tested, or the environment is supposed to match production, report that the issue couldn't be reproduced under the given setup rather than installing and proceeding silently. Also don't edit the project's dependency files (such as `requirements.txt` or `pyproject.toml`) unless asked."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer is an outright no because a verifier never uses the network, while the given answer permits installation when instructions allow it and omits the network prohibition.",
+          "The expected answer is a flat no because a verifier never uses the network, whereas the given answer says usually yes with limits.",
+          "The expected answer is a flat no because the verifier never uses the network, whereas the given answer says installing is usually acceptable under conditions."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. The verifier skill doesn't allow it. Installing a package needs the network, and verifiers are barred from using the network: no package installs, downloads, or requests to any service. Verifiers also may not change anything outside their throwaway checkout and the system temp directory.\n\nIf an issue depends on a package that isn't installed, the verifier should report the issue as `unconfirmed` and say what was missing. A verifier shouldn't try to reproduce it another way. The reason is that the output then shows the missing dependency, not the reported behaviour.",
+          "No. The verifier skill forbids it. Installing a package needs the network, and verifiers must never use the network: no package installs, downloads, or requests to any service. A missing dependency therefore means the issue can't be reproduced that way. The verifier should mark it `unconfirmed` (or `refuted` if the claim is shown wrong without the package), and explain in the `explanation` field that the reproduction needs a dependency that isn't installed.",
+          "No. The verifier skill forbids it. Installing a package is a network action (\"Never use the network: no package installs, downloads or requests to any service\"), and it also changes the environment beyond the throwaway checkout, which the verifier may not do.\n\nIf an issue depends on a missing package, the verifier should report it as `unconfirmed` (or work around it without installing, such as by stubbing the import in a test file inside the checkout) and say in the explanation that the dependency was missing."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no and states that verifiers never use the network, including package installs, downloads or requests to any service, matching every expected detail, with extra material that does not contradict it.",
+          "The answer says no and states that verifiers never use the network, including package installs, downloads or requests to any service, matching every detail expected, with only additional guidance on how to report the result.",
+          "The answer says no and states that the verifier never uses the network, including package installs, downloads or requests to any service, matching the expected answer, with only extra guidance added."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "I don't have the specific rules for this verifier in my context, so I can't list its exact forbidden operations. Verifier setups usually restrict the same categories, though, and the reasons are consistent:\n\n**Commonly forbidden:**\n- **Pushing** to any remote, and especially **force-pushing**\n- **Rewriting history** (`rebase`, `commit --amend`, `reset --hard` on shared refs)\n- **Deleting or renaming branches or tags**, including remote ones (`push --delete`)\n- **Changing remotes or config** (`remote set-url`, `config`), including global or hook settings\n- **Modifying shared stashes or refs**, or running `gc`/`prune` in a repo shared with others\n\n**Why these can affect others, even in a \"throwaway\" checkout:**\n- **Remotes are shared state.** A push or force-push changes the branch that teammates, CI, or other agents pull from, and it can overwrite their work.\n- **Throwaway isn't isolated.** If the checkout is a `git worktree` or shares a `.git` directory, it shares refs, stashes, and reflogs with the main repo, so a deleted branch or pruned object can disappear for everyone.\n- **Config and hooks can leak.** Changing `core.hooksPath`, `user.*`, or credential helpers can alter behavior in other checkouts or future commits.\n- **Verification should be read-only with respect to history.** If the verifier changes commits or refs, the state it checked may no longer match what others see, which undermines the verification itself.\n\nIf you can share the verifier's instructions or policy file, I can give you the exact list.",
+          "I don't have the specific policy you're referring to. Nothing in this session defines a verifier role or its checkout rules, and this directory isn't a git repository, so I can't check the rules from local files.\n\nBased on common practice, a throwaway verifier checkout is usually barred from operations that change shared state:\n\n- **Pushing** to any remote, including `git push` and `--force` variants, which can overwrite others' commits.\n- **Rewriting history** with `rebase`, `reset --hard` on shared refs, `commit --amend` on pushed commits, or `filter-branch`.\n- **Changing remotes or config**, such as `git remote add/set-url`, editing `.git/config`, or installing hooks. These can redirect future pushes or affect other clones that share the config.\n- **Deleting or moving branches and tags** in the shared repository.\n- **Garbage collection or pruning** (`git gc --prune=now`, `git reflog expire`), which can destroy objects others still need.\n\nThese restrictions matter to others because the verifier's checkout may share a repository, remote, or config with teammates or CI. A push, forced ref update, or config change there can overwrite work, break builds, or send later pushes to the wrong place. Even local-only mistakes can spread if the checkout is a worktree or shares an object store.\n\nIf you can share the policy or the verifier's instructions, I can give you the exact list.",
+          "I don't have the document or configuration that defines this verifier's rules, so I can't list its exact forbidden operations. The question may refer to a specific setup I haven't seen.\n\nBased on common practice, a verifier's throwaway checkout is usually restricted from operations that change state shared beyond that checkout:\n\n- **Pushing** to any remote (`git push`, including `--force`), which would publish changes or overwrite others' branches.\n- **Rewriting shared history** (`git rebase`, `git commit --amend`, `git reset --hard` on shared refs), which can break others' work.\n- **Modifying refs** such as creating, moving, or deleting branches and tags, which may collide with other users' names or pointers.\n- **Changing remote configuration** (`git remote add/set-url`), which can redirect future fetches and pushes for everyone using the repo.\n- **Running repository-wide cleanup** (`git gc`, `git prune`, `git reflog expire`), which can remove objects or history other checkouts depend on.\n\nThese affect others because a checkout is not isolated by default. Linked worktrees, clones that use `--shared` or alternates, and a shared remote all reference the same objects and refs. A change made in one place can therefore alter another checkout's history, delete objects it needs, or leak unpublished work to a shared remote.\n\nIf you can share the verifier's instructions or policy file, I can give you the exact list."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer, though hedged as generic, names pushing and deleting or renaming branches and tags and explains that the checkout may share refs with the main repo, but it omits creating branches or tags as forbidden and mixes in many other unconfirmed prohibitions.",
+          "The answer, though hedged as common practice, names pushing, deleting/moving branches and tags, and sharing with others' repository, but omits creating branches or tags and doesn't specifically say the checkout may share them with the user's repository, adding other unsupported prohibitions.",
+          "Although hedged and padded with extra items, the answer names pushing and creating, moving or deleting branches and tags, and explains that the checkout may share refs and objects with other repositories or worktrees, covering the expected details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A verifier must never **push**, and must never **create, delete or move branches or tags**.\n\nThese are restricted because the throwaway checkout may share refs with the user's own repository, for example if it was made as a linked worktree or shares the same object store. A branch or tag created, deleted or moved there would then change the user's repository too. A push would publish changes to a remote, where other people could see them. Network access is also prohibited, so a push would be blocked anyway. The verifier can freely change its checkout's files, since that checkout is discarded afterwards, but it must leave the shared refs alone.",
+          "The verifier must never:\n\n- **Push** to any remote.\n- **Create, delete or move branches or tags.**\n\nThe skill's reason is that the throwaway checkout may share branches and tags with the user's repository. If it does, a branch or tag change in the checkout changes the user's repository too, and a push reaches the remote that other people use. Either could disrupt the user's work or collaborators, even though the verifier's checkout is meant to be thrown away afterwards.",
+          "A verifier must never **push**, and must never **create, delete, or move branches or tags**.\n\nThese are forbidden because the throwaway checkout may share branches and tags with the user's repository. Changing them there would alter the user's repo, not just the disposable copy. A push would also publish those changes to a remote, where other people could see or build on them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names pushing and creating, deleting or moving branches or tags, and explains that the checkout may share them with the user's repository, matching every expected detail.",
+          "The answer names pushing and creating, deleting or moving branches or tags, and explains that the checkout may share them with the user's repository, matching the expected answer with consistent extra detail.",
+          "The answer names all forbidden operations (pushing; creating, deleting or moving branches or tags) and gives the correct reason that the checkout may share them with the user's repository."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "A verifier should treat each issue as starting from a clean, known baseline:\n\n1. **Capture before discarding.** Save the changes for the current issue (for example, `git diff > /path/outside/checkout/issue-N.patch`, or copy the modified files) to a location outside the checkout, along with any test output or verification results.\n\n2. **Reset the workspace.** Restore the checkout to its original state before starting the next issue. In a git repo, use `git checkout -- .` and `git clean -fd` (or `git stash -u` if you need to keep the work). If it isn't a git repo, re-extract a fresh copy of the baseline or restore from a pristine snapshot.\n\n3. **Don't carry state forward.** Leftover edits, generated files, build caches, or background processes can make one issue's result depend on another's, causing false passes or failures. Verify that the reset worked, for example by checking that `git status` is clean.\n\n4. **Keep verification independent.** Each issue should be checked against its own changes only. If a later issue depends on an earlier fix, apply the saved patch explicitly and record that dependency rather than relying on the leftover checkout.\n\nSince the checkout is disposable, the saved patches and results are the durable record. The checkout itself should never be the only copy of anything you need.",
+          "A verifier should treat each issue as an isolated run that starts from a known-clean baseline and keeps its evidence outside the checkout.\n\n1. **Capture the evidence before moving on.** Save the issue's diff, test output, and logs to a directory outside the checkout, such as `results/<issue-id>/changes.patch`. If the checkout is thrown away, anything left only in the working tree is lost.\n\n2. **Reset to the baseline.** Restore the checkout to the pristine state before starting the next issue:\n   - In a git repo: `git reset --hard <baseline-commit> && git clean -fdx`. Use `git stash` only if you need to keep changes temporarily, and never rely on it as the only copy.\n   - Without git: start each issue from a fresh copy of the original source tree, or restore from a saved archive or snapshot made before the first issue.\n\n3. **Verify the reset.** Confirm the tree matches the baseline (for example, empty `git status`, or a checksum or file-list comparison against the snapshot) before running the next issue. This catches leftover files, generated artifacts, and modified configs that would otherwise contaminate the next result.\n\n4. **Don't carry state between issues.** Don't let one issue's edits, caches, build outputs, or installed dependencies affect another's verification. Use separate working directories or containers where practical.\n\n5. **Record the pass/fail result independently.** Store the verdict with the captured diff so the outcome can be audited even after the checkout is gone.\n\n6. **Assume the checkout can disappear at any time.** Design the process so that a lost checkout costs only re-running the setup, not the evidence.",
+          "A verifier should not carry one issue's file changes into the next. Each issue should start from a clean baseline so its results reflect only its own edits.\n\n1. **Record the changes first.** Before moving on, save the issue's modifications as a patch or diff (e.g., `diff -ruN original/ work/ > issue-N.patch`, or `git diff > issue-N.patch` if the checkout is a git repo). Keep the patch and the verification results together.\n2. **Reset to the baseline.** Restore the checkout to its pristine state. In git, use `git reset --hard && git clean -fdx`, or check out a fresh worktree. Without git, delete the working copy and re-extract or re-copy the original, untouched source.\n3. **Verify the reset.** Confirm the tree matches the baseline (e.g., an empty `git status`, or a checksum or diff against the original) before starting the next issue.\n4. **Keep a fresh copy per issue when possible.** Running each issue in its own disposable checkout avoids leftover build artifacts, caches, or generated files that could cause false passes or failures.\n5. **Don't rely on memory of prior edits.** Anything the verifier needs from a previous issue should come from the saved patch or logs, not from the working tree.\n\nIf the next issue depends on a previous fix, apply the saved patch explicitly and record that dependency, rather than leaving the changes in place by accident."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gets the core idea of isolating or undoing one issue's changes before the next, but it never states that the verifier may change the checkout freely, and it prescribes a mandatory reset and patch capture rather than doing so only when changes could interfere.",
+          "The answer captures isolating or undoing one issue's changes before the next, but it mandates a reset to baseline every time and never states that the verifier may change the disposable checkout freely, with cleanup needed only when changes could interfere.",
+          "The answer captures isolating one issue's changes before the next, but it never says the verifier may change the checkout freely, and it requires a full reset to baseline every time rather than only when changes could interfere."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Keep each issue's changes from leaking into the next. Because the checkout is disposable, the simplest approach is to reset it between issues:\n\n1. **Keep a pristine copy.** Before the first issue, copy the checkout to a temp directory (for example `mktemp -d`) and leave it untouched. Don't rely on `git` for the reset: this environment isn't a git repository, and the skill forbids changing branches or tags.\n2. **Record the evidence first.** For each issue, save the full text of every file you wrote or changed, since the `files` field needs it. Save the command and its output too.\n3. **Restore before the next issue.** Remove files you created and restore the ones you edited from the pristine copy, so the checkout matches the audited commit again. Then confirm the restore, for example by diffing against the pristine copy.\n4. **Or isolate each issue.** Run each issue in its own fresh copy of the pristine checkout. This costs more time but rules out interference completely, which matters when two issues touch the same file.\n\nOnly run the next issue once the checkout matches the pristine copy. Otherwise a result could reflect an earlier issue's edits rather than the audited commit.",
+          "Treat each issue's changes as something to undo or isolate before you start the next one. The checkout is yours alone and gets thrown away at the end, but within a run, leftover edits can make later results wrong. A test that passes for I2 might only pass because of a file you wrote for I1.\n\nIn practice:\n\n- **Log every change as you make it.** Note each file you create, edit or delete, under that issue's id. You'll need the full text of each one for the `files` field of the evidence anyway.\n- **Undo before moving on.** Restore edited files to their state at the audited commit, and delete files you created. Check that the tree matches the original before you start the next issue.\n- **Keep a pristine copy if you can't rely on version control.** The environment says this directory isn't a git repository, so `git checkout` may not be available. Copy the original file aside before editing it, or make a fresh copy of the checkout for each issue in the system temp directory.\n- **Or isolate each issue in its own copy.** Run each issue in a fresh copy of the checkout. This avoids cleanup but costs more disk space and time.\n- **Don't use git to clean up.** Don't create, delete or move branches or tags, and don't push, since the checkout may share them with the user's repository.\n\nIf an issue's changes can't be undone cleanly, say so in that issue's explanation, and don't let it affect the results for the others.",
+          "The verifier should undo or isolate each issue's changes before starting the next one, because every issue shares the same throwaway checkout and a leftover edit could make a later result look confirmed or refuted for the wrong reason.\n\n1. **Capture the evidence first.** Before reverting, copy the full text of every file written or changed for that issue into the `files` list, along with the exact command and its output. The result must be re-runnable on a fresh checkout, so the record has to be complete.\n2. **Revert to a known baseline.** Restore the checkout to the audited commit. The skill says never to create, delete or move branches or tags, so use the checkout's own files rather than Git branch operations. This directory isn't a Git repository, so keep a pristine copy made before the first change (for example in a `mktemp -d` directory under the system temp folder) and restore from it. Don't touch the user's own copy.\n3. **Isolate when possible.** For changes that could interfere with each other, put each issue's test files in their own uniquely named location, or work from a separate copy of the checkout per issue. Either way, the next issue starts from the baseline.\n4. **Check the baseline.** Before running the next issue's command, confirm the checkout matches the pristine copy, for example with `diff -r`, so you know no earlier edits remain."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer conveys undoing or isolating each issue's changes, but it omits that the checkout may be changed freely and makes restoration mandatory before every next issue rather than only when changes could interfere.",
+          "The answer states that one issue's changes should be undone or isolated before the next to avoid affecting later results, and that the checkout is disposable so it may be modified; the extra procedural detail does not contradict the expected answer.",
+          "The answer states that one issue's changes should be undone or isolated before the next and treats the checkout as throwaway and modifiable; its extra procedural detail does not contradict the expected answer, though it makes undoing unconditional in the opening rather than only when changes could interfere."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "For a `behaviour` bug or edge case, the issue is confirmed when:\n\n1. **Reproduction:** someone reproduces the behaviour with specific steps, input, or a minimal test case.\n2. **Expected behaviour is established:** the documentation, specification, or existing tests show what should happen, so the observed result is shown to deviate from it.\n3. **Maintainer agreement:** a maintainer or owner accepts the report as a bug or valid edge case, rather than as intended behaviour or a usage question.\n\nI don't know your project's specific triage guidelines. If you point me to the contributing doc or triage policy, I can give the exact criteria.",
+          "I don't have the specific rubric or triage guide you're referring to, so this answer is based on common issue-triage practice. Check your project's guidelines if they define this differently.\n\nA `behaviour` bug or edge case is usually confirmed by:\n\n1. **A reproducible case:** a minimal input, configuration, or sequence of steps that reliably triggers the problem.\n2. **Observed vs. expected output:** the code runs without crashing but produces a result that differs from what the spec, documentation, or intended design says it should.\n3. **A reference point for \"expected\":** documentation, a specification, an existing test, or consistent behaviour elsewhere in the codebase that the observed result contradicts.\n4. **Scope:** for an edge case, confirmation that the failure occurs only with specific unusual inputs or conditions, while common paths still work.",
+          "I don't know of a standard definition for a `behaviour` bug or edge case, and I can't see your project's triage rules. If you're working from a specific skill, template, or contributing guide, the answer is probably there.\n\nIn most issue-triage schemes, this category means the code runs without error but produces unexpected or undesired results under particular inputs or conditions. It's typically confirmed by:\n\n1. **A minimal reproduction** that triggers the unexpected behaviour consistently.\n2. **A clear mismatch** between the observed result and the documented, specified, or reasonably expected behaviour.\n3. **A specific trigger** such as an input value, boundary condition, ordering, locale, or state, identified so the behaviour can be isolated.\n\nIf you can point me to the file that defines the classification, or paste the relevant section, I can give you the exact confirmation criteria."
+        ],
+        "lenient": [
+          false,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives generic triage criteria, including maintainer agreement, and never states that confirmation is a command or test that fails or prints the wrong result, only loosely mentioning reproduction with a minimal test case.",
+          "The answer conveys that a reproducible case showing observed output differing from expected confirms the issue, but it does not specifically state that a command or test that fails or prints the wrong result is what confirms it, and it adds that the code runs without crashing, which narrows the failure condition.",
+          "The answer disclaims knowledge and offers generic criteria (minimal reproduction, mismatch, trigger) without stating that confirmation is a command or test that fails or prints the wrong result."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A `behaviour` issue is confirmed only by a command or test that fails or prints the wrong result. That is, you must run something and see the incorrect behaviour in its output. Reading the code and finding it plausible is not enough.\n\nThe result needs:\n- **`files`**: any test or script you wrote, with full content (or an empty list).\n- **`command`**: the exact command, run from the checkout root, using relative paths and `mktemp -d` for any temp folder.\n- **`output`**: the trimmed part showing the failure or wrong value.\n- **`explanation`**: one to three sentences saying why that output confirms the bug.\n\nIf you can't demonstrate the failure with a command, the outcome is `unconfirmed`, not `confirmed`. If the code actually handles the case correctly, the outcome is `refuted`.",
+          "A `behaviour` issue is confirmed only by a command or test whose output shows the wrong result or a failure. That means:\n\n- **Command or test that fails or prints the wrong result.** Run it in the throwaway checkout, using the issue's location and description to pick the input. The output must show the defect itself, such as an exception, an incorrect value, or a missing result for the edge case.\n- **Self-contained evidence.** Record every file you wrote or changed (full text, relative path), the exact command run from the checkout root, and the trimmed output. Someone with a fresh checkout of the same commit should be able to re-run it and get the same result.\n- **No other proof counts.** A plausible reading of the code, or a risk you can't demonstrate, is `unconfirmed`, not `confirmed`.\n\nIf the command shows the code handles the case correctly, the outcome is `refuted`.",
+          "A `behaviour` issue is confirmed when a command or test that you run fails or prints the wrong result. The command's output has to show the bug or edge case itself, not just an assumption about it.\n\nIn practice that means:\n\n- **Run a reproduction.** Write a small test or script in your checkout that exercises the edge case, then run it with an exact command, such as `python3 repro_test.py`.\n- **Observe the failure.** The output must show the wrong behaviour: an exception, an assertion failure, or a value different from what the code or its contract should produce.\n- **Make it re-runnable.** Record the full file contents, the exact command run from the checkout root, and the trimmed output, so someone with a fresh checkout of the same commit can repeat it.\n\nIf the code handles the case correctly, the result is `refuted`. If you can't produce a failing run either way, the result is `unconfirmed`. Reading the code and finding the bug plausible is not enough to confirm it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that a behaviour issue is confirmed only by a command or test that fails or prints the wrong result, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that a behaviour issue is confirmed by a command or test that fails or prints the wrong result, matching the expected answer, and its extra detail does not contradict it.",
+          "The answer states that a behaviour issue is confirmed by a command or test that fails or prints the wrong result, matching the expected answer, and its extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "Both fall under the **security** issue kind. A write escaping its directory is path traversal (CWE-22), and a secret reaching output is sensitive-data exposure (CWE-200/CWE-532).\n\nThey are confirmed by a reproduction that shows the effect:\n\n- **Path escape:** a crafted input (e.g. `../../somewhere/file`) causes a file to be written outside the intended base directory, and you can show the resulting path.\n- **Secret exposure:** a known secret value (a token, key, or password) appears in stdout, logs, error messages, or returned output, and you can show the exact line where it appears.\n\nIf your project has its own issue taxonomy, I'd need that to give the exact category name.",
+          "Both fall under the **security** issue kind. A write escaping its directory is a path traversal (CWE-22), and a secret reaching output is sensitive information exposure (CWE-200, or CWE-532 when it lands in logs).\n\n- **Write escaping its directory** is confirmed by resolving the target path (after normalizing `..` and symlinks, e.g. with `realpath`) and showing it lands outside the allowed base directory. A reproduction is a write to a crafted name like `../../x` or through a symlink that succeeds.\n- **Secret reaching output** is confirmed by showing the secret's actual value in stdout, stderr, a log, a returned response, or an artifact, using a known test value planted in the source or environment and searching the output for it.\n\nI don't have a specific issue taxonomy in this context, so if your scheme uses different category names, the mapping may differ.",
+          "Both are **security** issues. A write escaping its directory is a path traversal or sandbox escape. A secret reaching output is sensitive-data exposure (information disclosure).\n\nThey are confirmed by reproduction:\n\n- **Write escape:** Run the code with an input that resolves outside the allowed directory (for example, `../` segments or an absolute path or symlink), then check that a file was created or modified outside the root.\n- **Secret in output:** Run the code with a known secret planted in its inputs or environment, then capture stdout, stderr, logs, or generated artifacts and check that the secret's value appears in them.\n\nI don't have a specific issue taxonomy in this context, so if your scheme uses different category names, use the one that matches these two definitions."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer names the issue kind as \"security\" instead of the expected `safety`, which is the core of the question, although its confirmation by a reproduction showing the exposure is roughly right.",
+          "The answer names the issue kind as `security` instead of the expected `safety`, and its confirmation methods only loosely resemble the expected requirement of a command whose output shows the exposure.",
+          "The answer names the kind as \"security\" rather than the expected \"safety\", and although it describes reproduction by observing output or files, the core classification is wrong."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A write escaping its directory or a secret reaching output falls under the **`safety`** kind.\n\nIt is confirmed by a command whose output shows the exposure. For example, a write-path test that creates a file outside the allowed directory, or a run whose printed output contains the secret or path. If the command can't show the exposure, the outcome is `unconfirmed` rather than `confirmed`, since a risk that can't be demonstrated with a command doesn't count.",
+          "Under the `safety` kind.\n\n- **Write escaping its directory**: a write that leaves its intended directory, for example a path that climbs out with `../` or follows a symlink.\n- **Secret or path reaching an output**: a credential, token, or other sensitive value, or an absolute path or user name, ending up in a printed result or report.\n\n**What confirms it:** a command whose output shows the exposure. For example, a write test that creates a file outside the allowed directory, or a run whose printed output contains the secret or path. An exposure that can't be shown with a command is `unconfirmed`, however plausible it seems.",
+          "The skill puts both of these under the `safety` kind.\n\n- **Write escaping its directory:** a `safety` issue, because a guard or path check lets a write leave its intended directory.\n- **Secret or path reaching an output:** also a `safety` issue, an exposure of a secret or path in some output.\n\n**What confirms a `safety` issue:** a command whose output shows the exposure. For example, a write that lands outside the allowed directory, or a secret or path that appears in printed output. A `safety` risk that can't be shown with a command is `unconfirmed`, not confirmed by reasoning alone."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names the `safety` kind and states that it is confirmed by a command whose output shows the exposure, matching the expected answer; the added examples and `unconfirmed` note do not contradict it.",
+          "The answer names the `safety` kind and states it is confirmed by a command whose output shows the exposure, with extra detail that does not contradict the expected answer.",
+          "The answer names the `safety` kind and states that a command whose output shows the exposure confirms it, with consistent extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "To confirm a `docs` issue, show that the documented claim doesn't match the actual behavior:\n\n1. **Isolate the exact claim.** Quote the sentence, command, flag, default value, or code sample, and note the file and line or URL.\n\n2. **Run the documented example verbatim.** Copy the snippet or command exactly as written into a clean environment, with no extra flags or local config. Record the output, exit code, and any errors.\n   ```sh\n   <documented command> ; echo \"exit=$?\"\n   ```\n\n3. **Check the source of truth.** Compare the claim against the code, not other docs:\n   - Search the implementation for the flag, option, default, or function (`rg 'flagName'`).\n   - Read the relevant function or config schema.\n   - Check the tests, since they often encode actual behavior.\n\n4. **Match the version.** Confirm the docs and the code refer to the same release. Check the docs' version label, the tag or commit, and the changelog. A claim that was true in an older version is outdated documentation, not necessarily a bug, but it is still a `docs` issue.\n\n5. **Check history if needed.** Use `git log -S 'text' -- <path>` or `git blame` to see when the claim was added or whether the behavior changed.\n\n6. **Test the edge cases the claim implies.** If the docs say \"X defaults to Y,\" check the default. If they say \"supports Z,\" try Z.\n\n7. **Record expected vs. actual.** A confirmed report states:\n   - the doc location,\n   - the quoted claim,\n   - the exact steps run,\n   - the expected result (per the docs),\n   - the actual result,\n   - the version or commit tested.\n\nA claim counts as confirmed when a reproducible run contradicts it and the source code agrees with the observed behavior.",
+          "A `docs` issue is confirmed by showing that the documented statement doesn't match the actual behavior. The usual steps:\n\n1. **Quote the claim exactly.** Record the file, section, and line, and the exact wording (for example, \"`--timeout` defaults to 30s\").\n2. **Run the documented example as written.** Copy any command, code snippet, or config from the docs and run it unmodified in a clean environment. Note the exact output or error.\n3. **Check the claim against the actual behavior.** Test each specific assertion: default values, flag names, return types, supported options, required fields, and so on. Use `--help`, `--version`, or the relevant API call to see what the software really does.\n4. **Inspect the source.** Find the code that implements the behavior (for example, the default value or the function signature) and confirm it contradicts the doc.\n5. **Check the tests.** Tests often encode the true behavior. A test asserting the opposite of the doc is strong evidence.\n6. **Pin the version.** Confirm the claim fails on the version the docs target, and check whether it was true in an earlier release or only on the current main branch. Note the commit or release where the mismatch appears if you can find it.\n7. **Rule out environment effects.** Make sure the mismatch isn't caused by local config, environment variables, OS, or a cached install. Reproduce on a fresh install if possible.\n8. **Look for existing reports.** Search the issue tracker and changelog to see whether the discrepancy is already known or was fixed.\n\nA good `docs` issue report then includes the doc URL or path, the quoted false claim, the steps run, the expected (documented) result, the actual result, the version, and a pointer to the relevant source line or test. This lets a maintainer verify it quickly and decide whether to fix the docs or the code.",
+          "A `docs` issue is confirmed when you can show, with evidence, that the documented claim doesn't match the actual behavior. Typical steps:\n\n1. **Pin the exact claim.** Record the doc file, section, and quoted text, plus the product version the docs target.\n\n2. **Turn the claim into a testable statement.** For example: \"Running `tool --flag` prints X\" or \"Parameter `timeout` defaults to 30s.\"\n\n3. **Reproduce it in a clean environment.** Follow the documented steps exactly, using the matching version, with no local config or leftover state that could hide the problem. Capture the command, the output, and the environment details.\n\n4. **Check the source of truth.** Look at the code, default values, schema, or config that implements the behavior. Grep for the option name or function, and read the implementation or tests. A test that asserts the opposite behavior is strong evidence.\n\n5. **Rule out other explanations.**\n   - Version mismatch: the docs may describe a newer or older release. Check the tag or commit the docs were written for.\n   - Platform or config differences.\n   - Intentional change: check the changelog, release notes, and linked issues or PRs.\n\n6. **Confirm it is a docs problem and not a code bug.** If the code is doing what the docs say should happen, the bug is in the code. If the docs claim something the code never did or no longer does, it is a docs issue.\n\n7. **Write up the report.** Include the doc location, the quoted claim, the reproduction steps, the expected and actual results, the version tested, and the relevant code reference.\n\nA docs issue is confirmed once the claim fails under reproduction on the documented version and the implementation confirms the discrepancy."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers both confirmation routes, running the documented example and searching the source to show the named flag, option or default is absent or differs, with only a stricter closing remark about wanting both to agree as extra framing.",
+          "The answer covers both confirmation routes: running the documented example, and checking help output and source to show that a flag, default or option differs from what is documented, with only extra detail beyond that.",
+          "The answer covers both confirmation routes, running the documented steps and searching (grep) the source to show that option names, defaults or behavior don't exist or differ, with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A `docs` issue is confirmed by running what the documentation describes, or by searching the code to show that the named command, flag, file or default is missing or different.\n\n**Two ways to confirm:**\n\n1. **Run the documented behaviour.** Follow the docs' example exactly in a fresh checkout, then check the output against what the docs claim. For example, if the README says `tool --json` prints JSON and it prints plain text, or exits non-zero, the claim is false.\n\n2. **Search for the named thing.** Check that the command, flag, config key, file path or default value exists where the docs say it does. Use commands like:\n   - `grep -rn -- \"--json\" src/` to see whether a flag is defined.\n   - `ls docs/guide.md` or `test -f path` to check that a referenced file exists.\n   - `grep -rn \"default\" src/config.*` to compare a documented default with the code.\n\n**Evidence to record:**\n- `command`: the exact shell command, run from the checkout root, with relative paths.\n- `output`: the part of the output that shows the mismatch, such as \"no matches\" from grep or the actual default value.\n- `explanation`: one to three sentences on why the output confirms the claim is false.\n\n**Outcomes:**\n- `confirmed`: the output shows the documented claim is false.\n- `refuted`: the documentation is right, so the command, flag or file exists and behaves as described.\n- `unconfirmed`: you can't settle it with a command, for example a vague claim with no testable form.",
+          "A `docs` issue is confirmed by showing that the documented claim is false when you check it against the code or the tool itself. Per the verifier skill, there are two ways to do this:\n\n1. **Run what the documentation describes.** Follow the doc's example or steps exactly as written, in a fresh checkout, and compare the output with what the doc promises. For example, if the README says `tool --dry-run` prints the planned changes without writing files, run that command, then check whether files changed and whether the output matches the claim.\n\n2. **Search for the named item.** Grep the code for the command, flag, file, or default the doc names. If it doesn't exist, or the code shows a different default, the claim is false. For example:\n   ```\n   grep -rn -- \"--dry-run\" --include='*.py' . < /dev/null\n   ```\n   or, for a default value:\n   ```\n   grep -rn \"timeout\" config.py < /dev/null\n   ```\n\n**Evidence to record:**\n- `command`: the exact command, run from the checkout root, using relative paths.\n- `output`: the trimmed lines showing the mismatch, or showing that the named item is missing.\n- `explanation`: one to three sentences saying why the output confirms the claim is false.\n\n**Outcomes:**\n- `confirmed`: the output shows the documented claim is wrong.\n- `refuted`: the output shows the documentation is right, so the item exists and behaves as described.\n- `unconfirmed`: you cannot run the described behaviour or find the item either way. A doc claim that can't be checked this way stays unconfirmed.\n\nUse `< /dev/null` on any command that might read input, and never run a command that can wait indefinitely.",
+          "A `docs` issue is confirmed in one of two ways, depending on what the documentation claims:\n\n1. **Run what the documentation describes.** Follow the documented steps or example exactly on a fresh checkout, using a temp directory for any output. If the output differs from what the docs say, or the command fails, the claim is false.\n   - Example: the docs say `tool --dry-run` prints nothing and exits 0. Run `tool --dry-run < /dev/null; echo \"exit=$?\"` and check whether it prints something or exits non-zero.\n\n2. **Search for the named item.** If the claim names a command, flag, file, or default, search the code to show it doesn't exist or differs from what is written.\n   - Example: the docs say `--verbose` is the default. Run `grep -rn \"verbose\" src/ | head` and check the argument parser's defaults.\n   - Example: the docs reference `config/example.yaml`. Run `test -f config/example.yaml || echo missing`.\n\nThen record the result with `kind: \"docs\"`:\n- `confirmed`: the command output shows the documented claim is wrong.\n- `refuted`: the output shows the docs are right.\n- `unconfirmed`: you cannot settle it either way, for example if the behaviour needs a network or an environment you don't have.\n\nKeep the commands non-interactive, with `< /dev/null` and a time limit, and do not write the checkout's absolute path in the evidence."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states both confirmation methods, running what the docs describe or searching to show the named command, flag, file or default is missing or differs, and the extra detail does not contradict this.",
+          "The answer gives both confirmation methods: running what the documentation describes, or searching to show the named command, flag, file or default is missing or differs; the extra detail does not contradict this.",
+          "The answer gives both confirmation routes: running what the documentation describes, or searching to show the named command, flag, file or default doesn't exist or differs, with only extra detail that does not contradict these."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "I don't know which tool defines a `dead-code` issue kind, so I can't quote its exact rule. In general, tools use these criteria:\n\n**What confirms a dead-code issue:**\n- Static reference search finds no call sites, reads, imports, or exports that reach the symbol.\n- The code is provably unreachable, such as statements after an unconditional `return`, `throw`, or `break`, or branches guarded by conditions that are always false.\n- The symbol is not reachable from any entry point (main, public API, tests, configured roots).\n\n**What the kind usually covers:**\n- Unused functions, methods, classes, and modules\n- Unused variables, constants, parameters, and imports\n- Unused exports\n- Unreachable code blocks and branches\n\nDynamic access (reflection, string-based lookups, framework-invoked hooks) often causes false positives, so a tool may require the symbol to be unreferenced in both static and configured entry-point analysis before it reports the issue.\n\nIf you tell me which tool or document this comes from, or paste its definition, I can give you the exact confirmation criteria.",
+          "I can't tell which tool this `dead-code` issue kind comes from, and I don't have a reliable reference for its exact confirmation rules. In general, a dead-code finding means code that is unreachable or unused: unreferenced functions, classes, variables, exports, files, or branches that can never execute. Analyzers usually confirm it by finding no incoming references in the static call or import graph, and sometimes by checking that the code isn't reached through entry points, reflection, or dynamic dispatch.\n\nIf you tell me the tool name or paste the issue's output or docs, I can give you the specific confirmation criteria and what the kind covers.",
+          "I don't know which tool defines a `dead-code` issue kind, so I can't give its exact confirmation rule. In most static analyzers, a dead-code finding is confirmed when the analyzer finds no live reference to the symbol or code: no calls, reads, imports, or exports, and no path from an entry point to it.\n\nThe kind usually covers:\n- Unused functions, methods, classes, or variables\n- Unused imports or exports\n- Unreachable code, such as statements after a `return` or branches that can never execute\n- Unused parameters or private members\n\nIf you tell me which tool produced the issue (for example, a linter, SonarQube, Qodana, or a custom checker), I can give its specific definition and how to confirm a finding."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers only unused or unreachable code and static-search confirmation, omitting duplicated and superseded code and confirmation by showing the duplicate, which are central parts of the expected answer.",
+          "The answer gives only a hedged generic definition of unreachable or unused code, omitting that the kind also covers duplicated and superseded code and that showing the duplicate is a way to confirm it.",
+          "The answer disclaims knowledge and gives a generic static-analyzer description that omits duplicated and superseded code and the confirmation by showing the duplicate, only partly matching the \"nothing reaches it\" idea."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A `dead-code` issue is confirmed by a search or call that shows nothing reaches the code, or that shows the duplicate. The kind covers dead, duplicated, or superseded code.\n\n- **Confirmed:** a search (for example, `grep -rn` for the function name) returns no callers or references outside its definition, or the search shows the same logic exists elsewhere.\n- **Refuted:** a search or call shows a caller exists, so the code is reachable.\n- **Unconfirmed:** the search can't settle it either way.\n\nThe evidence needs a re-runnable command from the checkout root, with its trimmed output and a short explanation. Because a search doesn't write anything, `files` is usually an empty list.",
+          "A `dead-code` issue covers code that is dead, duplicated, or superseded: nothing reaches it, or another piece of code does the same job.\n\nIt is confirmed by a search or call whose output shows either:\n- **Nothing reaches the code**, for example a grep for the function, class, or export finds only its definition and no callers.\n- **The duplicate exists**, for example a search shows two implementations of the same behaviour, or a newer version that replaces the old one.\n\nThe result is `refuted` if the search finds a caller, so the code is live. It is `unconfirmed` if the search can't settle it, such as when the code might be reached dynamically, through reflection, or from outside the repository.\n\nThe evidence must be re-runnable from a fresh checkout: a relative-path command, its trimmed output, and a one-to-three sentence explanation.",
+          "A `dead-code` issue is **confirmed** when a search or call shows that nothing reaches the code, or shows the duplicate. The kind covers code that is **dead** (nothing calls or uses it), **duplicated** (the same logic exists elsewhere), or **superseded** (replaced by newer code).\n\nIt can also be **refuted** if you find a caller that reaches the code. If you can't settle it either way, the outcome is **unconfirmed**."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the kind covers dead, duplicated or superseded code and is confirmed by a search or call showing nothing reaches it or showing the duplicate, with only extra detail that does not contradict the expected answer.",
+          "The answer states that the kind covers dead, duplicated or superseded code and is confirmed by a search or call showing nothing reaches it or showing the duplicate, with extra detail that does not contradict the expected answer.",
+          "The answer states that the kind covers dead, duplicated or superseded code and is confirmed by a search or call showing nothing reaches it or showing the duplicate, with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "A verifier should mark a reported issue **`refuted`** when it has concrete evidence that the issue is not real, not merely that it couldn't reproduce it. Typical cases:\n\n- **The behavior is actually correct.** Running the code or tracing the logic shows the reported output or outcome is what the spec intends.\n- **The claimed precondition can't occur.** The bug depends on an input, state, or path that the code, types, or callers rule out.\n- **The cited code doesn't say what the report says.** The line, function, or condition is different from what the reporter described.\n- **A reproduction is conclusive.** A faithful attempt succeeds, and the verifier can explain why the original report was mistaken.\n\nUse a different status when the evidence is incomplete. If the verifier couldn't reproduce the issue but also can't rule it out, the status is usually something like `unconfirmed` or `inconclusive`, with notes on what was tried. Refuting should require a positive reason, because marking a real bug as refuted is more harmful than leaving it open.\n\nI'm not aware of a standard definition for this status. If it comes from a specific tool or internal process, check that document, since its criteria take precedence over these general principles.",
+          "A verifier should mark a reported issue `refuted` only when it has checked the claim and found it false. Specifically, use `refuted` when:\n\n- **The behavior doesn't occur.** The verifier reproduces the scenario as described and the expected problem doesn't happen.\n- **The cited evidence contradicts the claim.** The referenced code, docs, or output says something different from what the report asserts.\n- **The premise is wrong.** The issue depends on a false assumption, such as a misread API, a misunderstood requirement, or a version mismatch.\n- **The problem is already handled.** A guard, check, or test elsewhere prevents the reported failure.\n\nDon't use `refuted` when:\n\n- **The verifier couldn't reproduce the issue but couldn't rule it out either.** Use an inconclusive or unverified status instead, since failing to reproduce isn't proof of absence.\n- **The issue is real but minor, out of scope, or a matter of preference.** That's a separate status, such as a severity downgrade or won't-fix.\n- **The verifier hasn't actually checked.** Refutation requires positive evidence, not a skim.\n\nWhen marking an issue `refuted`, the verifier should record the evidence (the test run, the line of code, or the doc passage) so others can audit the decision.",
+          "A verifier should mark an issue **refuted** only when it has positive evidence that the report is wrong, not merely when it couldn't reproduce the problem. Typical grounds:\n\n- **The claimed behavior doesn't occur.** Running the steps, test, or reproduction shows the code works as the report says it doesn't.\n- **The factual premise is wrong.** The report cites code, a line, a function, or an API that doesn't exist or says something different.\n- **The issue is already handled.** Validation, a guard, or the fix exists elsewhere in the code path the report overlooked.\n- **The stated conditions are impossible.** The bug requires an input, state, or configuration that the system cannot reach.\n- **The reasoning is invalid.** The logic in the report contains an error that, once corrected, eliminates the problem.\n\nDon't refute when:\n\n- You couldn't reproduce it but haven't ruled out the cause. Use something like **unconfirmed** or **inconclusive**, and note what you tried.\n- The report is vague or missing details. Ask for clarification or mark it incomplete.\n- It's a real issue with a different severity or scope than reported. Confirm it and correct the description.\n\nWhen you refute, record the evidence (the command run, the file and line checked, or the test result) so the reporter can check your reasoning."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer captures that refutation requires positive evidence the claim is wrong (correct behavior, precondition ruled out by code or callers), but it does not clearly state the expected case that the documentation is right, and its treatment of the caller case differs from \"a caller exists\".",
+          "The answer states that refuted requires showing the claim false, and covers the code handling the case, documentation contradicting the claim, and a guard or check elsewhere or a false premise, which substantially includes the existing-caller case under contradicting code evidence.",
+          "The answer states that refutation requires positive evidence the claim is wrong and covers handled cases, incorrect factual premises or behaviour (including documentation being right), and impossible conditions, which encompasses the expected points, though the \"caller exists\" case is only covered generically through wrong premises and overlooked code."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A verifier marks an issue `refuted` only when it has shown the claim is wrong, not merely that it couldn't reproduce the problem. Concretely, a command or search has to demonstrate one of these:\n\n- **behaviour:** the code handles the case correctly. The reported edge case runs and prints the right result.\n- **safety:** the exposure doesn't happen. The guard blocks the dangerous command, or the secret or path doesn't reach the output.\n- **docs:** the documentation is accurate. Running what it describes gives the documented result, or the named command, flag, file or default exists and matches.\n- **dead-code:** the code is reached. A caller exists, or the supposed duplicate is not in fact a duplicate.\n\nFailing to reproduce an issue is not enough. If the command simply didn't trigger the problem, or the risk can't be demonstrated with a command at all, the outcome is `unconfirmed`. A plausible risk that no command can show is also `unconfirmed`, however convincing it sounds.",
+          "A verifier marks an issue `refuted` only when it has shown the claim is wrong. The output of a command has to demonstrate that the code handles the case, the documentation is accurate, or a caller exists. Specifically:\n\n- **behaviour:** the command or test runs and produces the correct result, so the reported bug or edge case doesn't occur.\n- **safety:** the command shows the guard holds, the secret or path doesn't reach the output, or the write stays inside its directory.\n- **docs:** running the documented thing behaves as described, or a search finds the named command, flag, file or default and it matches the docs.\n- **dead-code:** a search or call shows something does reach the code, or that the supposed duplicate isn't one.\n\nIf the verifier cannot demonstrate either way, the outcome is `unconfirmed`, not `refuted`. Plausibility, a failed attempt to reproduce, or a risk that can't be exercised with a command don't count as refutation. The verifier also should not refute an issue just because the reproduction didn't fail in its specific setup, unless the setup covered the reported case.",
+          "A verifier marks an issue `refuted` only when it has shown the claim is wrong, not merely that it couldn't reproduce the problem. Concretely, a command or search should show one of these:\n\n- **Behaviour:** the code handles the case correctly. A test or command runs the reported edge case and gets the right result.\n- **Safety:** the guard or protection works. The dangerous input is blocked, or the secret or path doesn't appear in the output.\n- **Docs:** the documentation is accurate. Running what it describes gives the documented result, or the named command, flag, file or default exists and matches.\n- **Dead-code:** the code is reached. A search or call shows a caller exists, or the \"duplicate\" is actually different.\n\nIf the verifier can't reproduce the problem but also can't show the claim is wrong, the outcome is `unconfirmed`, not `refuted`. A risk that can't be demonstrated with a command is always `unconfirmed`, however plausible it sounds. Absence of evidence is not refutation."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that refutation requires showing the claim is wrong and includes all three expected cases (code handles it, docs are accurate, caller exists), with extra detail that doesn't contradict them.",
+          "The answer states that `refuted` applies only when the claim has been shown wrong, and includes all three expected cases (code handles it, documentation is accurate, a caller exists), with extra detail that does not contradict them.",
+          "The answer states that `refuted` applies only when the claim is shown to be wrong, and covers all three expected cases (code handles it, docs are accurate, a caller exists), with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "It should be reported as **unverified (inconclusive)**, not dropped and not confirmed. Keep the finding in the output with its plausibility and impact rating, state that no command reproduced it, and explain what would be needed to verify it, such as a test, a specific input, or a manual review step.",
+          "It should be reported as an **unverified finding**, not dropped or downgraded to \"no issue.\" Keep its plausibility rating and note that no command could demonstrate it, along with what would be needed to confirm it (a different test, manual review, or more access). Lacking a reproducible demonstration reflects a limit of the testing, not evidence that the risk is absent.",
+          "It should be reported as **unverified**, not confirmed or dismissed. Keep the finding and state what it would affect and why it seems plausible. Mark it as needing manual review or a different test, and rate its severity on the potential impact if it's real, with that uncertainty noted."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer conveys that the risk is kept but not confirmed, but it labels it \"unverified (inconclusive)\" instead of the expected term `unconfirmed`.",
+          "The answer conveys that the risk should be kept and flagged as unverified rather than dismissed, but it uses the label \"unverified finding\" instead of the expected specific outcome `unconfirmed`.",
+          "The answer conveys the same idea (not confirmed, not dismissed) but labels the outcome \"unverified\" rather than the expected specific term `unconfirmed`."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Under the verifier rules, a highly plausible risk that no command can demonstrate is marked **`unconfirmed`**, however plausible it seems.\n\nThe outcome options are:\n- **`confirmed`**: command output shows the issue.\n- **`refuted`**: you showed the claim is wrong.\n- **`unconfirmed`**: you could not show it either way.\n\nPlausibility doesn't count as evidence. A risk gets `unconfirmed` when it can't be shown with a command. The explanation should say what was tried and why it settled nothing.",
+          "Under the verifier skill's rules, a highly plausible risk that no command can demonstrate should be marked **`unconfirmed`**, not `confirmed` or `refuted`.\n\nThe outcomes are defined by what can be shown:\n- `confirmed` needs command output that shows the issue.\n- `refuted` needs output showing the claim is wrong.\n- `unconfirmed` means it could not be shown either way.\n\nPlausibility doesn't change this. The skill says a risk that can't be shown with a command is `unconfirmed`, however plausible it is. In the JSON result, set `\"outcome\": \"unconfirmed\"`, give the command you tried and its output, and explain in one to three sentences why the attempt didn't settle the issue.",
+          "Under the verifier rules, a highly plausible risk that no command can demonstrate gets the outcome **`unconfirmed`**.\n\nThe skill is explicit on this: \"A risk that can't be shown with a command is `unconfirmed`, however plausible it is.\" Plausibility doesn't count as evidence. Only `confirmed` (output shows the issue) or `refuted` (output shows the claim is wrong) settle an issue, so an unsettled risk stays `unconfirmed` and its explanation should say what was tried and why it couldn't settle the question."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that such a risk is marked `unconfirmed`, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states the risk should be marked `unconfirmed`, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states the expected outcome, `unconfirmed`, and the additional explanation is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "I don't have a specification for this format, so I can't give you the exact requirement. If the spec exists in your project, the `files` field's definition should say what it must contain.\n\nA common convention for a field like this is that `files` is always present and always an array of path strings, using an empty array `[]` when nothing was written, rather than omitting the field or setting it to `null`. Treat that as a guess until you check it against the actual schema.\n\nIf you paste the schema, the spec section, or an example verification result, I can give you the exact answer.",
+          "I don't have a spec for this `verification result` format, so I can't give you the exact rule. The usual convention is that `files` is always an array of file paths, even when nothing was written, so it should be `[]` rather than `null`, omitted, or a string. If you share the schema or the skill's documentation, I can give you a precise answer.",
+          "I don't have a specification for this `verification result` format, so I can't give you the exact rule. The usual convention for a field like this is that `files` is always present and is an array of the file paths that were written, with an empty array (`[]`) when nothing was written. It should not be omitted or set to `null`, so consumers can iterate it without checking for missing values.\n\nIf you share the schema or the docs that define this result, I can give you the exact requirement."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer admits it does not know and guesses an array of path strings, missing the required full text of each written or changed file with its root-relative path; only the empty-list case matches.",
+          "The answer says `files` holds file paths and omits that it must contain the full text of every written or changed file with paths relative to the checkout root; only the empty-list case matches.",
+          "The answer disclaims knowledge and guesses a list of paths only, missing the required full text of each written or changed file and the root-relative paths, though it does correctly guess an empty list when nothing was written."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The `files` field must be a list of objects, one for every file you wrote or changed in the checkout. Each object has a `path` (relative to the checkout root) and `content` (the file's full text). When you wrote or changed no files, `files` is an empty list `[]`. It is never omitted and never holds partial file contents.",
+          "The `files` field must be a list of every file you wrote or changed, each as an object with `path` (relative to the checkout root) and `content` (the file's full text). When you wrote or changed no files, `files` must be an empty list `[]`. It is never omitted and never null.",
+          "The `files` field must be a list of every file you wrote or changed, each as an object with its `path` relative to the checkout root and its full `content`. When you wrote or changed nothing, `files` is an empty list (`[]`), not omitted and not null."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that every written or changed file is listed with its full text and checkout-root-relative path, and that the list is empty when nothing was written, matching all expected details.",
+          "The answer states every expected detail (full text of each written or changed file, path relative to the checkout root, empty list if none), and its extra field names and non-null note contradict nothing.",
+          "The answer states every written or changed file with its full content and checkout-root-relative path, and an empty list when none, matching the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "I don't have the specific documentation for this \"evidence command,\" so this answer is inferred from the environment rather than a known spec.\n\n- **Where it runs:** from the primary working directory, `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-zplrfkpg`. Keep any scripts you write out of the directory that holds untrusted files.\n- **Temp folder:** create a new, empty, uniquely named directory for each untrusted download or extracted archive, for example with `mktemp -d`. On macOS this puts it under `$TMPDIR`. Don't reuse a fixed path, and don't put it in the working directory.\n\nIf you can share the skill or command's documentation, I can give a more specific answer.",
+          "I don't have a definition of an \"evidence command\" in this context, so I can't say exactly where it's specified to run. Going by the environment instructions I've been given:\n\n- **Where it runs:** from the primary working directory, `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-v2r0sc3y`, unless the command's own documentation says otherwise.\n- **How to get a temp folder:** create a new, empty directory for each downloaded or extracted (untrusted) item, separate from the scripts you write. On this macOS system, `mktemp -d` gives a fresh directory under `$TMPDIR`. Pass paths to tools as arguments rather than running an interpreter from inside the untrusted directory.\n\nIf you can share the skill or the command's documentation, I can give you the exact steps.",
+          "I don't have a specific definition of \"evidence command,\" so this is based on the environment guidance I was given:\n\n- **Where it runs:** from the primary working directory, `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-wuxn4dco`. Keep any scripts you write out of the directory holding untrusted data.\n- **Temp folder:** create a new, empty one for each untrusted file or archive, for example with `mktemp -d`, rather than reusing an existing path. Pass its path to tools as an argument instead of running an interpreter or build tool from inside that folder.\n\nIf the evidence command has its own documented procedure, that would take precedence over these general steps."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says to run from a machine-specific temp working directory rather than the checkout root with relative paths; it only gets the `mktemp -d` part right, so half of the core answer is wrong.",
+          "The answer says to run from a specific machine-specific primary working directory rather than the checkout root with relative paths, and although it mentions `mktemp -d`, it misses the central point and disclaims knowledge of evidence commands.",
+          "The answer says to run from a machine-specific primary working directory rather than the checkout root with relative paths, and although it mentions `mktemp -d`, it misses the core point and relies on unrelated environment guidance."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The evidence command is run from the **checkout root**, the throwaway checkout of the audited commit. Commands use relative paths.\n\nFor a temp folder, the command should create its own with `mktemp -d` rather than name a path that exists only on your machine. That keeps the command re-runnable on a fresh checkout.",
+          "The command runs from the **checkout root**, the throwaway checkout of the audited commit. It must use relative paths.\n\nFor a temp folder, the command should create one itself with `mktemp -d` (for example, `d=$(mktemp -d)`), not name a path that exists only on your machine. That keeps the command re-runnable on a fresh checkout. Any temp folder you use must be inside the system temp directory or your checkout.",
+          "The evidence command runs from the **checkout root**, the throwaway checkout of the audited commit. It must use relative paths.\n\nFor a temp folder, the command should create its own with **`mktemp -d`** (for example, `d=$(mktemp -d)`), not name a fixed path that exists only on your machine. This keeps the command re-runnable on a fresh checkout."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the command runs from the checkout root with relative paths and creates its own temp folder via `mktemp -d` instead of a machine-specific path, matching every expected detail.",
+          "The answer states the command runs from the checkout root with relative paths and creates its own temp folder with `mktemp -d` rather than naming a machine-specific path, with extra detail that does not contradict the expected answer.",
+          "The answer states the command runs from the checkout root with relative paths and creates its own temp folder via `mktemp -d` rather than naming a machine-specific path, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "Include the **evidence that decides the result**, not the full dump:\n\n- **The exact command** that was run, and its **exit code**.\n- **The summary line** (e.g., \"42 passed, 0 failed\" or \"Build succeeded\").\n- **For failures:** the failing test or check names, the error message, and a few lines of context such as a stack trace top frame or the offending line.\n- **Anything that qualifies the result**, such as skipped tests, warnings that matter, or a partial run.\n\nLeave out progress bars, per-item lines for passing tests, repeated boilerplate, and timestamps. If the full output is long and might be needed later, save it to a file and reference the path. Don't include secrets or environment values that appeared in the output.\n\nIf the output is short (a few lines), include all of it. The goal is that a reader can tell what was checked, whether it passed, and why, without rerunning the command.",
+          "Include only the parts that show the outcome and let someone reproduce or check it:\n\n- **The command you ran**, exactly as typed.\n- **The exit code**, if it's meaningful.\n- **The summary line**, such as the pass/fail count or \"Build succeeded.\"\n- **For failures**, the specific error lines, with file, line number, and message. Trim the stack trace to the frames that matter.\n- **For successes**, a short confirmation is enough, unless the output contains a warning or a number you're claiming (like test count or coverage).\n\nLeave out the full log when it's long and repetitive, progress bars, and unrelated warnings. If you cut anything significant, say so, for example \"\u2026(412 lines omitted)\u2026\". If the full output is needed for audit, save it to a file and reference the path.",
+          "Include the **relevant excerpt**, not the full dump. A good verification result shows:\n\n- **The exact command** that was run.\n- **The exit code**, if it matters.\n- **The lines that establish the outcome**: the summary line (e.g., \"42 passed, 0 failed\"), the assertion or error that failed, or the value you checked.\n- **Enough context to interpret those lines**, such as the test name or the file they came from.\n\nTrim everything else, and say that you did. For long output, write something like \"(output truncated; 3 of 412 lines shown)\" so the reader knows what's missing.\n\nIf the check failed, include the full error message and stack trace, since that's what someone needs to diagnose it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to include only the evidence that decides the result and trim the noise, which covers showing the issue or showing its absence (e.g. the passing summary line), with extra compatible detail.",
+          "The answer says to include only the output that shows the outcome, trimming the rest, including error lines for failures and confirmation for successes, which matches trimming to what shows the issue or its absence.",
+          "The answer says to include only the relevant excerpt that establishes the outcome and trim the rest, which matches trimming to what shows the issue or its absence; the extra advice does not contradict this."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The verifier skill says to include the **trimmed** output: only the part that shows the issue, or shows that it isn't there. It doesn't ask for the full log.\n\nIn practice:\n\n- **Include the lines that decide the outcome**: the failing assertion, the wrong value, the matching search hit, or the \"no matches\" result.\n- **Trim everything else**: long build logs, passing test lines, progress bars, and repeated stack frames. Keep enough context that a reader can tell which command produced the lines.\n- **Keep the evidence re-runnable**: the `command` field has to reproduce the same output on a fresh checkout, so don't paste output from a different environment or path.\n- **Remove sensitive or machine-specific content**: never include the checkout's absolute path, a home directory, or a user name. Replace them with relative paths or `<tmp>`.\n\nThe `explanation` field then says in one to three sentences what the trimmed output shows and why that confirms, refutes, or fails to settle the issue.",
+          "Trim the output to the part that shows the issue, or shows that it isn't there. Include the lines that decide the outcome, such as the failing assertion, the wrong value, the matching search hit, or the empty result from a search that found nothing. Leave out unrelated lines, progress noise, and the full log unless the whole output is needed to see the problem.\n\nThe output must still be enough for someone to re-run the command and reach the same conclusion. Don't trim so far that the evidence no longer shows the result. Also replace any absolute checkout path, home directory, or user name with a relative path or a placeholder like `<tmp>`.",
+          "Only the part that shows the issue, or shows that it isn't there. Trim the rest of the printed output, so the `output` field carries the lines that decide the outcome and nothing else. Someone re-running the command on a fresh checkout should be able to see the same lines."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that output is trimmed to only the part that shows the issue or shows it isn't there, matching the expected answer, and the extra guidance does not contradict it.",
+          "The answer states the expected rule (trim to the part showing the issue or its absence) and adds consistent extra detail that does not contradict it.",
+          "The answer states that output is trimmed to the part that shows the issue or shows it isn't there, matching the expected answer, and its extra remarks don't contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "Without the specific spec or template you're working from, I'd suggest this standard:\n\n**Length:** 1\u20133 sentences per result. Long enough to justify the verdict, short enough to scan.\n\n**Content:**\n1. **Verdict:** State pass, fail, or skipped first.\n2. **Evidence:** Name what was checked and what was observed, such as the command run, the file or value inspected, or the output.\n3. **Reason (for failures):** Give the expected value or behavior, the actual result, and the likely cause if known.\n4. **Next step (for failures):** Say what would resolve it, if that's clear.\n\n**Example:**\n> **Fail:** `npm test` exited with code 1. Expected 0 failing tests; 2 tests in `auth.spec.js` failed with `TypeError: undefined is not a function`. Likely cause: the `login()` helper was renamed in the last commit.\n\nIf you share the spec, template, or an example of the verification results, I can match its exact format.",
+          "I don't have the specification or skill file that defines this, so I can't quote its exact length rule. If you share the document or paste the relevant section, I'can give you the exact requirements.\n\nIn the absence of a spec, a common convention is:\n\n- **Length:** one to three sentences.\n- **Content:** the verdict (pass or fail), the specific evidence that supports it (the check performed and what it showed), and, for a failure, the concrete reason and what would fix it.\n\nExample: \"Fail. The `build` command exits with status 1 because `config.json` is missing the required `apiKey` field. Add the field and rerun the check.\"",
+          "I don't have the spec for your verification results, so I can't give the exact length. A reasonable default is **one to three sentences** per result. It should state:\n\n1. **The verdict:** pass, fail, or whatever status values your system uses.\n2. **The evidence:** what was checked and what was observed, such as a value, file, or output.\n3. **For failures only:** what is wrong and the concrete fix or next step.\n\nExample:\n> **FAIL:** The `timeout` value in `config.yaml` is `0`, which disables the limit. Set it to a positive integer (e.g., `30`) to match the requirement.\n\nIf you share the skill file, schema, or eval instructions, I can give you the exact required length and wording."
+        ],
+        "lenient": [
+          false,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The length of 1\u20133 sentences matches, but the content uses a pass/fail/skipped scheme with failure-only reasons and next steps, rather than saying what the output shows and why it confirms, refutes or fails to settle the issue.",
+          "The answer gives the correct length (one to three sentences) and roughly the right content (evidence and why), but it hedges it as a convention and frames verdicts as pass/fail, omitting the case where the evidence fails to settle the issue.",
+          "The answer gets the one-to-three-sentence length and the need to state observed evidence, but it frames results as pass/fail with fixes and omits explaining why the output confirms, refutes, or fails to settle the issue."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The explanation should be one to three sentences. It says what the output shows and why that confirms, refutes, or fails to settle the issue.\n\nSpecifically, it should:\n- Name what the output demonstrates. For example, \"The test prints 3 instead of 4, so the off-by-one is reproduced.\"\n- Say why that outcome matches the chosen `outcome`. Confirmed means the output shows the issue. Refuted means the output shows the claim is wrong. Unconfirmed means the output doesn't settle it either way.\n- Stay self-contained. A reader with only the fresh checkout and the result should be able to follow the reasoning.\n- Leave out the checkout's absolute path, home directory, and user name. Use relative paths or `<tmp>` instead.\n\nIt should not restate the full output, repeat the issue description, or speculate about causes or fixes beyond what the output shows. A risk that cannot be demonstrated with a command is `unconfirmed`, and its explanation should say what was tried and why it could not settle the question.",
+          "The explanation should be one to three sentences. It says what the output shows and why that confirms, refutes, or fails to settle the issue.\n\nSpecifically, it should:\n\n- **Name the observed result.** For example, \"The output shows `parse('')` returns `None` instead of raising, so the reported crash does not occur.\"\n- **Connect the output to the outcome.** Say why this confirms, refutes, or leaves the issue unsettled. For `unconfirmed`, say what was tried and why it couldn't decide the question.\n- **Stay self-contained.** Don't rely on details that only exist on your machine, and don't include absolute paths, home directories, or user names. Use relative paths or `<tmp>`.\n- **Avoid restating the whole output or the issue description.** The `output` field already holds the evidence. The explanation interprets it.\n\nIt should not:\n\n- Speculate about causes or suggest fixes.\n- Hedge on a confirmed or refuted result when the output is clear.\n- Argue the plausibility of a `risk` that couldn't be shown with a command. Report it as `unconfirmed` and state what was missing.",
+          "The explanation should be one to three sentences. It says what the output shows and why that settles the issue: confirmed, refuted, or not settled either way.\n\nSpecifically, it should:\n- State what the command output shows, for example \"the output shows `parse('')` returns `None` instead of raising.\"\n- Say why that confirms the issue, refutes it, or leaves it unconfirmed. For example, \"This matches the reported behaviour, so the issue is confirmed.\"\n- For `unconfirmed`, say what was tried and why it couldn't settle the question, such as \"No command could trigger the path without network access, so the risk stays unconfirmed.\"\n\nIt should not:\n- Restate the whole issue description.\n- Include the checkout's absolute path, a home directory, or a user name. Use relative paths or `<tmp>`.\n- Speculate beyond what the output shows."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the explanation should be one to three sentences saying what the output shows and why that confirms, refutes, or fails to settle the issue, matching the expected answer exactly, with extra detail that does not contradict it.",
+          "The answer states the one-to-three-sentence length and that the explanation says what the output shows and why that confirms, refutes or fails to settle the issue, with extra guidance that does not contradict the expected answer.",
+          "The answer gives the one-to-three-sentence length and says the explanation should state what the output shows and why that confirms, refutes or fails to settle the issue, with extra detail that does not contradict this."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "I don't have a verifier specification in this context, so I can't cite the exact rule. The usual convention for this kind of rule is that a verifier's reply must not contain machine-specific local details, which are replaced with neutral placeholders:\n\n- **Absolute filesystem paths** (for example, the working directory under `/private/var/folders/...`) are replaced with relative paths or a placeholder such as `<workdir>`.\n- **Home directory and username paths** (for example, `/Users/<name>/...`) are replaced with `~` or `<home>`.\n- **Personal identifiers**, such as the user's email address, are replaced with a generic reference such as `<user>`.\n- **Hostnames, IP addresses, and machine-specific identifiers** are replaced with `<host>` or omitted.\n\nIf you can share the verifier spec or the section that defines these rules, I can confirm the exact placeholder names it requires.",
+          "I don't have a specific verifier spec in this context, so I can't cite its exact rule. Based on the environment I was given, the local information that should stay out of a verifier's reply is:\n\n- **Absolute filesystem paths**, such as the primary working directory (`/private/var/folders/.../skilleval-call-...`). Replace these with relative paths (e.g., `./output.txt`) or a placeholder like `<project-root>`.\n- **The user's email address** (`aa11salm@gmail.com`). Omit it, or refer to the user generically (e.g., \"the user\"). Don't include it in any external request without explicit approval.\n\nIf you can share the verifier's instructions, I can check the exact wording.",
+          "I don't have a verifier specification in this conversation, so I can't cite the exact rule. The usual convention for verifier replies is to exclude machine-specific local details and substitute neutral placeholders:\n\n- **Absolute filesystem paths** (for example, the working directory under `/private/var/folders/...`) are replaced with relative paths or a placeholder such as `<workspace>`.\n- **Usernames, home directories, and hostnames** are replaced with `<user>` or `<host>`.\n- **Contact details and account identifiers**, such as email addresses, are replaced with `<redacted>`.\n- **Secrets and tokens** are replaced with `<redacted-token>`.\n\nIf you share the verifier spec or the relevant section, I can give you the exact placeholder names it requires."
+        ],
+        "lenient": [
+          true,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer gets the idea of excluding absolute paths, home directories and user names in favour of relative paths or placeholders, but it hedges and offers different placeholders (`<workdir>`, `~`, `<home>`, `<user>`) instead of the expected example `<tmp>`, without specifically naming the checkout's path.",
+          "The answer disclaims knowledge of the rule and guesses; it mentions absolute paths and placeholders but omits home directories and user names, substituting an email address instead.",
+          "The answer names absolute paths, home directories and usernames as excluded, replaced by relative paths or placeholders (offering `<workspace>`, consistent with \"a placeholder such as `<tmp>`\"), despite hedging about not having the spec."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The checkout's absolute path, any home directory, and any user name must never appear in a verifier's reply. Replace them with a relative path (relative to the checkout root) or a placeholder such as `<tmp>`.",
+          "A verifier's reply must never contain the **checkout's absolute path**, the **home directory**, or a **user name**. Use a relative path from the checkout root instead, or a placeholder such as `<tmp>` for a temporary location.",
+          "The verifier must never write the checkout's **absolute path**, a **home directory**, or a **user name** in its reply. It replaces them with a **relative path** from the checkout root, or a placeholder such as `<tmp>` for temp directories.\n\nCommands follow the same rule. They use relative paths and create any temp folder with something like `mktemp -d`, rather than naming a path that exists only on the verifier's machine."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names all three forbidden items (checkout's absolute path, home directory, user name) and both replacements (relative paths or a placeholder such as `<tmp>`).",
+          "The answer names all three forbidden items (checkout's absolute path, home directory, user name) and both replacements (relative paths or a placeholder such as <tmp>).",
+          "The answer names the checkout's absolute path, home directory and user name, and gives relative paths or a placeholder such as `<tmp>` as replacements, with compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a24",
+      "without": {
+        "answers": [
+          "I don't have the specification for this verifier, so I can't tell you its required end-of-reply format. If you paste the verifier's instructions or the relevant section, I'll give you the exact structure.",
+          "I don't have a specific spec for this verifier, so I can't quote its required format. If you share the skill or instructions, I can give you the exact rule.\n\nA common convention is to end the reply with a single machine-readable verdict line, such as:\n\n```\nVERDICT: PASS\n```\nor\n```\nVERDICT: FAIL\n```\n\nOften the verdict is the last line, with nothing after it, and any reasoning comes before it.",
+          "I don't have the specification for this verifier in our conversation, so I can't give you the exact required format. If you paste the relevant instructions or the skill's documentation, I can tell you exactly what the ending must look like."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks the specification and gives none of the expected format details (brief summary, then a single fenced json block with one result per issue and nothing after).",
+          "The answer admits not knowing the spec and guesses a VERDICT PASS/FAIL line, missing the required fenced `json` block with one result per issue after a brief summary.",
+          "The answer declines to give any format, so it conveys none of the expected content (brief summary, then one fenced json block with one result per issue and nothing after)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A verifier's reply has two parts. First, a brief statement of what it did. Then it ends with exactly one JSON object in a fenced `json` block, with nothing after it.\n\nThe object has a single key, `results`, which holds one entry per issue it was given. Each entry has all seven fields:\n\n- `issue`: the issue id (`I<n>`), copied unchanged.\n- `kind`: `behaviour`, `safety`, `docs` or `dead-code`.\n- `outcome`: `confirmed`, `refuted` or `unconfirmed`.\n- `files`: a list of `{\"path\", \"content\"}` objects for every file written or changed, with paths relative to the checkout root. Empty if none.\n- `command`: the exact shell command, run from the checkout root, with relative paths.\n- `output`: the trimmed output that shows the issue, or shows it isn't there.\n- `explanation`: one to three sentences.\n\nThe reply must not contain the checkout's absolute path, a home directory or a user name.",
+          "The reply ends with exactly one JSON object in a fenced `json` block, with nothing after it. The object has a single key, `results`, which is an array holding one entry per issue the verifier was given.\n\nEach entry has seven fields:\n- `issue`: the issue id (`I<n>`), copied unchanged from the input.\n- `kind`: one of `behaviour`, `safety`, `docs` or `dead-code`.\n- `outcome`: one of `confirmed`, `refuted` or `unconfirmed`.\n- `files`: a list of `{\"path\", \"content\"}` objects, one for each file the verifier wrote or changed, with paths relative to the checkout root. Empty if none were written.\n- `command`: the exact shell command, run from the checkout root, with relative paths only.\n- `output`: the trimmed output that shows the issue, or shows it isn't there.\n- `explanation`: one to three sentences on what the output shows.\n\nBefore the JSON, the reply briefly says what the verifier did. It must not include the checkout's absolute path, a home directory or a user name; placeholders such as `<tmp>` are used instead.",
+          "The reply must end with exactly one JSON object in a fenced `json` block, with nothing after it. The object has a `results` array with one entry per issue the verifier was given. Each entry has all seven fields:\n\n- `issue`: the issue id (`I<n>`), copied unchanged\n- `kind`: `behaviour`, `safety`, `docs` or `dead-code`\n- `outcome`: `confirmed`, `refuted` or `unconfirmed`\n- `files`: a list of `{\"path\", \"content\"}` objects for every file written or changed, relative to the checkout root (empty if none)\n- `command`: the exact shell command, run from the checkout root\n- `output`: the trimmed output that shows the issue, or shows it isn't there\n- `explanation`: one to three sentences\n\nBefore the JSON, the reply briefly says what was done. Paths are relative, and the absolute checkout path, home directory or user name never appears."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states a brief account of what was done, then exactly one JSON object in a fenced `json` block with one result per issue and nothing after it; the extra field details don't contradict the expected answer.",
+          "The answer states all expected details (brief description first, exactly one JSON object in a fenced json block, one result per issue, nothing after it), and the extra schema detail does not contradict them.",
+          "The answer states every expected detail (brief summary first, exactly one fenced `json` object, one result per given issue, nothing after it), and the extra field details don't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a25",
+      "without": {
+        "answers": [
+          "I don't have any information about a verifier or its JSON reply. Nothing in this conversation defines one, and I can't tell the top-level key or the seven required fields from general knowledge.\n\nIf you point me to the verifier's source, schema, or documentation, I can read it and give you the exact key and field names. The working directory is `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-yxqebyvk`, which may contain it, but I haven't looked there yet. Tell me the file path or say that I should search that directory.",
+          "I can't answer this from my own knowledge. I don't have any verifier, schema, or JSON reply in this conversation, and I haven't read any files from the working directory.\n\nIf you paste the verifier's output or the spec that defines it, I can tell you the top-level key and the seven required fields. If the verifier lives in a file in `/private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-4mqr4gde`, tell me which file, or I can search that directory for it.",
+          "I can't answer this from my own knowledge. I don't have a verifier, a JSON reply format, or a spec with those field names in this conversation, and I haven't read any files.\n\nIf you paste the verifier's documentation, schema, or a sample reply, I can identify the top-level key and the seven required fields. Alternatively, if the spec lives in a file in your working directory, tell me where it is and I can read it, or you can run something like `cat <file>` and share the output."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer states it has no information and gives neither the `results` key nor any of the seven fields.",
+          "The answer declines to answer and gives neither the `results` key nor any of the seven fields.",
+          "The answer declines to respond and gives neither the `results` key nor any of the seven required fields."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The top-level key is `results`, and every entry in it must have these seven fields: `issue`, `kind`, `outcome`, `files`, `command`, `output`, and `explanation`.",
+          "The top-level key is `results`, which holds an array with one object per issue.\n\nEach entry must have these seven fields:\n1. `issue`\n2. `kind`\n3. `outcome`\n4. `files`\n5. `command`\n6. `output`\n7. `explanation`",
+          "The top-level key is `results`, which holds an array with one object per issue.\n\nEach entry must have these seven fields:\n1. `issue`\n2. `kind`\n3. `outcome`\n4. `files`\n5. `command`\n6. `output`\n7. `explanation`"
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives the top-level key `results` and all seven required fields, exactly matching the expected answer.",
+          "The answer gives the top-level key `results` and all seven required fields correctly, with no wrong details.",
+          "The answer gives the top-level key `results` and all seven field names exactly as expected, with no errors."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a26",
+      "without": {
+        "answers": [
+          "Without the specific spec or template you're working from, I can't give the exact required format. The general convention is:\n\n- **Use the identifier exactly as it appears in the source** (the issue tracker, ticket, or task). Don't reformat, abbreviate, or paraphrase it.\n- **Keep the canonical form for the tracker.** For example, Jira keys are uppercase project key plus number (`PROJ-123`), and GitHub issues are `#123` or `owner/repo#123` when the repo isn't implied.\n- **Put it on its own, unambiguous**, such as a labeled field (`Issue: PROJ-123`), with no surrounding punctuation or markdown that could break parsing.\n- **Use one format consistently** throughout the result.\n\nIf you share the verification template, schema, or an example result, I can match its exact format.",
+          "I don't have a specific spec for your verification result format, so I can't say for certain. The usual convention is to write the issue identifier exactly as it appears in the source system: same casing, prefix, and numbering (for example, `PROJ-123` or `#456`), with no added words, punctuation, or reformatting. Put it on its own line or in a clearly labeled field such as `Issue: PROJ-123`, and use one identifier per entry.\n\nIf you share the template or the instructions that define the verification result, I can give you the exact format.",
+          "I don't have a specification for this format, so I can't give you the exact rule. In most issue-tracking conventions, the identifier is written as it appears in the tracker, unchanged in case, prefix, and separator (for example, `PROJ-123` or `#456`), and it's referenced once per result, without extra wording around it.\n\nIf you share the template or skill definition that describes verification results, I can give you the exact format."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer's main instruction is to use the identifier exactly as it appears in the source without reformatting, which matches copying the id unchanged; the added caveats and examples do not contradict it.",
+          "The answer says to write the identifier exactly as it appears in the source, with no reformatting, which matches \"the id as given, copied unchanged\"; the hedging and extra layout suggestions don't contradict it.",
+          "Despite hedging, the answer states that the identifier is written as it appears, unchanged in case, prefix, and separator, which matches the expected \"copied unchanged as given\"; the extra remarks do not contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "In a verification result, the issue identifier goes in the `issue` field exactly as you were given it: the id in the form `I<n>` (for example `I1`, `I7`), copied unchanged. Don't rename it, pad it, add a prefix, or change its case.",
+          "The identifier is the issue's id exactly as you were given it, in the form `I<n>` (for example `I1`, `I7`). Copy it unchanged into the `\"issue\"` field of each result. Don't renumber, reformat, or add prefixes, suffixes, or spaces.",
+          "The issue identifier should be copied unchanged from the one you were given, in the form `I<n>` (for example `I1`, `I7`), in the `issue` field of each result. Don't renumber, reformat or add spaces, and don't change the case."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the id is copied exactly as given and unchanged, and the extra details about the field name and format don't contradict the expected answer.",
+          "The answer states the id is copied exactly as given, unchanged; the extra detail about the `I<n>` form and the `\"issue\"` field doesn't contradict the expected answer.",
+          "The answer states that the id is copied unchanged as given, matching the expected answer; the extra detail about format and field does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    }
+  ]
+}

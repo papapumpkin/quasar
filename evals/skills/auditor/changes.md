@@ -6,3 +6,7 @@
   copy-unchanged and empty-list rules; kept for now, since the reply format is
   what the audit records check, and trimming waits for evidence from real audits.
 - No harmful or ineffective atoms. No waivers.
+- neutral-prompts (codex-host): only the frontmatter `description:` changed,
+  naming the `quasar:audit` skill instead of `/quasar:audit`. First
+  `results.json`. Re-probed: strict 7 / 0 / 18 / 0, lenient 18 / 0 / 7 / 0,
+  $0.4336; `compare` passes with no regressions and no waivers.

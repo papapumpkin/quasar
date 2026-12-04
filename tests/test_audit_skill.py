@@ -65,15 +65,16 @@ class AuditSkillTests(unittest.TestCase):
             with self.subTest(agent=name):
                 meta, _ = quasar.parse_frontmatter((ROOT / f"agents/{name}.md").read_text())
                 self.assertEqual(meta.get("name"), name, f"agents/{name}.md: name changed")
-                self.assertIn(f"`quasar:{name}`", self.body, f"{SKILL}: spawn `quasar:{name}`")
+                self.assertIn(f"`{name}` agent", self.body, f"{SKILL}: spawn the `{name}` role")
 
     def test_audit_skill_states_its_rules(self):
         flat = re.sub(r"\s+", " ", self.body)
         for text in ("Never commit, push or open anything", "Never edit records by hand",
                      "resume that agent once", "carry on without it", "`rm -f`",
                      "`mktemp`", "verify-1", "Only `bug` and `risk` issues are verified",
-                     "only the committed code", "`/quasar:nebula`",
-                     "${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md"):
+                     "only the committed code", "the `quasar:nebula` skill",
+                     "<plugin-root>/skills/nebula/COMMANDS.md", "<plugin-root>/hosts/",
+                     "with fresh context"):
             with self.subTest(text=text):
                 self.assertIn(text, flat, f"{SKILL}: must say {text!r}")
 

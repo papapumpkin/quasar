@@ -8,14 +8,23 @@ argument-hint: "[show]"
 
 Quasar keeps a record of every nebula it ran. The dreamer reads it, keeps a short
 **lessons file** for the planner, and reports recurring corrections that a check
-or a guidance change could stop. It runs after every `/quasar:run`; this skill
+or a guidance change could stop. It runs after every run of the `quasar:run` skill; this skill
 runs it on demand, for example after pulling merged work, since outcomes come
 from the local base branch. It also suggests ideas worth testing with an
 experiment.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
-`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command, and
-run every command from inside the repository.
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `quasar` below means the script
+`"<plugin-root>/scripts/quasar.py"`. Read `<plugin-root>/skills/nebula/COMMANDS.md`
+before running any command, and run every command from inside the repository.
+
+Spawning, resuming and waiting for agents is done differently on each host.
+Before your first spawn, read the notes in `<plugin-root>/hosts/`: the file there
+for the host you are running in. They give each role's agent type, how to spawn
+an agent in the background with fresh context, which id to record with
+`quasar agent`, how to resume the same agent with a message, how to wait for
+reports, and how a user invokes a skill.
 
 ## Show the lessons
 
@@ -25,9 +34,9 @@ nothing. If it reports errors, say so and offer to dream, which repairs the file
 
 ## Dream
 
-1. Spawn one `quasar:dreamer` agent. Give it only the absolute repository path
-   and the absolute path of `${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py`. Give it no
-   nebula name: an on-demand dream covers every nebula and isn't recorded in any
+1. Spawn one `dreamer` agent with fresh context. Give it only the absolute
+   repository path and the absolute path of `<plugin-root>/scripts/quasar.py`.
+   Give it no nebula name: an on-demand dream covers every nebula and isn't recorded in any
    ledger.
 2. Its report ends with a `DREAM` block. If it has none, tell the user the dream
    failed, in one line, and stop.

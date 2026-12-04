@@ -19,3 +19,10 @@
   applied (edit `pr:`, Decisions entry, validate; no phase restarts); planning
   step 4 writes `pr:` and a one-line Decisions entry. Re-probed: strict 0 / 0
   / 27 / 0, no regressions, no waivers, $0.4328.
+- neutral-prompts (codex-host): the skill finds `<plugin-root>` from its own
+  folder instead of `${CLAUDE_PLUGIN_ROOT}`, points to the host notes in
+  `<plugin-root>/hosts/` before spawning, names spec reviewers by role
+  (`spec-reviewer`) with fresh context and only the listed inputs, and names
+  skills (`the quasar:run skill`) instead of slash commands. Re-probed: strict 0
+  / 0 / 27 / 0, lenient 5 / 0 / 22 / 0, $0.4364; `compare` passes with no
+  regressions and no waivers.

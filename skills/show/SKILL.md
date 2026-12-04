@@ -35,11 +35,22 @@ the page, with their threads, under "Resolved".
 Approval is the user's alone: they approve the whole nebula with the button on
 the page, and the page says when the spec changed after they approved it. You
 never approve a nebula, and no command does. Approving is also the user's go:
-when you hear it, start `/quasar:run`. `/quasar:run` itself doesn't wait for
+when you hear it, start the `quasar:run` skill. The run itself doesn't wait for
 approval or ask about it.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
-`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `quasar` below means the script
+`"<plugin-root>/scripts/quasar.py"`. Read `<plugin-root>/skills/nebula/COMMANDS.md`
+before running any command.
+
+Spawning, resuming and waiting for agents is done differently on each host.
+Before your first spawn, read the notes in `<plugin-root>/hosts/`: the file there
+for the host you are running in. They give each role's agent type, how to spawn
+an agent in the background with fresh context, which id to record with
+`quasar agent`, how to resume the same agent with a message, how to wait for
+reports, and how a user invokes a skill, which is how you name a skill to the
+user.
 
 ## 1. Open the page
 
@@ -94,14 +105,14 @@ comments you have already handled are no longer waiting.
    answer, and some conflict with each other or with a recorded decision. Where
    the right change isn't clear, reply with a question and leave the comment open.
 4. Make the changes as the planner, following the `quasar:nebula` skill (read
-   `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md` and `FORMAT.md` if you haven't
+   `<plugin-root>/skills/nebula/SKILL.md` and `FORMAT.md` if you haven't
    this session). Check `quasar status <name>` first, because what you may edit
    depends on how far the nebula has run:
    - **No phase started:** edit `nebula.md` and the phase files directly.
    - **A phase is running:** its phase file and `nebula.md` are fixed for its
      coder. Follow "Fixing a spec defect" in the nebula skill, steps 2 to 5.
      If no scheduler session is running this nebula, tell the user that the
-     change takes effect when they next run `/quasar:run <name>`.
+     change takes effect when they next run the `quasar:run` skill with `<name>`.
    - **A phase has passed:** don't reopen it. Follow "Adding fix-up phases".
    - **A comment asks for another PR shape:** whatever has run, edit `pr:`, add
      a Decisions entry and validate, as "Pull request shape" in the nebula skill
@@ -109,8 +120,10 @@ comments you have already handled are no longer waiting.
 5. Add a Decisions entry to `nebula.md` for each change that alters what gets
    built, saying what changed and that it came from review. Also record there
    any comment you decided not to act on, and why.
-6. Run `quasar validate <name>` and fix every error. Have a `quasar:spec-reviewer`
-   agent read any phase you changed substantially.
+6. Run `quasar validate <name>` and fix every error. Have a `spec-reviewer` agent
+   read any phase you changed substantially: spawn it with fresh context and give
+   it only the repository path and the absolute paths to `nebula.md` and the
+   phase file.
 7. Answer each comment you handled, in a sentence or two saying what you changed
    or why you changed nothing, and resolve it:
    `quasar comments <name> --reply <id> "<text>" --resolve <id>`.

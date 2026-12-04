@@ -489,7 +489,7 @@ def format_events(neb, events: list[dict]) -> str:
     for e in events:
         if e["kind"] == "approved":
             out.append(f"event {e['n']}: the user approved the nebula at {e['at']}. Start "
-                       f"/quasar:run {neb.name} now.")
+                       f"the quasar:run skill for {neb.name} now.")
         elif e["kind"] == "comments":
             shown = [comments[i] for i in e["ids"] if i in comments]
             out.append(f"event {e['n']}: the user sent {len(shown)} comment"

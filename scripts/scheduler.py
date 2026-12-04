@@ -20,13 +20,13 @@ FINAL = "-"   # the phase of the whole-nebula action
 # kind: (command, say). Fields: {name}, {phase}, {sha}, {deps}, {fails}, {cap}.
 ACTIONS: dict[str, tuple[str | None, str | None]] = {
     "start": ("quasar start {name} {phase}",
-              "Spawn a quasar:coder with the start JSON and its dependencies' handoff notes, "
-              "then record it with `quasar agent {name} {phase} coder <agent-id>`."),
+              "Spawn a coder agent with fresh context, given the start JSON and its "
+              "dependencies' handoff notes, then record it with `quasar agent {name} {phase} coder <agent-id>`."),
     "blocked": (None, "Waits for its dependencies to pass: {deps}."),
     "wait": (None, "The coder is working; a resumed session that has lost it runs "
                    "`quasar start {name} {phase}` again and spawns a fresh coder."),
     "review": ("quasar review {name} {phase} {sha} pass|fail --report <file>",
-               "Spawn a new quasar:reviewer for {sha10}, record it with "
+               "Spawn a new reviewer agent with fresh context for {sha10}, record it with "
                "`quasar agent {name} {phase} reviewer <agent-id>`, then record its verdict."),
     "land": ('quasar land {name} {phase} {sha} --note "<the coder\'s Handoff text>" '
              '--friction "<the coder\'s Friction text>"', None),
@@ -38,7 +38,7 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
                  "Fix the spec as the planner, then set the phase pending so it can start again."),
     "done": (None, None),
     "final-review": ("quasar agent {name} - reviewer <agent-id>",
-                     "Every phase has passed: spawn one fresh quasar:reviewer in nebula mode "
+                     "Every phase has passed: spawn one reviewer agent with fresh context in nebula mode "
                      "and record it."),
     "final-review-started": (None, "The final review was started; the run skill's sections 5 to 7 "
                                    "continue from its verdict."),

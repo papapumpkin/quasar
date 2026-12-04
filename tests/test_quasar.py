@@ -2407,7 +2407,7 @@ class AgentEventTests(ServerFixture):
         self.assertEqual(self.approve(base)[0], 200)
         events = view.take_events(self.neb)
         self.assertEqual([e["kind"] for e in events], ["approved"])
-        self.assertIn("Start /quasar:run demo now.", view.format_events(self.neb, events))
+        self.assertIn("Start the quasar:run skill for demo now.", view.format_events(self.neb, events))
 
     def test_wait_prints_the_next_event_and_shows_as_listening(self):
         code, out = self.run_cli("view", "demo", "--wait")

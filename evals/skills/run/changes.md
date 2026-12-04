@@ -49,3 +49,11 @@
   cost $0.7308). a16, a18, a19, a20 and a21 waived as moved to `quasar next`
   (the `review`, `review-cap`, `start`, `rebase` and `land` actions); a35 waived
   as a sampling flip on untouched text.
+- neutral-prompts (codex-host): the skill finds `<plugin-root>` from its own
+  folder instead of `${CLAUDE_PLUGIN_ROOT}`, points to the host notes in
+  `<plugin-root>/hosts/` for spawning, resuming and waiting, names coders,
+  reviewers and the dreamer by role with fresh context and only the listed
+  inputs, resumes the same coder "with a message" instead of SendMessage, and
+  offers the hardening nebula as the `quasar:run` skill written the way the host
+  notes say. Re-probed: strict 1 / 0 / 32 / 8, lenient 3 / 0 / 35 / 3, $0.7249;
+  `compare` passes with no new regressions and no new waivers.

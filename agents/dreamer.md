@@ -1,6 +1,6 @@
 ---
 name: dreamer
-description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment. Spawned by /quasar:run after a run's pull requests are open, and by /quasar:dream on demand; not for general use.
+description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment. Spawned by the quasar:run skill after a run's pull requests are open, and by the quasar:dream skill on demand; not for general use.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

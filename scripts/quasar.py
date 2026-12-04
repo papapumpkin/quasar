@@ -2088,7 +2088,7 @@ def build_parser() -> argparse.ArgumentParser:
                       "Otherwise do nothing. Always exit 0.")
     sp.set_defaults(func=cmd_judge_stop)
     sp = sub.add_parser("audit", help="keep an audit's records, checkouts and report")
-    sp.description = ("Keep what /quasar:audit produces under <quasar home>/<repo key>/audits/<id>/: "
+    sp.description = ("Keep what the quasar:audit skill produces under <quasar home>/<repo key>/audits/<id>/: "
                       "its scope, reviewers' findings, merged issues and verifications (each checked "
                       "and stripped of local paths before it is stored), throwaway checkouts for "
                       "verifiers, and report.md. Exit 1 on a refused record or name.")

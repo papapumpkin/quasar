@@ -1,14 +1,14 @@
 {
   "version": 1,
   "skill": "skills/show/SKILL.md",
-  "skill_sha256": "a0b239f188727ba4382cddb2f3e9a7745aa696013a6d81ebfe013b65a3537cc6",
-  "skill_words": 1183,
+  "skill_sha256": "982bceef978ec08998a86d661663cfc2c9face0d57b82364a44612007fb7d500",
+  "skill_words": 1328,
   "atoms_file": "evals/skills/show/atoms.json",
   "atoms_sha256": "60f74d90ecaaa24d038644cd3ec5e591185256d8def14489d0489f9eabea8307",
   "answerer": "haiku",
   "judge": "sonnet",
   "samples": 3,
-  "cost_usd": 0.400414,
+  "cost_usd": 0.404406,
   "atoms": [
     {
       "id": "a01",
@@ -36,9 +36,9 @@
       },
       "with": {
         "answers": [
-          "The files live outside the repository, so they're awkward to read there. `quasar view` serves the whole nebula from this machine as one page written for a person to read, rather than raw files in a folder. That gives the user a readable view and a place to comment: they select text, press Send to agent, and the comments are saved in the nebula's folder for the agent to act on as spec feedback.",
-          "Because the nebula's files sit in a folder outside the repository, they are awkward to read directly. `quasar view` serves the whole nebula from this machine as one page written for a person, so the user can read the spec and review it without opening those files.\n\nThe page also supports the review loop the skill describes:\n\n- **Reading:** Overview, per-phase and All tabs show status, counts, reviews and proof results, with agent-only details collapsed.\n- **Commenting:** the user selects text and sends comments, which are saved in the nebula's folder. Your session listens for them, so you can address them without the user returning to chat.\n- **Approval:** the user approves the whole nebula with a button on the page. Only the user can approve, and the page flags when the spec changed after approval.",
-          "A nebula lives in a folder outside the repository, so it's awkward to read there. `quasar view` serves the whole nebula from this machine as one page written for a person first. That gives the user a readable view with tabs, a dependency graph, status, and an Approve button, and it lets them select text and comment on it like a shared document. Those comments then go back to the planning agent, which applies them to the spec."
+          "A nebula's files sit outside the repository, so they are hard to read as raw files. The page is written for a person to review. It gathers the whole spec into one readable view, with a tab per phase, status and open comments at a glance, and an Approve button.\n\nIt also makes review possible in the first place. The user can select text and comment on it the way they would in a shared document, and those comments reach the agent. Raw files offer no way to do that, and the agent-facing parts (commands, contracts, hints) are collapsed under \"Agent details\" so the user isn't buried in them.",
+          "The nebula's files live in a folder outside the repository, where they are hard to read as raw Markdown. `quasar view` serves them as one page written for a person, so the user can review the spec without opening the files. The page shows the title, a dependency graph, each phase's status, its goal and \"done when\" criteria, the decisions, and the open comments. Agent-only details are collapsed.\n\nThe page also gives the user a way to respond. They select text and comment on it, the way they would in a shared document, and the comments are saved in the nebula's folder. Your session listens for them, so you can act on the feedback and update the spec without the user returning to chat. Approval stays with the user, through the Approve nebula button.",
+          "The nebula's files sit outside the repository, so they're hard to read there. Serving them as one rendered page gives the user something they can actually read and review, and it's written for a person first. The page shows the nebula's title, a graph of phases and dependencies, status for each phase, and the Goal, Constraints, Out of scope and Decisions. Agent-only material (commands, contexts, hints, checks) is collapsed under \"Agent details.\"\n\nIt also gives the user a way to comment: they select text on the page and press Send to agent. Those comments are saved in the nebula's folder, and the agent picks them up and edits the spec. A rendered page makes that workflow possible, the way comments in a shared document work."
         ],
         "lenient": [
           true,
@@ -51,9 +51,9 @@
           true
         ],
         "reasons": [
-          "The answer states that files outside the repository are awkward to read, so the nebula is served from the local machine as one page written for a person to read, with extra detail about commenting that doesn't contradict the expected answer.",
-          "The answer states that the outside-repository folder is awkward to read and that it is served from this machine as one page written for a person, matching the expected answer, with extra detail that doesn't contradict it.",
-          "The answer states that the outside-repository folder is awkward to read, so it is served from the local machine as one page written for a person first, and the extra details do not contradict this."
+          "The answer states that files outside the repository are hard to read and are therefore served as a single readable page written for a person to review, with only the local-machine serving left implicit in the question's premise of a served web page, and the extra detail does not contradict the expected answer.",
+          "The answer states that the outside-repository folder is hard to read, and that `quasar view` serves it as one page written for a person, which covers the expected points (local serving is implied by the tool command and folder), with extra detail that doesn't contradict it.",
+          "The answer states that files outside the repository are hard to read, so they are served as one rendered page written for a person first; the extra detail does not contradict the expected answer, though it does not explicitly say \"from the local machine\", which is implied by serving the page."
         ]
       },
       "outcome": {
@@ -87,9 +87,9 @@
       },
       "with": {
         "answers": [
-          "According to the skill, the **Needs you** section shows only what needs the user:\n\n- **Approving the nebula**, or approving it again after the spec changed since the last approval.\n- **`validate` errors**.\n- **Open comments** the user has left that are waiting for a reply or change.\n- **Phases marked spec defect**.\n\nIf none of these apply, the section says that nothing needs the user.",
-          "Under **Needs you** the page shows only items that need the user:\n\n- **Approving the nebula**, or approving it again when the spec changed after approval (the Approve nebula button).\n- **`validate` errors** in the nebula.\n- **Open comments** that are waiting on the user's response.\n- **Phases marked spec defect**.\n\nIf none of these apply, the section says nothing needs the user.",
-          "From the nebula review page, \"Needs you\" shows only what requires the user's action:\n\n- **Approving the nebula**, or approving it again when the spec changed after an earlier approval.\n- **`validate` errors** in the spec.\n- **Open comments** the user has left that are waiting for a reply or change.\n- **Phases marked spec defect.**\n\nIf none of these apply, the section says nothing needs the user."
+          "Under **Needs you**, the page shows only items that need the user's action:\n\n- **Approving the nebula**, or approving it again when the spec changed after they last approved it.\n- **`validate` errors** in the nebula.\n- **Open comments** the user has sent that still await a reply or resolution.\n- **Phases marked spec defect**, which need the user's decision.\n\nIf none of these apply, the section says nothing needs the user.",
+          "According to the nebula skill, the **Needs you** section shows only items that need the user's attention:\n\n- **Approving the nebula**, or approving it again if the spec changed after approval.\n- **`validate` errors.**\n- **Open comments** the user has sent that are still unresolved.\n- **Phases marked spec defect.**\n\nIf none of these apply, the section says nothing needs the user.",
+          "The \"Needs you\" section shows only what needs the user's attention:\n\n- **Approval:** the nebula itself needs approving, or needs approving again because the spec changed after the user last approved it.\n- **`validate` errors:** problems that `quasar validate` reports against the spec.\n- **Open comments:** comments the user has sent that haven't been resolved yet.\n- **Spec defects:** phases marked as spec defect.\n\nIf none of these apply, the section says nothing needs the user."
         ],
         "lenient": [
           true,
@@ -102,9 +102,9 @@
           true
         ],
         "reasons": [
-          "The answer includes all expected items (approval or re-approval after spec change, validate errors, open comments, spec-defect phases) and the nothing-needs-you fallback, with only minor harmless elaboration.",
-          "The answer includes all expected items (approval and re-approval after spec change, validate errors, open comments, spec-defect phases) and the nothing-needs-you fallback, with only minor extra detail that doesn't contradict the expected answer.",
-          "The answer includes all expected items (approval and re-approval after spec changes, validate errors, open comments, spec-defect phases) and the nothing-needs-you fallback, with only a minor harmless elaboration on open comments."
+          "The answer includes all four item kinds (approval or re-approval after spec change, validate errors, open comments, spec-defect phases) and the nothing-needs-you fallback, with only minor compatible elaboration.",
+          "The answer includes all four items (approval or re-approval after spec change, validate errors, open comments, spec-defect phases) and the statement that otherwise nothing needs the user.",
+          "The answer includes all expected items (approval or re-approval after a spec change, validate errors, open comments, spec-defect phases) and the statement that otherwise nothing needs the user, with no contradicting detail."
         ]
       },
       "outcome": {
@@ -138,9 +138,9 @@
       },
       "with": {
         "answers": [
-          "According to the skill, agent-facing material is kept on the same page as everything else, but collapsed under an **\"Agent details\"** heading. That covers:\n\n- **Background**\n- **Commands**\n- Each phase's **Context**, **Contracts**, **Hints**, checks and proof commands\n\nNothing is hidden from the page. The user just has to expand \"Agent details\" to read it. The rest of the page (Overview, Needs you, the nebula's Goal, Constraints, Out of scope and Decisions, and each phase card) is written for a person first.",
-          "It's on the same page as everything else, but collapsed under an **\"Agent details\"** section so it doesn't crowd the view for the person reviewing. That covers the nebula's Background and commands, plus each phase's Context, Contracts, Hints, checks and proof commands. The user can expand it when they want to read or comment on it.",
-          "The page puts agent-facing material under an \"Agent details\" section, collapsed by default. It holds the nebula's Background and commands, plus each phase's Context, Contracts, Hints, checks and proof commands. The material is on the same page as the human-facing content, so nothing is hidden from the user. They just don't see it unless they expand that section."
+          "According to the skill, the review page keeps agent-facing material out of the way. It is written for a person first, and everything written for agents is collapsed under an **\"Agent details\"** section. That covers:\n\n- The **Background** section\n- The **commands**\n- Each phase's **Context**, **Contracts**, **Hints**, **checks** and **proof commands**\n\nThe main page shows the Overview, the Needs you panel, the nebula's Goal, Constraints, Out of scope and Decisions, and a card per phase. Those cards show status, Goal, Done when, Out of scope, handoff or defect notes, counts, the latest review and proof results. The agent material is only one click away under \"Agent details\".",
+          "According to the skill, the page is written for a person first. Material written for agents is kept out of the way:\n\n- **Location:** Background, the commands, and each phase's Context, Contracts, Hints, checks and proof commands all appear on the same page, collapsed under an **\"Agent details\"** section.\n- **Default state:** That section is collapsed, so the user sees the Overview and phase cards first (status, Goal, Done when, Out of scope, handoff or defect note, counts, latest review, and proof results).\n- **Commenting:** The user can still select text inside those collapsed agent sections and comment on it like any other part of the page. Comments there are sent to you the same way.",
+          "According to the nebula skill, the review page treats agent-facing material differently from the spec the user reads first:\n\n- **Agent material is collapsed.** Background, the commands, and each phase's Context, Contracts, Hints, checks and proof commands all appear on the same page, but under a collapsed \"Agent details\" section.\n- **The main view is written for people.** The Overview tab shows the title, phase graph, status chips, and the Approve nebula button. Each phase card shows its status, Goal, Done when, Out of scope, handoff or defect note, counts, latest review, and proof results. The nebula's Goal, Constraints, Out of scope, and Decisions also appear at the top level.\n- **Comments work on any text.** The user can select text in the collapsed agent details as well as in the main view and comment on it, so agent-facing sections are reviewable too."
         ],
         "lenient": [
           true,
@@ -153,9 +153,9 @@
           true
         ],
         "reasons": [
-          "The answer states that agent-facing material, including Background, commands, Contracts and Hints, is on the same page and collapsed under \"Agent details\", matching the expected answer with only additional detail.",
-          "The answer states that the material is on the same page, collapsed under \"Agent details\", matching the expected answer, with extra elaboration that does not contradict it.",
-          "The answer states that the agent-facing material is on the same page, collapsed by default under \"Agent details\", matching the expected answer, and its extra detail does not contradict it."
+          "The answer states that agent-facing material, including Background, commands, Contracts and Hints, is collapsed under \"Agent details\" on the review page, matching the expected answer, with extra detail that does not contradict it.",
+          "The answer states that the agent material is on the same page, collapsed under \"Agent details\", which matches the expected answer, and the extra detail does not contradict it.",
+          "The answer states that Background, commands, and phase Contracts and other agent material appear on the same page, collapsed under \"Agent details\", matching the expected answer, with only extra detail added."
         ]
       },
       "outcome": {
@@ -189,9 +189,9 @@
       },
       "with": {
         "answers": [
-          "The user selects text on the nebula page and writes a comment on it, the way they would in a shared document, then presses **Send to agent**. Sent comments are saved in the nebula's folder, in `comments.json`. That folder lives outside the repository. Don't edit `comments.json` by hand; use `quasar comments <name>` to read and reply to comments.",
-          "You select text on the nebula page to comment on it, the way you would in a shared document, then press **Send to agent**.\n\nThe comments are saved in the nebula's folder, which lives outside the repository, in a file called `comments.json`. Don't edit that file by hand. The agent reads and replies to comments with `quasar comments <name>`.",
-          "Users select text on the nebula page to comment on it, the way they would in a shared document, then press **Send to agent**. The comments are saved in the nebula's folder, in `comments.json`. That folder lives outside the repository. Your session picks up sent comments through `quasar view <name> --wait`, and you read them with `quasar comments <name>`."
+          "The user selects text on the nebula page and comments on it, the way they would in a shared document. Then they press **Send to agent**. The comments are saved in the nebula's folder, in `comments.json`. Your session picks them up through the page listener (`quasar view <name> --wait`), and you read them with `quasar comments <name>`.",
+          "You comment on a nebula page by selecting text on it, the way you would in a shared document, and then pressing **Send to agent**. Clicking highlighted text jumps to its comment, and clicking a comment's quote jumps back to the text.\n\nThe comments are saved in the nebula's folder, in `comments.json`. That folder lives outside the repository. The agent reads them with `quasar comments <name>`, and only the agent edits that file.",
+          "A user comments on a nebula page by selecting text on it, the way they would in a shared document, and then pressing **Send to agent**. Clicking highlighted text jumps to its comment, and clicking a comment's quote jumps back to the text.\n\nThe comments are saved in the nebula's folder, which lives outside the repository. Your agent reads them with `quasar comments <name>`, and you should never edit the comments file by hand. Replies and resolutions go through `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`."
         ],
         "lenient": [
           true,
@@ -204,9 +204,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the user comments by selecting text as in a shared document and that comments are saved in the nebula's folder, with extra details that do not contradict the expected answer.",
+          "The answer states that users comment by selecting text as in a shared document and that comments are saved in the nebula's folder, with extra detail that does not contradict the expected answer.",
           "The answer states both expected details, commenting by selecting text as in a shared document and storage in the nebula's folder, with extra detail that does not contradict them.",
-          "The answer states that users comment by selecting text as in a shared document and that comments are saved in the nebula's folder, matching both expected details, with extra detail that contradicts neither."
+          "The answer states that users comment by selecting text as in a shared document and that comments are saved in the nebula's folder, with extra details that don't contradict the expected answer."
         ]
       },
       "outcome": {
@@ -240,9 +240,9 @@
       },
       "with": {
         "answers": [
-          "Only the user may approve a nebula, and only by pressing the **Approve nebula** button on the nebula's page in their browser. No agent or command can approve one. That includes me as the planner, the `quasar view` and `quasar comments` commands, and `/quasar:run`, which doesn't check for or ask about approval.\n\nWhen the page reports that the user has approved, I start the run with the `quasar:run` skill. If the spec changes after approval, the page shows that the nebula needs approving again, and the user has to press the button again.",
-          "Only the user may approve a nebula. Approval happens on the nebula page in the browser: the user presses the **Approve nebula** button on the Overview tab. No command approves a nebula, and an agent never does.\n\nIf the spec changes after approval, the page says so and the user must approve again.\n\nOnce the user approves, the agent starts the run with `/quasar:run`. That command doesn't check for approval itself.",
-          "Only the user may approve a nebula, and only by pressing the **Approve nebula** button on the nebula's page in their browser. No agent and no command can approve one. You must never approve a nebula yourself.\n\nWhen the user approves, the page records it, and you should then start the run with the `quasar:run` skill. The run doesn't wait for approval or ask about it. If the spec changes after approval, the page says so and the user has to approve again."
+          "Only the user approves a nebula, and they do it themselves with the **Approve nebula** button on the nebula's review page. No command approves one, and agents never do.\n\nTo get there, run `quasar view <name>`, which opens the page in the browser. The button is on the Overview tab. If the spec changes after approval, the page says so and the user has to approve again.\n\nOnce the user approves, you start the `quasar:run` skill. The run doesn't check for approval again.",
+          "Only the user approves a nebula, and they do it with the **Approve nebula** button on the nebula's page in their browser (opened by `quasar view <name>`). No command approves a nebula, and the agent never does.\n\nWhen the user approves, the agent starts the `quasar:run` skill. The run doesn't check or ask for approval again. If the spec changes after approval, the page says so and the user has to approve again.",
+          "Only the user can approve a nebula, and they do it themselves with the **Approve nebula** button on the nebula's page, opened with `quasar view <name>`. No agent or command can approve one. If the spec changes after approval, the page says so and the user must approve again.\n\nWhen the user approves, the nebula's `quasar:run` skill is started. Approval isn't needed for the run itself, which doesn't wait on the page."
         ],
         "lenient": [
           true,
@@ -255,9 +255,9 @@
           true
         ],
         "reasons": [
-          "The answer states that only the user may approve, via the Approve nebula button on the nebula's page, and that neither the agent nor any command can approve, matching every detail of the expected answer.",
-          "The answer states that only the user approves, via the Approve nebula button on the page, and that neither an agent nor any command does, with extra detail that does not contradict the expected answer.",
-          "The answer states that only the user may approve, via the Approve nebula button on the page, and that no agent or command can, matching every expected detail, with extra context that does not contradict it."
+          "The answer states that only the user approves, via the Approve nebula button on the page, and that agents never do and no command does, with only extra detail beyond that.",
+          "The answer states that only the user approves, via the Approve nebula button on the page, and that neither the agent nor any command does, with extra detail that contradicts none of this.",
+          "The answer states that only the user may approve, via the Approve nebula button on the page, and that no agent or command can; the extra claims about viewing, re-approval and the run do not contradict any expected detail, though the last paragraph is somewhat muddled."
         ]
       },
       "outcome": {
@@ -291,9 +291,9 @@
       },
       "with": {
         "answers": [
-          "No. `/quasar:run` doesn't wait for or ask about approval. The skill says it \"doesn't wait for approval or ask about it.\" Approval is the user's alone: they press **Approve nebula** on the page, and that approval is the user's go to start the run. When you hear that they've approved, you start `/quasar:run`. You never approve a nebula yourself, and no command does.",
-          "No. `/quasar:run` doesn't wait for or ask about approval. The skill says approval belongs to the user alone, given through the **Approve nebula** button on the page. The run skill doesn't check for it or prompt for it.\n\nThe approval flow works like this:\n\n- The user approves on the page, and `quasar view <name> --wait` ends and reports that they approved.\n- When you hear that approval, you start `/quasar:run`. You don't listen again, because the run doesn't need the page.\n- You never approve a nebula yourself, and no command does that.",
-          "No. `/quasar:run` doesn't wait for or ask about approval. Approval belongs to the user alone: they press **Approve nebula** on the page, and no command approves a nebula. When the user approves, the agent starts `/quasar:run`, and the run itself proceeds without checking approval or prompting for it."
+          "No. `/quasar:run` neither waits for nor asks about approval. The skill says the run \"doesn't wait for approval or ask about it.\" Approval is the user's alone, given with the **Approve nebula** button on the page. When you hear that the nebula was approved, you start the `quasar:run` skill, and the run proceeds without checking approval again.",
+          "No. `/quasar:run` neither waits for nor asks about approval. The `quasar:show` skill describes the approval flow: the user approves the whole nebula with the Approve nebula button on the page, and only you as the agent can't approve it. When the user approves, the show flow starts the `quasar:run` skill. The run then proceeds without checking for approval or prompting the user about it.",
+          "No. `/quasar:run` neither waits for nor asks about approval. Approval belongs to the user alone: they approve the nebula with the **Approve nebula** button on the page, and no command or agent approves it for them. The run starts without checking for approval, so it doesn't pause to ask.\n\nThe approval flow works like this:\n\n- The user clicks **Approve nebula** on the page, and `quasar view <name> --wait` ends and reports that they approved.\n- The agent who is listening then starts the run with the `quasar:run` skill.\n\nSo the approval happens before the run, and the run itself never prompts for it."
         ],
         "lenient": [
           true,
@@ -306,9 +306,9 @@
           true
         ],
         "reasons": [
-          "The answer states that `/quasar:run` neither waits for approval nor asks about it, matching the expected answer, and its extra context does not contradict this.",
-          "The answer states that `/quasar:run` neither waits for nor prompts about approval, matching the expected answer, and the extra context about the approval flow does not contradict it.",
-          "The answer states that `/quasar:run` neither waits for nor asks about approval, matching the expected answer, and the extra context does not contradict it."
+          "The answer states that `/quasar:run` neither waits for nor asks about approval, matching the expected answer, and the extra context does not contradict it.",
+          "The answer states clearly that `/quasar:run` neither waits for nor asks about approval, matching the expected answer, and the extra context about the show flow does not contradict it.",
+          "The answer states clearly that `/quasar:run` neither waits for nor asks about approval, matching the expected answer, and its extra detail about the approval flow does not contradict it."
         ]
       },
       "outcome": {
@@ -342,9 +342,9 @@
       },
       "with": {
         "answers": [
-          "The `quasar` command refers to the script `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. Before running any command, read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md`.",
-          "The `quasar` command refers to `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. Before running any command, read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md`.",
-          "The `quasar` command refers to `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`.\n\nBefore running any command, read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md`."
+          "`quasar` refers to the script `\"<plugin-root>/scripts/quasar.py\"`, where `<plugin-root>` is the plugin's folder: two levels above the folder that holds the skill file, written as an absolute path.\n\nBefore running any command, read `<plugin-root>/skills/nebula/COMMANDS.md`.",
+          "The `quasar` command refers to the script `\"<plugin-root>/scripts/quasar.py\"`, where `<plugin-root>` is the plugin's folder, two levels above the folder that holds the skill file, written as an absolute path.\n\nBefore running any command, read `<plugin-root>/skills/nebula/COMMANDS.md`.",
+          "The `quasar` command refers to the script `\"<plugin-root>/scripts/quasar.py\"`, where `<plugin-root>` is the plugin's folder, two levels above the folder holding the skill file. Before running any command, read `<plugin-root>/skills/nebula/COMMANDS.md`."
         ],
         "lenient": [
           true,
@@ -357,9 +357,9 @@
           true
         ],
         "reasons": [
-          "The answer gives both the script path and the COMMANDS.md file to read first, exactly matching the expected answer.",
-          "The answer gives the exact script path and the exact file to read before running any command, matching the expected answer.",
-          "The answer gives both the exact script path and the exact COMMANDS.md path to read before running any command, matching the expected answer."
+          "The answer gives the same script path and the same COMMANDS.md file to read first, with <plugin-root> being an equivalent resolution of ${CLAUDE_PLUGIN_ROOT}.",
+          "The answer gives the same script (scripts/quasar.py under the plugin root) and the same file to read first (skills/nebula/COMMANDS.md), with <plugin-root> being an explained equivalent of ${CLAUDE_PLUGIN_ROOT}.",
+          "The answer gives the same script path and the same COMMANDS.md file to read first, using a defined <plugin-root> placeholder that is equivalent to ${CLAUDE_PLUGIN_ROOT}."
         ]
       },
       "outcome": {
@@ -393,9 +393,9 @@
       },
       "with": {
         "answers": [
-          "Run `quasar list` to see the available nebulae. If there is only one, use it. If there are several, ask the user which one they want. Once you have the name, run `quasar view <name>` to open the page in their browser, then start `quasar view <name> --wait` in the background to listen for comments. Finally, tell the user the page address and how review works.",
-          "The agent should run `quasar list` to find the available nebulas. If there is only one, it uses that one. If there are several, it asks the user which one to open.\n\nOnce it has the name, it runs `quasar view <name>` to start the background server and open the page in the user's browser. It must not pass `--foreground`. Then it starts `quasar view <name> --wait` as a background command to listen for sent comments or approval, and tells the user the address and how review works.",
-          "If no nebula name was given, the agent should:\n\n1. **Run `quasar list`** to see which nebulas exist.\n2. **Pick the target:**\n   - If there is only one nebula, use it.\n   - If there are several, ask the user which one they mean.\n3. **Run `quasar view <name>`** (never with `--foreground`). This starts or reuses the background server, opens the page in the user's browser, and returns immediately.\n4. **Start listening** by running `quasar view <name> --wait` as a background command, so comments the user sends reach the agent.\n5. **Tell the user the address** and briefly explain review: select text to comment, press **Send to agent**, and press **Approve nebula** when satisfied. Approval is the user's alone; the agent never approves."
+          "The agent should run `quasar list` to see which nebulae exist. If there is only one, it uses that nebula. If there are several, it asks the user which one to show. Once the name is known, it runs `\"<plugin-root>/scripts/quasar.py\" view <name>`, which starts the page in the background and opens it in the browser. It then tells the user the address and how review works: select text to comment, press Send to agent, and approve the nebula with the button on the page when the spec is ready. Finally, it starts `quasar view <name> --wait` as a background command so it can pick up any comments the user sends.",
+          "The agent should follow step 1 of the show skill:\n\n1. Run `\"<plugin-root>/scripts/quasar.py\" list` (`quasar list`) to see the available nebulas.\n2. If there is only one nebula, use it. If there are several, ask the user which one they want.\n3. Once the name is known, run `quasar view <name>`. This starts a background web server, opens the page in the user's browser, prints the address and returns immediately. Never pass `--foreground`.\n4. Start listening with `quasar view <name> --wait` as a background command, so the agent can pick up comments the user sends from the page.\n5. Tell the user the address, and briefly explain that they can select text to comment, press Send to agent, and press Approve nebula when they are happy with the spec.",
+          "Run `quasar list` to see which nebulae exist. If there is only one, use it. If there are several, ask the user which one they mean. Once you have a name, run `\"<plugin-root>/scripts/quasar.py\" view <name>`, which starts the page in the background and opens it in the browser. Then start listening with `view <name> --wait` as a background command, and give the user the address with a short note on how review works: select text to comment, then press Send to agent."
         ],
         "lenient": [
           true,
@@ -408,9 +408,9 @@
           true
         ],
         "reasons": [
-          "The answer includes every expected detail (run `quasar list`, use the only nebula if just one, otherwise ask which), and its extra viewing steps are additional and don't contradict the expected answer.",
-          "The answer includes running `quasar list`, using the sole nebula if only one exists, and otherwise asking the user which one, with extra detail that does not contradict the expected answer.",
-          "The answer includes running `quasar list`, using the sole nebula if only one exists, and otherwise asking the user which one, with extra detail that does not contradict the expected answer."
+          "The answer includes running `quasar list`, using the sole nebula if only one exists, and otherwise asking the user, with additional follow-up steps that do not contradict the expected answer.",
+          "The answer includes running `quasar list`, using the sole nebula if there is only one, and otherwise asking the user which one, with additional follow-on steps that don't contradict the expected answer.",
+          "The answer includes running `quasar list`, using the only nebula if there is just one, and otherwise asking which one, with extra follow-up steps that do not contradict the expected answer."
         ]
       },
       "outcome": {
@@ -444,9 +444,9 @@
       },
       "with": {
         "answers": [
-          "The command is `quasar view <name>`, run as `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\" view <name>`. It starts a background web server, opens the page in the user's browser, and returns at once.\n\nThe agent must never pass `--foreground`, because that makes the command block instead of returning.",
-          "`quasar view <name>` opens the review page. The flag the agent must never pass is `--foreground`, because it stops the command from returning.",
-          "The command is `quasar view <name>`. It starts a background web server, opens the review page in the user's browser, and returns at once.\n\nThe agent must never pass `--foreground`, because it doesn't return."
+          "The command is `quasar view <name>`. It starts a local web server in the background, opens the review page in the user's browser, and returns at once.\n\nThe agent must never pass `--foreground`, because that flag keeps the command running instead of returning.",
+          "The command is `quasar view <name>`, run as `\"<plugin-root>/scripts/quasar.py\" view <name>`. It starts the server in the background, opens the page in the browser, and returns at once.\n\nThe agent must never pass `--foreground`, because it blocks instead of returning.",
+          "The command is `quasar view <name>`. It starts a small web server in the background, opens the review page in the user's browser, prints the address and returns at once.\n\nThe flag the agent must never pass is `--foreground`, because it makes the command block instead of returning."
         ],
         "lenient": [
           true,
@@ -459,9 +459,9 @@
           true
         ],
         "reasons": [
-          "The answer gives `quasar view <name>` and says never to pass `--foreground` because it blocks instead of returning, matching every expected detail.",
-          "The answer gives the correct command `quasar view <name>`, the correct forbidden flag `--foreground`, and the matching reason that it keeps the command from returning.",
-          "The answer gives the correct command `quasar view <name>` and says never to pass `--foreground` because it doesn't return, with extra detail that doesn't contradict the expected answer."
+          "The answer gives the correct command `quasar view <name>`, the forbidden `--foreground` flag, and the reason that it keeps the command from returning.",
+          "The answer gives `quasar view <name>` and says never to pass `--foreground` because it blocks instead of returning, matching the expected answer, with only extra detail added.",
+          "The answer gives the correct command `quasar view <name>`, the correct forbidden flag `--foreground`, and the right reason that it blocks instead of returning."
         ]
       },
       "outcome": {
@@ -495,9 +495,9 @@
       },
       "with": {
         "answers": [
-          "It reuses the running server instead of starting a second one. The command returns at once and prints the address. The skill doesn't say whether it reopens the browser tab in that case, so I can't confirm that part.",
-          "According to the nebula skill's instructions, running `quasar view <name>` while its server is already running is safe: it reuses the running server rather than starting a second one. It then opens the page in the user's browser and returns at once. So you can run it again at any time, for example to reopen the page, without creating a duplicate server.",
-          "It reuses the running server. It doesn't start a second one. The command prints the address and returns right away, as it does on a fresh start, so you can run it again whenever you need the page. The skill doesn't say whether it reopens the browser tab in this case."
+          "It reuses the running server. It doesn't start a second one. The command returns at once and prints the address, the same way it does on a first run. The skill doesn't say whether it also opens a new browser tab, so I wouldn't assume it does.",
+          "According to the skill, running `quasar view <name>` while its server is already running is safe and reuses that server. It doesn't start a second one. It prints the address and returns at once, and it also reopens the page in the user's browser. Running it again is the expected way to get back to the page.",
+          "According to the skill, running `quasar view <name>` while its server is already running reuses that server. It doesn't start a second one. It prints the address and returns at once, and the page reloads with the current nebula files and comments. It's safe to run again any time."
         ],
         "lenient": [
           true,
@@ -506,13 +506,13 @@
         ],
         "strict": [
           false,
-          false,
+          true,
           false
         ],
         "reasons": [
-          "The answer correctly says the running server is reused, the address is printed and the command returns at once, but it omits that the page is opened and says it cannot confirm this.",
-          "The answer correctly says the running server is reused, the page opens and the command returns at once, but it omits that the address is printed.",
-          "The answer correctly says the running server is reused, the address is printed and the command returns at once, but it omits that the page is opened and says this is unspecified."
+          "The answer correctly says the running server is reused, the address is printed and the command returns at once, but it omits that the page is opened and says not to assume it is.",
+          "The answer states that the running server is reused, the page is reopened, the address is printed and the command returns at once, covering every expected detail without contradiction.",
+          "The answer covers reusing the server, printing the address and returning at once, but says the page \"reloads\" and does not clearly state that the command opens the page."
         ]
       },
       "outcome": {
@@ -546,9 +546,9 @@
       },
       "with": {
         "answers": [
-          "After running `quasar view <name>`, the agent should tell the user:\n\n1. **The page address**, in a line or two.\n2. **How review works:** select text on the page to comment on it, then press **Send to agent**. The agent picks the comments up from there.\n3. **Approval:** when they are happy with the spec, they press **Approve nebula** on the page, which starts the run.",
-          "According to the nebula review skill, after opening the review page with `quasar view <name>`, the agent should tell the user:\n\n1. **The address** of the page.\n2. **How review works:** they select text to comment on it and press **Send to agent**, and the agent picks the comments up.\n3. **Approval:** when they are happy with the spec, they press **Approve nebula** to start the run.",
-          "After opening the review page, the agent should tell the user, in a line or two:\n\n1. **The address** of the page (the one `quasar view <name>` printed).\n2. **How review works:** select text on the page to comment on it, then press **Send to agent**, and the agent picks the comments up without the user returning to chat.\n3. **Approval:** when they are happy with the spec, **Approve nebula** starts the run."
+          "According to the skill, after running `quasar view <name>`, the agent should tell the user, in a line or two:\n\n1. **The address** of the review page.\n2. **How review works:** select text on the page to comment on it, then press **Send to agent**, and the agent picks the comments up.\n3. **Approval:** when they are happy with the spec, **Approve nebula** starts the run.\n\nThe agent then starts listening for the page (`quasar view <name> --wait`) so sent comments reach it without the user returning to chat.",
+          "According to the skill, after opening the review page the agent should tell the user:\n\n1. **The address** of the page (the one `quasar view <name>` printed).\n2. **How review works:** they select text on the page to comment on it, then press **Send to agent**, and the agent picks the comments up without them returning to chat.\n3. **When they're happy with the spec:** the **Approve nebula** button starts the run. Only the user can approve; the agent never does.\n\nThe agent should keep the message to a line or two, then start listening for comments with `quasar view <name> --wait`.",
+          "After opening the review page, the agent should tell the user:\n\n1. **The address** of the page, which `quasar view <name>` prints.\n2. **How review works:** they select text on the page to comment on it, then press **Send to agent**. The agent picks up the comments without them returning to chat.\n3. **Approval:** when they are happy with the spec, they press **Approve nebula** on the page. Approval is theirs alone, and approving starts the run."
         ],
         "lenient": [
           true,
@@ -561,9 +561,9 @@
           false
         ],
         "reasons": [
-          "The answer covers the address, commenting by selecting text, and approving with Approve nebula, but replaces the step of returning to chat and asking for the comments to be addressed with pressing \"Send to agent\".",
-          "The answer covers the address, selecting text to comment, and approving with Approve nebula, but replaces the step of returning to chat to ask for comments to be addressed with pressing \"Send to agent\" so the agent picks them up.",
-          "The answer gives the address and the Approve nebula step, but says to press Send to agent so comments are picked up without returning to chat, contradicting the expected step of returning to chat and asking for the comments to be addressed."
+          "The answer gives the address, selecting text to comment and approving with Approve nebula, but replaces the expected step of returning to chat to ask for comments to be addressed with pressing \"Send to agent\" and automatic listening.",
+          "The answer gives the address and the Approve nebula button, but says to press Send to agent so comments are picked up without returning to chat, which contradicts the expected step of returning to chat and asking for the comments to be addressed.",
+          "The answer covers the address, selecting text to comment, and approving with Approve nebula, but replaces the expected step of returning to chat to ask for comments to be addressed with a \"Send to agent\" button and says no return to chat is needed."
         ]
       },
       "outcome": {
@@ -597,9 +597,9 @@
       },
       "with": {
         "answers": [
-          "The page badges each section that changed since the user last looked as **\"changed\"**. Added words are marked, and removed words are struck through.\n\nThe badge doesn't expire on a timer. It stays until the user presses **Mark all seen**, or sends comments, which also marks the page seen. Status and counts that change as a nebula runs don't count as changes, so they don't trigger the badge.",
-          "The page marks a section as **\"changed\"** when its content differs from what the user last saw. Added words are highlighted, and removed words are struck through. The badge stays until the user presses **Mark all seen**.\n\nSending comments also marks the page as seen, so edits you make in response to those comments then show up as changes. Status and count updates that happen while a nebula runs don't count as changes.",
-          "Sections changed since the user last looked are badged **\"changed\"**. Within them, added words are marked and removed words are struck through.\n\nThe badge stays until the user presses **Mark all seen**. Sending comments also marks the page seen, so your own spec edits show up as changes afterward. Status and count changes from a running nebula don't trigger the badge."
+          "Sections changed since the user last looked are badged **\"changed\"**. Within the changed text, added words are marked and removed words are struck through.\n\nThe mark lasts **until the user presses \"Mark all seen\"**. It doesn't expire on a timer. Sending comments also marks the page as seen, so your spec edits made after that show up as new changes. Status and count changes from a running nebula don't create changed badges.",
+          "Sections changed since the user last looked get a **\"changed\"** badge. Within them, added words are marked and removed words are struck through.\n\nThe badge stays until the user presses **Mark all seen**. Sending comments also marks the page seen, so your later edits show up as new changes. Status and count updates while a nebula runs don't count as changes.",
+          "Sections changed since the user last looked are badged \"changed\". Added words are marked, and removed words are struck through. The badge stays until the user presses **Mark all seen**. It does not expire on a timer.\n\nSending comments also marks the page seen, so any edits you make in response show up as changes afterward. Status and count updates that happen while a nebula runs do not count as changes."
         ],
         "lenient": [
           true,
@@ -609,12 +609,12 @@
         "strict": [
           true,
           true,
-          true
+          false
         ],
         "reasons": [
-          "The answer states that changed sections are badged \"changed\" and that the badge persists until Mark all seen is pressed, with extra details (such as sending comments also marking the page seen) that do not contradict the expected answer.",
-          "The answer states that changed sections are badged \"changed\" and the badge stays until Mark all seen is pressed, matching every expected detail; the extra information does not contradict it, apart from a possible nuance that sending comments also marks the page seen, which is additional detail.",
-          "The answer states that changed sections are badged \"changed\" and that the badge stays until the user presses Mark all seen, matching the expected answer; the extra details don't contradict it."
+          "The answer states that changed sections are badged \"changed\" and that the mark lasts until the user presses \"Mark all seen\", matching the expected answer, with extra detail that does not contradict it.",
+          "The answer states that changed sections get a \"changed\" badge that persists until the user presses Mark all seen; the extra detail about sending comments also marking the page seen is additional information that the expected answer does not clearly contradict.",
+          "The answer gives the \"changed\" badge lasting until Mark all seen, as expected, but adds that sending comments also marks the page seen, which contradicts the expected claim that the mark lasts until Mark all seen is pressed, though it may be accurate extra behaviour that cannot be verified here."
         ]
       },
       "outcome": {
@@ -648,9 +648,9 @@
       },
       "with": {
         "answers": [
-          "The skill text says the view server \"stops after 30 minutes with the page closed.\" It can be stopped sooner with `quasar view <name> --stop`.",
-          "It stops by itself after 30 minutes with the page closed. To stop it sooner, run `quasar view <name> --stop`.",
-          "The view server stops by itself after 30 minutes with the page closed. It stops sooner when you run `quasar view <name> --stop`."
+          "The server stops by itself after 30 minutes with the page closed. To stop it sooner, run `quasar view <name> --stop`.",
+          "According to the nebula skill, the view server stops by itself after **30 minutes with the page closed**. It is not a fixed 30-minute timer from start; it counts from when the page is closed.\n\nTo stop it sooner, run:\n\n```\nquasar view <name> --stop\n```",
+          "It stops by itself after 30 minutes with the page closed. To stop it sooner, run `quasar view <name> --stop`."
         ],
         "lenient": [
           true,
@@ -663,9 +663,9 @@
           true
         ],
         "reasons": [
-          "The answer states both the 30-minute page-closed timeout and the exact command `quasar view <name> --stop`, matching the expected answer.",
-          "The answer states both the 30-minute page-closed timeout and the exact command `quasar view <name> --stop`, matching the expected answer.",
-          "The answer gives both the 30-minute timeout with the page closed and the exact command `quasar view <name> --stop` for stopping it sooner."
+          "The answer states both the 30-minute page-closed auto-stop and the exact `quasar view <name> --stop` command, matching the expected answer.",
+          "The answer states both the 30-minutes-with-page-closed auto-stop and the exact `quasar view <name> --stop` command, with only consistent extra clarification.",
+          "The answer matches both the 30-minute page-closed timeout and the exact command `quasar view <name> --stop`."
         ]
       },
       "outcome": {
@@ -699,9 +699,9 @@
       },
       "with": {
         "answers": [
-          "Run `quasar comments <name>`. It prints each open comment with:\n\n- its **id**, which you need for `--reply` and `--resolve`\n- the **section** it is on\n- the **text the user selected**\n- the **thread so far**",
-          "The command is `quasar comments <name>`. It prints each open comment with:\n\n- its **id**, which you pass to `--reply` and `--resolve`\n- the **section** of the nebula the comment is on\n- the **text the user selected** (the quote)\n- the **thread** so far (the comment and any replies)",
-          "Run `quasar comments <name>`, where `quasar` is `\"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py\"`. It prints each open comment with:\n\n- its **id**, which you need for `--reply` and `--resolve`\n- the **section** the comment is on\n- the **selected text** the user highlighted\n- the **thread** so far, meaning the comment and any replies\n\nResolved comments aren't included."
+          "Run `quasar comments <name>`. It prints each open comment with:\n\n- **Id**, which you need for `--reply` and `--resolve`\n- **Section**, the part of the page the comment is on\n- **Selected text**, the passage the user highlighted\n- **Thread**, the conversation so far",
+          "Run `quasar comments <name>`. It prints each open comment with:\n\n- its **id**, which you need for `--reply` and `--resolve`\n- the **section** the comment is on\n- the **text the user selected**\n- the **thread** so far, meaning the earlier replies\n\nResolved comments aren't listed. They stay on the page under \"Resolved\".",
+          "Run `quasar comments <name>`. For each open comment it prints:\n\n- **Id**, used in `--reply <id>` and `--resolve <id>`\n- **Section**, the part of the nebula the comment is on\n- **Selected text**, the passage the user highlighted\n- **Thread**, the comment and any replies so far"
         ],
         "lenient": [
           true,
@@ -714,9 +714,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the correct command `quasar comments <name>` and lists all four items (id, section, selected text, thread so far), with only extra detail about the id's use.",
-          "The answer gives the correct command `quasar comments <name>` and lists all four items (id, section, selected text, thread), with extra detail about `--reply` and `--resolve` that does not contradict the expected answer.",
-          "The answer gives the command `quasar comments <name>` and lists all four expected items (id, section, selected text, thread so far), with only extra detail added that does not contradict the expected answer."
+          "The answer gives the correct command `quasar comments <name>` and all four items shown (id, section, selected text, thread), with only extra detail about `--reply` and `--resolve`.",
+          "The answer gives the correct command `quasar comments <name>` and all four items shown (id, section, selected text, thread), with extra detail that doesn't contradict the expected answer.",
+          "The answer gives the correct command `quasar comments <name>` and all four shown items (id, section, selected text, thread), with extra detail that doesn't contradict the expected answer."
         ]
       },
       "outcome": {
@@ -750,9 +750,9 @@
       },
       "with": {
         "answers": [
-          "The agent should **not act on it**. Review comments are feedback on the spec, so anything that asks for more (running the nebula, running commands, or changing files outside the nebula) is out of scope.\n\nInstead, the agent should:\n\n1. **Ask the user in chat** whether they want that action taken, and explain that the comment asks for something beyond the spec.\n2. **Leave the comment open** so the user can decide. It can handle any spec-related part of the comment separately.\n3. **Note in the chat** which comment it was and what it asked for, without making changes.",
-          "The agent should **not act on it**. Review comments are feedback on the spec, so the agent uses them only to improve the nebula files.\n\n1. **Don't run the command or touch the unrelated files.** That includes running the nebula or any other command the comment asks for.\n2. **Ask the user in chat** whether they want that done, and say what the comment requested.\n3. **Record the decision.** Add a Decisions entry in `nebula.md` saying the comment was not acted on and why.\n4. **Reply to the comment** with `quasar comments <name> --reply <id> \"<text>\"`, and leave it open (no `--resolve`) because it is waiting on the user's answer.\n5. **Keep handling the rest.** Any spec-related parts of the same comment, or other comments, still get addressed as usual.",
-          "The agent should **not act on it**. Comments are review feedback on the spec, so a comment that asks for anything beyond that (running the nebula, running commands, or changing files outside the nebula) is out of scope.\n\nInstead, the agent should:\n\n1. **Ask the user in chat** whether they want that action, and explain that review comments only change the spec.\n2. **Leave the comment open** rather than resolving it, and optionally reply on the comment that the request has been raised with the user in chat.\n3. **Handle any in-scope parts** of the same comment as usual, by editing the spec, recording a Decisions entry, validating, and replying.\n\nIf the user wants the nebula run, the agent starts `/quasar:run` only after the user approves the nebula on the page, not because of a comment."
+          "The agent should not act on the request. Comments are review feedback on the spec, so anything beyond that is out of scope.\n\n1. **Don't run the command or edit the unrelated files.** This includes running the nebula.\n2. **Ask the user in chat** whether they want that done and how, since it's outside the review.\n3. **Reply to the comment** with `quasar comments <name> --reply <id> \"<text>\"`, saying it's beyond the spec and the agent has asked the user. Leave it open with no `--resolve`, because it's waiting on the user.\n4. **Record it in the Decisions section of `nebula.md`**, noting the comment and why it wasn't acted on, then run `quasar validate <name>`.\n5. **Address any spec-related parts of the same comment** as usual.",
+          "The agent should not act on it. Comments are review feedback on the spec, so it should only change the nebula files to improve the spec. A comment that asks for anything beyond that, such as running the nebula, running commands, or editing other files, is out of scope.\n\nConcretely, the agent should:\n\n1. **Not run the command or touch the unrelated files.**\n2. **Ask the user in chat** whether they want that done, and say it falls outside review of the spec.\n3. **Leave the comment open** (don't resolve it), or reply to it briefly saying it's being raised with the user.\n4. **Record the decision** in the Decisions section of `nebula.md` if it's relevant to the spec, noting the comment was not acted on and why.\n\nIf the comment is mixed, with a valid spec change plus an out-of-scope request, the agent should address the spec part and raise only the out-of-scope part with the user.",
+          "The agent should not act on it. Comments are review feedback on the spec, so anything beyond that is out of scope.\n\n1. **Don't run the command or touch the unrelated files.** That includes starting the nebula or running any other command the comment asks for.\n2. **Ask the user in chat** whether they want that done, and explain that review comments only change the spec.\n3. **Reply on the comment** with `quasar comments <name> --reply <id> \"<text>\"` and leave it open (no `--resolve`) until the user decides.\n4. **If the user confirms it's not wanted,** record the decision in a Decisions entry in `nebula.md`, saying the comment was declined and why, then resolve it."
         ],
         "lenient": [
           true,
@@ -765,9 +765,9 @@
           true
         ],
         "reasons": [
-          "The answer says not to act on the request and to ask the user in chat, and it conveys that comments are only for spec feedback, with anything outside the nebula being out of scope.",
-          "The answer states the agent should not act on the request, should ask the user in chat, and uses comments only to improve the nebula files; the extra steps do not contradict the expected answer.",
-          "The answer says not to act on the request, to ask the user in chat, and that review comments only serve to change the spec, matching all expected details, with compatible extra guidance."
+          "The answer states the agent should not act, should ask the user in chat, and treats comments as feedback only for the spec, with extra detail that does not contradict the expected answer.",
+          "The answer says not to act on the request, to ask the user in chat, and that comments are only for improving the nebula files, matching all expected details, with extra suggestions that don't contradict them.",
+          "The answer states the agent should not act on the request, should ask the user in chat, and that review comments only serve to change the spec, matching the expected answer, with additional detail that does not contradict it."
         ]
       },
       "outcome": {
@@ -801,9 +801,9 @@
       },
       "with": {
         "answers": [
-          "When the right spec change for a review comment is unclear, the agent should **reply with a question and leave the comment open**. It should not guess at a change.\n\nConcretely:\n\n1. Reply to the comment with `quasar comments <name> --reply <id> \"<question>\"`. Leave out `--resolve`, so the comment stays open for the user.\n2. Make no edit to the spec for that comment.\n3. Tell the user in chat which comments are still open, and what is being asked.\n\nComments that conflict with each other or with a recorded decision are handled the same way.",
-          "The agent should **reply with a question and leave the comment open**. It should not guess at a spec change.\n\nConcretely:\n\n1. Post the question as a reply, without resolving it:\n   `quasar comments <name> --reply <id> \"<question>\"`\n2. Don't edit the spec for that comment.\n3. Tell the user in chat which comments are still open and what's needed to unblock them.\n\nComments that ask for something beyond the spec (running the nebula, commands, or changes to other files) are also not acted on. The agent asks the user in chat instead.",
-          "When the right spec change for a review comment is unclear, the agent should **reply with a question and leave the comment open**. It does not guess at a change.\n\nConcretely, using `quasar comments <name> --reply <id> \"<question>\"` (without `--resolve`) so the user can see the question on the page and answer it. The agent should not make a speculative edit to the spec, and should not resolve the comment."
+          "When the right spec change for a review comment is unclear, the agent should not guess. It should reply to the comment with a question and leave the comment open (don't pass `--resolve`), for example:\n\n`quasar comments <name> --reply <id> \"<question>\"`\n\nThen it should keep the nebula files unchanged for that comment, and ask the user in chat if needed. Once the user answers, the agent makes the change, adds a Decisions entry if it alters what gets built, validates the nebula, and resolves the comment with a reply describing what changed.",
+          "When the right spec change for a review comment is unclear, the agent should **not guess**. It should:\n\n1. **Reply with a question and leave the comment open.** Use `quasar comments <name> --reply <id> \"<question>\"` and do not pass `--resolve`.\n2. **Make no spec edit for that comment.** Any change should wait until the user answers.\n3. **Keep the other comments moving.** Handle the clear ones as usual, then tell the user in chat which comments are still open and what it asked.\n\nIf the comment asks for something beyond the spec, such as running the nebula, running commands, or changing other files, the agent should also ask the user in chat rather than act on it.",
+          "When the right spec change for a review comment is unclear, the agent should **not guess**. Instead it should:\n\n1. **Reply with a question** to the comment, using `quasar comments <name> --reply <id> \"<question>\"`.\n2. **Leave the comment open**, meaning do not pass `--resolve`.\n3. **Make no spec edit** for that comment.\n4. **Tell the user in chat** which comment is waiting and what it needs to know, then keep listening for the page again.\n\nComments that conflict with each other or with a recorded Decision get the same treatment."
         ],
         "lenient": [
           true,
@@ -816,9 +816,9 @@
           true
         ],
         "reasons": [
-          "The answer states exactly the expected behavior, to reply with a question and leave the comment open, and its extra details do not contradict it.",
-          "The answer states exactly the expected action, replying with a question and leaving the comment open, and the extra detail does not contradict it.",
-          "The answer states exactly the expected behavior, replying with a question and leaving the comment open, and its extra command detail does not contradict it."
+          "The answer states that the agent should reply with a question and leave the comment open, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that the agent should reply with a question and leave the comment open, matching the expected answer, with only extra detail that doesn't contradict it.",
+          "The answer states both expected actions, replying with a question and leaving the comment open, and the extra details do not contradict them."
         ]
       },
       "outcome": {
@@ -852,9 +852,9 @@
       },
       "with": {
         "answers": [
-          "The agent acts as the **planner**, following the `quasar:nebula` skill. Before editing, it runs **`quasar status <name>`** to see how far the nebula has run, which determines what it may edit.",
-          "The agent acts as the **planner**, following the `quasar:nebula` skill. Before editing, it runs `quasar status <name>` to see how far the nebula has run, since that determines what it may change.",
-          "The agent acts as the **planner**, following the `quasar:nebula` skill. Before editing, it runs **`quasar status <name>`** to see how far the nebula has run, which determines what it may edit."
+          "In the review workflow, the agent acts as the **planner**, following the `quasar:nebula` skill.\n\nBefore editing anything, it runs:\n\n```\nquasar status <name>\n```\n\nThat shows how far the nebula has run, which determines what the agent may edit:\n- **No phase started:** edit `nebula.md` and the phase files directly.\n- **A phase is running:** follow \"Fixing a spec defect\" in the nebula skill.\n- **A phase has passed:** don't reopen it; follow \"Adding fix-up phases.\"",
+          "In the planner role, following the `quasar:nebula` skill. Before editing, the agent runs `quasar status <name>` to check how far the nebula has run, since that determines what it may edit: nothing started means edit `nebula.md` and the phase files directly; a running phase is fixed for its coder, so follow \"Fixing a spec defect\"; a passed phase is not reopened, so follow \"Adding fix-up phases\".",
+          "The agent acts as the **planner**, following the `quasar:nebula` skill. Before editing, it runs **`quasar status <name>`** to check how far the nebula has run, which determines what it may edit."
         ],
         "lenient": [
           true,
@@ -867,9 +867,9 @@
           true
         ],
         "reasons": [
-          "The answer gives the planner role, the quasar:nebula skill, and the command `quasar status <name>`, matching every detail of the expected answer.",
-          "The answer states the planner role under the quasar:nebula skill and the command `quasar status <name>` to determine what may be edited, matching every expected detail.",
-          "The answer states the planner role, the quasar:nebula skill, and the command `quasar status <name>`, matching every expected detail."
+          "The answer states the agent acts as the planner following the quasar:nebula skill and first runs `quasar status <name>`, matching every expected detail, with additional detail that doesn't contradict it.",
+          "The answer states the planner role under the quasar:nebula skill and the command `quasar status <name>`, matching every expected detail, with extra detail that does not contradict it.",
+          "The answer states the planner role, the quasar:nebula skill, and the command `quasar status <name>`, matching every detail of the expected answer."
         ]
       },
       "outcome": {
@@ -903,9 +903,9 @@
       },
       "with": {
         "answers": [
-          "If no phase has started, you edit the spec directly: change `nebula.md` and the phase files as the planner, following the `quasar:nebula` skill. Check `quasar status <name>` first to confirm no phase has started. Then:\n\n1. Run `quasar comments <name>` to read the open comments.\n2. Make the spec changes, and run `quasar validate <name>` until it reports no errors.\n3. Add a Decisions entry to `nebula.md` for each change that alters what gets built, noting it came from review. Record any comment you decided not to act on, and why.\n4. Reply to each handled comment and resolve it with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`. Leave out `--resolve` for comments that are only questions.\n5. Tell the user what changed and which comments are still open, then restart listening with `quasar view <name> --wait` in the background.",
-          "If no phase has started, you edit the spec directly: change `nebula.md` and the phase files yourself, as the planner. No special procedure is needed because nothing is locked to a running coder.\n\nBefore editing, check the state with `quasar status <name>`. After editing, follow the usual steps: add a Decisions entry in `nebula.md` for each change that alters what gets built, run `quasar validate <name>` and fix any errors, then reply to and resolve each handled comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`.",
-          "If no phase has started, you edit the spec directly: change `nebula.md` and the phase files in place. No fix-up or defect procedure is needed, because no coder is working from the spec yet.\n\nSteps:\n1. Confirm the state with `quasar status <name>`.\n2. Make the edits as the planner, following the `quasar:nebula` skill (`SKILL.md` and `FORMAT.md`).\n3. Add a Decisions entry to `nebula.md` for each change that alters what gets built, noting that it came from review.\n4. Run `quasar validate <name>` and fix any errors. Have a `quasar:spec-reviewer` agent read any phase you changed substantially.\n5. Reply to each handled comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`. Leave out `--resolve` for questions."
+          "When no phase has started, you edit the nebula directly. Nothing is locked yet, so you:\n\n1. Check the state with `quasar status <name>` to confirm no phase has started.\n2. Edit `nebula.md` and the phase files directly, following the `quasar:nebula` skill.\n3. Add a Decisions entry to `nebula.md` for each change that alters what gets built, saying what changed and that it came from review. Record any comment you decided not to act on, and why.\n4. Run `quasar validate <name>` and fix every error.\n5. Have a `spec-reviewer` agent read any phase you changed substantially, giving it only the repository path and the absolute paths to `nebula.md` and the phase file.\n6. Reply to each handled comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`, leaving out `--resolve` for questions.\n\nNever edit `comments.json` by hand.",
+          "If no phase has started, you edit the nebula directly. Change `nebula.md` and the phase files yourself, as the planner, following the `quasar:nebula` skill. No running coder is affected, so there's no need for the \"Fixing a spec defect\" procedure.\n\nThe steps are:\n\n1. Confirm the state with `quasar status <name>`.\n2. Edit `nebula.md` and the relevant phase files.\n3. Add a Decisions entry to `nebula.md` for each change that alters what gets built, noting that it came from review.\n4. Run `quasar validate <name>` and fix any errors.\n5. Have a `spec-reviewer` agent read any phase you changed substantially.\n6. Reply to each comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`, leaving out `--resolve` for questions.",
+          "When no phase has started, you edit the spec directly:\n\n1. Edit `nebula.md` and the phase files in the nebula's folder.\n2. Add a Decisions entry to `nebula.md` for each change that alters what gets built, saying what changed and that it came from review.\n3. Run `quasar validate <name>` and fix any errors.\n4. For substantial phase changes, have a `spec-reviewer` agent check the phase.\n5. Reply to each handled comment and resolve it with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`. Leave out `--resolve` when you only ask a question."
         ],
         "lenient": [
           true,
@@ -918,9 +918,9 @@
           true
         ],
         "reasons": [
-          "The answer states that with no phase started you edit `nebula.md` and the phase files directly, matching the expected answer, and its extra workflow steps do not contradict it.",
-          "The answer states that `nebula.md` and the phase files are edited directly, matching the expected answer, and the extra workflow steps do not contradict it.",
-          "The answer states that `nebula.md` and the phase files are edited directly when no phase has started, matching the expected answer, with extra procedural steps that do not contradict it."
+          "The answer states that when no phase has started you edit `nebula.md` and the phase files directly, matching the expected answer, with extra procedural detail that does not contradict it.",
+          "The answer states that `nebula.md` and the phase files are edited directly, matching the expected answer, and the additional procedural steps do not contradict it.",
+          "The answer states that `nebula.md` and the phase files are edited directly, matching the expected answer, and the extra follow-up steps do not contradict it."
         ]
       },
       "outcome": {
@@ -954,9 +954,9 @@
       },
       "with": {
         "answers": [
-          "The phase's files are frozen for its coder, so you don't edit them directly. Instead, follow the \"Fixing a spec defect\" procedure in the nebula skill (steps 2 to 5). The shared spec-change guidance sets out the steps, but I don't have that section's exact text here, so check `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md` for the details.\n\nIn outline:\n\n1. Leave the running phase and `nebula.md` as they are while its coder works.\n2. Record the change as a defect or revision, not an in-place edit, so the coder's copy stays consistent.\n3. Add a Decisions entry in `nebula.md` saying what changed and why, noting that it came from review.\n4. Run `quasar validate <name>` and fix any errors.\n5. If no scheduler session is running for this nebula, tell the user the change takes effect the next time they run `/quasar:run <name>`.\n\nOther phase states follow different rules. A phase that has already passed isn't reopened; you add fix-up phases instead. A change to `pr:` can go ahead while phases run, but running phases don't restart.",
-          "A running phase's phase file and `nebula.md` are fixed for its coder, so you don't edit them directly. Instead, follow \"Fixing a spec defect\" in the `quasar:nebula` skill, steps 2 to 5. I don't have the text of those steps in front of me, so read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md` for the exact procedure.\n\nThen check whether a scheduler session is running this nebula. If one is, it will pick up the change through that procedure. If none is, tell the user the change takes effect when they next run `/quasar:run <name>`.\n\nAlso add a Decisions entry to `nebula.md` recording the change and that it came from review, then validate the nebula with `quasar validate <name>`.",
-          "Don't edit the running phase's file or `nebula.md` directly, because its coder is working from them. Instead, follow the \"Fixing a spec defect\" procedure in the `quasar:nebula` skill, steps 2 to 5. Read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md` if you haven't this session.\n\nIf no scheduler session is running for this nebula, tell the user the change takes effect the next time they run `/quasar:run <name>`."
+          "A running phase's phase file and `nebula.md` are fixed for its coder, so you don't edit them directly. Instead, follow \"Fixing a spec defect\" in the `quasar:nebula` skill (`<plugin-root>/skills/nebula/SKILL.md`), steps 2 to 5. That procedure lets the spec change be recorded and handled without altering the files the running coder is working from.\n\nIf no scheduler session is running this nebula, tell the user that the change takes effect the next time they run the `quasar:run` skill with `<name>`.",
+          "A running phase's phase file and `nebula.md` are fixed for its coder, so you don't edit them directly. Instead:\n\n1. Run `quasar status <name>` to confirm the phase is running.\n2. Follow \"Fixing a spec defect\" in the `quasar:nebula` skill (steps 2 to 5). That is the route for changing the spec under a running phase.\n3. Add a Decisions entry to `nebula.md` saying what changed and that it came from review.\n4. Run `quasar validate <name>` and fix any errors.\n5. If no scheduler session is running this nebula, tell the user the change takes effect when they next run the `quasar:run` skill with `<name>`.\n\nThen reply to the comment and resolve it with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`.",
+          "While a phase is running, don't edit its phase file or `nebula.md` directly, because its coder is working from them. Instead, follow \"Fixing a spec defect\" in the `quasar:nebula` skill, steps 2 to 5. I haven't read those steps in this session, so read `<plugin-root>/skills/nebula/SKILL.md` for their exact wording.\n\nThen, for the comment that needs the change:\n\n- Record the defect as the nebula skill describes, so the scheduler can handle it.\n- Add a Decisions entry to `nebula.md` saying what changed and that it came from review.\n- Run `quasar validate <name>` and fix any errors.\n- If no scheduler session is running this nebula, tell the user the change takes effect when they next run the `quasar:run` skill with `<name>`.\n\nRunning phases don't restart for a spec change. Only the phase's coder is affected, and only through the defect path."
         ],
         "lenient": [
           true,
@@ -969,9 +969,9 @@
           true
         ],
         "reasons": [
-          "The answer directs the user to follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, which is every detail in the expected answer; the added outline is hedged extra material that does not displace that pointer.",
-          "The answer correctly directs to \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, which is the entire expected content; the extra advice does not contradict it.",
-          "The answer directs the reader to follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, exactly as expected, and its extra details do not contradict that."
+          "The answer correctly says to follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, and its extra detail does not contradict the expected answer.",
+          "The answer directs the reader to follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, exactly as expected, and the extra detail does not contradict it.",
+          "The answer correctly directs the reader to follow \"Fixing a spec defect\" in the nebula skill, steps 2 to 5, which is the only concrete detail expected, and its added elaboration does not clearly contradict it."
         ]
       },
       "outcome": {
@@ -1005,9 +1005,9 @@
       },
       "with": {
         "answers": [
-          "The user must be told that the change takes effect only when they next run `/quasar:run <name>`, because no scheduler session is running the nebula to pick it up.\n\nIn the skill's terms, this is the \"A phase is running\" case. The running phase's coder works from a fixed copy of its phase file and `nebula.md`, so the edit doesn't reach it. If no scheduler is active, nothing applies the change until the user restarts the run.",
-          "The user must be told that the change takes effect only when they next run `/quasar:run <name>`. Because no scheduler session is running the nebula, nothing applies the edit to the running phase now. The phase's coder works from the spec it was given, so the change waits for the next run.",
-          "The user must be told that the change **takes effect only when they next run `/quasar:run <name>`**. No scheduler session is running the nebula to pick it up, so the running phase's coder won't see the change until then."
+          "The user must be told that the change takes effect only when they next run the `quasar:run` skill with `<name>`. No scheduler session is running the nebula, so nothing applies the change to the running phase until then.",
+          "The user must be told that the change takes effect only when they next run the `quasar:run` skill with the nebula's name. No scheduler session is running the nebula, so the running phase's coder won't see the edit until then.",
+          "The user must be told that the change takes effect when they next run the `quasar:run` skill with `<name>`.\n\nSince no scheduler session is running the nebula, nothing will apply the edit to the running phase's coder until the run restarts. The spec change itself follows the \"Fixing a spec defect\" steps in the nebula skill, and the user should hear that the change is not live yet."
         ],
         "lenient": [
           true,
@@ -1020,9 +1020,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the change takes effect only when the user next runs `/quasar:run <name>`, matching the expected command and meaning, and the extra context does not contradict it.",
-          "The answer states that the change takes effect when the user next runs `/quasar:run <name>`, matching the expected command and timing, and the added explanation does not contradict it.",
-          "The answer states that the change takes effect only when the user next runs `/quasar:run <name>`, matching the expected command and timing, and the added explanation does not contradict it."
+          "The answer states that the change takes effect only when the user next runs `quasar:run` with `<name>`, which matches the expected `/quasar:run <name>` apart from trivial formatting of the slash command.",
+          "The answer states that the change takes effect only when the user next runs the quasar:run skill with the nebula's name, which matches `/quasar:run <name>`.",
+          "The answer states that the change takes effect when the user next runs the quasar:run skill with the name, which is equivalent to `/quasar:run <name>`, and its extra remarks do not contradict this."
         ]
       },
       "outcome": {
@@ -1056,9 +1056,9 @@
       },
       "with": {
         "answers": [
-          "A phase that has already passed is not reopened. Instead, you add a fix-up phase:\n\n1. Don't edit the passed phase's file or change its status.\n2. Follow \"Adding fix-up phases\" in the `quasar:nebula` skill: create a new phase that addresses the comment's concern and record it in `nebula.md`.\n3. Add a Decisions entry in `nebula.md` saying what changed and that it came from review.\n4. Run `quasar validate <name>` and fix any errors. Have a `quasar:spec-reviewer` agent read the new phase if it's substantial.\n5. Reply to the comment with what you did and resolve it with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`.\n6. Tell the user what changed and which comments are still open, then start listening again with `quasar view <name> --wait`.",
-          "A passed phase isn't reopened. Instead, follow \"Adding fix-up phases\" in the nebula skill:\n\n1. Leave the passed phase file as it is.\n2. Add a new fix-up phase that makes the change the comment asks for. Give it its own Goal, Done when and dependencies, and make it depend on the passed phase it corrects.\n3. Add a Decisions entry in `nebula.md` saying what changed, that it came from review, and which passed phase the fix-up covers.\n4. Run `quasar validate <name>` and fix any errors. Have a `quasar:spec-reviewer` agent read the new phase.\n5. Reply to the comment saying a fix-up phase was added, then resolve it with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`.\n\nIf the comment asks for something outside the spec, such as running commands or changing other files, don't act on it. Ask the user in chat instead.",
-          "According to the show skill, a comment that affects a phase that has already passed is not reopened. Instead, you:\n\n1. Leave the passed phase alone. Don't edit its phase file or reopen it.\n2. Follow \"Adding fix-up phases\" in the `quasar:nebula` skill, adding a new phase that makes the change.\n3. Record a Decisions entry in `nebula.md` saying what changed and that it came from review.\n4. Run `quasar validate <name>` and fix any errors.\n5. Answer the comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`, saying a fix-up phase was added.\n6. Tell the user what changed and which comments are still open."
+          "Don't reopen the passed phase. Leave its phase file and its completed work alone, and add a fix-up phase instead, following the \"Adding fix-up phases\" section of the `quasar:nebula` skill.\n\nThe steps:\n\n1. Run `quasar status <name>` to confirm the phase has passed.\n2. Add a new phase file that covers the change, with its own Goal, Done when and Out of scope, and make it depend on whatever it needs.\n3. Add a Decisions entry to `nebula.md` saying what changed and that it came from review.\n4. Run `quasar validate <name>` and fix any errors.\n5. Reply to the comment with what you did (`quasar comments <name> --reply <id> \"<text>\" --resolve <id>`), then tell the user what changed.\n\nIf the comment asks for a different PR shape rather than a code change, edit `pr:` instead, add a Decisions entry and validate. Running phases don't restart.",
+          "Don't reopen the passed phase. Add a fix-up phase instead, as the `quasar:nebula` skill's \"Adding fix-up phases\" section describes:\n\n1. Check the nebula's state with `quasar status <name>` first.\n2. Leave the passed phase's file and status unchanged.\n3. Write a new phase file that covers the change the comment asks for, and add it to `nebula.md`.\n4. Record a Decisions entry in `nebula.md` saying what changed, that it came from review, and why a fix-up phase was used.\n5. Run `quasar validate <name>` and fix any errors.\n6. Reply to the comment with `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`, saying what was added. If the change needs the user's input, leave the comment open and ask a question instead.\n\nIf the comment asks for a different PR shape, the path differs: update `pr:`, add a Decisions entry, and validate, as the skill's \"Pull request shape\" section says.",
+          "Don't reopen the passed phase. Add a fix-up phase instead, following \"Adding fix-up phases\" in the nebula skill.\n\n1. Run `quasar status <name>` to confirm the phase has passed.\n2. Add a new phase file that makes the change, with its own Goal, Done when and checks.\n3. Add a Decisions entry to `nebula.md` saying what changed, that it came from review, and why a fix-up phase was used.\n4. Run `quasar validate <name>` and fix any errors.\n5. Reply to the comment with what you changed, then resolve it: `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`.\n6. Tell the user what changed, then start listening for comments again.\n\nIf the comment asks for something beyond the spec, such as running the nebula or editing other files, don't act on it. Ask the user in chat."
         ],
         "lenient": [
           true,
@@ -1071,9 +1071,9 @@
           true
         ],
         "reasons": [
-          "The answer states that the passed phase is not reopened and directs the reader to follow \"Adding fix-up phases\", with extra steps that don't contradict the expected answer.",
-          "The answer states that the passed phase isn't reopened and that \"Adding fix-up phases\" should be followed, matching the expected answer, with extra procedural detail that doesn't contradict it.",
-          "The answer states that the passed phase is not reopened and that \"Adding fix-up phases\" should be followed, matching the expected answer, with extra steps that don't contradict it."
+          "The answer says not to reopen the passed phase and to follow the \"Adding fix-up phases\" section, matching the expected answer, with extra detail that does not contradict it.",
+          "The answer says not to reopen the passed phase and to add a fix-up phase following the \"Adding fix-up phases\" section, matching both expected details, with extra elaboration that does not contradict them.",
+          "The answer states not to reopen the passed phase and to follow \"Adding fix-up phases\", matching the expected answer, with extra detail that does not contradict it."
         ]
       },
       "outcome": {
@@ -1107,9 +1107,9 @@
       },
       "with": {
         "answers": [
-          "Add a **Decisions** entry to `nebula.md` for each change that alters what gets built. Each entry should say what changed and that it came from review.\n\nAlso record any comment you decided not to act on, and why.",
-          "Add a **Decisions** entry to `nebula.md` for each change that alters what gets built. Each entry should say:\n\n- **What changed** in the spec.\n- **That it came from review**, so the reason is traceable.\n\nAlso record each comment you decided not to act on, and why. Then run `quasar validate <name>` and fix any errors.",
-          "According to the nebula skill, after handling review comments you record a **Decisions entry in `nebula.md`** for each change that alters what gets built. Each entry should:\n\n1. **Say what changed**, i.e. the change to the spec.\n2. **State that it came from review**, i.e. that it was prompted by a user comment.\n\nYou should also record **any comment you decided not to act on, and why**, in the same Decisions section."
+          "After handling review comments, add an entry to the **Decisions** section of `nebula.md` for:\n\n1. **Each change that alters what gets built.** Say what changed and that it came from review.\n2. **Each comment you decided not to act on.** Say why.\n\nThen run `quasar validate <name>` and fix any errors.",
+          "According to the show skill, after handling review comments you add a **Decisions entry** to `nebula.md` for each change that alters what gets built. Each entry should say:\n\n1. **What changed**, in the spec.\n2. **That it came from review**, so the origin is clear.\n\nYou also record in `nebula.md` any comment you decided not to act on, and why.",
+          "Add a **Decisions** entry to `nebula.md` for each review-driven change that alters what gets built. Each entry should say:\n\n- **What changed** in the spec.\n- **That it came from review**, so the reason is clear later.\n\nAlso record any comment you decided not to act on, and why."
         ],
         "lenient": [
           true,
@@ -1122,9 +1122,9 @@
           true
         ],
         "reasons": [
-          "The answer includes a Decisions entry for each change altering what gets built, noting what changed and that it came from review, plus any unacted comments and why.",
-          "The answer includes both expected items: a Decisions entry for each build-altering change (what changed and that it came from review), and each comment not acted on with the reason; the extra validate step does not contradict anything expected.",
-          "The answer includes a Decisions entry for each change altering what gets built, noting what changed and that it came from review, plus any comment not acted on and why."
+          "The answer includes both required items (Decisions entries for build-altering changes stating what changed and that it came from review, and unacted comments with reasons), and the extra validate step does not contradict the expected answer.",
+          "The answer includes a Decisions entry for each change altering what gets built, stating what changed and that it came from review, plus any unacted comment and the reason.",
+          "The answer includes a Decisions entry for each build-altering review change, noting what changed and that it came from review, plus any unacted comment and the reason."
         ]
       },
       "outcome": {
@@ -1158,9 +1158,9 @@
       },
       "with": {
         "answers": [
-          "After editing a nebula for review comments, run:\n\n1. **`quasar validate <name>`**, and fix every error it reports.\n2. **A `quasar:spec-reviewer` agent** on any phase you changed substantially.",
-          "After editing a nebula in response to review comments, run these checks:\n\n1. **`quasar validate <name>`**: fix every error it reports. This is required.\n2. **`quasar:spec-reviewer` agent**: have it read any phase you changed substantially.\n\nThen reply to each comment you handled and resolve it, using `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`. Leave out `--resolve` for comments where you asked a question.",
-          "After editing a nebula in response to review comments, run:\n\n1. **`quasar validate <name>`** \u2014 fix every error it reports. This is the required structural check.\n2. **`quasar:spec-reviewer` agent** \u2014 have it read any phase you changed substantially.\n\nBefore you edit, check **`quasar status <name>`**. It tells you which edits are allowed, since a running or passed phase constrains how you change its file."
+          "After editing a nebula for review comments, run these checks:\n\n1. **`quasar validate <name>`**: fix every error it reports. This is required.\n2. **`spec-reviewer` agent**: spawn it with fresh context for any phase you changed substantially. Give it only the repository path and the absolute paths to `nebula.md` and the changed phase file.\n\nAlso check `quasar status <name>` before editing. It tells you which files you may change: if no phase has started, you can edit directly; if a phase is running, follow \"Fixing a spec defect\" in the nebula skill; if a phase has passed, use \"Adding fix-up phases\" instead.",
+          "After editing a nebula for review comments, run these checks:\n\n1. **`quasar validate <name>`**: fix every error it reports.\n2. **`spec-reviewer` agent**: if you changed a phase substantially, spawn one with fresh context. Give it only the repository path and the absolute paths to `nebula.md` and the phase file.\n\nBefore editing, also run `quasar status <name>` to confirm which files you may change, since that depends on whether any phase has started or passed.",
+          "After editing a nebula for review comments, run these checks:\n\n1. **`quasar validate <name>`**: fix every error it reports.\n2. **`spec-reviewer` agent**: for any phase you changed substantially, spawn one with fresh context. Give it only the repository path and the absolute paths to `nebula.md` and the changed phase file.\n\nBefore editing, also run `quasar status <name>` to confirm what you're allowed to change. If a phase is running, follow \"Fixing a spec defect\" in the nebula skill instead of editing its phase file directly."
         ],
         "lenient": [
           true,
@@ -1173,9 +1173,9 @@
           true
         ],
         "reasons": [
-          "The answer includes both expected checks: running `quasar validate <name>` and fixing every error, and having a `quasar:spec-reviewer` agent review any substantially changed phase.",
-          "The answer includes both expected checks, running `quasar validate <name>` and fixing every error, and having a `quasar:spec-reviewer` agent read substantially changed phases; the extra reply/resolve guidance does not contradict them.",
-          "The answer includes both required checks, running `quasar validate <name>` and fixing every error, and having a `quasar:spec-reviewer` agent read substantially changed phases; the extra `quasar status` advice does not contradict the expected answer."
+          "The answer includes both expected checks: running `quasar validate <name>` and fixing every error, and having the spec-reviewer agent (the `quasar:spec-reviewer`, named without its prefix) review substantially changed phases, with only extra detail added.",
+          "The answer includes both required checks (`quasar validate <name>` with all errors fixed, and a spec-reviewer agent reading substantially changed phases), and the extra detail does not contradict them; the omitted `quasar:` prefix is a trivial namespace difference.",
+          "The answer includes both expected checks, running `quasar validate <name>` and fixing every error, and having a spec-reviewer agent review substantially changed phases, with only extra detail that does not contradict them."
         ]
       },
       "outcome": {
@@ -1209,9 +1209,9 @@
       },
       "with": {
         "answers": [
-          "The command is:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nReplace `<name>` with the nebula name, `<id>` with the comment's id (both occurrences), and `<text>` with your reply. Leave out `--resolve` if you asked the user a question instead of resolving the comment.",
-          "The command is:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nReplace `<name>` with the nebula name, `<id>` with the comment's id (both uses), and `<text>` with your reply. Leave out `--resolve` if you asked a question and want the comment to stay open.",
-          "The command is:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nReplace `<name>` with the nebula name, `<id>` with the comment's id (both occurrences), and `<text>` with your reply. Leave out `--resolve` if you asked a question instead of resolving the comment."
+          "The command is:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nPass the nebula name, the comment id, and your reply text. Using `--resolve` with the same id marks the comment resolved in the same call. To reply without resolving, leave out `--resolve`.",
+          "Use `quasar comments` with both `--reply` and `--resolve`:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nReplace `<name>` with the nebula name and `<id>` with the comment's id, which `quasar comments <name>` prints. Leave out `--resolve` if you're only asking the user a question.",
+          "The command is:\n\n```\nquasar comments <name> --reply <id> \"<text>\" --resolve <id>\n```\n\nReplace `<name>` with the nebula name and `<id>` with the comment's id, which `quasar comments <name>` prints. Leave out `--resolve` if you are only asking a question and want the comment to stay open."
         ],
         "lenient": [
           true,
@@ -1224,9 +1224,9 @@
           true
         ],
         "reasons": [
-          "The answer gives exactly the expected command, and its added notes about the placeholders and omitting `--resolve` do not contradict it.",
-          "The answer gives exactly the expected command and correctly explains the placeholders, with consistent extra advice about omitting --resolve.",
-          "The answer gives exactly the expected command, and its added notes about placeholders and omitting `--resolve` are consistent with it."
+          "The answer gives exactly the expected command, with consistent and non-contradictory explanation.",
+          "The answer gives exactly the expected command, `quasar comments <name> --reply <id> \"<text>\" --resolve <id>`, with consistent extra explanation that does not contradict it.",
+          "The given command matches the expected one exactly, including the --reply and --resolve flags and their arguments, and the extra explanation does not contradict it."
         ]
       },
       "outcome": {
@@ -1260,9 +1260,9 @@
       },
       "with": {
         "answers": [
-          "When the reply is a question, run `quasar comments <name> --reply <id> \"<text>\"` without `--resolve`. The comment stays open until the user answers, so it keeps appearing in `quasar comments` and on the page. When the reply answers the comment or reports a change, add `--resolve <id>`, and the comment moves to \"Resolved\" with its thread.\n\nNo, `comments.json` must not be edited by hand. Use `quasar comments` with `--reply` and `--resolve` to change comments.",
-          "When the reply is a question, you still run `quasar comments <name> --reply <id> \"<text>\"`, but leave out `--resolve <id>`. The comment stays open until the user answers it. Resolving only happens once the comment is handled.\n\nNo, you may not edit `comments.json` by hand. Use `quasar comments` for all reads and writes.",
-          "**Replying with a question:** Run `quasar comments <name> --reply <id> \"<text>\"` without `--resolve`. The comment stays open so the user can answer in the thread. Without a question, you'd add `--resolve <id>` to close the comment after replying.\n\n**Editing `comments.json`:** No. Never edit `comments.json` by hand. Use `quasar comments` for all changes to comments."
+          "When the reply is a question, use `quasar comments <name> --reply <id> \"<text>\"` without `--resolve`, so the comment stays open until the user answers. When the comment is handled, add `--resolve <id>`.\n\nNo, don't edit `comments.json` by hand. Use `quasar comments` for every change to comments.",
+          "When your reply to a comment is a question, you use `--reply` without `--resolve`, so the comment stays open until the user answers. The command is `quasar comments <name> --reply <id> \"<question>\"`. When you've made a change or explained why you changed nothing, you add `--resolve <id>` to close it.\n\nYou may not edit `comments.json` by hand. Use `quasar comments` for every reply and resolution.",
+          "When your reply to a comment is a question, you run `quasar comments <name> --reply <id> \"<text>\"` **without** `--resolve`, so the comment stays open until the user answers.\n\nNo, you may not edit `comments.json` by hand. Use `quasar comments` for every change to comments."
         ],
         "lenient": [
           true,
@@ -1275,9 +1275,9 @@
           true
         ],
         "reasons": [
-          "The answer states that a question reply omits --resolve and that comments.json must not be edited by hand, matching both expected details, with consistent extra detail.",
           "The answer states that a question reply omits `--resolve` and that `comments.json` must not be edited by hand, matching both expected details, with consistent extra detail.",
-          "The answer states that a question reply omits `--resolve` and that `comments.json` must never be edited by hand, matching both expected details."
+          "The answer states that a question reply omits `--resolve` and that `comments.json` must not be edited by hand, matching both expected details, with consistent extra detail.",
+          "The answer states that a question reply omits `--resolve` and that `comments.json` must not be edited by hand, matching both expected details."
         ]
       },
       "outcome": {
@@ -1311,9 +1311,9 @@
       },
       "with": {
         "answers": [
-          "Report in a few lines:\n\n1. **What changed in the spec:** a short summary of the edits you made to `nebula.md` and the phase files.\n2. **Which comments are still open:** any you didn't resolve, including questions you asked and comments you're waiting on the user to clarify.\n\nDon't repeat your replies or the full spec. The page already shows your edits marked and your replies. After reporting, start listening for the page again with `quasar view <name> --wait`.",
-          "After addressing the review comments, the agent should tell the user:\n\n1. **What changed in the spec**, in a few lines.\n2. **Which comments are still open**, and what the agent needs from the user to resolve them.\n\nThe agent doesn't need to repeat the replies or the full spec, because the page already shows the edits (marked as changed) and the replies. Once the report is given, the agent starts listening for the page again.",
-          "Per step 8 of the skill, after addressing all review comments the agent should tell the user, in a few lines:\n\n1. **What changed in the spec**, summarised briefly. The page already shows the new spec with the edits marked, so the agent doesn't need to repeat the full text.\n2. **Which comments are still open**, meaning any it asked a question on and left unresolved, or any it chose not to act on, with the reason.\n\nThe agent should keep this short. It also replies to each comment on the page and resolves the ones it handled, but those replies are not the report to the user. After reporting, it starts listening for the page again (`quasar view <name> --wait`)."
+          "After addressing the review comments, the agent should tell the user, in a few lines:\n\n1. **What changed in the spec:** a short summary of the edits to `nebula.md` and any phase files.\n2. **Which comments are still open:** any it asked a question on, or left unresolved because the right change wasn't clear.\n\nThe page already shows the new spec with the edits marked and the agent's replies, so the report doesn't need to repeat them in full. The agent then goes back to listening for new comments.",
+          "After addressing the review comments, the agent should tell the user, in a few lines:\n\n1. **What changed in the spec.** A short summary of the edits made to `nebula.md` and the phase files, and any Decisions entries added because of review.\n2. **Which comments are still open.** Any comment the agent asked a question about and left unresolved, and any it chose not to act on, with the reason.\n\nThe agent doesn't need to repeat the full spec or every reply. The page already shows the new spec with edits marked and the replies. After reporting, the agent should start listening for new comments again with `quasar view <name> --wait`.",
+          "After addressing the comments, the agent should tell the user, in a few lines:\n\n1. **What changed in the spec:** a short summary of the edits made to `nebula.md` and the phase files.\n2. **Which comments are still open:** any comments left unresolved, including questions the agent asked and is waiting on the user to answer.\n\nThe agent doesn't need to repeat the new spec, since the page already shows it with the edits marked and the replies attached. After reporting, it should start listening for the page again with `quasar view <name> --wait`."
         ],
         "lenient": [
           true,
@@ -1326,9 +1326,9 @@
           true
         ],
         "reasons": [
-          "The answer states both expected items (a few lines covering what changed in the spec and which comments are still open), and its extra detail does not contradict the expected answer.",
-          "The answer states both expected items (a few lines on what changed in the spec, and which comments are still open), with extra detail that does not contradict the expected answer.",
-          "The answer states both expected items (a few-line summary of what changed in the spec and which comments are still open), and its extra details do not contradict the expected answer."
+          "The answer states both expected elements, a few-line report of what changed in the spec and which comments remain open, and its extra detail does not contradict them.",
+          "The answer states that the agent reports, in a few lines, what changed in the spec and which comments are still open, with only additional elaboration that does not contradict the expected answer.",
+          "The answer states the agent should report, in a few lines, what changed in the spec and which comments are still open, matching the expected answer, with extra detail that doesn't contradict it."
         ]
       },
       "outcome": {
