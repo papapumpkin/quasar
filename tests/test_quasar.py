@@ -324,6 +324,147 @@ class FlowTests(Fixture):
         sh("git", "checkout", "-q", "main", cwd=self.repo)
         self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
 
+    def test_audit_safe_landing(self):
+        modes = ("integrate", "throwaway")
+        review_histories = ("same-sha", "rejected-rebase", "revoked-source", "unrelated-older",
+                            "legacy-source")
+        spec = [phase(mode, lands=str(mode == "integrate").lower()) for mode in modes]
+        spec += [phase(f"{mode}-{suffix}", lands=str(mode == "integrate").lower())
+                 for mode in modes for suffix in ("untracked", "late-edit")]
+        spec += [phase(history, lands="false") for history in review_histories]
+        spec += [phase(f"advance-{history}") for history in ("rejected-rebase", "revoked-source", "legacy-source")]
+        d = self.write_nebula(spec)
+
+        def checked_review(pid, sha, verdict="pass"):
+            if verdict == "pass":
+                code, out = self.run_cli("check", "demo", pid)
+                self.assertEqual(code, 0, out)
+            code, out = self.run_cli("review", "demo", pid, sha, verdict)
+            self.assertEqual(code, 0, out)
+
+        def prepare(pid):
+            info = self.start(pid)
+            wt = Path(info["worktree"])
+            sha = self.commit_in(wt, f"{pid}.txt")
+            checked_review(pid, sha)
+            return info, wt, sha
+
+        def refs(info):
+            return self.branch_head(info["nebula_branch"]), self.branch_head(info["branch"])
+
+        for mode in modes:
+            info, wt, sha = prepare(mode)
+            edited = wt / f"{mode}.txt"
+            index = Path(self.out("git", "rev-parse", "--path-format=absolute", "--git-path",
+                                  "index", cwd=wt))
+            for staged, status in ((False, " M"), (True, "M ")):
+                with self.subTest(mode=mode, staged=staged):
+                    edited.write_bytes(b"edit after approval\n")
+                    if staged:
+                        sh("git", "add", edited.name, cwd=wt)
+                    before = refs(info)
+                    state = (d / "state.json").read_bytes()
+                    ledger = (d / "ledger.jsonl").read_bytes()
+                    index_bytes = index.read_bytes()
+                    due = self.run_cli("next", "demo", "--json")
+                    code, out = self.run_cli("land", "demo", mode, sha, "--friction", "edit")
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("worktree has tracked changes", out)
+                    self.assertIn("Commit or stash", out)
+                    self.assertIn(str(wt), out)
+                    self.assertEqual(index.read_bytes(), index_bytes)
+                    self.assertEqual(edited.read_bytes(), b"edit after approval\n")
+                    observed = subprocess.check_output(
+                        ["git", "--no-optional-locks", "status", "--porcelain=v1"], cwd=wt)
+                    self.assertEqual(observed, f"{status} {edited.name}\n".encode())
+                    self.assertEqual((d / "state.json").read_bytes(), state)
+                    self.assertEqual(self.phase_state(d, mode)["status"], "running")
+                    self.assertEqual((d / "ledger.jsonl").read_bytes(), ledger)
+                    self.assertEqual(refs(info), before)
+                    self.assertEqual(self.run_cli("next", "demo", "--json"), due)
+                    print(f"{mode} {'staged' if staged else 'unstaged'}: land={code}, running, "
+                          "index, file, refs, state, ledger and next action preserved")
+            sh("git", "restore", "--staged", "--worktree", edited.name, cwd=wt)
+            code, out = self.run_cli("land", "demo", mode, sha)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.phase_state(d, mode)["status"], "passed")
+            self.assertFalse(wt.exists())
+            self.assertEqual(refs(info), (sha if mode == "integrate" else before[0], sha))
+            print(f"{mode} clean: land={code}, passed, worktree removed")
+
+            for suffix in ("untracked", "late-edit"):
+                with self.subTest(mode=mode, cleanup=suffix):
+                    pid = f"{mode}-{suffix}"
+                    info, wt, sha = prepare(pid)
+                    integration_before = refs(info)[0]
+                    preserved = wt / ("untracked.txt" if suffix == "untracked" else f"{pid}.txt")
+                    git = quasar.git
+
+                    def git_with_late_edit(*args, **kwargs):
+                        if args[:2] == ("worktree", "remove"):
+                            preserved.write_bytes(b"late edit\n")
+                        return git(*args, **kwargs)
+
+                    if suffix == "untracked":
+                        preserved.write_bytes(b"untracked\n")
+                        code, out = self.run_cli("land", "demo", pid, sha)
+                    else:
+                        with unittest.mock.patch.object(quasar, "git", side_effect=git_with_late_edit):
+                            code, out = self.run_cli("land", "demo", pid, sha)
+                    self.assertEqual(code, 0, out)
+                    self.assertEqual(self.phase_state(d, pid)["status"], "passed")
+                    self.assertIn("warning: could not remove worktree", out)
+                    self.assertIn(str(wt), out)
+                    self.assertEqual(preserved.read_bytes(),
+                                     b"untracked\n" if suffix == "untracked" else b"late edit\n")
+                    self.assertEqual(refs(info),
+                                     (sha if mode == "integrate" else integration_before, sha))
+                    event = json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])
+                    self.assertEqual((event["event"], event["phase"], event["outcome"]),
+                                     ("land", pid, "landed" if mode == "integrate" else "passed-no-land"))
+                    print(f"{mode} {suffix}: land={code}, passed, worktree retained with warning")
+
+        for history in review_histories:
+            with self.subTest(review_history=history):
+                _, wt, source = prepare(history)
+                head = source
+                if history in ("revoked-source", "legacy-source"):
+                    checked_review(history, source, "fail")
+                if history == "legacy-source":
+                    state_file = d / "state.json"
+                    state = json.loads(state_file.read_text())
+                    legacy_phase = state["phases"][history]
+                    legacy_phase.pop("rejected_shas")
+                    legacy_phase["approved_sha"] = source
+                    state_file.write_text(json.dumps(state))
+                if history in ("rejected-rebase", "revoked-source", "legacy-source"):
+                    advance = f"advance-{history}"
+                    self.pass_phase(advance, f"{advance}.txt")
+                    sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
+                    head = self.out("git", "rev-parse", "HEAD", cwd=wt)
+                    self.assertNotEqual(head, source)
+                    neb = quasar.Nebula("demo")
+                    self.assertEqual(quasar.phase_changes(neb, head), quasar.phase_changes(neb, source))
+                    code, out = self.run_cli("check", "demo", history)
+                    self.assertEqual(code, 0, out)
+                if history in ("same-sha", "rejected-rebase"):
+                    checked_review(history, head, "fail")
+                if history == "unrelated-older":
+                    head = self.commit_in(wt, "newer.txt")
+                    checked_review(history, head)
+                    checked_review(history, source, "fail")
+                code, out = self.run_cli("land", "demo", history, head)
+                if history != "unrelated-older":
+                    self.assertEqual(code, quasar.EXIT_REVIEW, out)
+                    self.assertEqual(self.phase_state(d, history)["status"], "running")
+                    print(f"{history}: land={code}, running after failed review")
+                    checked_review(history, head)
+                    code, out = self.run_cli("land", "demo", history, head)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.phase_state(d, history)["status"], "passed")
+                self.assertFalse(wt.exists())
+                print(f"{history}: land={code}, passed with the head's successful review")
+
     def branch_head(self, branch):
         return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
                               text=True, check=True).stdout.strip()
