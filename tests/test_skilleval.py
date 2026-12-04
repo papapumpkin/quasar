@@ -1399,7 +1399,7 @@ class ScenarioReportCompareTests(ScenarioCase):
 
 class ResultsKindsTests(ReportCompareCase):
 
-    def test_results_before_this_change_load_as_question(self):
+    def test_results_without_a_method_load_as_question(self):
         raw = json.loads((FIXTURES / "results-base.json").read_text())
         self.assertNotIn("method", raw)
         doc = skilleval.load_results(BASE)
@@ -1410,7 +1410,7 @@ class ResultsKindsTests(ReportCompareCase):
         self.assertIn("- Method: question; no context file", out)
         self.assertIn("- Question: How long does black tea steep", out + self.run_main("compare", BASE, REGRESSED)[1])
 
-    def test_a_made_up_kind_is_dispatched_to(self):
+    def test_a_made_up_method_kind_is_dispatched_to(self):
         seen = []
 
         def report(doc, args):
