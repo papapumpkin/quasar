@@ -168,8 +168,10 @@ def as_list(value) -> list[str]:
 # Git helpers
 # --------------------------------------------------------------------------
 
-def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True, text=True)
+def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None,
+        stdin: str | None = None) -> str:
+    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, input=stdin,
+                          capture_output=True, text=True)
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -565,20 +567,49 @@ def cmd_status(args) -> int:
     return 0
 
 
-def _ensure_nebula_branch(neb: Nebula, meta: dict, state: dict, base_override: str | None) -> None:
+def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | None) -> str:
     if state.get("base_sha"):
         if not branch_exists(neb.repo, neb.branch):
             raise QuasarError(f"recorded integration branch {neb.branch} is missing; "
                               "restore it from the last known integration commit before retrying")
-        return
+        return git("rev-parse", "--verify", branch_ref(neb.branch), cwd=neb.repo)
     base = base_override or meta.get("base") or git("rev-parse", "--abbrev-ref", "HEAD", cwd=neb.repo)
     if base == "HEAD":
         raise QuasarError("repository is on a detached HEAD; pass --base or set `base:` in nebula.md")
     base_ref = branch_ref(base) if branch_exists(neb.repo, base) else base
     base_sha = git("rev-parse", "--verify", f"{base_ref}^{{commit}}", cwd=neb.repo)
-    git("branch", neb.branch, base_sha, cwd=neb.repo)
     state["base"] = base
     state["base_sha"] = base_sha
+    return base_sha
+
+
+@contextlib.contextmanager
+def _start_worktree(neb: Nebula, state: dict, worktree: Path, branch: str, new_refs: dict[str, str]):
+    """Create refs together and undo the new checkout if start fails before saving state."""
+    if new_refs:
+        git("update-ref", "-m", "quasar start", "--stdin", "-z", cwd=neb.repo,
+            stdin="".join(f"create {ref}\0{sha}\0" for ref, sha in new_refs.items()))
+    add_worktree = not worktree.exists()
+    try:
+        if add_worktree:
+            # Worktree add selects the local branch by name. A full ref detaches HEAD.
+            git("worktree", "add", str(worktree), branch, cwd=neb.repo)
+        yield
+    except (OSError, QuasarError) as error:
+        # A failed post-checkout hook can leave the newly attached worktree on disk.
+        if add_worktree and worktree.exists():
+            head = git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False)
+            if head == branch_ref(branch):
+                try:
+                    git("worktree", "remove", str(worktree), cwd=neb.repo)
+                except QuasarError as cleanup_error:
+                    neb.save_state(state)
+                    raise QuasarError(f"{error}\nWorktree retained at {worktree}. "
+                                      f"Resolve the checkout error and retry `start`.\n{cleanup_error}") from error
+        if new_refs:
+            git("update-ref", "--stdin", "-z", cwd=neb.repo,
+                stdin="".join(f"delete {ref}\0{sha}\0" for ref, sha in new_refs.items()))
+        raise
 
 
 @locked
@@ -615,14 +646,13 @@ def cmd_start(args) -> int:
                 or head != branch_ref(branch):
             raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
                               "recover the phase worktree before running `start` again")
-    _ensure_nebula_branch(neb, meta, state, args.base)
-    if not worktree.exists():
-        neb.worktrees_dir.mkdir(parents=True, exist_ok=True)
-        if recorded:
-            # Worktree add selects the local branch by name. A full ref detaches HEAD.
-            git("worktree", "add", str(worktree), branch, cwd=neb.repo)
-        else:
-            git("worktree", "add", "-b", branch, str(worktree), branch_ref(neb.branch), cwd=neb.repo)
+    initialized = state.get("base_sha")
+    tip = _integration_tip(neb, meta, state, args.base)
+    new_refs = {}
+    if not initialized:
+        new_refs[branch_ref(neb.branch)] = tip
+    if not recorded:
+        new_refs[branch_ref(branch)] = tip
     hashes = {"spec_hash": phases[pid]["hash"], "nebula_hash": neb.nebula_hash()}
     if any(ph.get(k) != v for k, v in hashes.items()):
         # Results for the old spec say nothing about the new one.
@@ -635,7 +665,8 @@ def cmd_start(args) -> int:
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
-    neb.save_state(state)
+    with _start_worktree(neb, state, worktree, branch, new_refs):
+        neb.save_state(state)
     ledger = _ledger()
     ledger.record(neb.dir, {"event": "start", "phase": pid, "spec_hash": hashes["spec_hash"],
                             "guidance_hash": ledger.guidance_hash(worktree)})

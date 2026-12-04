@@ -639,6 +639,42 @@ class FlowTests(Fixture):
         other_neb.state_path.unlink()
         print("Both conflicting owners refused start, land, and cleanup with refs, worktrees, and state intact")
 
+        for name, obstruction in (("prefix", "quasar-phases/prefix"),
+                                  ("descendant", "quasar-phases/descendant/build/nested")):
+            with self.subTest(obstruction=obstruction):
+                self.write_nebula([phase("build")], name)
+                self.out("git", "branch", obstruction, main)
+                refuse(("start", name, "build"), obstruction)
+                self.out("git", "branch", "-D", obstruction)
+                info = self.start("build", name)
+                self.assertEqual(self.branch_head(info["branch"]), main)
+        print("Prefix and descendant phase ref obstructions left refs and state intact; both starts retried")
+
+        self.write_nebula([phase("build")], "checkout-failure")
+        hooks = Path(self.tmp.name).resolve() / "hooks"
+        hooks.mkdir()
+        hook = hooks / "post-checkout"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.out("git", "config", "core.hooksPath", str(hooks))
+        refuse(("start", "checkout-failure", "build"), "git worktree add")
+        hook.unlink()
+        self.start("build", "checkout-failure")
+        print("Failed checkout rolled back the newly created refs and worktree; restart succeeded")
+
+        dirty_dir = self.write_nebula([phase("build")], "dirty-checkout-failure")
+        hook.write_text("#!/bin/sh\necho saved > hook-output.txt\nexit 1\n")
+        hook.chmod(0o755)
+        code, out = self.run_cli("start", "dirty-checkout-failure", "build")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Worktree retained", out)
+        hook.unlink()
+        saved = self.phase_state(dirty_dir, "build")
+        retried = self.start("build", "dirty-checkout-failure")
+        self.assertEqual(retried["branch"], saved["branch"])
+        self.assertEqual(Path(retried["worktree"], "hook-output.txt").read_text(), "saved\n")
+        print("Failed checkout that wrote a file retained the file and ownership records; restart succeeded")
+
         orphan_dir = self.write_nebula([phase("build")], "orphan")
         self.assertEqual(self.run_cli("set", "orphan", "build", "running")[0], 0)
         expected_refs = ("quasar/orphan--build", quasar.Nebula("orphan").phase_branch("build"),
@@ -701,6 +737,22 @@ class FlowTests(Fixture):
         for branch in (tagged_neb.branch, tagged_branch):
             self.assertEqual(self.branch_head(f"refs/tags/{branch}"), main)
         print("Same-name tags left untouched: phase resumed on its branch, landed, and seeded the next phase")
+
+        remote = Path(self.tmp.name).resolve() / "remote.git"
+        self.out("git", "init", "--bare", str(remote))
+        self.out("git", "remote", "add", "origin", str(remote))
+        code, out = self.run_cli("stack", "tagged")
+        self.assertEqual(code, 0, out)
+        stack = json.loads(out)
+        heads = {f"refs/heads/{entry['branch']}": entry["commit"] for entry in stack["entries"]}
+        self.out("git", "push", "-u", "origin", *heads)
+        integration = f"refs/heads/{stack['nebula_branch']}"
+        self.out("git", "push", "-u", "origin", integration)
+        heads[integration] = next_sha
+        remote_refs = self.out("git", f"--git-dir={remote}", "for-each-ref", "--format=%(refname) %(objectname)")
+        self.assertEqual(dict(line.split() for line in remote_refs.splitlines()), heads)
+        print("Qualified stacked and single pushes published exactly the recorded branches to a bare remote")
+
 
     def test_a_phase_that_does_not_land_passes_without_changing_the_nebula_branch(self):
         d = self.write_nebula([phase("feature"), phase("smoke", ["feature"], lands="false")])
