@@ -117,17 +117,17 @@ class Fixture(unittest.TestCase):
             (d / "phases" / f"{i:02d}-{pid}.md").write_text(text)
         return d
 
-    def start(self, pid):
-        code, out = self.run_cli("start", "demo", pid)
+    def start(self, pid, name="demo"):
+        code, out = self.run_cli("start", name, pid)
         self.assertEqual(code, 0, out)
         return json.loads(out)
 
-    def pass_phase(self, pid, filename, note=None):
-        info = self.start(pid)
+    def pass_phase(self, pid, filename, note=None, name="demo"):
+        info = self.start(pid, name)
         sha = self.commit_in(info["worktree"], filename)
-        self.assertEqual(self.run_cli("check", "demo", pid)[0], 0)
-        self.assertEqual(self.run_cli("review", "demo", pid, sha, "pass")[0], 0)
-        argv = ["land", "demo", pid, sha] + (["--note", note] if note else [])
+        self.assertEqual(self.run_cli("check", name, pid)[0], 0)
+        self.assertEqual(self.run_cli("review", name, pid, sha, "pass")[0], 0)
+        argv = ["land", name, pid, sha] + (["--note", note] if note else [])
         code, out = self.run_cli(*argv)
         self.assertEqual(code, 0, out)
         return sha
@@ -556,12 +556,230 @@ class FlowTests(Fixture):
         return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
                               text=True, check=True).stdout.strip()
 
+    def test_audit_branch_isolation(self):
+        for first, second in (("alpha--build", "alpha"), ("beta", "beta--build")):
+            with self.subTest(first=first):
+                self.write_nebula([phase("build")], first)
+                self.write_nebula([phase("build")], second)
+                sha = self.pass_phase("build", "private-to-first.txt", name=first)
+                other = self.start("build", second)
+                self.assertEqual(self.branch_head(other["branch"]), self.branch_head("main"))
+                self.assertNotEqual(self.branch_head(other["branch"]), sha)
+                self.assertFalse(Path(other["worktree"], "private-to-first.txt").exists())
+                name = min(first, second, key=len)
+                branch = quasar.Nebula(name).load_state()["phases"]["build"]["branch"]
+                integration = f"quasar/{name}--build"
+                self.assertNotEqual(branch, integration)
+                print(f"Started {first} before {second}: {integration} and {branch}; no inherited commits")
+
+        pairs = [("gamma--stage", "build"), ("gamma", "stage--build")]
+        branches = []
+        for name, pid in pairs:
+            self.write_nebula([phase(pid)], name)
+            info = self.start(pid, name)
+            branches.append(info["branch"])
+            self.assertEqual(self.branch_head(info["branch"]), self.branch_head("main"))
+            self.assertFalse(Path(info["worktree"], "first.txt").exists())
+            self.commit_in(info["worktree"], "first.txt")
+        self.assertNotEqual(*branches)
+        print(f"Repeated hyphens: {', '.join(branches)}; no inherited commits")
+
+        self.write_nebula([phase("build")], "legacy")
+        neb = quasar.Nebula("legacy")
+        legacy = "quasar/legacy--build"
+        main = self.branch_head("main")
+        self.out("git", "branch", neb.branch, main)
+        fixture = Path(self.tmp.name).resolve() / "legacy-fixture"
+        self.out("git", "worktree", "add", "-b", legacy, str(fixture), main)
+        original = self.commit_in(fixture, "recorded.txt")
+        self.out("git", "worktree", "remove", str(fixture))
+        state = neb.load_state()
+        state.update(base="main", base_sha=main)
+        state["phases"]["build"] = {"status": "running", "branch": legacy}
+        neb.save_state(state)
+        self.assertEqual(self.run_cli("set", "legacy", "build", "pending")[0], 0)
+        info = self.start("build", "legacy")
+        self.assertEqual(info["branch"], legacy)
+        self.assertEqual(self.branch_head(legacy), original)
+        self.assertIn(legacy, self.run_cli("status", "legacy")[1])
+        print(f"Legacy resume: {legacy} retained its original commit")
+
+        def refuse(command, diagnostic):
+            before = [self.out("git", "show-ref"), self.out("git", "worktree", "list", "--porcelain")]
+            states = {p: p.read_bytes() for p in neb.dir.parent.glob("*/state.json")}
+            code, out = self.run_cli(*command)
+            self.assertEqual(code, 1, out)
+            self.assertIn(diagnostic, out)
+            self.assertEqual(before, [self.out("git", "show-ref"),
+                                      self.out("git", "worktree", "list", "--porcelain")])
+            self.assertEqual(states, {p: p.read_bytes() for p in neb.dir.parent.glob("*/state.json")})
+
+        self.write_nebula([phase("next")], "legacy--build")
+        other_neb = quasar.Nebula("legacy--build")
+        refuse(("start", other_neb.name, "next"), "conflicting ownership")
+        self.assertEqual(self.run_cli("check", "legacy", "build")[0], 0)
+        self.assertEqual(self.run_cli("review", "legacy", "build", original, "pass")[0], 0)
+        legacy_state = neb.load_state()
+        neb.state_path.unlink()
+        other_state = other_neb.load_state()
+        other_state.update(base="main", base_sha=main)
+        other_neb.save_state(other_state)
+        independent = self.start("next", other_neb.name)
+        next_sha = self.commit_in(independent["worktree"], "independent.txt")
+        self.assertEqual(self.run_cli("check", other_neb.name, "next")[0], 0)
+        self.assertEqual(self.run_cli("review", other_neb.name, "next", next_sha, "pass")[0], 0)
+        neb.save_state(legacy_state)
+
+        for name, pid, head in (("legacy", "build", original), (other_neb.name, "next", next_sha)):
+            with self.subTest(claimant=name):
+                refuse(("start", name, pid), "conflicting ownership")
+                refuse(("land", name, pid, head), "conflicting ownership")
+                refuse(("clean", name), "conflicting ownership")
+                refuse(("clean", name, "--all"), "conflicting ownership")
+        other_neb.state_path.unlink()
+        print("Both conflicting owners refused start, land, and cleanup with refs, worktrees, and state intact")
+
+        for name, obstruction in (("prefix", "quasar-phases/prefix"),
+                                  ("descendant", "quasar-phases/descendant/build/nested")):
+            with self.subTest(obstruction=obstruction):
+                self.write_nebula([phase("build")], name)
+                self.out("git", "branch", obstruction, main)
+                refuse(("start", name, "build"), obstruction)
+                self.out("git", "branch", "-D", obstruction)
+                info = self.start("build", name)
+                self.assertEqual(self.branch_head(info["branch"]), main)
+        print("Prefix and descendant phase ref obstructions left refs and state intact; both starts retried")
+
+        failed_dir = self.write_nebula([phase("build")], "checkout-failure")
+        blocked_parent = failed_dir / "worktrees"
+        blocked_parent.write_text("fixture obstruction\n")
+        refuse(("start", "checkout-failure", "build"), "git worktree add")
+        blocked_parent.unlink()
+        self.start("build", "checkout-failure")
+        print("Failed checkout with no attached worktree rolled back the new refs; restart succeeded")
+
+        hooks = Path(self.tmp.name).resolve() / "hooks"
+        hooks.mkdir()
+        hook = hooks / "post-checkout"
+        hook.write_text("#!/bin/sh\necho saved > hook-output.txt\nexit 1\n")
+        hook.chmod(0o755)
+        ignore = Path(self.tmp.name).resolve() / "excludes"
+        ignore.write_text("hook-output.txt\n")
+        self.out("git", "config", "core.excludesFile", str(ignore))
+        self.out("git", "config", "core.hooksPath", str(hooks))
+        ignored_dir = self.write_nebula([phase("build")], "ignored-checkout-failure")
+        code, out = self.run_cli("start", "ignored-checkout-failure", "build")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Worktree retained", out)
+        hook.unlink()
+        saved = self.phase_state(ignored_dir, "build")
+        self.assertEqual(self.out("git", "check-ignore", "hook-output.txt", cwd=saved["worktree"]),
+                         "hook-output.txt")
+        self.assertEqual(Path(saved["worktree"], "hook-output.txt").read_text(), "saved\n")
+        self.assertEqual(self.branch_head(saved["branch"]), main)
+        self.assertEqual(self.branch_head("quasar/ignored-checkout-failure"), main)
+        retried = self.start("build", "ignored-checkout-failure")
+        self.assertEqual(retried["branch"], saved["branch"])
+        self.assertEqual(retried["worktree"], saved["worktree"])
+        self.assertEqual(Path(retried["worktree"], "hook-output.txt").read_text(), "saved\n")
+        print("Failing checkout hook retained ignored output and both ownership records; restart succeeded")
+
+        orphan_dir = self.write_nebula([phase("build")], "orphan")
+        self.assertEqual(self.run_cli("set", "orphan", "build", "running")[0], 0)
+        expected_refs = ("quasar/orphan--build", quasar.Nebula("orphan").phase_branch("build"),
+                         "quasar/orphan")
+        for ref in expected_refs:
+            with self.subTest(ref=ref):
+                self.out("git", "branch", ref, main)
+                refuse(("start", "orphan", "build"), "no recorded owner")
+                self.out("git", "branch", "-D", ref)
+        fresh = self.start("build", "orphan")
+        self.assertEqual(self.phase_state(orphan_dir, "build")["branch"], fresh["branch"])
+        self.assertEqual(self.run_cli("clean", "orphan", "--all")[0], 0)
+        refuse(("start", "orphan", "build"), f"recorded phase branch {fresh['branch']} is missing")
+        print("Unowned refs and a missing active ref refused with refs, worktrees, and state intact")
+
+        for command in (("land", "legacy", "build", original), ("clean", "legacy", "--all")):
+            code, out = self.run_cli(*command)
+            self.assertEqual(code, 0, out)
+        self.assertFalse(quasar.branch_exists(self.repo, legacy))
+        code, out = self.run_cli("stack", "legacy")
+        self.assertEqual(code, 0, out)
+        entry, = json.loads(out)["entries"]
+        self.assertEqual((entry["branch"], entry["commit"]), (legacy, original))
+        code, out = self.run_cli("summary", "legacy", "--phase", "build")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"`{legacy}`", out)
+        self.assertIn(f"Commit: `{original}`", out)
+        code, out = self.run_cli("summary", "legacy")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"`{legacy}` at `{original[:10]}`", out)
+        print(f"After cleanup removed {legacy}, stack and summary used its recorded branch and commit")
+
+        self.write_nebula([phase("build"), phase("next", ["build"])], "tagged")
+        tagged_neb = quasar.Nebula("tagged")
+        tagged_branch = tagged_neb.phase_branch("build")
+        for branch in (tagged_neb.branch, tagged_branch):
+            self.out("git", "tag", branch, main)
+        info = self.start("build", "tagged")
+        self.assertEqual(info["branch"], tagged_branch)
+        sha = self.commit_in(info["worktree"], "build.txt")
+        self.assertEqual(self.run_cli("clean", "tagged")[0], 0)
+        self.assertFalse(Path(info["worktree"]).exists())
+        resumed = self.start("build", "tagged")
+        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=resumed["worktree"]),
+                         f"refs/heads/{tagged_branch}")
+        self.assertEqual(self.out("git", "rev-parse", "HEAD", cwd=resumed["worktree"]), sha)
+        for command in (("check", "tagged", "build"), ("review", "tagged", "build", tagged_branch, "pass"),
+                        ("land", "tagged", "build", tagged_branch)):
+            code, out = self.run_cli(*command)
+            self.assertEqual(code, 0, out)
+        following = self.start("next", "tagged")
+        self.assertTrue(Path(following["worktree"], "build.txt").is_file())
+        self.assertEqual(self.branch_head(f"refs/heads/{tagged_neb.branch}"), sha)
+        next_sha = self.pass_phase("next", "next.txt", name="tagged")
+        self.assertEqual(self.branch_head(f"refs/heads/{tagged_neb.branch}"), next_sha)
+        self.write_nebula([phase("build")], "linked")
+        code, out = self.run_cli("start", "linked", "build", "--base", tagged_neb.branch)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.branch_head(json.loads(out)["branch"]), next_sha)
+        for branch in (tagged_neb.branch, tagged_branch):
+            self.assertEqual(self.branch_head(f"refs/tags/{branch}"), main)
+        print("Same-name tags left untouched: phase resumed on its branch, landed, and seeded the next phase")
+
+        remote = Path(self.tmp.name).resolve() / "remote.git"
+        self.out("git", "init", "--bare", str(remote))
+        self.out("git", "remote", "add", "origin", str(remote))
+        code, out = self.run_cli("stack", "tagged")
+        self.assertEqual(code, 0, out)
+        stack = json.loads(out)
+        heads = {f"refs/heads/{entry['branch']}": entry["commit"] for entry in stack["entries"]}
+        self.out("git", "push", "-u", "origin", *heads)
+        integration = f"refs/heads/{stack['nebula_branch']}"
+        self.out("git", "push", "-u", "origin", integration)
+        heads[integration] = next_sha
+        remote_refs = self.out("git", f"--git-dir={remote}", "for-each-ref", "--format=%(refname) %(objectname)")
+        self.assertEqual(dict(line.split() for line in remote_refs.splitlines()), heads)
+        print("Qualified stacked and single pushes published exactly the recorded branches to a bare remote")
+
+        separated = Path(self.tmp.name).resolve() / "separate-git-data"
+        self.out("git", "init", f"--separate-git-dir={separated}")
+        self.write_nebula([phase("build")], "separate")
+        first = self.start("build", "separate")
+        sha = self.commit_in(first["worktree"], "separate.txt")
+        resumed = self.start("build", "separate")
+        self.assertEqual((resumed["branch"], resumed["worktree"]), (first["branch"], first["worktree"]))
+        self.assertEqual(self.out("git", "rev-parse", "HEAD", cwd=resumed["worktree"]), sha)
+        print("Separate Git directory: resumed the existing attached worktree at its original commit")
+
+
+
     def test_a_phase_that_does_not_land_passes_without_changing_the_nebula_branch(self):
-        self.write_nebula([phase("feature"), phase("smoke", ["feature"], lands="false")])
+        d = self.write_nebula([phase("feature"), phase("smoke", ["feature"], lands="false")])
         feature_sha = self.pass_phase("feature", "feature.txt")
         smoke_sha = self.pass_phase("smoke", "smoke.sh", note="smoke test passed")
         self.assertEqual(self.branch_head("quasar/demo"), feature_sha)
-        self.assertEqual(self.branch_head("quasar/demo--smoke"), smoke_sha)   # kept locally
+        self.assertEqual(self.branch_head(self.phase_state(d, "smoke")["branch"]), smoke_sha)   # kept locally
         code, out = self.run_cli("status", "demo")
         self.assertRegex(out, r"smoke\s+passed\s+deps: feature  does not land")
 
@@ -599,18 +817,18 @@ class FlowTests(Fixture):
         self.assertFalse(Path(info["worktree"], "migrate.py").exists())
 
     def test_the_stack_leaves_out_phases_that_did_not_land(self):
-        self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false"), phase("b", ["a"])])
+        d = self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false"), phase("b", ["a"])])
         self.pass_phase("a", "a.txt")
         self.pass_phase("smoke", "smoke.sh")
         self.pass_phase("b", "b.txt")
         stack = json.loads(self.run_cli("stack", "demo")[1])
         self.assertEqual([(e["phase"], e["base"]) for e in stack["entries"]],
-                         [("a", "main"), ("b", "quasar/demo--a")])
+                         [("a", "main"), ("b", self.phase_state(d, 'a')['branch'])])
         self.assertEqual(stack["not_landed"], ["smoke"])
         self.assertEqual(stack["unfinished"], [])
 
     def test_proof_of_a_phase_that_did_not_land_is_shown_in_the_pr_of_the_phase_it_tested(self):
-        self.write_nebula([phase("a"), phase("b", ["a"]),
+        d = self.write_nebula([phase("a"), phase("b", ["a"]),
                            phase("smoke", ["a"], lands="false", proof=("echo smoke-ok",))])
         self.pass_phase("a", "a.txt")
         self.pass_phase("b", "b.txt")
@@ -620,14 +838,14 @@ class FlowTests(Fixture):
         self.assertIn("### Also run, not merged", out)
         self.assertIn("Phase smoke (<code>smoke</code>)", out)
         self.assertIn("smoke-ok", out)
-        self.assertNotIn("quasar/demo--smoke", out)                   # not part of the stack
+        self.assertNotIn(self.phase_state(d, 'smoke')['branch'], out)                   # not part of the stack
         self.assertNotIn("smoke-ok", self.run_cli("summary", "demo", "--phase", "b")[1])
         code, out = self.run_cli("summary", "demo", "--phase", "smoke")
         self.assertEqual(code, 1)
         self.assertIn("passed without landing, so it has no pull request", out)
 
     def test_single_pr_body_says_which_phases_did_not_land(self):
-        self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false", proof=("echo smoke-ok",))])
+        d = self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false", proof=("echo smoke-ok",))])
         self.pass_phase("a", "a.txt")
         self.pass_phase("smoke", "smoke.sh")
         code, out = self.run_cli("summary", "demo")
@@ -650,7 +868,7 @@ class FlowTests(Fixture):
 
     def test_stack_follows_merge_order(self):
         # c is listed first but depends on nothing; b merges before a.
-        self.write_nebula([phase("c"), phase("b"), phase("a", ["b"])])
+        d = self.write_nebula([phase("c"), phase("b"), phase("a", ["b"])])
         sha_b = self.pass_phase("b", "b.txt", note="b exists")
         sha_c = self.pass_phase("c", "c.txt")
         sha_a = self.pass_phase("a", "a.txt")
@@ -661,31 +879,31 @@ class FlowTests(Fixture):
         self.assertEqual(stack["unfinished"], [])
         rows = [(e["phase"], e["base"], e["branch"]) for e in stack["entries"]]
         self.assertEqual(rows, [
-            ("b", "main", "quasar/demo--b"),
-            ("c", "quasar/demo--b", "quasar/demo--c"),
-            ("a", "quasar/demo--c", "quasar/demo--a"),
+            ("b", "main", self.phase_state(d, 'b')['branch']),
+            ("c", self.phase_state(d, 'b')['branch'], self.phase_state(d, 'c')['branch']),
+            ("a", self.phase_state(d, 'c')['branch'], self.phase_state(d, 'a')['branch']),
         ])
         self.assertEqual([e["commit"] for e in stack["entries"]][0], sha_b)
         self.assertNotEqual(sha_c, sha_a)
 
     def test_phase_pr_body(self):
-        self.write_nebula([phase("a"), phase("b", ["a"])])
+        d = self.write_nebula([phase("a"), phase("b", ["a"])])
         self.pass_phase("a", "a.txt", note="a.txt now exists")
         self.pass_phase("b", "b.txt")
         code, out = self.run_cli("summary", "demo", "--phase", "b")
         self.assertEqual(code, 0, out)
         self.assertIn("Part 2 of 2 of **Demo nebula**", out)
         self.assertIn("### Done when", out)
-        self.assertIn("**`quasar/demo--b`: Phase b (this PR)**", out)
-        self.assertIn("Base: `quasar/demo--a`", out)
+        self.assertIn(f"**`{self.phase_state(d, 'b')['branch']}`: Phase b (this PR)**", out)
+        self.assertIn(f"Base: `{self.phase_state(d, 'a')['branch']}`", out)
         code, out = self.run_cli("summary", "demo", "--phase", "a")
         self.assertIn("### Handoff\n\na.txt now exists", out)
 
     def test_stack_detects_moved_branch(self):
-        self.write_nebula([phase("a")])
+        d = self.write_nebula([phase("a")])
         self.pass_phase("a", "a.txt")
         self.assertEqual(self.run_cli("clean", "demo")[0], 0)
-        sh("git", "branch", "-f", "quasar/demo--a", "main", cwd=self.repo)
+        sh("git", "branch", "-f", self.phase_state(d, 'a')['branch'], "main", cwd=self.repo)
         code, out = self.run_cli("stack", "demo")
         self.assertEqual(code, 1)
         self.assertIn("moved after a passed", out)
@@ -783,7 +1001,7 @@ class FlowTests(Fixture):
         self.pass_phase("a", "a.txt")
         tip = self.out("git", "rev-parse", "quasar/demo")
         self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
-        self.assertEqual(self.out("git", "branch", "--list", "quasar/demo--*"), "")
+        self.assertFalse(quasar.branch_exists(self.repo, self.phase_state(d, "a")["branch"]))
         self.assertEqual(self.out("git", "rev-parse", "quasar/demo"), tip)
         self.assertEqual(self.out("git", "show", "quasar/demo:a.txt"), "x")
 
@@ -910,9 +1128,11 @@ class FlowTests(Fixture):
 
     def test_check_keeps_changes_other_phases_make_while_it_runs(self):
         # a's check merges b, so b's merge always lands in the middle of a's check.
-        d = self.write_nebula([phase("a", checks=[self.cli_command("land", "demo", "b", "quasar/demo--b")]),
-                               phase("b")])
-        a, b = self.start("a"), self.start("b")
+        d = self.write_nebula([phase("b")])
+        b = self.start("b")
+        self.write_nebula([phase("b"), phase("a", checks=[
+            self.cli_command("land", "demo", "b", b["branch"])])])
+        a = self.start("a")
         self.commit_in(a["worktree"], "a.txt")
         sha_b = self.commit_in(b["worktree"], "b.txt")
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
@@ -1159,29 +1379,30 @@ class FlowTests(Fixture):
         self.assertTrue(wt.is_dir())
         self.assertEqual(self.run_cli("clean", "demo")[0], 0)
         self.assertFalse(wt.exists())
-        self.assertEqual(self.out("git", "rev-parse", "quasar/demo--a"), sha)
+        self.assertEqual(self.out("git", "rev-parse", self.phase_state(d, 'a')['branch']), sha)
         code, out = self.run_cli("summary", "demo", "--phase", "a")
         self.assertEqual(code, 0, out)
 
     def test_clean_keeps_unfinished_work(self):
-        self.write_nebula([phase("a")])
+        d = self.write_nebula([phase("a")])
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")
         self.run_cli("set", "demo", "a", "spec-defect")
         self.assertEqual(self.run_cli("clean", "demo")[0], 0)
-        self.assertEqual(self.out("git", "rev-parse", "quasar/demo--a"), sha)
+        self.assertEqual(self.out("git", "rev-parse", self.phase_state(d, 'a')['branch']), sha)
 
     def test_pr_bodies_work_after_phase_branches_are_deleted(self):
-        self.write_nebula([phase("a"), phase("b", ["a"])])
+        d = self.write_nebula([phase("a"), phase("b", ["a"])])
         self.pass_phase("a", "a.txt")
         sha = self.pass_phase("b", "b.txt")
         self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
-        self.assertEqual(self.out("git", "branch", "--list", "quasar/demo--*"), "")
+        for pid in ("a", "b"):
+            self.assertFalse(quasar.branch_exists(self.repo, self.phase_state(d, pid)["branch"]))
         code, out = self.run_cli("stack", "demo")
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out)["entries"][1]["commit"], sha)
         code, out = self.run_cli("summary", "demo", "--phase", "b")
         self.assertEqual(code, 0, out)
-        self.assertIn("Base: `quasar/demo--a`", out)
+        self.assertIn(f"Base: `{self.phase_state(d, 'a')['branch']}`", out)
 
     def rebased_phase(self, content="x = 1\n"):
         """Approve b, let a land first, then rebase b. Returns b's worktree."""
@@ -1311,14 +1532,14 @@ class FlowTests(Fixture):
         self.assertIn("changed after the phase started", out)
 
     def test_review_of_a_sha_not_on_the_phase_branch_exits_1(self):
-        self.write_nebula([phase("a")])
+        d = self.write_nebula([phase("a")])
         self.start("a")
         sh("git", "commit", "-q", "--allow-empty", "-m", "elsewhere", cwd=self.repo)
         for verdict in ("pass", "fail"):
             with self.subTest(verdict):
                 code, out = self.run_cli("review", "demo", "a", "main", verdict)
                 self.assertEqual(code, 1, out)
-                self.assertIn("is not on quasar/demo--a", out)
+                self.assertIn(f"is not on {self.phase_state(d, 'a')['branch']}", out)
 
     def test_review_of_a_phase_that_is_not_running_exits_1(self):
         self.write_nebula([phase("a")])

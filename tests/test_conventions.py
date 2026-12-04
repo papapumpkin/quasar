@@ -340,6 +340,22 @@ class RunPromptTests(unittest.TestCase):
         self.assertIn("`quasar start <name> <phase>` accepts the new spec", fix)
         self.assertIn("resume that same coder", fix)
 
+    def test_nebula_reviewer_uses_recorded_phase_refs(self):
+        handoff = flat(section(self.run_skill, "## 5. Final review"))
+        review = flat(section(self.reviewer, "## Nebula mode"))
+        self.assertIn("`quasar status <name> --json`", handoff)
+        self.assertIn("each passed `lands: false` phase, include its phase ID, "
+                      "recorded `branch` and `commit` from the same status JSON", handoff)
+        self.assertIn("the handoff includes its phase ID, recorded `branch` and `commit` "
+                      "from status JSON", review)
+        self.assertIn("Match the proof to the recorded commit and use the recorded branch", review)
+        self.assertIn("If cleanup removed the branch, inspect the recorded commit by SHA if it exists", review)
+        self.assertIn("If Git pruned it, report that source inspection is unavailable and use the saved proof",
+                      review)
+        for text in (handoff, review):
+            self.assertNotRegex(text, r"quasar/[^\s`]+--[^\s`]+",
+                                "Use the recorded phase branch in the final-review handoff")
+
     def test_audit_run_prompts_reviewer_none_has_no_catch(self):
         template = re.search(r"^```\nVERDICT:.*?^```", self.reviewer, re.M | re.S).group(0)
         for line in template.splitlines():

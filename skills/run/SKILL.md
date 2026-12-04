@@ -154,8 +154,10 @@ that are already running, resume their coders with the same message.
 When `quasar next` prints `final-review`:
 
 1. Spawn one `reviewer` agent with fresh context, in **nebula mode**. Give it
-   only the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
-   branch (both from `quasar status <name> --json`). Then run
+   the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path,
+   and the base SHA and nebula branch from `quasar status <name> --json`. For
+   each passed `lands: false` phase, include its phase ID, recorded `branch`
+   and `commit` from the same status JSON. Then run
    `quasar agent <name> - reviewer <agent-id>`.
 2. `PASS`: go to section 6.
 3. `FAIL`: as the planner, add fix-up phases ("Adding fix-up phases" in the
@@ -190,14 +192,14 @@ section 7, whose final message tells the user why.
 
 **Stacked (the default):** one PR per phase, each built on the one before.
 1. Push every phase branch in one command:
-   `git push -u origin <branch of entry 1> <branch of entry 2> ...`
+   `git push -u origin refs/heads/<branch of entry 1> refs/heads/<branch of entry 2> ...`
 2. From the first entry to the last:
    `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md`, then
    `gh pr create --base <entry base> --head <entry branch> --title "<entry title>" --body-file <scratch>/<phase>-pr.md`.
    Each body carries the phase's goal, criteria, proof and its place in the stack.
 
 **Single** (`pr: single` in nebula.md): one PR for the whole nebula.
-1. `git push -u origin quasar/<name>`
+1. `git push -u origin refs/heads/<nebula_branch>`
 2. `quasar summary <name> > <scratch>/pr.md`, then
    `gh pr create --base <base> --head quasar/<name> --title "<nebula title>" --body-file <scratch>/pr.md`.
 
@@ -219,7 +221,8 @@ stops early after `judge-setup` was started.
 Don't send the final message yet: section 7 sends it. Note what it must report:
 the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't
 open them), the phases, any spec fixes made along the way, and any phases that
-didn't land with the local branch each one's work is on (`quasar/<name>--<phase>`).
+didn't land with the local branch recorded for each phase in `quasar status <name> --json`.
+When a phase has no branch record, report its status alone.
 For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
 branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
 rebase-merging keep the stack intact; squash-merging means each next PR needs a
