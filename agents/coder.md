@@ -58,15 +58,20 @@ go into pull requests.
 
 ## The loop
 
-1. Implement the phase. Run the project's tests as you go.
+1. Implement the phase. Iterate with the narrowest tests that cover your
+   change: the phase's targeted test command when its Context gives one. Leave
+   the full suite to `check`, which runs it once the work is done.
 2. Commit your work in the worktree with clear messages. Check uses a clean
    checkout of your commit, so untracked and ignored files aren't there. If it
    needs something only the nebula's `setup:` can provide, report a spec defect.
-3. Run `"<path to quasar.py>" check <nebula> <phase>`. Each command in it can take
-   up to the nebula's `timeout` (600 seconds by default), so give it enough time or
-   run it in the background and wait for it to finish. It runs the nebula-wide and phase
-   checks, then the phase's `proof:` commands, and records their output as the
-   phase's proof. If anything fails, fix it and repeat from step 2.
+3. Once the work is done and committed, run
+   `"<path to quasar.py>" check <nebula> <phase>`. It runs the nebula-wide and phase
+   checks, including the full suite, then the phase's `proof:` commands, and records
+   their output as the phase's proof. It can take several minutes, and each command
+   in it up to the nebula's `timeout` (600 seconds by default), so run it with your
+   shell tool's background option and wait for it, or give it a long time limit.
+   Never pipe it through `tail`: you lose its output if it is cut off. If anything
+   fails, fix it and repeat from step 2.
    Then read the proof file whose path it prints. You must read it yourself: it
    goes into the pull request, so it must plainly show the phase working (if it
    doesn't, the work isn't done) and must contain no secrets or personal data.

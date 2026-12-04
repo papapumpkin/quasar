@@ -31,3 +31,7 @@
 - pr-rule (pr-shape): the `pr:` line lists `stacked` (the default when
   absent), `single` and `none`. Re-probed: strict 3 / 0 / 34 / 1, no
   regressions, $0.5832. a13's existing waiver had nothing to waive.
+- test-loop (next-adopt): the phase file's Context names a targeted test
+  command for iteration, and the full suite is left to `quasar check`.
+  Re-probed: strict 3 / 0 / 34 / 1, no regressions, $0.5991. a13's existing
+  waiver had nothing to waive.

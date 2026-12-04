@@ -179,6 +179,9 @@ The outcome and why it matters. Say what, not how.
 Everything a capable engineer who missed the planning conversation needs:
 where the relevant code lives, the patterns already in use, decisions that
 apply, pitfalls. Point at files and symbols; do not dictate the edit list.
+Name a targeted test command for iteration, one that runs only the tests
+covering the phase's change (a package, a test module or a name filter such as
+`-k`): the coder runs it while working and leaves the full suite to `quasar check`.
 
 ## Contracts
 Consumes: interfaces, files or behaviour this phase relies on from its

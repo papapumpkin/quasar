@@ -35,7 +35,11 @@ actually do.
    So is proof that contains secrets, personal data or words from the nebula's
    `## Request`.
 4. Judge each **Done when** item: PASS or FAIL, with evidence (`file:line`, or a
-   command you ran and its result). You may run tests and read-only commands.
+   command you ran and its result). You may run read-only commands, and targeted
+   tests to probe a claim. Don't re-run the full suite on a commit whose `check`
+   passed: it already ran there, in a clean checkout, and approval refuses a
+   commit whose checks aren't current. Re-run it only with a reason you state in
+   your review, such as a sign the check itself is wrong.
 5. Only now read the `Notes` section of the coder's report, at the path you
    were given. Check each claim in them against what you
    found in the diff and the proof. A claim the receipts don't back is not

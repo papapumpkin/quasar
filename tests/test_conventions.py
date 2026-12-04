@@ -210,5 +210,61 @@ class RunPromptTests(unittest.TestCase):
         self.assertNotIn("already open", dream)
 
 
+
+def flat(text: str) -> str:
+    """text with every run of whitespace, line breaks included, made one space."""
+    return " ".join(text.split())
+
+
+class TestLoopPromptTests(unittest.TestCase):
+    """The full suite runs once per commit, in `quasar check`: the coder iterates with
+    targeted tests, the reviewer trusts the recorded check, and the planner names the
+    targeted command in each phase's Context."""
+
+    coder = (ROOT / "agents/coder.md").read_text()
+    reviewer = (ROOT / "agents/reviewer.md").read_text()
+    format_ = (ROOT / "skills/nebula/FORMAT.md").read_text()
+
+    def test_loop_coder_iterates_with_targeted_tests(self):
+        loop = section(self.coder, "## The loop")
+        step1 = flat(re.search(r"^1\. (.*?)^2\. ", loop, re.M | re.S).group(1))
+        for needle in ("narrowest tests that cover your change",
+                       "the phase's targeted test command when its Context gives one",
+                       "Leave the full suite to `check`"):
+            self.assertIn(needle, step1, f"agents/coder.md, The loop, step 1 must say {needle!r}")
+        self.assertNotIn("Run the project's tests as you go", self.coder)
+
+    def test_loop_coder_runs_check_once_in_background_never_through_tail(self):
+        loop = section(self.coder, "## The loop")
+        step3 = flat(re.search(r"^3\. (.*?)^4\. ", loop, re.M | re.S).group(1))
+        for needle in ("Once the work is done and committed, run",
+                       "including the full suite",
+                       "background option",
+                       "long time limit",
+                       "Never pipe it through `tail`"):
+            self.assertIn(needle, step3, f"agents/coder.md, The loop, step 3 must say {needle!r}")
+
+    def test_loop_reviewer_does_not_rerun_the_full_suite(self):
+        step4 = flat(re.search(r"^4\. (.*?)^5\. ", self.reviewer, re.M | re.S).group(1))
+        for needle in ("targeted tests to probe a claim",
+                       "Don't re-run the full suite on a commit whose `check` passed",
+                       "Re-run it only with a reason you state in your review"):
+            self.assertIn(needle, step4, f"agents/reviewer.md, step 4 must say {needle!r}")
+        self.assertNotIn("You may run tests and read-only commands", self.reviewer)
+
+    def test_loop_planner_names_a_targeted_command_in_context(self):
+        phase_file = self.format_[self.format_.index("## Phase file\n"):]
+        context = flat(re.search(r"^## Context\n(.*?)^## ", phase_file, re.M | re.S).group(1))
+        for needle in ("Name a targeted test command for iteration",
+                       "leaves the full suite to `quasar check`"):
+            self.assertIn(needle, context, f"skills/nebula/FORMAT.md, the phase Context must say {needle!r}")
+
+    def test_loop_no_prompt_prescribes_nice(self):
+        for rel, text in (("agents/coder.md", self.coder), ("agents/reviewer.md", self.reviewer),
+                          ("skills/nebula/FORMAT.md", self.format_),
+                          ("skills/nebula/SKILL.md", (ROOT / "skills/nebula/SKILL.md").read_text())):
+            self.assertNotIn("nice -n", text, f"{rel}: `nice` is this repository's convention, not a prompt rule")
+
+
 if __name__ == "__main__":
     unittest.main()

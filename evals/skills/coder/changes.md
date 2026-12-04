@@ -20,3 +20,8 @@
 - friction (run-costs): the READY report gains a last line, `Friction:`, saying
   what made the whole phase harder or slower than it needed to be, or "none".
   Re-probed: strict 2 / 0 / 24 / 1, no regressions, no waivers, $0.4688.
+- test-loop (next-adopt): step 1 iterates with the narrowest tests that cover
+  the change (the phase's targeted command when its Context gives one) and
+  leaves the full suite to `check`; step 3 runs `check` once the work is done
+  and committed, in the background or with a long time limit, never through
+  `tail`. Re-probed: strict 2 / 0 / 25 / 0, no regressions, no waivers, $0.4674.
