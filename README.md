@@ -136,7 +136,17 @@ quasar.py judge-probe                       # check the fast judge's decision mo
 quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
+quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 ```
+
+`quasar.py next` reads the nebula's phase files and its ledger and prints the
+actions the scheduler should take now, one line each with the command to run or
+what to tell an agent: start a phase, wait for its coder, review or land a
+commit, send findings back, ask for a rebase, fix a spec, or start the final
+review. It decides from the ledger alone, so a ledger prefix replays exactly,
+and reports `check-state` for any phase whose `state.json` status disagrees.
+`--json` prints every action, done and blocked phases included. It only reads.
+The run skill doesn't use it yet.
 
 `quasar.py signals` gathers what the repository's nebulas can teach, from their
 files and git: your comments and the Decisions, review findings with their
@@ -504,10 +514,17 @@ thresholds track the reviewer best before the judge is ever allowed to decide.
 `quasar.py experiment` is an A/B tool: it runs a set of variants ("arms") over
 labelled cases and writes a report that scores them and says whether the
 experiment's hypothesis is supported. Past experiments and what they found are
-written up in [docs/experiments/](docs/experiments/). Run it from the root of any repository:
+written up in [docs/experiments/](docs/experiments/):
+
+- [2026-12-03: Can the fast judge decide confident reviews?](docs/experiments/2026-12-03-judge-tuning.md)
+  No; the fast judge is now opt-in.
+- [2026-12-03: Can `quasar next` pick the scheduler's next action?](docs/experiments/2026-12-03-quasar-next.md)
+  Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
+
+Run it from the root of any repository:
 
 ```bash
-quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past reviews; print counts as JSON
+quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past runs; print counts as JSON
 quasar.py experiment cases --summary                        # the same counts, without building
 quasar.py experiment add-case FILE                          # check, scrub and store a written case
 quasar.py experiment run FILE [--limit N]                   # run every arm on every case; prints the run id
@@ -538,6 +555,25 @@ from the same half) and `scratch_file` (a debug script added). Real and scripted
 cases together are capped at 120, real first; written cases come on top. Building
 keeps the stored cases unless `--rebuild`, and never removes written ones.
 
+The built-in `next` kind is one decision of the scheduler: `label` is the action
+due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `review-cap`, `rebase`,
+`fix-spec`, `done` or `final-review`), `defect` is null, and `data` has exactly
+`phases` (`[{"id", "depends_on", "lands"}]`), `events` (the ledger so far, each
+event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `outcome`,
+`status`, `spec_hash` and `role`, with no `agent` event but the nebula-level
+reviewer's), `focus` (a phase, or `-` for the nebula as a whole) and `prompt`
+(the phases, the events and the action kinds, asking for the focus's action).
+`experiment cases` replays each nebula's ledger: after each event of a phase, the
+label is what the phase's next event shows the scheduler did (`next-<nebula>-<phase>-<event>`);
+a phase gets a `start` case at the empty ledger and after each land when it
+started next, and the nebula a `final-review` case when every phase had passed
+and the nebula reviewer came next. A phase that a spec fix added mid-run is left
+out of the prefixes before that fix. Points whose next event maps to no single
+action are skipped and counted (`next: <event> then <event>`). Scripted cases
+(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, the
+review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
+`blocked` phases and starts after a `passed-no-land` dependency.
+
 **Experiments.** FILE is `{"name", "hypothesis", "case_kind", "scorer",
 "baseline", "candidates", "arms": [{"name", "kind", "options"}], "budget_usd"}`;
 `candidates` is optional (default: every arm but the baseline), and arms that are
@@ -563,15 +599,35 @@ passing test cases than the baseline (zero when the baseline doesn't qualify),
 otherwise the baseline wins, or no arm. The report also shows the expected
 calibration error on the test half and a temperature fitted on the fit half, for
 information. `accuracy` reads `output.label` and scores the share of test cases
-predicted right, with the same error limit, margin and tie-break. The hypothesis
+predicted right, with the same error limit, margin and tie-break. It also reports
+each arm's accuracy over all cases, an error counting as wrong, and for each arm
+but the baseline the cases it got wrong where the baseline was right
+(`worse_than_baseline`) and the reverse (`better_than_baseline`). The hypothesis
 is supported when the winner is a candidate.
+
+**Arms.** The `claude` arm kind asks a model the case's `data.prompt`, for any
+case kind whose data has a string `prompt`, and answers `output.label` for the
+`accuracy` scorer. Its options are `model` (default `opus`), `system_file` (a
+path relative to the repository's main working tree, read when the arm runs and
+used as the system prompt; default none, an empty system prompt) and `samples`
+(an odd number of answers, default 1; the majority label wins, and a tie goes to
+the label answered first). Each answer is an isolated `claude -p` call through the
+skill-eval cache (`QUASAR_SKILLEVAL_CACHE`), so a repeated question costs nothing.
+`cost_usd` is the sum over samples and `input_tokens` is null. A missing prompt
+or system file, an even `samples`, a failed call or a reply without a string
+`label` is an error, which keeps the cost of the samples already answered.
+
+The `next` arm kind (no options) answers a `next` case with `quasar next`'s
+decision, made from the case's phases and events: the focus phase's action, or for
+`-` the nebula's (`done` when it has none). It costs nothing.
 
 **Extending it.** Case kinds, arm kinds and scorers are registries in
 `scripts/experiment.py`, so a new idea is a new entry:
 
-- `register_case_kind(kind, check, build=None)`: `check(data)` raises
-  `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
-  `(cases, skip counts)` for `experiment cases`.
+- `register_case_kind(kind, check, build=None, labels=None)`: `check(data)`
+  raises `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
+  `(cases, skip counts)` for `experiment cases`; `labels`, if given, are the
+  kind's only labels, and its cases' `defect` must be null.
 - `register_arm(kind, fn)`: `fn(options, case)` returns `output`, `latency_ms`,
   `input_tokens`, `cost_usd` (null counts as 0) and `error`, and reports a failure
   in `error` instead of raising. The built-in `fake` arm, for tests, returns

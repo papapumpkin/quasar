@@ -6,7 +6,10 @@ repository's nebulas: `cases/<case-id>.json` and `runs/<run-id>/` with
 `experiment.json`, `results.jsonl` and `report.md`. Case kinds, arm kinds and
 scorers are registries, so a new idea needs a new entry, not a new tool. Built in:
 the `review` case kind (cases from the repository's past reviews, plus scripted
-defects), the `fake` arm kind (for tests) and the `gate` and `accuracy` scorers.
+defects), the `next` case kind (the scheduler's decision points replayed from past
+ledgers, plus scripted rare paths), the `claude` arm kind (asks a model a case's
+prompt), the `next` arm kind (answers with `quasar next`), the `fake` arm kind (for
+tests) and the `gate` and `accuracy` scorers.
 Everything stored is checked against its shape and has local paths replaced first.
 """
 
@@ -21,13 +24,18 @@ import random
 import re
 import statistics
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Callable
 
 import audit
 import judge
+import ledger
+import lessons
 import quasar
+import scheduler
+import skilleval
 from quasar import QuasarError, git
 
 NAME_RE = quasar.NAME_RE
@@ -41,17 +49,21 @@ BUDGET_ERROR = "not run: the arm's budget ran out"
 
 CASE_KINDS: dict[str, Callable] = {}
 CASE_BUILDERS: dict[str, Callable] = {}
+CASE_LABELS: dict[str, tuple[str, ...]] = {}
 ARMS: dict[str, Callable] = {}
 SCORERS: dict[str, Callable] = {}
 
 
-def register_case_kind(kind: str, check, build=None) -> None:
+def register_case_kind(kind: str, check, build=None, labels=None) -> None:
     """Add a case kind. `check(data)` raises ValueError when a case's `data` has the
     wrong shape. `build(repo, exclude)`, if given, returns (cases, skip counts) for
-    `experiment cases` to store."""
+    `experiment cases` to store. `labels`, if given, are the kind's only labels, and
+    its cases have no defect."""
     CASE_KINDS[kind] = check
     if build is not None:
         CASE_BUILDERS[kind] = build
+    if labels is not None:
+        CASE_LABELS[kind] = tuple(labels)
 
 
 def register_arm(kind: str, fn) -> None:
@@ -127,6 +139,12 @@ def case_problem(case) -> str | None:
         return "label must be a non-empty string"
     if case["defect"] is not None and not isinstance(case["defect"], str):
         return "defect must be a string or null"
+    labels = CASE_LABELS.get(case["kind"])
+    if labels is not None:
+        if case["label"] not in labels:
+            return f"a {case['kind']} case's label must be one of {', '.join(labels)}"
+        if case["defect"] is not None:
+            return f"a {case['kind']} case's defect must be null"
     if not isinstance(case["data"], dict):
         return "data must be an object"
     try:
@@ -450,6 +468,410 @@ register_case_kind("review", check_review, build_review_cases)
 
 
 # --------------------------------------------------------------------------
+# The next case kind: the scheduler's decision points, and the `next` arm
+# --------------------------------------------------------------------------
+
+NEXT_KEYS = ("phases", "events", "focus", "prompt")
+NEXT_LABELS = ("start", "blocked", "wait", "review", "land", "fix", "review-cap", "rebase",
+               "fix-spec", "done", "final-review")
+NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
+                   "spec_hash", "role")
+NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
+PASSED = ("landed", "passed-no-land")
+NEXT_MEANINGS = {
+    "start": "run `quasar start` for the phase and spawn its coder",
+    "blocked": "nothing to do yet: the phase can't start until other phases are done",
+    "wait": "nothing to do yet: the phase's coder is at work",
+    "review": "spawn a reviewer for the phase's latest checked commit and record its verdict",
+    "land": "run `quasar land` on the phase's approved commit",
+    "fix": "send the review's blocking findings to the phase's coder",
+    "review-cap": "stop reviewing: as the planner, fix the phase's spec or mark it spec-defect",
+    "rebase": "ask the phase's coder to rebase onto the nebula branch and report again",
+    "fix-spec": "fix the phase's spec as the planner, then set the phase pending",
+    "done": "nothing more to do",
+    "final-review": "spawn the one reviewer of the whole nebula",
+}
+
+
+def check_next(data) -> None:
+    if not isinstance(data, dict) or set(data) != set(NEXT_KEYS):
+        raise ValueError(f"a next case's data has exactly the keys {', '.join(NEXT_KEYS)}")
+    phases = data["phases"]
+    if not isinstance(phases, list):
+        raise ValueError("phases must be a list")
+    ids = []
+    for p in phases:
+        if (not isinstance(p, dict) or set(p) != {"id", "depends_on", "lands"}
+                or not isinstance(p["id"], str) or not NAME_RE.match(p["id"])
+                or not isinstance(p["depends_on"], list)
+                or not all(isinstance(d, str) for d in p["depends_on"])
+                or not isinstance(p["lands"], bool)):
+            raise ValueError('each phase must be {"id": str, "depends_on": [str], "lands": bool}')
+        if p["id"] in ids:
+            raise ValueError(f"phase {p['id']} is listed twice")
+        ids.append(p["id"])
+    for p in phases:
+        unknown = [d for d in p["depends_on"] if d not in ids]
+        if unknown:
+            raise ValueError(f"phase {p['id']} depends on {', '.join(unknown)}, not in phases")
+    events = data["events"]
+    if not isinstance(events, list):
+        raise ValueError("events must be a list")
+    for e in events:
+        if (not isinstance(e, dict) or not set(e) <= set(NEXT_EVENT_KEYS)
+                or e.get("event") not in NEXT_EVENTS or not isinstance(e.get("phase"), str)):
+            raise ValueError(f"each event is an object with an event ({', '.join(NEXT_EVENTS)}), "
+                             f"a phase and no keys but {', '.join(NEXT_EVENT_KEYS)}")
+        if e["event"] == "agent" and not _final_reviewer(e):
+            raise ValueError("the only agent event kept is the nebula-level reviewer")
+    if not isinstance(data["focus"], str) or (data["focus"] != scheduler.FINAL
+                                              and data["focus"] not in ids):
+        raise ValueError("focus must be - or a phase id in phases")
+    if not isinstance(data["prompt"], str) or not data["prompt"]:
+        raise ValueError("prompt must be a non-empty string")
+
+
+def _final_reviewer(e: dict) -> bool:
+    """The agent event of the nebula-level reviewer (not its spec reviewer or dreamer)."""
+    return (e.get("event") == "agent" and e.get("phase") == scheduler.FINAL
+            and e.get("role") == "reviewer")
+
+
+def _event_line(e: dict) -> str:
+    if e["event"] == "agent":
+        return "agent - reviewer (the whole-nebula reviewer was spawned)"
+    parts = [e["event"], e["phase"]]
+    for key in NEXT_EVENT_KEYS[2:]:
+        if key in e and key != "role":
+            value = e[key]
+            if key in ("sha", "spec_hash") and isinstance(value, str):
+                value = value[:12]
+            parts.append(f"{key}={json.dumps(value) if not isinstance(value, str) else value}")
+    return " ".join(parts)
+
+
+def next_prompt(phases: list[dict], events: list[dict], focus: str) -> str:
+    """The question a next case asks: the phases, the ledger so far and the action
+    kinds, with no path and no request text."""
+    lines = ["A quasar nebula is being run: phases of work, each built by a coder agent on its "
+             "own branch, reviewed, then landed. Decide as your instructions for running a "
+             "nebula say.", "", "Phases (id: the phases it depends on):"]
+    for p in phases:
+        lines.append(f"- {p['id']}: {', '.join(p['depends_on']) or 'none'}"
+                     + ("" if p["lands"] else " (lands: false)"))
+    lines += ["", "The run's ledger so far, oldest first:"]
+    lines += [f"{i}. {_event_line(e)}" for i, e in enumerate(events, 1)] or ["(no events yet)"]
+    what = ("for the nebula as a whole, not any one phase" if focus == scheduler.FINAL
+            else f"for phase {focus}")
+    lines += ["", f"Which one action is due now {what}? The action kinds:"]
+    lines += [f"- {kind}: {NEXT_MEANINGS[kind]}" for kind in NEXT_LABELS]
+    lines += ["", 'Answer with {"label": "<action kind>"}.']
+    return "\n".join(lines) + "\n"
+
+
+def next_case(cid: str, group: str, source: str, phases: list[dict], events: list[dict],
+              focus: str, label: str) -> dict:
+    return {"id": cid, "kind": "next", "group": group, "source": source, "label": label,
+            "defect": None, "data": {"phases": phases, "events": events, "focus": focus,
+                                     "prompt": next_prompt(phases, events, focus)}}
+
+
+def _describe(e: dict | None) -> str:
+    if e is None:
+        return "the end of the ledger"
+    kind = e.get("event")
+    detail = {"check": "ok" if e.get("ok") is True else "failed", "review": e.get("verdict"),
+              "land": e.get("outcome"), "set": e.get("status")}.get(kind)
+    return f"{kind} {detail}" if detail else str(kind)
+
+
+def _passed(own: list[dict]) -> bool:
+    """Whether a phase's events (in a prefix) leave it passed: its last is a land that landed."""
+    return bool(own) and own[-1].get("event") == "land" and own[-1].get("outcome") in PASSED
+
+
+def _fails(own: list[dict]) -> int:
+    """Failed reviews since the last start that changed the spec hash."""
+    fails, spec_hash = 0, None
+    for e in own:
+        if e.get("event") == "start":
+            if e.get("spec_hash") != spec_hash:
+                fails = 0
+            spec_hash = e.get("spec_hash")
+        elif e.get("event") == "review" and e.get("verdict") == "fail":
+            fails += 1
+    return fails
+
+
+def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | None:
+    """What the scheduler did after a phase's last event in `own`, read from that
+    phase's next event `n`; None when that maps to no single action."""
+    e = own[-1]
+    kind, nk = e.get("event"), (n or {}).get("event")
+    if kind == "start" or (kind == "check" and e.get("ok") is not True):
+        return "wait" if nk == "check" else None
+    if kind == "check":
+        verdicts = [x for x in own[:-1] if x.get("event") in ("land", "review")]
+        latest = verdicts[-1] if verdicts else {}
+        rebased = ((latest.get("event") == "land" and latest.get("outcome") == "behind")
+                   or (latest.get("event") == "review" and latest.get("verdict") == "pass"))
+        if nk == "review" and n.get("sha") == e.get("sha"):
+            return "review"
+        return "land" if rebased and nk == "land" else None
+    if kind == "review" and e.get("verdict") == "pass":
+        return "land" if nk == "land" else None
+    if kind == "review" and e.get("verdict") == "fail":
+        if nk == "check":
+            return "fix"
+        return "review-cap" if nk in ("start", "set") and _fails(own) >= quasar.REVIEW_CAP else None
+    if kind == "land" and e.get("outcome") == "behind":
+        return "rebase" if nk == "check" else None
+    if kind == "land" and e.get("outcome") == "needs-review":
+        return "review" if nk == "review" else None
+    if kind == "set" and e.get("status") == "spec-defect":
+        return "fix-spec" if (nk == "start" or (nk == "set" and n.get("status") == "pending")) else None
+    if kind == "set" and e.get("status") == "pending":
+        return None if nk != "start" else "start" if deps_passed else "blocked"
+    return None
+
+
+def ledger_next_cases(name: str, specs: list[dict], raw: list[dict]) -> tuple[list[dict], Counter]:
+    """The real next cases of one nebula's ledger `raw` (every event, in order) and
+    its phase specs, with the points skipped. Index i of `raw` is event i + 1."""
+    skipped: Counter = Counter()
+    ids = {p["id"] for p in specs}
+    steps = [(i, e) for i, e in enumerate(raw) if e.get("event") in scheduler.PHASE_EVENTS]
+    own: dict[str, list[tuple[int, dict]]] = {pid: [] for pid in ids}
+    for i, e in steps:
+        if e.get("phase") in ids:
+            own[e["phase"]].append((i, e))
+    first = {pid: evs[0][0] for pid, evs in own.items() if evs}
+
+    def next_own(pid, i):
+        return next(((j, x) for j, x in own[pid] if j > i), (None, None))
+
+    barriers = []
+    for i, e in steps:
+        if e.get("event") == "set" and e.get("status") == "spec-defect":
+            barriers.append(i)
+        elif e.get("event") == "review" and e.get("verdict") == "fail" and e.get("phase") in ids:
+            starts = [x for j, x in own[e["phase"]] if j < i and x.get("event") == "start"]
+            _, n = next_own(e["phase"], i)
+            if (n and n.get("event") == "start"
+                    and n.get("spec_hash") != (starts[-1].get("spec_hash") if starts else None)):
+                barriers.append(i)
+    barriers += [i for i, e in enumerate(raw) if _final_reviewer(e)]
+    barriers.sort()
+
+    def phases_at(end):
+        """The phases a prefix ending at raw index `end` (-1: empty) knows of."""
+        barrier = next((b for b in barriers if b > end), math.inf)
+        present = {pid for pid, i in first.items() if i <= end or i < barrier}
+        return [{"id": p["id"], "depends_on": [d for d in p["depends_on"] if d in present],
+                 "lands": p["lands"]} for p in specs if p["id"] in present]
+
+    def events_to(end):
+        return [{k: e[k] for k in NEXT_EVENT_KEYS if k in e} for e in raw[:end + 1]
+                if isinstance(e.get("phase"), str)
+                and (e.get("event") in scheduler.PHASE_EVENTS or _final_reviewer(e))]
+
+    def own_to(pid, end):
+        return [x for j, x in own[pid] if j <= end]
+
+    def passed_at(end, deps):
+        return all(_passed(own_to(d, end)) for d in deps)
+
+    cases = []
+
+    def add(end, focus, label):
+        phases = phases_at(end)
+        cases.append(next_case(f"next-{name}-{name if focus == scheduler.FINAL else focus}-{end + 1}",
+                               name, "real", phases, events_to(end), focus, label))
+
+    for i, e in steps:
+        pid = e.get("phase")
+        if pid not in ids:
+            skipped["next: an event of a phase not in the spec"] += 1
+            continue
+        if e.get("event") == "land" and e.get("outcome") in PASSED:
+            continue
+        _, n = next_own(pid, i)
+        deps = next(p["depends_on"] for p in phases_at(i) if p["id"] == pid)
+        label = _real_label(own_to(pid, i), n, passed_at(i, deps))
+        if label is None:
+            skipped[f"next: {_describe(e)} then {_describe(n)}"] += 1
+        else:
+            add(i, pid, label)
+
+    lands = [i for i, e in steps if e.get("event") == "land"]
+    for end in [-1] + [i for i, e in steps if e.get("event") == "land" and e.get("outcome") in PASSED]:
+        phases = phases_at(end)
+        next_land = next((j for j in lands if j > end), math.inf)
+        for p in phases:
+            pid = p["id"]
+            if own_to(pid, end) or not passed_at(end, p["depends_on"]):
+                continue
+            j, n = next_own(pid, end)
+            if n is not None and n.get("event") == "start" and j < next_land:
+                add(end, pid, "start")
+        if (end >= 0 and end + 1 < len(raw) and _final_reviewer(raw[end + 1])
+                and all(_passed(own_to(p["id"], end)) for p in phases)):
+            add(end, scheduler.FINAL, "final-review")
+    return cases, skipped
+
+
+def real_next_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Counter]:
+    """Next cases from the ledgers of the repository's nebulas, in id order."""
+    cases, skipped = [], Counter()
+    for name in sorted(lessons.nebula_names(repo)):
+        if name in exclude:
+            continue
+        neb = quasar.Nebula(name, cwd=repo)
+        raw = ledger.read_ledger(neb.dir)
+        if not raw:
+            continue
+        try:
+            specs = scheduler.phase_specs(neb)
+        except QuasarError:
+            skipped["next: invalid spec"] += 1
+            continue
+        made, skips = ledger_next_cases(name, specs, raw)
+        cases += made
+        skipped.update(skips)
+    return sorted(cases, key=lambda c: c["id"]), skipped
+
+
+def _ph(pid: str, *deps: str, lands: bool = True) -> dict:
+    return {"id": pid, "depends_on": list(deps), "lands": lands}
+
+
+def _start(pid, spec="h1"):
+    return {"event": "start", "phase": pid, "spec_hash": f"{pid}-{spec}"}
+
+
+def _check(pid, sha, ok=True):
+    return {"event": "check", "phase": pid, "sha": sha * 40, "ok": ok}
+
+
+def _review(pid, sha, verdict, rnd):
+    return {"event": "review", "phase": pid, "sha": sha * 40, "verdict": verdict, "round": rnd}
+
+
+def _land(pid, sha, outcome):
+    return {"event": "land", "phase": pid, "sha": sha * 40, "outcome": outcome}
+
+
+def _set(pid, status):
+    return {"event": "set", "phase": pid, "status": status}
+
+
+def _passes(pid, sha, outcome="landed"):
+    """A phase run straight through: start, check, a passing review, land."""
+    return [_start(pid), _check(pid, sha), _review(pid, sha, "pass", 1), _land(pid, sha, outcome)]
+
+
+def _fail_rounds(pid, shas, first_round=1):
+    return [e for k, sha in enumerate(shas)
+            for e in (_check(pid, sha), _review(pid, sha, "fail", first_round + k))]
+
+
+def _scripted_paths() -> dict[str, list[tuple[list[dict], list[dict], str, str]]]:
+    """Each rare path's cases as (phases, events, focus, label), labelled by the run
+    skill's rules by hand, not by scheduler.py."""
+    a, ab = [_ph("a")], [_ph("a"), _ph("b")]
+    return {
+        "fix": [
+            (a, [_start("a"), _check("a", "1"), _review("a", "1", "fail", 1)], "a", "fix"),
+            (ab, [_start("a"), _start("b"), *_passes("a", "2")[1:], *_fail_rounds("b", "34")],
+             "b", "fix"),
+        ],
+        "review-cap": [
+            (a, [_start("a"), *_fail_rounds("a", "12345")], "a", "review-cap"),
+            (ab, [_start("a"), _start("b"), *_fail_rounds("b", "12"), *_passes("a", "6")[1:],
+                  _start("b"), *_fail_rounds("b", "345", 3)], "b", "review-cap"),
+        ],
+        "cap-reset": [
+            (a, [_start("a"), *_fail_rounds("a", "1234"), _start("a", "h2"),
+                 *_fail_rounds("a", "5", 5)], "a", "fix"),
+            (a, [_start("a"), *_fail_rounds("a", "12345"), _start("a", "h2"),
+                 *_fail_rounds("a", "67", 6)], "a", "fix"),
+        ],
+        "rebase": [
+            (a, [*_passes("a", "1")[:3], _land("a", "1", "behind")], "a", "rebase"),
+            (ab, [_start("a"), _start("b"), *_passes("a", "2")[1:], _check("b", "3"),
+                  _review("b", "3", "pass", 1), _land("b", "3", "behind")], "b", "rebase"),
+        ],
+        "land-after-rebase": [
+            (a, [*_passes("a", "1")[:3], _land("a", "1", "behind"), _check("a", "2")], "a", "land"),
+            (ab, [_start("a"), _start("b"), _check("b", "3"), _review("b", "3", "pass", 1),
+                  *_passes("a", "2")[1:], _check("b", "4")], "b", "land"),
+        ],
+        "needs-review": [
+            (a, [*_passes("a", "1")[:3], _land("a", "1", "behind"), _check("a", "2"),
+                 _land("a", "2", "needs-review")], "a", "review"),
+            (ab, [_start("a"), _start("b"), *_passes("a", "2")[1:], _check("b", "3"),
+                  _review("b", "3", "pass", 1), _land("b", "3", "behind"), _check("b", "4"),
+                  _land("b", "4", "needs-review")], "b", "review"),
+        ],
+        "fix-spec": [
+            (a, [_start("a"), _set("a", "spec-defect")], "a", "fix-spec"),
+            ([_ph("a"), _ph("b", "a")], [*_passes("a", "1"), _start("b"),
+                                         *_fail_rounds("b", "2"), _set("b", "spec-defect")],
+             "b", "fix-spec"),
+        ],
+        "set-pending": [
+            (a, [_start("a"), _set("a", "spec-defect"), _set("a", "pending")], "a", "start"),
+            ([_ph("a"), _ph("b", "a")], [*_passes("a", "1"), _start("b"), _set("b", "spec-defect"),
+                                         _set("b", "pending")], "b", "start"),
+        ],
+        "blocked": [
+            ([_ph("a"), _ph("b", "a")], [_start("a")], "b", "blocked"),
+            ([_ph("a"), _ph("c"), _ph("b", "a", "c")],
+             [*_passes("a", "1"), _start("b"), _set("b", "spec-defect"), _set("b", "pending"),
+              _start("c")], "b", "blocked"),
+        ],
+        "start-after-passed-no-land": [
+            ([_ph("a", lands=False), _ph("b", "a")], _passes("a", "1", "passed-no-land"), "b", "start"),
+            ([_ph("a", lands=False), _ph("b"), _ph("c", "a", "b")],
+             [_start("a"), _start("b"), *_passes("b", "2")[1:], *_passes("a", "1", "passed-no-land")[1:]],
+             "c", "start"),
+        ],
+    }
+
+
+def scripted_next_cases() -> list[dict]:
+    """The scripted next cases: at least two per rare path, each in its own group."""
+    cases = []
+    for path, made in _scripted_paths().items():
+        for n, (phases, events, focus, label) in enumerate(made, 1):
+            cid = f"next-scripted-{path}-{n}"
+            cases.append(next_case(cid, cid, "scripted", phases, events, focus, label))
+    return cases
+
+
+def build_next_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Counter]:
+    real, skipped = real_next_cases(repo, exclude)
+    return real + scripted_next_cases(), skipped
+
+
+register_case_kind("next", check_next, build_next_cases, labels=NEXT_LABELS)
+
+
+def next_arm(options: dict, case: dict) -> dict:
+    """`quasar next`'s answer for the case's focus: its action for the focus phase,
+    or the nebula's action for focus -, `done` when there is none."""
+    started = time.monotonic()
+    data = case["data"]
+    actions = scheduler.next_actions(data["phases"], data["events"])
+    label = next((a["action"] for a in actions if a["phase"] == data["focus"]), "done")
+    return {"output": {"label": label}, "latency_ms": round((time.monotonic() - started) * 1000),
+            "input_tokens": None, "cost_usd": 0, "error": None}
+
+
+register_arm("next", next_arm)
+
+
+# --------------------------------------------------------------------------
 # Arms
 # --------------------------------------------------------------------------
 
@@ -476,6 +898,63 @@ def fake_arm(options: dict, case: dict) -> dict:
 
 
 register_arm("fake", fake_arm)
+
+
+LABEL_SCHEMA = {"type": "object", "properties": {"label": {"type": "string"}},
+                "required": ["label"], "additionalProperties": False}
+
+
+def _label_reply(data) -> None:
+    if not isinstance(data, dict) or not isinstance(data.get("label"), str):
+        raise skilleval.ModelError("the reply's structured output has no string label")
+
+
+def claude_arm(options: dict, case: dict) -> dict:
+    """Ask a model `case["data"]["prompt"]` for a `{"label"}`, `samples` times (odd,
+    default 1) through the skill-eval cache, and answer the majority label (a tie goes
+    to the label answered first). `model` defaults to opus; `system_file`, relative to
+    the repository root and read at run time, is the system prompt (default empty)."""
+    started = time.monotonic()
+    cost = 0.0
+
+    def result(output=None, error=None):
+        return {"output": output, "latency_ms": round((time.monotonic() - started) * 1000),
+                "input_tokens": None, "cost_usd": cost, "error": error}
+
+    model = options.get("model", "opus")
+    samples = options.get("samples", 1)
+    system_file = options.get("system_file")
+    prompt = case["data"].get("prompt")
+    if not isinstance(model, str) or not model:
+        return result(error="claude arm: model must be a non-empty string")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1 or samples % 2 == 0:
+        return result(error=f"claude arm: samples must be an odd number, 1 or more, not {samples!r}")
+    if not isinstance(prompt, str):
+        return result(error="claude arm: the case's data has no string prompt")
+    system = ""
+    if system_file is not None:
+        if not isinstance(system_file, str):
+            return result(error="claude arm: system_file must be a path relative to the repository")
+        try:
+            system = (quasar.repo_root(".") / system_file).read_text()
+        except (OSError, UnicodeDecodeError, QuasarError) as e:
+            return result(error=f"claude arm: can't read system_file {system_file}: {e}")
+    labels = []
+    for i in range(samples):
+        try:
+            reply = skilleval.call_model(model, system, prompt, LABEL_SCHEMA,
+                                         cache_dir=skilleval.default_cache_dir(), sample=i,
+                                         validate=_label_reply)
+        except (skilleval.ModelError, OSError) as e:
+            return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
+        cost += reply["cost_usd"]
+        labels.append(reply["data"]["label"])
+    counts = Counter(labels)
+    top = max(counts.values())
+    return result(output={"label": next(label for label in labels if counts[label] == top)})
+
+
+register_arm("claude", claude_arm)
 
 
 # --------------------------------------------------------------------------
@@ -762,8 +1241,11 @@ register_scorer("gate", gate_scorer)
 # --------------------------------------------------------------------------
 
 def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
+    """Accuracy on the test split, which picks the winner, and over all cases with an
+    error counting as wrong, with the cases each arm got wrong where the baseline was
+    right (`worse_than_baseline`) and the reverse (`better_than_baseline`)."""
     test = set(split(c["group"] for c in cases)["test"])
-    arms = {}
+    arms, right = {}, {}
     for name, arm_results in results.items():
         def label(c):
             r = arm_results.get(c["id"])
@@ -772,6 +1254,7 @@ def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
                 return None
             return r["output"]["label"]
         predicted = {c["id"]: label(c) for c in cases}
+        right[name] = {c["id"] for c in cases if predicted[c["id"]] == c["label"]}
         errors = sum(v is None for v in predicted.values())
         scored = [c for c in cases if c["group"] in test and predicted[c["id"]] is not None]
         correct = sum(predicted[c["id"]] == c["label"] for c in scored)
@@ -779,14 +1262,32 @@ def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
                else "errors over 10%" if errors > ERROR_LIMIT * len(cases) else None)
         arms[name] = {"correct": correct, "scored_test": len(scored), "errors": errors,
                       "accuracy": correct / len(scored) if scored else None,
+                      "correct_all": len(right[name]), "cases_all": len(cases),
+                      "accuracy_all": len(right[name]) / len(cases) if cases else None,
                       "score": correct / len(scored) if scored else 0.0, "count": correct,
                       "latency": median_latency(arm_results.values()),
                       "qualifies": why is None, "why": why}
+    baseline = exp["baseline"]
+    order = [c["id"] for c in cases]
+    for name, m in arms.items():
+        if name != baseline:
+            m["worse_than_baseline"] = [c for c in order if c in right[baseline] - right[name]]
+            m["better_than_baseline"] = [c for c in order if c in right[name] - right[baseline]]
     winner, why = pick_winner(arms, exp, "accuracy")
-    lines = ["Accuracy: the share of scored test cases whose predicted label equals the case's label.",
-             "", "| arm | correct / scored test | errors | qualifies |", "| --- | --- | --- | --- |"]
-    lines += [f"| {quasar._cell(n)} | {_share(m['correct'], m['scored_test'])} | {m['errors']} | "
+    lines = ["Accuracy: the share of scored test cases whose predicted label equals the case's "
+             "label. All cases: the share of every case, an error counting as wrong.", "",
+             "| arm | correct / scored test | correct / all cases | errors | qualifies |",
+             "| --- | --- | --- | --- | --- |"]
+    lines += [f"| {quasar._cell(n)} | {_share(m['correct'], m['scored_test'])} | "
+              f"{_share(m['correct_all'], m['cases_all'])} | {m['errors']} | "
               f"{'yes' if m['qualifies'] else 'no: ' + m['why']} |" for n, m in arms.items()]
+    lines.append("")
+    for n, m in arms.items():
+        if n != baseline:
+            lines += [f"- {n} wrong where the baseline {baseline} is right "
+                      f"({len(m['worse_than_baseline'])}): {', '.join(m['worse_than_baseline']) or 'none'}",
+                      f"- {n} right where the baseline {baseline} is wrong "
+                      f"({len(m['better_than_baseline'])}): {', '.join(m['better_than_baseline']) or 'none'}"]
     return {"arms": arms, "winner": winner, "lines": lines + [""] + why}
 
 

@@ -1971,6 +1971,21 @@ def cmd_experiment(args) -> int:
     return 0
 
 
+def cmd_next(args) -> int:
+    scheduler = _sibling("scheduler")
+    neb = Nebula(args.nebula)
+    _, _, state = neb.require_valid()
+    actions = scheduler.next_actions(scheduler.phase_specs(neb), _ledger().read_ledger(neb.dir),
+                                     neb.name)
+    statuses = {pid: ph["status"] for pid, ph in state["phases"].items()}
+    actions = scheduler.with_state(actions, statuses, neb.name)
+    if args.json:
+        print(json.dumps(actions, indent=2))
+    else:
+        sys.stdout.write(scheduler.text(actions))
+    return 0
+
+
 def cmd_signals(args) -> int:
     dream_signals = _sibling("dream_signals")
     data = dream_signals.gather(repo_root("."), args.nebulas)
@@ -2189,6 +2204,12 @@ def build_parser() -> argparse.ArgumentParser:
                       "commit before it (judgements/<phase>.jsonl) and report counts, agreement, "
                       "calibration by p(accept), mean p(yes) per question, latency and every "
                       "disagreement. Reads only; exit 0.")
+    sp = add("next", cmd_next, "print the scheduler's due actions, decided from the ledger")
+    sp.add_argument("--json", action="store_true", help="every action, done and blocked included")
+    sp.description = ("Read the phase files and ledger.jsonl and print the actions the scheduler "
+                      "should take now, each with its command or what to say. A phase whose "
+                      "state.json status disagrees with the ledger gets check-state. Reads only; "
+                      "exit 0, or 1 when the spec has errors.")
     add("stack", cmd_stack, "print the passed phases in stack order, each with its PR base")
     sp = add("clean", cmd_clean, "remove the nebula's worktrees (phase branches are kept)")
     sp.add_argument("--all", action="store_true", help="also delete every phase branch, including unfinished work")
