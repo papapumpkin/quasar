@@ -2,8 +2,9 @@
 
 `next_actions` makes the decisions of the run skill's sections 2 to 5 from the
 phase specs and the ledger events alone, so a ledger prefix replays exactly.
-It is pure: phases and events in, actions out. `quasar.py next` adds the one
-check that needs state.json (`with_state`) and prints the result.
+The live CLI also supplies pending retries for retained checkouts. It uses
+`with_state` to flag disagreements between the actions and state.json before
+printing the result.
 
 An action is {"action", "phase", "sha", "command", "say"}. `ACTIONS` below gives
 each kind's command and what to say (either may be None); `<name>`, `<phase>`,
@@ -133,16 +134,20 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     return action("review", pid, sha, name)   # needs-review
 
 
-def next_actions(phases: list[dict], events: list[dict], name: str = "<name>") -> list[dict]:
+def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
+                 *, retry_phases: set[str] | None = None) -> list[dict]:
     """The scheduler's actions now: one per phase, in phase order, then one
     `final-review` action (phase "-") when every phase is done. `name` is the
-    nebula name written into the commands."""
+    nebula name written into the commands. Retained checkout failures in
+    `retry_phases` are pending starts and follow the same dependency rules."""
+    retry_phases = retry_phases or set()
     ids = {p["id"] for p in phases}
     own: dict[str, list[dict]] = {pid: [] for pid in ids}
     for e in events:
         if e.get("event") in PHASE_EVENTS and e.get("phase") in ids:
             own[e["phase"]].append(e)
-    actions = {pid: _phase_action(pid, own[pid], name) for pid in ids}
+    actions = {pid: action("start", pid, name=name) if pid in retry_phases
+               else _phase_action(pid, own[pid], name) for pid in ids}
     done = {pid for pid, a in actions.items() if a["action"] == "done"}
     out = []
     for p in phases:

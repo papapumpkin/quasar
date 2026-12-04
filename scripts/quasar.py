@@ -2321,14 +2321,12 @@ def cmd_next(args) -> int:
     scheduler = _sibling("scheduler")
     neb = Nebula(args.nebula)
     _, phases, state = neb.require_valid()
-    actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
-                                     neb.name)
     statuses = {pid: ph["status"] for pid, ph in state["phases"].items()}
     # The ref can be attached even when checkout fails before a start is recorded.
-    actions = [scheduler.action("start", a["phase"], name=neb.name)
-               if statuses.get(a["phase"]) == "pending" and state["phases"][a["phase"]].get("restart_pending")
-               else a
-               for a in actions]
+    retry_phases = {pid for pid, ph in state["phases"].items()
+                    if ph["status"] == "pending" and ph.get("restart_pending")}
+    actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
+                                     neb.name, retry_phases=retry_phases)
     actions = scheduler.with_state(actions, statuses, neb.name)
     if args.json:
         print(json.dumps(actions, indent=2))

@@ -735,6 +735,35 @@ class FlowTests(Fixture):
                 evidence.append(f"After a {change} spec edit and checkout retry, CLI and scheduler agreed "
                                 "on every failed review through the new cap")
 
+        name = "retry-dependency"
+        d = self.write_nebula([phase("build")], name)
+        info = self.start("build", name)
+        cli("clean", name, "--all")
+        with failing_checkout(d):
+            self.assertIn("Worktree retained", cli("start", name, "build", expected=1))
+        wt = Path(info["worktree"])
+        retained = self.phase_state(d, "build")
+        head = self.branch_head(info["branch"])
+        marker = wt / "retained.txt"
+        marker.write_text("Retained checkout fixture.\n")
+        (d / "phases" / "01-build.md").write_text(phase("build", ["prerequisite"]))
+        (d / "phases" / "02-prerequisite.md").write_text(phase("prerequisite"))
+        blocked = next_action(name, "build")
+        self.assertEqual(blocked["action"], "blocked")
+        self.assertIn("prerequisite", blocked["say"])
+        self.assertIn("depends on phases that have not passed",
+                      cli("start", name, "build", expected=1))
+        evidence.append("Retained checkout retry reported blocked after an unfinished prerequisite was added")
+        self.pass_phase("prerequisite", "prerequisite.txt", name=name)
+        self.assertEqual(next_action(name, "build")["action"], "start")
+        self.assertEqual(self.phase_state(d, "build"), retained)
+        self.assertEqual(self.branch_head(info["branch"]), head)
+        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=wt), quasar.branch_ref(info["branch"]))
+        self.assertEqual(marker.read_text(), "Retained checkout fixture.\n")
+        evidence.append("After the prerequisite passed, next reported start with the retained branch and worktree intact")
+        restarted = self.start("build", name)
+        self.assertEqual((restarted["branch"], restarted["worktree"]), (info["branch"], info["worktree"]))
+
         d = self.write_nebula([phase("build")], "failed-delete")
         info = self.start("build", "failed-delete")
         branch = info["branch"]
