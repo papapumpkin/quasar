@@ -1,0 +1,19 @@
+{
+  "name": "quasar",
+  "version": "2.16.0",
+  "description": "Plan work as a nebula of phases with verifiable success criteria, then run quasar loops (a coder plus a fresh reviewer each round) in dependency order until every phase passes and a pull request is open.",
+  "author": { "name": "papapumpkin", "url": "https://github.com/papapumpkin" },
+  "homepage": "https://github.com/papapumpkin/quasar",
+  "repository": "https://github.com/papapumpkin/quasar",
+  "license": "MIT",
+  "keywords": ["planning", "spec", "agents", "orchestration", "code-review", "worktrees"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Quasar",
+    "shortDescription": "Plan work as a nebula of phases and run coder and reviewer loops until every phase passes.",
+    "longDescription": "Plan work as a nebula of phases with verifiable success criteria, then run quasar loops (a coder plus a fresh reviewer each round) in dependency order until every phase passes and a pull request is open.",
+    "developerName": "papapumpkin",
+    "category": "Coding",
+    "websiteURL": "https://github.com/papapumpkin/quasar"
+  }
+}

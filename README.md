@@ -74,6 +74,54 @@ claude plugin install quasar@quasar
 Requires macOS or Linux, `git` and `python3` (standard library only). The GitHub CLI (`gh`) is
 used to open the pull request when it's available.
 
+### Codex
+
+Quasar also runs in OpenAI's Codex CLI, with Codex's models and subagents and the
+same skills. Install it the same way:
+
+```bash
+codex plugin marketplace add papapumpkin/quasar
+codex plugin add quasar@quasar
+```
+
+Codex doesn't load a plugin's agent prompts, so write them as Codex custom agents
+(`quasar-<role>`) once, from the installed copy. `codex plugin list` shows the
+installed `<version>` (`codex plugin add --json` prints the whole path as
+`installedPath`):
+
+```bash
+python3 "${CODEX_HOME:-$HOME/.codex}/plugins/cache/quasar/quasar/<version>/scripts/quasar.py" codex-agents
+```
+
+Run it again from the new version's folder after every plugin update.
+
+Trust the plugin's hooks: Codex silently skips them until you do, and until then
+the [safety](#safety) guard does not protect Codex runs. Start `codex` and accept
+its offer to trust the plugin's hooks, again after every plugin update (trust
+covers the plugin's exact content). A single `codex exec` run can use
+`--dangerously-bypass-hook-trust` instead.
+
+A run creates worktrees and commits in `~/.quasar` and uses the network, which
+Codex's `workspace-write` sandbox doesn't allow by default. Allow it with the `workspace-write` sandbox,
+network access and two writable roots, `~/.quasar` and your repository's `.git`
+(Codex keeps `.git` read-only even inside the workspace), in
+`${CODEX_HOME:-~/.codex}/config.toml`:
+
+```toml
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
+writable_roots = ["/Users/you/.quasar", "/path/to/repo/.git"]
+```
+
+or per run with `codex exec --sandbox workspace-write -c
+sandbox_workspace_write.network_access=true --add-dir "$HOME/.quasar" --add-dir
+"$PWD/.git" ...` from the repository. Whether `gh` can use its stored login inside
+the sandbox is untested. Invoke the skills with a dollar sign: `$quasar:nebula
+...`, `$quasar:run <name>`. [`hosts/codex.md`](hosts/codex.md) says how the
+skills spawn, resume and wait for agents there.
+
 ## Use
 
 ```
@@ -138,7 +186,17 @@ quasar.py judge-report <name> [--all] [--json]        # compare the fast judge w
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 quasar.py ready <name>                      # the phases whose dependencies have all passed
+quasar.py codex-agents [--out DIR] [--check]   # write the agents as Codex custom agents (--check: are they up to date?)
 ```
+
+`quasar.py codex-agents` is for running quasar under OpenAI Codex, which does
+not load a plugin's `agents/*.md`. It writes each agent as a Codex custom agent,
+`quasar-<role>.toml`, into `DIR` (default `$CODEX_HOME/agents`, else
+`~/.codex/agents`), so skills can spawn agent type `quasar-<role>`. Run it again
+after updating the plugin: it rewrites the files it made, removes those whose
+role is gone, and refuses, writing nothing, if a `quasar-<role>.toml` there is
+not its own. `--check` writes nothing and exits 1 if any file is missing,
+different, not its own or left over.
 
 `quasar.py next` reads the nebula's phase files and its ledger and prints the
 actions the scheduler should take now, one line each with the command to run or
@@ -748,6 +806,8 @@ they are allowed even when an argument names a file there, such as a PR body in
 a nebula's scratch folder. Only the scheduler pushes, and only
 `quasar/` branches, from your repository. Commands outside `QUASAR_HOME` are
 untouched, so the plugin doesn't change git in your other sessions.
+Codex runs the same hook only once you trust it, and needs that trust again after
+each plugin update (see [Codex](#codex)); an untrusted hook does not protect Codex runs.
 
 The script records a hash of each phase's proof and refuses to record a passing
 review, land the phase or put it in a pull request if the file was edited. It
@@ -827,7 +887,8 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
 | `agents/auditor.md` | Audit reviewer: reads one scope of a repository through one lens and reports defects |
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
-| `hosts/` | One notes file per host (`claude-code.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there |
+| `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
+| `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
@@ -835,6 +896,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/experiment.py` | Experiments behind `experiment`: case kinds, arm kinds and scorers as registries, runs and reports |
 | `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
 | `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
+| `scripts/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
 | `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
 | `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
@@ -848,11 +910,27 @@ claude plugin validate .
 claude --plugin-dir .          # try the plugin from a checkout
 ```
 
+To check the Codex packaging, install the checkout into a throwaway `CODEX_HOME`
+and see that Codex lists the six skills and offers the six `quasar-<role>`
+agent types (no model call or login needed):
+
+```bash
+export CODEX_HOME=$(mktemp -d)
+codex plugin marketplace add "$PWD"
+codex plugin add quasar@quasar
+python3 scripts/quasar.py codex-agents
+codex debug prompt-input hi > "$CODEX_HOME/prompt.json"
+grep -oE 'quasar:[a-z-]+:' "$CODEX_HOME/prompt.json" | sort -u      # quasar:audit: ... quasar:skill-eval:
+grep -oE 'quasar-[a-z-]+: \{' "$CODEX_HOME/prompt.json" | sort -u   # quasar-auditor: { ... quasar-verifier: {
+rm -rf "$CODEX_HOME"; unset CODEX_HOME
+```
+
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
 use the standard library only, the "never run a command that can wait forever"
 paragraph is the same in every agent and command file that carries it, every subcommand is documented,
-skills and agent prompts use host-neutral words (host-specific ones go in `hosts/`), and the
-plugin version is `MAJOR.MINOR.PATCH`. Each failure message says how to fix it. A new
+skills and agent prompts use host-neutral words (host-specific ones go in `hosts/`), the
+plugin version is `MAJOR.MINOR.PATCH`, and the Codex manifest carries the same
+version and names only paths that exist. Each failure message says how to fix it. A new
 convention belongs there as a test, not in prose alone.
 
 The previous version of Quasar, a Go service that orchestrated agents itself, is

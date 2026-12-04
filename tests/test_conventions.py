@@ -142,6 +142,27 @@ class ConventionTests(unittest.TestCase):
             "numbers such as 2.2.0. Fix: set it to that form; a user-visible change bumps "
             "MINOR and resets PATCH to 0."))
 
+    def test_codex_manifest_matches_claude_manifest(self):
+        rel = ".codex-plugin/plugin.json"
+        codex = json.loads((ROOT / rel).read_text())
+        claude = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
+        self.assertEqual(codex.get("name"), "quasar", f"{rel}: 'name' must be 'quasar'.")
+        self.assertEqual(codex.get("version"), claude.get("version"), (
+            f"{rel}: 'version' is {codex.get('version')!r} but .claude-plugin/plugin.json has "
+            f"{claude.get('version')!r}. Codex installs the plugin under the version in {rel}, "
+            "so the two must match. Fix: bump both manifests together."))
+        for field in ("skills", "hooks"):
+            if field not in codex:
+                continue
+            with self.subTest(field=field):
+                target = ROOT / codex[field]
+                self.assertTrue(codex[field].startswith("./") and target.exists(), (
+                    f"{rel}: '{field}' is {codex[field]!r}, which is not an existing path "
+                    "relative to the plugin root. Fix: write it as './<path>' to the folder or "
+                    "file that exists, or remove the field."))
+        self.assertEqual(codex.get("skills"), "./skills/", (
+            f"{rel}: 'skills' must be './skills/' so Codex lists the plugin's skills."))
+
 
 # Strings only one host understands, and what the skills, agents and the scripts that
 # speak to a scheduler or user write instead. Host-specific wording lives in hosts/<host>.md.

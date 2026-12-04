@@ -1993,6 +1993,20 @@ def cmd_signals(args) -> int:
     return 0
 
 
+def cmd_codex_agents(args) -> int:
+    codex_agents = _sibling("codex_agents")
+    out = Path(args.out) if args.out else codex_agents.default_dir()
+    if args.check:
+        problems = codex_agents.check(out)
+        if problems:
+            print("\n".join(problems))
+            return EXIT_FAIL
+        print(f"ok: every quasar agent in {out} is up to date")
+        return 0
+    print("\n".join(codex_agents.write(out)))
+    return 0
+
+
 def cmd_judge_setup(args) -> int:
     return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run, enable=args.enable)
 
@@ -2065,6 +2079,17 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--path", action="store_true", help="print the lessons file's path")
     mode.add_argument("--all", action="store_true", help="also print the ## Watching entries")
     sp.set_defaults(func=cmd_lessons)
+    sp = sub.add_parser("codex-agents", help="write quasar's agents as Codex custom agents")
+    sp.description = ("Write each of the plugin's agents/<file>.md as DIR/quasar-<role>.toml, a Codex "
+                      "custom agent, and remove files it wrote for roles that are gone. Run it after "
+                      "installing or updating the plugin in Codex. Exit 1, writing nothing, if a "
+                      "target file was not written by this command.")
+    sp.add_argument("--out", metavar="DIR",
+                    help="where to write (default: $CODEX_HOME/agents, else ~/.codex/agents)")
+    sp.add_argument("--check", action="store_true",
+                    help="write nothing; exit 1 and list each file that is missing, different, "
+                         "unmarked or left over")
+    sp.set_defaults(func=cmd_codex_agents)
     sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
     sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
                       "the fake-email probe. Exit 0: not configured, or answered correctly; "

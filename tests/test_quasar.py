@@ -168,9 +168,10 @@ for _ in range(2):
     loaded["audit"] = g["_audit"]()
     loaded["experiment"] = g["_experiment"]()
     loaded["scheduler"] = g["_sibling"]("scheduler")
+    loaded["codex_agents"] = g["_sibling"]("codex_agents")
     with contextlib.redirect_stdout(io.StringIO()):
         g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
-import audit, dream_signals, experiment, judge, lessons, scheduler
+import audit, codex_agents, dream_signals, experiment, judge, lessons, scheduler
 running = sys.modules["quasar"]
 print(json.dumps({
     "registered": running.__dict__ is g,
@@ -179,6 +180,7 @@ print(json.dumps({
     "audit": audit.quasar is running,
     "experiment": experiment.quasar is running and experiment.audit is audit,
     "scheduler": scheduler.quasar is running,
+    "codex_agents": codex_agents.quasar is running,
     "one_error": lessons.quasar.QuasarError is dream_signals.QuasarError is g["QuasarError"],
     "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"]
                       and running.sections is g["sections"],
@@ -200,11 +202,11 @@ class AuditLearningLoaderTests(Fixture):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout), {
             "registered": True, "lessons": True, "dream_signals": True, "audit": True,
-            "experiment": True, "scheduler": True, "one_error": True,
+            "experiment": True, "scheduler": True, "codex_agents": True, "one_error": True,
             "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 9)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 10)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -2594,6 +2596,48 @@ class GuardTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, script], input=allowed, capture_output=True,
                               text=True, env=env)
         self.assertEqual(proc.returncode, 0)
+
+
+class CodexGuardTests(unittest.TestCase):
+    """The guard on the PreToolUse payload Codex sends, as recorded by a codex exec run."""
+
+    WT = "/tmp/qhome/r/demo/worktrees/a"
+
+    def payload(self, command, cwd):
+        return {"session_id": "<id-1>", "turn_id": "<id-3>", "agent_id": "<id-4>",
+                "agent_type": "quasar-coder", "transcript_path": "/tmp/codex/sessions/rollout.jsonl",
+                "cwd": cwd, "hook_event_name": "PreToolUse", "model": "gpt-6.2-sol",
+                "permission_mode": "bypassPermissions", "tool_name": "Bash",
+                "tool_input": {"command": command}, "tool_use_id": "exec-<id-5>"}
+
+    def run_guard(self, command, cwd):
+        env = dict(os.environ, QUASAR_HOME="/tmp/qhome", PLUGIN_ROOT=str(ROOT),
+                   CLAUDE_PLUGIN_ROOT=str(ROOT))
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "guard.py")],
+                              input=json.dumps(self.payload(command, cwd)), capture_output=True,
+                              text=True, env=env)
+
+    def test_codex_guard_blocks_push_in_quasar_home(self):
+        for command, cwd in [("git push", self.WT), (f"cd {self.WT} && git push", "/src/repo"),
+                             ("cd $QUASAR_HOME && git push", "/src/repo")]:
+            with self.subTest(command=command):
+                proc = self.run_guard(command, cwd)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("quasar guard: blocked", proc.stderr)
+
+    def test_codex_guard_allows_ordinary_commands(self):
+        for command, cwd in [("git commit -am msg", self.WT), (f"cd {self.WT} && git status", "/src"),
+                             ("git push origin main", "/src/repo")]:
+            with self.subTest(command=command):
+                proc = self.run_guard(command, cwd)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stderr, "")
+
+    def test_codex_guard_hook_matcher_fires_for_codex_shell_tool(self):
+        hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"]
+        guards = [h["matcher"] for h in hooks
+                  if any("scripts/guard.py" in c["command"] for c in h["hooks"])]
+        self.assertTrue(any(re.fullmatch(m, "Bash") for m in guards), guards)
 
 
 class FormatDocTests(unittest.TestCase):
