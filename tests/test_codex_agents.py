@@ -4,12 +4,15 @@ Run: python3 -m unittest -v tests/test_codex_agents.py
 """
 
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -140,12 +143,15 @@ class CodexAgentsTest(unittest.TestCase):
         users.write_text('name = "quasar-mine"\n')
         other = self.out / "helper.toml"
         other.write_text(codex_agents.marker("agents/helper.md") + "\n")
+        link = self.out / "quasar-linked.toml"
+        link.symlink_to(other)
         r = self.run_cli("--out", str(self.out))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"{stale} removed", r.stdout.splitlines())
         self.assertFalse(stale.exists())
         self.assertTrue(users.exists())
         self.assertTrue(other.exists())
+        self.assertEqual(link.readlink(), other)
 
     # -- --check --------------------------------------------------------------
 
@@ -181,6 +187,142 @@ class CodexAgentsTest(unittest.TestCase):
         self.assertEqual(r.stdout.splitlines(),
                          [f"{coder} unmarked", f"{stale} left over from a removed role"])
         self.assertTrue(stale.exists())
+
+    def test_codex_preflight_workflow(self):
+        plugin = self.fake_plugin({
+            "demo.md": "---\nname: demo\ndescription: Synthetic agent\n---\nDemo prompt\n",
+        })
+        (plugin / "scripts").mkdir()
+        for module in ("quasar.py", "codex_agents.py"):
+            shutil.copyfile(SCRIPTS / module, plugin / "scripts" / module)
+        repo = self.base / "repo"
+        subprocess.run(["git", "init", "--quiet", str(repo)], check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        state_home = self.base / "state" / "nested"
+        state = state_home / quasar.repo_key(repo)
+        agent = self.out / "quasar-demo.toml"
+        env = dict(os.environ, HOME=str(self.base / "home"), CODEX_HOME=str(self.out.parent),
+                   QUASAR_HOME=str(state_home))
+
+        def run(*args, code=0):
+            result = subprocess.run([sys.executable, str(plugin / "scripts" / "quasar.py"), *args],
+                                    cwd=repo, env=env, stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            return result
+
+        def show(label, result):
+            output = (result.stdout + result.stderr).rstrip()
+            for path in (self.base.resolve(), self.base):
+                output = output.replace(str(path), "<fixture>")
+            output = output.replace(state.name, "repo-<key>")
+            self.assertNotIn(str(self.base), output)
+            self.assertNotIn(str(self.base.resolve()), output)
+            self.assertNotIn(str(Path.home()), output)
+            print(f"\n{label}\n{output}")
+
+        original_entries = set(self.base.iterdir())
+        missing = run("codex-preflight", code=1)
+        self.assertIn(f"{agent} missing", missing.stdout)
+        self.assertIn("codex-agents and restart Codex", missing.stdout)
+        self.assertIn("active Codex session separately", missing.stdout)
+        self.assertIn(f"Quasar state: OK ({state_home.resolve() / state.name})", missing.stdout)
+        self.assertEqual(set(self.base.iterdir()), original_entries)
+        show("Missing agent and writable absent state", missing)
+
+        run("codex-agents")
+        expected = agent.read_bytes()
+        stale = expected + b"# old prompt\n"
+        agent.write_bytes(stale)
+        state_home.parent.write_text("a file blocks the state path")
+        failure = run("codex-preflight", code=1)
+        self.assertIn(f"{agent} different", failure.stdout)
+        self.assertIn("Quasar state: FAIL", failure.stdout)
+        self.assertIn("set QUASAR_HOME to a writable directory", failure.stdout)
+        self.assertEqual(agent.read_bytes(), stale)
+        self.assertEqual(state_home.parent.read_text(), "a file blocks the state path")
+        show("Stale agent and blocked state path", failure)
+
+        state_home.parent.unlink()
+        state.mkdir(parents=True)
+        damaged = expected.split(b"\n", 1)[0] + b"\n\xff"
+        agent.write_bytes(damaged)
+        check = run("codex-agents", "--check", code=1)
+        self.assertIn(f"{agent} damaged (invalid UTF-8)", check.stdout)
+        preflight = run("codex-preflight", code=1)
+        self.assertIn(check.stdout.strip(), preflight.stdout)
+        self.assertEqual(agent.read_bytes(), damaged)
+        show("Damaged managed agent in codex-agents --check", check)
+        show("Damaged managed agent in preflight", preflight)
+
+        regenerated = run("codex-agents")
+        self.assertIn(f"{agent} written", regenerated.stdout)
+        self.assertEqual(agent.read_bytes(), expected)
+        show("Regenerated managed agent", regenerated)
+        show("Agent check after regeneration", run("codex-agents", "--check"))
+        success = run("codex-preflight")
+        self.assertIn("Codex agent files: OK", success.stdout)
+        self.assertIn(f"Quasar state: OK ({state.resolve()})", success.stdout)
+        self.assertEqual(list(state.iterdir()), [])
+        show("Successful preflight", success)
+
+        agent.write_bytes(b"user-owned definition\xff")
+        unmarked = run("codex-preflight", code=1)
+        self.assertIn(f"{agent} unmarked", unmarked.stdout)
+        self.assertIn("Move unmarked files out of the way", unmarked.stdout)
+        self.assertIn("left alone", run("codex-agents", code=1).stderr)
+        self.assertEqual(agent.read_bytes(), b"user-owned definition\xff")
+        show("Unmarked agent is protected", unmarked)
+
+        agent.unlink()
+        os.mkfifo(agent)
+        fifo = run("codex-preflight", code=1)
+        self.assertIn("Codex agent files: FAIL", fifo.stdout)
+        self.assertIn(f"{agent} unmarked", fifo.stdout)
+        self.assertIn(f"Quasar state: OK ({state.resolve()})", fifo.stdout)
+        self.assertIn("left alone", run("codex-agents", code=1).stderr)
+        self.assertTrue(stat.S_ISFIFO(agent.stat().st_mode))
+        show("Named pipe is rejected without being read", fifo)
+
+        agent.unlink()
+        agent.mkdir()
+        self.assertIn(f"{agent} unmarked", run("codex-preflight", code=1).stdout)
+        self.assertIn("left alone", run("codex-agents", code=1).stderr)
+        self.assertTrue(agent.is_dir())
+        agent.rmdir()
+
+        for kind in ("dangling", "live"):
+            with self.subTest(symlink=kind):
+                target = self.base / f"{kind}.toml"
+                if kind == "live":
+                    target.write_bytes(stale)
+                agent.symlink_to(target)
+                preflight = run("codex-preflight", code=1)
+                self.assertIn(f"{agent} unmarked", preflight.stdout)
+                self.assertIn("Move unmarked files out of the way", preflight.stdout)
+                self.assertIn(f"Quasar state: OK ({state.resolve()})", preflight.stdout)
+                self.assertIn(f"{agent} unmarked", run("codex-agents", "--check", code=1).stdout)
+                self.assertIn("left alone", run("codex-agents", code=1).stderr)
+                self.assertEqual(agent.readlink(), target)
+                if kind == "live":
+                    self.assertEqual(target.read_bytes(), stale)
+                else:
+                    self.assertFalse(target.exists())
+                agent.unlink()
+        print("Dangling and live symlinks: move instruction issued, links and targets preserved")
+
+    def test_codex_preflight_reports_permission_denied(self):
+        with (patch.object(quasar, "repo_root", return_value=self.base),
+              patch.dict(os.environ, CODEX_HOME=str(self.out.parent), QUASAR_HOME=str(self.base)),
+              patch.object(quasar.tempfile, "TemporaryDirectory",
+                           side_effect=PermissionError("write denied"))):
+            with patch("builtins.print") as report:
+                self.assertEqual(quasar.main(["codex-preflight"]), 1)
+        output = "\n".join(call.args[0] for call in report.call_args_list)
+        self.assertIn("Codex agent files: FAIL", output)
+        self.assertIn("Quasar state: FAIL", output)
+        self.assertIn("write denied", output)
 
     # -- default DIR ----------------------------------------------------------
 

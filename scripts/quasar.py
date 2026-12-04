@@ -1998,8 +1998,12 @@ def cmd_signals(args) -> int:
     return 0
 
 
+def _codex_agents():
+    return _sibling("codex_agents")
+
+
 def cmd_codex_agents(args) -> int:
-    codex_agents = _sibling("codex_agents")
+    codex_agents = _codex_agents()
     out = Path(args.out) if args.out else codex_agents.default_dir()
     if args.check:
         problems = codex_agents.check(out)
@@ -2010,6 +2014,60 @@ def cmd_codex_agents(args) -> int:
         return 0
     print("\n".join(codex_agents.write(out)))
     return 0
+
+
+def _probe_state_directory(path: Path) -> None:
+    """Test writes without creating the actual state directories."""
+    ancestor = path
+    while not ancestor.is_dir():
+        # Reject files and dangling symlinks. Only walk past absent components.
+        try:
+            ancestor.lstat()
+        except FileNotFoundError:
+            ancestor = ancestor.parent
+        else:
+            raise NotADirectoryError(f"{ancestor} is not a directory")
+
+    with tempfile.TemporaryDirectory(prefix=".quasar-preflight-", dir=ancestor) as probe:
+        destination = Path(probe) / path.relative_to(ancestor)
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "write-test").write_bytes(b"quasar preflight")
+
+
+def cmd_codex_preflight(args) -> int:
+    codex_agents = _codex_agents()
+    agents_ok = False
+    try:
+        out = codex_agents.default_dir()
+        problems = codex_agents.check(out)
+        if problems:
+            print("Codex agent files: FAIL")
+            print("\n".join(problems))
+            if any(problem.endswith(" unmarked") for problem in problems):
+                print("Move unmarked files out of the way before regenerating.")
+        else:
+            agents_ok = True
+            print(f"Codex agent files: OK ({out})")
+    except (OSError, ValueError, RuntimeError, QuasarError) as exc:
+        print(f"Codex agent files: FAIL ({exc})")
+
+    if not agents_ok:
+        print(f'Run python3 "{Path(__file__).resolve()}" codex-agents and restart Codex.')
+    print("Check the available roles in your active Codex session separately.")
+
+    path = None
+    try:
+        path = quasar_home() / repo_key(repo_root("."))
+        _probe_state_directory(path)
+    except (OSError, ValueError, RuntimeError, QuasarError) as exc:
+        location = f" at {path}" if path is not None else ""
+        detail = " ".join(str(exc).splitlines())
+        print(f"Quasar state: FAIL{location} ({detail})")
+        print("Allow writes to the resolved state location or set QUASAR_HOME to a writable directory.")
+        return EXIT_FAIL
+
+    print(f"Quasar state: OK ({path})")
+    return 0 if agents_ok else EXIT_FAIL
 
 
 def cmd_judge_setup(args) -> int:
@@ -2095,6 +2153,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="write nothing; exit 1 and list each file that is missing, different, "
                          "unmarked or left over")
     sp.set_defaults(func=cmd_codex_agents)
+    sp = sub.add_parser("codex-preflight", help="check Codex agent files and repository state access")
+    sp.set_defaults(func=cmd_codex_preflight)
     sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
     sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
                       "the fake-email probe. Exit 0: not configured, or answered correctly; "
