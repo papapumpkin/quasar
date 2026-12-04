@@ -111,6 +111,8 @@ def _restart_approval(events: list[dict]) -> bool:
         if kind == "start" and event.get("review_reset") is True:
             approved = None
             rejected.clear()
+        elif kind == "land" and event.get("outcome") == "needs-review":
+            approved = None
         elif kind == "review":
             if event.get("verdict") == "pass":
                 approved = sha
