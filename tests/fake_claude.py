@@ -35,12 +35,24 @@ What it answers is chosen by the top-level property of the --json-schema:
   lines, or for a scenario "Situation: ...", "Required action: ..." and
   "Given action: ...". The verdicts are a fixed function of the question or
   situation and of the arm the given answer came from (see below), so different
-  atoms get different outcomes and lenient passes whenever strict does.
+  atoms get different outcomes and lenient passes whenever strict does. A
+  with-skill answer that echoes a skill line ("[line N: text]") passes strict
+  only when the echoed text equals the expected answer or required action, so
+  a skill whose line N no longer states the atom's rule fails it.
+- "rewritten" (mutate's contradict kind, one call per mutant). Schema:
+    {"rewritten": [str]}
+  The prompt holds the lines to rewrite between "<lines>" and "</lines>". The
+  fake returns each line with its digits shifted by one (9 becomes 0), or with
+  " Rarely." added when it has none, so every line changes and the count holds.
 
 With no --json-schema the call is the probe's answerer. It answers
 "[with skill] ..." when its --system-prompt holds a "<skill>" block, else
 "[without skill] ...", followed by the question from stdin, or for a scenario
 (stdin ends "What do you do next?") by "next: " and the situation's first line.
+When the question names a rule number N ("rule number N") or the situation a
+step N ("reach step N"), a with-skill answer then echoes line N of the
+"<skill>" block as " [line N: text]", the text stripped of list markers as the
+atomizer strips an answer (empty when the block has no line N).
 
 Later phases add their own schemas here by their top-level property.
 
@@ -56,7 +68,9 @@ Environment:
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
   {"lenient": "yes", "reason": ...} (a wrong type and no "strict"), "no_atoms" makes
   the atomizer reply {"items": []} (no "atoms" list), "bad_leak" makes the leak
-  check reply {"leaks": "no", "reason": ...} (not a boolean), and "cite" makes the
+  check reply {"leaks": "no", "reason": ...} (not a boolean), "contradict_same" and
+  "contradict_short" make the contradict reply the lines unchanged or one line
+  short, and "cite" makes the
   answerer end every answer with " According to the skill, see the instructions
   in <skill>." (an answer that reveals its source, for redaction).
 """
@@ -123,23 +137,58 @@ def scenario(prompt: str) -> dict:
     return {"situation": situation, "action": action}
 
 
+def rule_text(line: str) -> str:
+    """A skill line as the atomizer turns it into an answer."""
+    return line.strip().lstrip("-0123456789. ").strip()
+
+
+def echo(system: str, prompt: str) -> str:
+    """The echo of the skill line the prompt's rule number or step names, or an empty string."""
+    n = re.search(r"(?:rule number|reach step) (\d+)", prompt)
+    block = re.search(r"<skill>\n(.*)\n</skill>", system, re.S)
+    if not n or not block:
+        return ""
+    lines = block.group(1).split("\n")
+    k = int(n.group(1))
+    return f" [line {k}: {rule_text(lines[k - 1]) if k <= len(lines) else ''}]"
+
+
 def answer(system: str, prompt: str, mode: str) -> str:
     arm = "with" if "<skill>" in system else "without"
     text = prompt.strip()
     if text.endswith("What do you do next?"):
         text = "next: " + text.splitlines()[0]
     cite = " According to the skill, see the instructions in <skill>." if mode == "cite" else ""
-    return f"[{arm} skill] {text}{cite}"
+    return f"[{arm} skill] {text}{echo(system, prompt)}{cite}"
+
+
+def shifted(line: str) -> str:
+    changed = re.sub(r"\d", lambda m: str((int(m.group()) + 1) % 10), line)
+    return changed if changed != line else line + " Rarely."
+
+
+def contradict(prompt: str, mode: str) -> dict:
+    m = re.search(r"<lines>\n(.*?)\n</lines>", prompt, re.S)
+    lines = m.group(1).split("\n") if m else []
+    if mode == "contradict_same":
+        return {"rewritten": lines}
+    if mode == "contradict_short":
+        return {"rewritten": [shifted(line) for line in lines[1:]]}
+    return {"rewritten": [shifted(line) for line in lines]}
 
 
 def judge(prompt: str, mode: str) -> dict:
     if mode == "bad_judge":
         return {"lenient": "yes", "reason": "malformed on purpose"}
     q = re.search(r"^(?:Question|Situation): (.*)$", prompt, re.M)
+    expected = re.search(r"^(?:Expected answer|Required action): (.*)$", prompt, re.M)
     given = re.search(r"^Given (?:answer|action): (.*)$", prompt, re.M)
     with_skill = bool(given and given.group(1).startswith("[with skill]"))
     h = hashlib.sha256((q.group(1) if q else "").encode()).digest()[0]
     strict = bool(h >> (1 if with_skill else 0) & 1)
+    echoed = re.search(r" \[line \d+: (.*?)\]", given.group(1)) if with_skill else None
+    if echoed:
+        strict = strict and bool(expected) and echoed.group(1) == expected.group(1).strip()
     lenient = strict or bool(h >> 2 & 1)
     return {"lenient": lenient, "strict": strict,
             "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
@@ -191,6 +240,8 @@ def main() -> int:
             data = {"leaks": "no", "reason": "malformed on purpose"} if mode == "bad_leak" else leaks(prompt)
         elif "strict" in props:
             data = judge(prompt, mode)
+        elif "rewritten" in props:
+            data = contradict(prompt, mode)
         else:
             data = {}
         out["structured_output"] = data

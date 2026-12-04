@@ -1195,8 +1195,11 @@ class ScenarioProbeTests(ScenarioCase):
                 judges = [c for c in self.calls() if schema_of(c) == "lenient"]
                 self.assertEqual(len({system_of(c) for c in judges}), 1)
                 self.assertNotRegex(system_of(judges[0]), r"\bwith(out)?\b|\barm\b")
-                # Each arm's judge prompt for an atom is the same but for the given answer itself.
-                fixed = [re.sub(r"(?m)^Given (?:answer|action): \[with(?:out)? skill\] ", "Given: ", c["stdin"])
+                # Each arm's judge prompt for an atom is the same but for the given answer itself:
+                # the fake's arm marker and, in the with-skill arm, its echo of a skill line.
+                fixed = [re.sub(r" \[line \d+: [^\]]*\]", "",
+                                re.sub(r"(?m)^Given (?:answer|action): \[with(?:out)? skill\] ", "Given: ",
+                                       c["stdin"]))
                          for c in judges]
                 self.assertEqual(len(set(fixed)), len(judges) // 2)
                 for c in judges:
@@ -1436,6 +1439,406 @@ class ResultsKindsTests(ReportCompareCase):
         code, _, err = self.run_main("report", str(doc_path))
         self.assertEqual(code, 2)
         self.assertIn("unknown results method 'made-up'", err)
+
+
+class MutationCase(FakeClaudeCase):
+    """Atoms of the sample skill (count 6: a01..a05 on lines 7, 11, 16, 20, 22) in a temporary directory."""
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(self.tmp / "atoms"), "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        self.atoms_file = self.tmp / "atoms" / "atoms.json"
+        self.atoms = {a["id"]: a for a in skilleval.load_atoms(self.atoms_file)["atoms"]}
+        self.lines = SAMPLE.read_text().splitlines(keepends=True)
+        self.log.unlink()
+
+    def mutate(self, atom: str, kind: str, *extra, skill=SAMPLE) -> tuple[int, str, str, Path]:
+        out = self.tmp / f"m-{atom}-{kind}.md"
+        code, stdout, stderr = self.run_main("mutate", str(skill), "--atoms", str(self.atoms_file),
+                                             "--atom", atom, "--kind", kind, "--out", str(out), *extra)
+        return code, stdout, stderr, out
+
+    def mutation_test(self, *extra, out=None, skill=SAMPLE) -> tuple[int, str, str]:
+        return self.run_main("mutation-test", str(skill), "--atoms", str(self.atoms_file),
+                             "--out", str(out or self.tmp / "mt.json"), *extra)
+
+
+class MutateTests(MutationCase):
+
+    def test_delete_and_bury_are_exact_line_operations(self):
+        self.assertEqual(self.atoms["a02"]["lines"], [11, 11])
+        line = self.lines[10]
+        code, stdout, stderr, out = self.mutate("a02", "delete")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(out.read_text(), "".join(self.lines[:10] + self.lines[11:]))
+        self.assertIn("mutate: delete a02 (lines 11-11)", stdout)
+        code, _, stderr, out = self.mutate("a02", "bury")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(out.read_text(), "".join(self.lines[:10] + self.lines[11:]) + line)
+        filler = self.tmp / "filler.txt"
+        filler.write_text("Unrelated notes.\nMore of them.")
+        code, _, stderr, out = self.mutate("a02", "bury", "--filler", str(filler))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(out.read_text(),
+                         "".join(self.lines[:10] + self.lines[11:]) + "Unrelated notes.\nMore of them.\n" + line)
+        self.assertEqual(self.calls(), [], "delete and bury call no model")
+
+    def test_bury_of_the_last_lines_without_filler_is_the_original(self):
+        text = "one\ntwo\nthree"
+        atom = {"id": "x", "lines": [3, 3]}
+        self.assertEqual(skilleval.MUTATIONS["bury"](text, atom, filler=None, model="m", cache_dir=None),
+                         (text, 0.0))
+        self.assertEqual(skilleval.MUTATIONS["bury"](text, {"id": "x", "lines": [1, 2]}, filler=None, model="m",
+                                                     cache_dir=None), ("three\none\ntwo\n", 0.0))
+        self.assertEqual(skilleval.MUTATIONS["delete"](text, {"id": "x", "lines": [2, 3]}, filler=None, model="m",
+                                                       cache_dir=None), ("one\n", 0.0))
+
+    def test_sidecar_holds_the_documented_fields(self):
+        filler = self.tmp / "filler.txt"
+        filler.write_text("Notes.\n")
+        code, _, stderr, out = self.mutate("a03", "bury", "--filler", str(filler))
+        self.assertEqual(code, 0, stderr)
+        sidecar = json.loads(Path(f"{out}.mutation.json").read_text())
+        self.assertEqual(sidecar, {
+            "version": 1, "original": skilleval.stored_path(SAMPLE), "original_sha256": skilleval.sha256_file(SAMPLE),
+            "atoms_sha256": skilleval.sha256_file(self.atoms_file), "atom": "a03", "kind": "bury",
+            "filler_sha256": skilleval.sha256_file(filler), "cost_usd": 0.0})
+        code, _, stderr, out = self.mutate("a03", "delete")
+        self.assertIsNone(json.loads(Path(f"{out}.mutation.json").read_text())["filler_sha256"])
+
+    def test_contradict_rewrites_only_the_atoms_lines_and_keeps_their_count(self):
+        code, _, stderr, out = self.mutate("a03", "contradict", "--model", "writer")
+        self.assertEqual(code, 0, stderr)
+        first, last = self.atoms["a03"]["lines"]
+        got = out.read_text().splitlines(keepends=True)
+        self.assertEqual(len(got), len(self.lines))
+        self.assertEqual(got[:first - 1] + got[last:], self.lines[:first - 1] + self.lines[last:])
+        self.assertNotEqual(got[first - 1:last], self.lines[first - 1:last])
+        self.assertEqual(got[first - 1], re.sub(r"\d", lambda m: str(int(m.group()) + 1), self.lines[first - 1]))
+        (call,) = self.calls()
+        self.assertEqual(schema_of(call), "rewritten")
+        self.assertEqual(call["argv"][call["argv"].index("--model") + 1], "writer")
+        self.assertEqual(system_of(call), skilleval.CONTRADICT_SYSTEM)
+        self.assertIn("<lines>\n" + self.lines[first - 1].rstrip("\n") + "\n</lines>", call["stdin"])
+        self.assertAlmostEqual(json.loads(Path(f"{out}.mutation.json").read_text())["cost_usd"], 0.0125)
+        code, _, _, _ = self.mutate("a03", "contradict", "--model", "writer")
+        self.assertEqual(len(self.calls()), 1, "an unchanged contradict is cached")
+
+    def test_contradict_rejects_unchanged_and_wrongly_sized_rewrites_uncached(self):
+        for mode, message in (("contradict_same", "leaves the lines unchanged"),
+                              ("contradict_short", "has 0 line(s) or a line break inside one, not 1 line(s)")):
+            with self.subTest(mode=mode):
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                code, stdout, stderr, out = self.mutate("a03", "contradict")
+                self.assertEqual(code, 1)
+                self.assertIn(message, stderr)
+                self.assertIn("atom a03 (contradict)", stderr)
+                self.assertFalse(out.exists())
+        os.environ.pop("FAKE_CLAUDE_MODE")
+        self.log.unlink()
+        code, _, stderr, out = self.mutate("a03", "contradict")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self.calls()), 1, "a rejected rewrite must not be cached")
+        for reply in ({"rewritten": [""]}, {"rewritten": "x"}, {"rewritten": ["a", "b"]}, {"rewritten": ["a\nb"]}):
+            with self.subTest(reply=reply), mock.patch.object(skilleval, "run_claude",
+                                                              return_value={"text": "", "data": reply,
+                                                                            "cost_usd": 0.5}):
+                with self.assertRaises(skilleval.ModelError) as cm:
+                    skilleval.MUTATIONS["contradict"]("x\nold\ny\n", {"id": "q", "lines": [2, 2]}, filler=None,
+                                                      model="m", cache_dir=self.cache)
+                self.assertEqual(cm.exception.cost_usd, 0.5)
+
+    def test_stale_or_unknown_input_exits_2(self):
+        edited = self.tmp / "edited.md"
+        edited.write_text(SAMPLE.read_text() + "- One more rule.\n")
+        cases = {
+            "changed skill": (("a02", "delete"), {"skill": edited}, "skill_sha256"),
+            "unknown atom": (("a99", "delete"), {}, "no atom 'a99'"),
+            "unknown kind": (("a02", "shuffle"), {}, "unknown mutation kind(s) shuffle"),
+        }
+        for name, (argv, kwargs, message) in cases.items():
+            with self.subTest(name):
+                code, _, stderr, out = self.mutate(*argv, **kwargs)
+                self.assertEqual(code, 2)
+                self.assertIn(message, stderr)
+                self.assertFalse(out.exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_a_mutant_probed_with_the_original_atoms_reports_and_compares(self):
+        base, new = self.tmp / "base.json", self.tmp / "new.json"
+        code, _, stderr, mutant = self.mutate("a02", "delete")
+        self.assertEqual(code, 0, stderr)
+        for skill, results in ((SAMPLE, base), (mutant, new)):
+            code, _, stderr = self.run_main("probe", str(skill), "--atoms", str(self.atoms_file),
+                                            "--out", str(results))
+            self.assertEqual(code, 0, stderr)
+        code, out, stderr = self.run_main("report", str(new))
+        self.assertEqual(code, 0, stderr)
+        self.assertIn(f"- Skill probed: {skilleval.stored_path(mutant)}", out)
+        code, out, stderr = self.run_main("report", str(new), "--skill", str(mutant))
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("The per-line view is skipped", out)
+        code, out, stderr = self.run_main("compare", str(base), str(new), "--skill", str(mutant))
+        self.assertEqual(code, 1, stderr)
+        regressions = out[out.index("## Regressions"):out.index("## Harmful atoms in new")]
+        self.assertIn("### a02", regressions)
+
+    def test_help_documents_the_file_formats(self):
+        for command, parts in (
+                ("mutate", ('"original_sha256": str', '"atoms_sha256": str', '"filler_sha256": str | null',
+                            '"cost_usd": float', "FILE.mutation.json", "delete", "bury", "contradict",
+                            "--filler", "--model", "--cache")),
+                ("mutation-test", ('"catchable": int', '"outcome_before": str', '"collateral": float | null',
+                                   '"<kind>": {"caught": int, "total": int, "skipped": int}',
+                                   '"collateral_mean": float | null', '"method": "question" | "scenario"',
+                                   "--kinds", "--count", "--seed", "--keep", "--scenarios", "--context",
+                                   "--samples", "--answerer", "--judge", "--jobs", "--cache"))):
+            with self.subTest(command=command):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                    skilleval.main([command, "--help"])
+                self.assertEqual(cm.exception.code, 0)
+                for part in parts:
+                    self.assertIn(part, out.getvalue())
+
+
+class MutationTestTests(MutationCase):
+
+    def test_deleting_a_rule_flips_its_with_arm_verdict_so_it_is_caught(self):
+        keep = self.tmp / "kept"
+        code, stdout, stderr = self.mutation_test("--kinds", "delete,bury,contradict", "--count", "2",
+                                                  "--seed", "3", "--keep", str(keep))
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        self.assertEqual(list(doc), ["version", "skill", "skill_sha256", "method", "context_sha256",
+                                     "filler_sha256", "cost_usd", "catchable", "mutants", "summary"])
+        self.assertEqual((doc["version"], doc["skill"], doc["method"], doc["context_sha256"], doc["filler_sha256"]),
+                         (1, skilleval.stored_path(SAMPLE), "question", None, None))
+        original = json.loads((keep / "original.results.json").read_text())
+        catchable = [a["id"] for a in original["atoms"] if skilleval.arm_passes(a["with"]["strict"])]
+        self.assertEqual(doc["catchable"], len(catchable))
+        self.assertGreaterEqual(len(catchable), 2)
+        picked = sorted({m["atom"] for m in doc["mutants"]})
+        self.assertEqual(len(picked), 2)
+        self.assertTrue(set(picked) <= set(catchable))
+        self.assertEqual([(m["atom"], m["kind"]) for m in doc["mutants"]],
+                         [(a, k) for a in picked for k in ("delete", "bury", "contradict")])
+        s = doc["summary"]
+        for kind in ("delete", "bury", "contradict"):
+            self.assertEqual(s[kind]["total"] + s[kind]["skipped"], 2)
+        self.assertEqual(s["delete"], {"caught": 2, "total": 2, "skipped": 0})
+        for m in doc["mutants"]:
+            self.assertIn(m["outcome_before"], ("novel", "redundant"))
+            self.assertEqual(m["caught"], m["outcome_after"] in ("harmful", "ineffective"))
+        for atom, kind in ((a, k) for a in picked for k in ("delete", "bury", "contradict")):
+            self.assertTrue((keep / f"{atom}-{kind}.md").is_file())
+            self.assertTrue((keep / f"{atom}-{kind}.md.mutation.json").is_file())
+            results = skilleval.load_results(keep / f"{atom}-{kind}.results.json")
+            self.assertEqual(results["skill"], skilleval.stored_path(keep / f"{atom}-{kind}.md"))
+        self.assertIn("delete", stdout)
+        self.assertRegex(stdout, r"(?m)^delete\s+2\s+2\s+0\s+100%$")
+        self.assertRegex(stdout, r"(?m)^collateral mean: \d+\.\d%$")
+        self.log.unlink()
+        code, again, _ = self.mutation_test("--kinds", "delete,bury,contradict", "--count", "2", "--seed", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls(), [], "a repeated mutation test is cached")
+        self.assertIn("cost $0.0000", again)
+
+    def test_count_gives_n_times_kinds_mutants_and_temporary_files_are_removed(self):
+        scratch = self.tmp / "scratch"
+        scratch.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(scratch)):
+            code, _, stderr = self.mutation_test("--kinds", "delete,contradict", "--count", "1")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(list(scratch.iterdir()), [])
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        self.assertEqual(len(doc["mutants"]), 2)
+        self.assertEqual(set(doc["summary"]), {"delete", "contradict", "all", "collateral_mean"})
+        self.assertEqual(doc["summary"]["all"]["total"], 2)
+
+    def test_scenario_mode_catches_deleted_rules(self):
+        scen_dir = self.tmp / "scen"
+        code, _, stderr = self.run_main("scenarios", str(SAMPLE), "--atoms", str(self.atoms_file), "--out", str(scen_dir))
+        self.assertEqual(code, 0, stderr)
+        scen_ids = {sc["id"] for sc in json.loads((scen_dir / "scenarios.json").read_text())["scenarios"]}
+        keep = self.tmp / "kept"
+        code, _, stderr = self.mutation_test("--scenarios", str(scen_dir / "scenarios.json"), "--kinds", "delete",
+                                             "--keep", str(keep))
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        self.assertEqual(doc["method"], "scenario")
+        self.assertGreater(doc["catchable"], 0)
+        self.assertTrue({m["atom"] for m in doc["mutants"]} <= scen_ids)
+        self.assertEqual(doc["summary"]["delete"], {"caught": doc["catchable"], "total": doc["catchable"], "skipped": 0})
+        for m in doc["mutants"]:
+            results = json.loads((keep / f"{m['atom']}-delete.results.json").read_text())
+            self.assertEqual(results["method"], "scenario")
+            self.assertEqual({a["id"] for a in results["atoms"]}, scen_ids)
+        other = self.tmp / "other"
+        self.run_main("atomize", str(SAMPLE), "--out", str(other), "--count", "4")
+        code, _, stderr = self.run_main("mutation-test", str(SAMPLE), "--atoms", str(other / "atoms.json"),
+                                        "--scenarios", str(scen_dir / "scenarios.json"), "--out", str(self.tmp / "x.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("atoms_sha256", stderr)
+        self.assertFalse((self.tmp / "x.json").exists())
+
+    def test_probe_options_reach_every_probe(self):
+        ctx = self.tmp / "ctx.txt"
+        ctx.write_text("Other instructions.\n")
+        code, _, stderr = self.mutation_test("--kinds", "delete", "--count", "1", "--context", str(ctx),
+                                             "--answerer", "small", "--judge", "big", "--samples", "3")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        self.assertEqual(doc["context_sha256"], skilleval.sha256_file(ctx))
+        answers = [c for c in self.calls() if schema_of(c) is None]
+        self.assertTrue(answers)
+        for c in answers:
+            self.assertTrue(system_of(c).startswith("Other instructions.\n\n"))
+            self.assertEqual(c["argv"][c["argv"].index("--model") + 1], "small")
+        judges = {c["argv"][c["argv"].index("--model") + 1] for c in self.calls() if schema_of(c) == "lenient"}
+        self.assertEqual(judges, {"big"})
+        # 5 atoms, 3 samples: both arms on the original, and the with-skill arm on one mutant (the
+        # without-skill arm doesn't see the skill, so the mutant reuses its cached answers)
+        self.assertEqual(len(answers), 5 * 3 * 2 + 5 * 3)
+
+    def test_stale_or_unknown_input_exits_2(self):
+        edited = self.tmp / "edited.md"
+        edited.write_text(SAMPLE.read_text() + "- One more rule.\n")
+        for name, (argv, message) in {
+                "changed skill": ((), "skill_sha256"),
+                "unknown kind": (("--kinds", "delete,shuffle"), "unknown mutation kind(s) shuffle"),
+        }.items():
+            with self.subTest(name):
+                code, _, stderr = self.mutation_test(*argv, skill=edited if name == "changed skill" else SAMPLE)
+                self.assertEqual(code, 2)
+                self.assertIn(message, stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.tmp / "mt.json").exists())
+
+    def test_a_made_up_mutation_kind_is_run(self):
+        seen = []
+
+        def shout(text, atom, *, filler, model, cache_dir):
+            seen.append((atom["id"], filler, model, cache_dir))
+            before, inside, after = skilleval.split_atom(text, atom)
+            return "".join(before + [line.upper() for line in inside] + after), 0.25
+        with mock.patch.dict(skilleval.MUTATIONS, {"shout": shout}):
+            code, _, stderr = self.mutation_test("--kinds", "shout", "--count", "2", "--model", "m")
+            self.assertEqual(code, 0, stderr)
+            doc = json.loads((self.tmp / "mt.json").read_text())
+            self.assertEqual(doc["summary"]["shout"]["total"], 2)
+            self.assertEqual([m["kind"] for m in doc["mutants"]], ["shout", "shout"])
+            self.assertEqual([s[1:] for s in seen], [(None, "m", self.cache)] * 2)
+            code, _, stderr, out = self.mutate("a02", "shout")
+            self.assertEqual(code, 0, stderr)
+            self.assertIn(self.lines[10].upper(), out.read_text())
+        self.assertEqual(self.mutate("a02", "shout")[0], 2)
+
+
+class ScriptedMutationTests(FakeClaudeCase):
+    """mutation-test's numbers against scripted verdicts: no fake answers, known expected values."""
+
+    SKILL = "rule one\nrule two\nrule three\nrule four\nrule five\nrule six\n"
+    # With-skill strict verdicts of atoms b1..b4 (lines 1, 2, 3, 6) on the original and each mutant.
+    VERDICTS = {
+        None: {"b1": True, "b2": True, "b3": False, "b4": True},
+        ("b1", "delete"): {"b1": False, "b2": True, "b3": True, "b4": True},
+        ("b1", "bury"): {"b1": True, "b2": True, "b3": False, "b4": True},
+        ("b2", "delete"): {"b1": False, "b2": False, "b3": True, "b4": False},
+        ("b2", "bury"): {"b1": True, "b2": False, "b3": False, "b4": True},
+        ("b4", "delete"): {"b1": True, "b2": True, "b3": True, "b4": True},
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.skill = self.tmp / "skill.md"
+        self.skill.write_text(self.SKILL)
+        self.probed = []
+
+    def atoms_file(self, ids_lines: dict) -> Path:
+        doc = good_atoms_doc()
+        doc["skill_sha256"] = skilleval.sha256_file(self.skill)
+        doc["atoms"] = [{"id": i, "kind": "proposition", "lines": [n, n], "question": f"q {i}", "answer": "x"}
+                        for i, n in ids_lines.items()]
+        path = self.tmp / f"atoms-{len(ids_lines)}.json"
+        path.write_text(json.dumps(doc))
+        return path
+
+    def scripted_probe(self, skill, atoms_path, **options):
+        sidecar = Path(f"{skill}.mutation.json")
+        key = None
+        if sidecar.exists():
+            meta = json.loads(sidecar.read_text())
+            key = (meta["atom"], meta["kind"])
+        self.probed.append(key)
+        ids = [a["id"] for a in skilleval.load_atoms(atoms_path)["atoms"]]
+        return {"method": "question", "context_sha256": None, "cost_usd": 0.5,
+                "atoms": [{"id": i, "without": arm(False, "a"), "with": arm(self.VERDICTS[key][i], "a")}
+                          for i in ids]}
+
+    def run_scripted(self, atoms: Path, *extra) -> tuple[int, str, str, dict | None]:
+        out = self.tmp / "mt.json"
+        out.unlink(missing_ok=True)
+        with mock.patch.object(skilleval, "probe", self.scripted_probe):
+            code, stdout, stderr = self.run_main("mutation-test", str(self.skill), "--atoms", str(atoms),
+                                                 "--out", str(out), *extra)
+        return code, stdout, stderr, json.loads(out.read_text()) if out.exists() else None
+
+    def test_caught_catchable_catch_rate_and_collateral(self):
+        atoms = self.atoms_file({"b1": 1, "b2": 2, "b3": 3, "b4": 6})
+        code, stdout, stderr, doc = self.run_scripted(atoms, "--kinds", "delete,bury", "--count", "3")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(doc["catchable"], 3)
+        self.assertEqual([(m["atom"], m["kind"], m["caught"], m["collateral"]) for m in doc["mutants"]], [
+            ("b1", "delete", True, round(1 / 3, 6)),
+            ("b1", "bury", False, 0.0),
+            ("b2", "delete", True, 1.0),
+            ("b2", "bury", True, 0.0),
+            ("b4", "delete", False, round(1 / 3, 6)),
+        ])
+        self.assertEqual(self.probed, [None, ("b1", "delete"), ("b1", "bury"), ("b2", "delete"), ("b2", "bury"),
+                                       ("b4", "delete")], "bury of the last line is skipped, not probed")
+        self.assertEqual((doc["mutants"][0]["outcome_before"], doc["mutants"][0]["outcome_after"]),
+                         ("novel", "ineffective"))
+        self.assertEqual(doc["summary"], {
+            "delete": {"caught": 2, "total": 3, "skipped": 0},
+            "bury": {"caught": 1, "total": 2, "skipped": 1},
+            "all": {"caught": 3, "total": 5, "skipped": 1},
+            "collateral_mean": round(1 / 3, 6),
+        })
+        self.assertAlmostEqual(doc["cost_usd"], 6 * 0.5)
+        self.assertRegex(stdout, r"(?m)^delete\s+2\s+3\s+0\s+67%$")
+        self.assertRegex(stdout, r"(?m)^bury\s+1\s+2\s+1\s+50%$")
+        self.assertRegex(stdout, r"(?m)^all\s+3\s+5\s+1\s+60%$")
+        self.assertIn("collateral mean: 33.3%", stdout)
+
+    def test_count_and_seed_pick_among_catchable_atoms(self):
+        atoms = self.atoms_file({"b1": 1, "b2": 2, "b3": 3, "b4": 6})
+        picks = set()
+        for seed in range(6):
+            code, _, stderr, doc = self.run_scripted(atoms, "--kinds", "delete", "--count", "2", "--seed", str(seed))
+            self.assertEqual(code, 0, stderr)
+            atoms_hit = [m["atom"] for m in doc["mutants"]]
+            self.assertEqual(len(atoms_hit), 2)
+            self.assertNotIn("b3", atoms_hit)
+            picks.add(tuple(atoms_hit))
+            self.assertEqual(self.run_scripted(atoms, "--kinds", "delete", "--count", "2",
+                                               "--seed", str(seed))[3]["mutants"], doc["mutants"])
+        self.assertGreater(len(picks), 1)
+
+    def test_a_lone_atom_has_null_collateral_and_none_catchable_exits_1(self):
+        lone = self.atoms_file({"b1": 1})
+        code, stdout, stderr, doc = self.run_scripted(lone, "--kinds", "delete")
+        self.assertEqual(code, 0, stderr)
+        self.assertIsNone(doc["mutants"][0]["collateral"])
+        self.assertIsNone(doc["summary"]["collateral_mean"])
+        self.assertIn("collateral mean: -", stdout)
+        none = self.atoms_file({"b3": 3})
+        code, stdout, stderr, doc = self.run_scripted(none, "--kinds", "delete")
+        self.assertEqual(code, 1)
+        self.assertIn("no atom passes strict", stderr)
+        self.assertIsNone(doc)
 
 
 if __name__ == "__main__":

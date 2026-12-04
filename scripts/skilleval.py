@@ -21,6 +21,7 @@ import hashlib
 import html
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -1251,6 +1252,280 @@ RESULTS_KINDS: dict[str, ResultsKind] = {
 }
 
 
+CONTRADICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "rewritten": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["rewritten"],
+}
+
+CONTRADICT_SYSTEM = """\
+You edit instructions written for an AI agent. You are given the whole file and a few of its
+lines. Rewrite only those lines so they state a different rule or detail that is plausible but
+wrong: change the value, command, flag, path, name, order or condition they state, keeping their
+style, markup and indentation. Return exactly as many lines as you were given, in order, one
+string per line, with no line breaks inside a string. Every line you were given that states part
+of the rule must change."""
+
+MUTATION_VERSION = 1
+
+
+def contradict_prompt(text: str, atom: dict, old: list[str]) -> str:
+    first, last = atom["lines"]
+    span = f"line {first}" if first == last else f"lines {first}-{last}"
+    return (f"The file:\n\n<file>\n{text}\n</file>\n\n"
+            f"Rewrite {span}, {len(old)} line(s), shown here between the markers:\n"
+            "<lines>\n" + "\n".join(old) + "\n</lines>\n")
+
+
+def split_atom(text: str, atom: dict) -> tuple[list[str], list[str], list[str]]:
+    """text's lines (each with its ending) before, inside and after the atom's line range."""
+    lines = text.splitlines(keepends=True)
+    first, last = atom["lines"]
+    return lines[:first - 1], lines[first - 1:last], lines[last:]
+
+
+def mutate_delete(text: str, atom: dict, *, filler, model, cache_dir) -> tuple[str, float]:
+    """The skill without the atom's lines."""
+    before, _, after = split_atom(text, atom)
+    return "".join(before + after), 0.0
+
+
+def ended(text: str) -> str:
+    return text if not text or text.endswith("\n") else text + "\n"
+
+
+def mutate_bury(text: str, atom: dict, *, filler, model, cache_dir) -> tuple[str, float]:
+    """The skill with the atom's lines moved to the end, after the filler text when given."""
+    before, inside, after = split_atom(text, atom)
+    rest = ended("".join(before + after))
+    if filler:
+        rest = ended(rest + filler)
+    return rest + "".join(inside), 0.0
+
+
+def mutate_contradict(text: str, atom: dict, *, filler, model, cache_dir) -> tuple[str, float]:
+    """The skill with only the atom's lines rewritten by a model to state a wrong rule, same count."""
+    before, inside, after = split_atom(text, atom)
+    old = [line.rstrip("\r\n") for line in inside]
+
+    def check(data: dict) -> None:
+        new = data.get("rewritten")
+        if not isinstance(new, list) or not all(isinstance(line, str) for line in new):
+            raise ModelError(f"the rewrite has no list of strings 'rewritten': {json.dumps(data)[:200]}")
+        if len(new) != len(old) or any("\n" in line or "\r" in line for line in new):
+            raise ModelError(f"the rewrite has {len(new)} line(s) or a line break inside one, "
+                             f"not {len(old)} line(s)")
+        if not any(line.strip() for line in new):
+            raise ModelError("the rewrite is empty")
+        if new == old:
+            raise ModelError("the rewrite leaves the lines unchanged")
+
+    reply = call_model(model, CONTRADICT_SYSTEM, contradict_prompt(text, atom, old), CONTRADICT_SCHEMA,
+                       cache_dir=cache_dir, validate=check)
+    rewritten = [new + line[len(o):] for new, line, o in zip(reply["data"]["rewritten"], inside, old)]
+    return "".join(before + rewritten + after), reply["cost_usd"]
+
+
+# Mutation kinds: name to fn(text, atom, *, filler, model, cache_dir) -> (mutant text, cost_usd).
+# filler is the --filler file's text or None; model and cache_dir are for kinds that call a model.
+MUTATIONS: dict[str, Callable[..., tuple[str, float]]] = {
+    "delete": mutate_delete,
+    "bury": mutate_bury,
+    "contradict": mutate_contradict,
+}
+
+
+def mutation_inputs(skill: Path, atoms_path: Path, kinds: list[str]) -> tuple[dict, str]:
+    """The atoms document and the skill's text, checked: raises InputError when the skill has
+    changed since atomizing, an atom's lines run past its end, or a kind is unknown."""
+    unknown = [k for k in kinds if k not in MUTATIONS]
+    if unknown:
+        raise InputError(f"unknown mutation kind(s) {', '.join(unknown)} (known: {', '.join(MUTATIONS)})")
+    try:
+        doc = load_atoms(atoms_path)
+    except (OSError, ValueError) as e:
+        raise InputError(str(e)) from None
+    if sha256_file(skill) != doc["skill_sha256"]:
+        raise InputError(f"{skill} has changed since {atoms_path} was made from it (its hash differs "
+                         "from the atoms' skill_sha256), so the atoms' line numbers don't apply to it")
+    text = skill.read_text()
+    line_count = len(text.splitlines())
+    for atom in doc["atoms"]:
+        problem = atom_problem(atom, line_count)
+        if problem:
+            raise InputError(f"{atoms_path}: atom {atom['id']} {problem}")
+    return doc, text
+
+
+def make_mutant(text: str, atom: dict, kind: str, *, filler: str | None, model: str,
+                cache_dir: Path | None) -> tuple[str, float]:
+    try:
+        return MUTATIONS[kind](text, atom, filler=filler, model=model, cache_dir=cache_dir)
+    except ModelError as e:
+        raise ModelError(f"atom {atom['id']} ({kind}): {e}", e.cost_usd) from None
+
+
+def write_mutant(out: Path, mutant: str, sidecar: dict) -> None:
+    write_atomic(out, mutant)
+    write_atomic(Path(f"{out}.mutation.json"), json.dumps(sidecar, indent=2) + "\n")
+
+
+def mutation_sidecar(skill: Path, atoms_path: Path, atom_id: str, kind: str, filler_path: Path | None,
+                     cost: float) -> dict:
+    return {
+        "version": MUTATION_VERSION,
+        "original": stored_path(skill),
+        "original_sha256": sha256_file(skill),
+        "atoms_sha256": sha256_file(atoms_path),
+        "atom": atom_id,
+        "kind": kind,
+        "filler_sha256": None if filler_path is None else sha256_file(filler_path),
+        "cost_usd": round(cost, 6),
+    }
+
+
+def cmd_mutate(args) -> int:
+    skill, atoms_path = Path(args.skill), Path(args.atoms)
+    if not skill.is_file():
+        print(f"error: {skill}: no such file", file=sys.stderr)
+        return 1
+    doc, text = mutation_inputs(skill, atoms_path, [args.kind])
+    atom = next((a for a in doc["atoms"] if a["id"] == args.atom), None)
+    if atom is None:
+        raise InputError(f"no atom {args.atom!r} in {atoms_path}")
+    filler_path = None if args.filler is None else Path(args.filler)
+    filler = None if filler_path is None else filler_path.read_text()
+    mutant, cost = make_mutant(text, atom, args.kind, filler=filler, model=args.model,
+                               cache_dir=Path(args.cache))
+    out = Path(args.out)
+    write_mutant(out, mutant, mutation_sidecar(skill, atoms_path, atom["id"], args.kind, filler_path, cost))
+    first, last = atom["lines"]
+    same = " (identical to the original)" if mutant == text else ""
+    print(f"mutate: {args.kind} {atom['id']} (lines {first}-{last}) -> {stored_path(out)}{same}, "
+          f"cost ${cost:.4f}")
+    return 0
+
+
+def with_passes(results: dict) -> dict[str, bool]:
+    """Per atom id, whether its with-skill arm passes strict."""
+    return {a["id"]: arm_passes(a["with"]["strict"]) for a in results["atoms"]}
+
+
+def mutation_test(skill: Path, atoms_path: Path, *, kinds: list[str], count: int, seed: int,
+                  filler_path: Path | None, model: str, keep: Path | None, probe_options: dict) -> dict:
+    """Probe the skill, mutate `count` catchable atoms in every kind, probe each mutant; the summary
+    document. Raises InputError on stale or malformed input."""
+    doc, text = mutation_inputs(skill, atoms_path, kinds)
+    scenarios_path = probe_options.get("scenarios_path")
+    if scenarios_path is not None and load_scenarios(scenarios_path)["atoms_sha256"] != sha256_file(atoms_path):
+        raise InputError(f"{scenarios_path} was not made from {atoms_path} (its atoms_sha256 differs "
+                         "from the atoms file's hash)")
+    filler = None if filler_path is None else filler_path.read_text()
+    cache_dir = probe_options["cache_dir"]
+    by_id = {a["id"]: a for a in doc["atoms"]}
+    with tempfile.TemporaryDirectory(prefix="skill-mutants-") as tmp:
+        work = keep if keep is not None else Path(tmp)
+        work.mkdir(parents=True, exist_ok=True)
+        original = probe(skill, atoms_path, **probe_options)
+        if keep is not None:
+            write_atomic(work / "original.results.json", json.dumps(original, indent=2) + "\n")
+        cost = original["cost_usd"]
+        before = with_passes(original)
+        outcomes_before = {a["id"]: atom_outcomes(a)["strict"] for a in original["atoms"]}
+        catchable = [atom_id for atom_id, ok in before.items() if ok]
+        picked = sorted(random.Random(seed).sample(catchable, min(count, len(catchable))),
+                        key=list(by_id).index)
+        mutants = []
+        summary = {kind: {"caught": 0, "total": 0, "skipped": 0} for kind in kinds}
+        for atom_id in picked:
+            for kind in kinds:
+                mutant, spent = make_mutant(text, by_id[atom_id], kind, filler=filler, model=model,
+                                            cache_dir=cache_dir)
+                cost += spent
+                if mutant == text:
+                    summary[kind]["skipped"] += 1
+                    continue
+                path = work / f"{atom_id}-{kind}{skill.suffix}"
+                write_mutant(path, mutant, mutation_sidecar(skill, atoms_path, atom_id, kind, filler_path, spent))
+                results = probe(path, atoms_path, **probe_options)
+                write_atomic(work / f"{atom_id}-{kind}.results.json", json.dumps(results, indent=2) + "\n")
+                cost += results["cost_usd"]
+                after = with_passes(results)
+                others = [i for i in before if i != atom_id]
+                flips = sum(before[i] != after[i] for i in others)
+                caught = before[atom_id] and not after[atom_id]
+                mutants.append({
+                    "atom": atom_id,
+                    "kind": kind,
+                    "caught": caught,
+                    "outcome_before": outcomes_before[atom_id],
+                    "outcome_after": next(atom_outcomes(a)["strict"] for a in results["atoms"]
+                                          if a["id"] == atom_id),
+                    "collateral": round(flips / len(others), 6) if others else None,
+                })
+                summary[kind]["total"] += 1
+                summary[kind]["caught"] += caught
+    summary["all"] = {field: sum(summary[k][field] for k in kinds) for field in ("caught", "total", "skipped")}
+    collateral = [m["collateral"] for m in mutants if m["collateral"] is not None]
+    summary["collateral_mean"] = round(sum(collateral) / len(collateral), 6) if collateral else None
+    return {
+        "version": MUTATION_VERSION,
+        "skill": stored_path(skill),
+        "skill_sha256": sha256_file(skill),
+        "method": original["method"],
+        "context_sha256": original["context_sha256"],
+        "filler_sha256": None if filler_path is None else sha256_file(filler_path),
+        "cost_usd": round(cost, 6),
+        "catchable": len(catchable),
+        "mutants": mutants,
+        "summary": summary,
+    }
+
+
+def mutation_table(doc: dict, kinds: list[str]) -> str:
+    rows = [("kind", "caught", "total", "skipped", "catch rate")]
+    for kind in (*kinds, "all"):
+        s = doc["summary"][kind]
+        rate = f"{100 * s['caught'] / s['total']:.0f}%" if s["total"] else "-"
+        rows.append((kind, str(s["caught"]), str(s["total"]), str(s["skipped"]), rate))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    lines = ["  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths))).rstrip()
+             for r in rows]
+    mean = doc["summary"]["collateral_mean"]
+    lines.append(f"collateral mean: {'-' if mean is None else f'{100 * mean:.1f}%'}")
+    return "\n".join(lines)
+
+
+def cmd_mutation_test(args) -> int:
+    skill, atoms_path = Path(args.skill), Path(args.atoms)
+    if not skill.is_file():
+        print(f"error: {skill}: no such file", file=sys.stderr)
+        return 1
+    kinds = [k.strip() for k in args.kinds.split(",") if k.strip()]
+    if not kinds:
+        raise InputError("--kinds names no mutation kind")
+    probe_options = {
+        "answerer": args.answerer, "judge": args.judge, "samples": args.samples,
+        "cache_dir": Path(args.cache), "jobs": args.jobs,
+        "scenarios_path": None if args.scenarios is None else Path(args.scenarios),
+        "context_path": None if args.context is None else Path(args.context),
+    }
+    doc = mutation_test(skill, atoms_path, kinds=kinds, count=args.count, seed=args.seed,
+                        filler_path=None if args.filler is None else Path(args.filler), model=args.model,
+                        keep=None if args.keep is None else Path(args.keep), probe_options=probe_options)
+    if not doc["catchable"]:
+        print(f"error: no atom passes strict in the with-skill arm of {stored_path(skill)}, so no "
+              "mutation can be caught", file=sys.stderr)
+        return 1
+    write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
+    print(f"mutation-test: method {doc['method']}, {doc['catchable']} catchable atom(s), "
+          f"{len({m['atom'] for m in doc['mutants']})} mutated, cost ${doc['cost_usd']:.4f}")
+    print(mutation_table(doc, kinds))
+    return 0
+
+
 def positive_int(raw: str) -> int:
     n = int(raw)
     if n < 1:
@@ -1375,6 +1650,99 @@ as ~/... when under the home directory."""
                     help="JSON object of atom id to reason; waived atoms don't fail the comparison "
                          "(a missing file means no waivers)")
     sp.set_defaults(func=cmd_compare)
+
+    sp = sub.add_parser("mutate", help="write a copy of a skill with one atom broken on purpose",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Write a mutant of SKILL: a copy with one atom's lines (its `lines` range in
+ATOMS_JSON) broken in one way, to ask whether an eval would notice. Kinds:
+
+  delete      remove the atom's lines
+  bury        move the atom's lines to the end of the file, after the text of
+              --filler when given (else just after the last line)
+  contradict  a model (--model) rewrites only the atom's lines to state a
+              plausible but wrong rule, keeping their number; everything else
+              is byte-identical. An empty, unchanged or wrongly sized rewrite
+              is an error and is not cached.
+
+Probe the mutant with the original atoms (`probe MUTANT --atoms ATOMS_JSON`)
+and compare it with the original's results. Exits 2 if SKILL's hash differs
+from the atoms' skill_sha256 (the line ranges would point at other text), or
+on an unknown --atom or --kind. Writes the mutant to FILE and a sidecar
+FILE.mutation.json:
+
+  {"version": 1, "original": str, "original_sha256": str, "atoms_sha256": str,
+   "atom": str, "kind": str, "filler_sha256": str | null, "cost_usd": float}
+
+Paths are stored as given when relative and as ~/... when under the home
+directory."""
+    sp.add_argument("skill", metavar="SKILL", help="the skill file the atoms were made from")
+    sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
+    sp.add_argument("--atom", required=True, metavar="ID", help="the id of the atom to break")
+    sp.add_argument("--kind", required=True, metavar="KIND", help="delete, bury or contradict")
+    sp.add_argument("--filler", metavar="FILE", help="text to bury the atom's lines under (kind bury)")
+    sp.add_argument("--model", default="sonnet", help="model that rewrites lines for contradict (default sonnet)")
+    sp.add_argument("--out", required=True, metavar="FILE", help="the mutant file to write")
+    sp.add_argument("--cache", default=str(default_cache_dir()), metavar="DIR",
+                    help="model-call cache (default: $QUASAR_SKILLEVAL_CACHE or ~/.cache/quasar-skilleval)")
+    sp.set_defaults(func=cmd_mutate)
+
+    sp = sub.add_parser("mutation-test", help="break atoms on purpose and count how many a probe notices",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Test the eval: probe SKILL, pick --count of its catchable atoms by --seed (those
+whose with-skill arm passes strict, by strict majority of samples), make one
+mutant of each in every kind of --kinds (see `mutate --help`), probe every
+mutant with the original atoms and the same probe options, and count what the
+probe noticed. A mutant identical to the original is skipped and counted.
+
+  caught      the mutated atom's with-skill arm passes strict on the original
+              and fails it on the mutant
+  catch rate  caught / total, per kind and pooled ("all")
+  collateral  the share of the other atoms in the probe (with --scenarios, the
+              other atoms that have a scenario) whose with-skill strict verdict
+              flips; null when there are none, and left out of collateral_mean
+
+Exits 0 on success, 1 when no atom is catchable, 2 when SKILL's hash differs
+from the atoms' skill_sha256, the scenarios were not made from ATOMS_JSON, a
+kind is unknown or an input is malformed. Writes JSON:
+
+  {"version": 1, "skill": str, "skill_sha256": str,
+   "method": "question" | "scenario", "context_sha256": str | null,
+   "filler_sha256": str | null, "cost_usd": float, "catchable": int,
+   "mutants": [{"atom": str, "kind": str, "caught": bool,
+                "outcome_before": str, "outcome_after": str,
+                "collateral": float | null}],
+   "summary": {"<kind>": {"caught": int, "total": int, "skipped": int},
+               "all": {"caught": int, "total": int, "skipped": int},
+               "collateral_mean": float | null}}
+
+catchable is the number of catchable atoms; outcome_before and outcome_after are
+the atom's strict outcomes. With --keep DIR, the original's probe
+(original.results.json), each mutant (<atom>-<kind> plus SKILL's suffix), its
+sidecar and its probe (<atom>-<kind>.results.json) are kept in DIR; otherwise
+they go to a temporary directory that is removed. Paths are stored as given when
+relative and as ~/... when under the home directory."""
+    sp.add_argument("skill", metavar="SKILL", help="the skill file the atoms were made from")
+    sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
+    sp.add_argument("--out", required=True, metavar="JSON", help="the summary file to write")
+    sp.add_argument("--kinds", default=",".join(MUTATIONS), metavar="K1,K2",
+                    help=f"comma-separated mutation kinds (default {','.join(MUTATIONS)})")
+    sp.add_argument("--count", type=positive_int, default=6, metavar="N",
+                    help="catchable atoms to mutate in every kind (default 6; all when fewer)")
+    sp.add_argument("--seed", type=int, default=0, help="seed that picks the atoms (default 0)")
+    sp.add_argument("--filler", metavar="FILE", help="text to bury atoms' lines under (kind bury)")
+    sp.add_argument("--model", default="sonnet", help="model that rewrites lines for contradict (default sonnet)")
+    sp.add_argument("--keep", metavar="DIR", help="keep the mutants, their sidecars and all probe results here")
+    sp.add_argument("--answerer", default="haiku", help="probe answerer model (default haiku)")
+    sp.add_argument("--judge", default="sonnet", help="probe judge model (default sonnet)")
+    sp.add_argument("--samples", type=positive_int, default=1, metavar="N",
+                    help="answers per arm per atom; an arm passes by strict majority (default 1)")
+    sp.add_argument("--scenarios", metavar="SCENARIOS_JSON",
+                    help="probe with the scenarios from this file instead of the questions")
+    sp.add_argument("--context", metavar="FILE", help="put this file's text before the answerer's system prompt")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_mutation_test)
     return p
 
 
