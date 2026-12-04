@@ -514,7 +514,14 @@ thresholds track the reviewer best before the judge is ever allowed to decide.
 `quasar.py experiment` is an A/B tool: it runs a set of variants ("arms") over
 labelled cases and writes a report that scores them and says whether the
 experiment's hypothesis is supported. Past experiments and what they found are
-written up in [docs/experiments/](docs/experiments/). Run it from the root of any repository:
+written up in [docs/experiments/](docs/experiments/):
+
+- [2026-12-03: Can the fast judge decide confident reviews?](docs/experiments/2026-12-03-judge-tuning.md)
+  No; the fast judge is now opt-in.
+- [2026-12-03: Can `quasar next` pick the scheduler's next action?](docs/experiments/2026-12-03-quasar-next.md)
+  Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
+
+Run it from the root of any repository:
 
 ```bash
 quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past runs; print counts as JSON

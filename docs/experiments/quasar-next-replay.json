@@ -1,0 +1,12 @@
+{
+  "name": "quasar-next-replay",
+  "hypothesis": "quasar next picks the scheduler's next action at least as accurately as Opus reading the run skill, and is never wrong where Opus is right.",
+  "case_kind": "next",
+  "scorer": "accuracy",
+  "baseline": "opus-run-skill",
+  "arms": [
+    {"name": "opus-run-skill", "kind": "claude", "options": {"model": "opus", "system_file": "skills/run/SKILL.md"}},
+    {"name": "script", "kind": "next", "options": {}}
+  ],
+  "budget_usd": 15
+}
