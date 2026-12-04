@@ -566,6 +566,18 @@ information. `accuracy` reads `output.label` and scores the share of test cases
 predicted right, with the same error limit, margin and tie-break. The hypothesis
 is supported when the winner is a candidate.
 
+**Arms.** The `claude` arm kind asks a model the case's `data.prompt`, for any
+case kind whose data has a string `prompt`, and answers `output.label` for the
+`accuracy` scorer. Its options are `model` (default `opus`), `system_file` (a
+path relative to the repository's main working tree, read when the arm runs and
+used as the system prompt; default none, an empty system prompt) and `samples`
+(an odd number of answers, default 1; the majority label wins, and a tie goes to
+the label answered first). Each answer is an isolated `claude -p` call through the
+skill-eval cache (`QUASAR_SKILLEVAL_CACHE`), so a repeated question costs nothing.
+`cost_usd` is the sum over samples and `input_tokens` is null. A missing prompt
+or system file, an even `samples`, a failed call or a reply without a string
+`label` is an error, which keeps the cost of the samples already answered.
+
 **Extending it.** Case kinds, arm kinds and scorers are registries in
 `scripts/experiment.py`, so a new idea is a new entry:
 

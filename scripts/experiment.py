@@ -6,7 +6,8 @@ repository's nebulas: `cases/<case-id>.json` and `runs/<run-id>/` with
 `experiment.json`, `results.jsonl` and `report.md`. Case kinds, arm kinds and
 scorers are registries, so a new idea needs a new entry, not a new tool. Built in:
 the `review` case kind (cases from the repository's past reviews, plus scripted
-defects), the `fake` arm kind (for tests) and the `gate` and `accuracy` scorers.
+defects), the `claude` arm kind (asks a model a case's prompt), the `fake` arm kind
+(for tests) and the `gate` and `accuracy` scorers.
 Everything stored is checked against its shape and has local paths replaced first.
 """
 
@@ -21,6 +22,7 @@ import random
 import re
 import statistics
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Callable
@@ -28,6 +30,7 @@ from typing import Callable
 import audit
 import judge
 import quasar
+import skilleval
 from quasar import QuasarError, git
 
 NAME_RE = quasar.NAME_RE
@@ -476,6 +479,63 @@ def fake_arm(options: dict, case: dict) -> dict:
 
 
 register_arm("fake", fake_arm)
+
+
+LABEL_SCHEMA = {"type": "object", "properties": {"label": {"type": "string"}},
+                "required": ["label"], "additionalProperties": False}
+
+
+def _label_reply(data) -> None:
+    if not isinstance(data, dict) or not isinstance(data.get("label"), str):
+        raise skilleval.ModelError("the reply's structured output has no string label")
+
+
+def claude_arm(options: dict, case: dict) -> dict:
+    """Ask a model `case["data"]["prompt"]` for a `{"label"}`, `samples` times (odd,
+    default 1) through the skill-eval cache, and answer the majority label (a tie goes
+    to the label answered first). `model` defaults to opus; `system_file`, relative to
+    the repository root and read at run time, is the system prompt (default empty)."""
+    started = time.monotonic()
+    cost = 0.0
+
+    def result(output=None, error=None):
+        return {"output": output, "latency_ms": round((time.monotonic() - started) * 1000),
+                "input_tokens": None, "cost_usd": cost, "error": error}
+
+    model = options.get("model", "opus")
+    samples = options.get("samples", 1)
+    system_file = options.get("system_file")
+    prompt = case["data"].get("prompt")
+    if not isinstance(model, str) or not model:
+        return result(error="claude arm: model must be a non-empty string")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1 or samples % 2 == 0:
+        return result(error=f"claude arm: samples must be an odd number, 1 or more, not {samples!r}")
+    if not isinstance(prompt, str):
+        return result(error="claude arm: the case's data has no string prompt")
+    system = ""
+    if system_file is not None:
+        if not isinstance(system_file, str):
+            return result(error="claude arm: system_file must be a path relative to the repository")
+        try:
+            system = (quasar.repo_root(".") / system_file).read_text()
+        except (OSError, UnicodeDecodeError, QuasarError) as e:
+            return result(error=f"claude arm: can't read system_file {system_file}: {e}")
+    labels = []
+    for i in range(samples):
+        try:
+            reply = skilleval.call_model(model, system, prompt, LABEL_SCHEMA,
+                                         cache_dir=skilleval.default_cache_dir(), sample=i,
+                                         validate=_label_reply)
+        except skilleval.ModelError as e:
+            return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
+        cost += reply["cost_usd"]
+        labels.append(reply["data"]["label"])
+    counts = Counter(labels)
+    top = max(counts.values())
+    return result(output={"label": next(label for label in labels if counts[label] == top)})
+
+
+register_arm("claude", claude_arm)
 
 
 # --------------------------------------------------------------------------

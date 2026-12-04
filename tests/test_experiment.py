@@ -16,6 +16,7 @@ from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 import experiment  # noqa: E402
 import judge  # noqa: E402
 import quasar  # noqa: E402
+import skilleval  # noqa: E402
 
 NEBULAS = ("alpha", "beta", "gamma", "delta")
 
@@ -547,6 +548,159 @@ class ExperimentRunnerDemoTests(ExperimentFixture):
         self.assertIn("- Winner: sharp", report)
         self.assertIn("- Hypothesis supported", report)
         print("--- quasar experiment report demo ---")
+        print(report)
+
+
+class ClaudeArmTests(ExperimentFixture):
+    """The `claude` arm on a made-up `quiz` case kind, with Claude faked and a temp cache."""
+
+    def setUp(self):
+        super().setUp()
+        self.cache = Path(self.tmp.name) / "cache"
+        patcher = mock.patch.dict(os.environ, {"QUASAR_SKILLEVAL_CACHE": str(self.cache)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = []
+        self.replies = []   # each: a label, a dict as structured output, or a ModelError
+        patcher = mock.patch.object(skilleval, "run_claude", self.fake_claude)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def check(data):
+            if set(data) != {"prompt"} or not isinstance(data["prompt"], str):
+                raise ValueError('a quiz is {"prompt": str}')
+
+        experiment.register_case_kind("quiz", check)
+        self.addCleanup(experiment.CASE_KINDS.pop, "quiz")
+
+    def fake_claude(self, model, system, prompt, schema):
+        self.calls.append({"model": model, "system": system, "prompt": prompt, "schema": schema})
+        reply = self.replies.pop(0) if self.replies else prompt.split()[-1].rstrip("?")
+        if isinstance(reply, skilleval.ModelError):
+            raise reply
+        data = reply if isinstance(reply, dict) else {"label": reply}
+        return {"text": "", "data": data, "cost_usd": 0.25}
+
+    def quiz(self, cid="quiz-1", prompt="Say yes", label="yes", group="g1", data=None):
+        return {"id": cid, "kind": "quiz", "group": group, "source": "written", "label": label,
+                "defect": None, "data": {"prompt": prompt} if data is None else data}
+
+    def ask(self, options=None, case=None):
+        result = experiment.ARMS["claude"](options or {}, case or self.quiz())
+        self.assertEqual(set(result), set(experiment.RESULT_KEYS))
+        self.assertIsNone(result["input_tokens"])
+        self.assertIsInstance(result["latency_ms"], int)
+        return result
+
+    def cache_files(self):
+        return sorted(self.cache.rglob("*.json")) if self.cache.exists() else []
+
+    def test_claude_arm_success(self):
+        (self.repo / "prompts").mkdir()
+        (self.repo / "prompts" / "system.md").write_text("You answer quizzes.\n")
+        result = self.ask({"model": "haiku", "system_file": "prompts/system.md"})
+        self.assertEqual((result["output"], result["cost_usd"], result["error"]),
+                         ({"label": "yes"}, 0.25, None))
+        self.assertEqual(self.calls, [{"model": "haiku", "system": "You answer quizzes.\n",
+                                       "prompt": "Say yes", "schema": experiment.LABEL_SCHEMA}])
+        self.assertEqual(experiment.LABEL_SCHEMA["properties"], {"label": {"type": "string"}})
+        self.assertEqual(len(self.cache_files()), 1)
+        again = self.ask({"model": "haiku", "system_file": "prompts/system.md"})
+        self.assertEqual((again["output"], again["cost_usd"]), ({"label": "yes"}, 0.0))
+        self.assertEqual(len(self.calls), 1)   # answered from the cache
+        self.ask()
+        self.assertEqual((self.calls[-1]["model"], self.calls[-1]["system"]), ("opus", ""))
+
+    def test_claude_arm_model_error(self):
+        self.replies = [skilleval.ModelError("claude exited 1: overloaded")]
+        result = self.ask()
+        self.assertIsNone(result["output"])
+        self.assertEqual(result["cost_usd"], 0.0)
+        self.assertIn("overloaded", result["error"])
+        self.assertEqual(self.cache_files(), [])
+
+    def test_claude_arm_missing_prompt(self):
+        for data in ({}, {"prompt": 3}):
+            result = self.ask(case=self.quiz(data=data))
+            self.assertIsNone(result["output"])
+            self.assertIn("no string prompt", result["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_claude_arm_missing_system_file(self):
+        result = self.ask({"system_file": "prompts/absent.md"})
+        self.assertIsNone(result["output"])
+        self.assertIn("can't read system_file prompts/absent.md", result["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_claude_arm_reply_without_string_label(self):
+        for reply in ({"answer": "yes"}, {"label": 1}):
+            self.replies = [reply]
+            result = self.ask()
+            self.assertIsNone(result["output"])
+            self.assertIn("no string label", result["error"])
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.cache_files(), [])   # a bad reply is never cached
+
+    def test_claude_arm_error_on_second_sample_keeps_first_cost(self):
+        self.replies = ["yes", skilleval.ModelError("claude timed out")]
+        result = self.ask({"samples": 3})
+        self.assertIsNone(result["output"])
+        self.assertEqual(result["cost_usd"], 0.25)
+        self.assertIn("sample 2 of 3", result["error"])
+        self.assertIn("timed out", result["error"])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_claude_arm_majority_over_three_samples(self):
+        self.replies = ["no", "yes", "no"]
+        result = self.ask({"samples": 3})
+        self.assertEqual((result["output"], result["cost_usd"], result["error"]),
+                         ({"label": "no"}, 0.75, None))
+        self.assertEqual(len(self.calls), 3)
+        keys = {skilleval.cache_key("opus", "", "Say yes", experiment.LABEL_SCHEMA, i) for i in range(3)}
+        self.assertEqual(len(keys), 3)
+        self.assertEqual({f.stem for f in self.cache_files()}, keys)
+        again = self.ask({"samples": 3})   # each sample has its own cached answer
+        self.assertEqual((again["output"], again["cost_usd"]), ({"label": "no"}, 0.0))
+        self.assertEqual(len(self.calls), 3)
+        self.replies = ["a", "b", "c"]   # a three-way tie goes to the label answered first
+        tie = self.ask({"samples": 3}, self.quiz(prompt="Pick one"))
+        self.assertEqual(tie["output"], {"label": "a"})
+
+    def test_claude_arm_even_samples(self):
+        for samples in (2, 0, -1, True, "3"):
+            result = self.ask({"samples": samples})
+            self.assertIsNone(result["output"])
+            self.assertIn("samples must be an odd number", result["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_claude_arm_experiment_end_to_end_with_accuracy(self):
+        (self.repo / "system.md").write_text("Answer with the last word.\n")
+        questions = [("Say yes", "yes"), ("Say no", "no"), ("Say maybe", "maybe"), ("Say no", "no"),
+                     ("Say yes", "no"), ("Say no", "no"), ("Say yes", "yes"), ("Say maybe", "maybe")]
+        for i, (prompt, label) in enumerate(questions):
+            self.ok("experiment", "add-case",
+                    self.file(self.quiz(f"quiz-{i}", prompt, label, group=f"set{i % 2}")))
+        exp = {"name": "quizzes", "hypothesis": "Asking Claude beats always answering yes.",
+               "case_kind": "quiz", "scorer": "accuracy", "baseline": "always-yes",
+               "arms": [{"name": "always-yes", "kind": "claude",
+                         "options": {"model": "haiku", "system_file": "system.md"}},
+                        {"name": "claude", "kind": "claude",
+                         "options": {"system_file": "system.md", "samples": 3}}],
+               "budget_usd": 10}
+        always_yes = mock.patch.object(skilleval, "run_claude", side_effect=lambda m, s, p, sc: (
+            {"text": "", "data": {"label": "yes"}, "cost_usd": 0.01} if m == "haiku"
+            else self.fake_claude(m, s, p, sc)))
+        with always_yes:
+            self.ok("experiment", "run", self.file(exp))
+        lines = self.results("quizzes")
+        self.assertEqual(len(lines), 16)
+        self.assertTrue(all(r["error"] is None for r in lines))
+        self.assertEqual(sum(r["cost_usd"] for r in lines if r["arm"] == "claude"), 3 * 0.75)   # repeated prompts are cached
+        report = self.ok("experiment", "report", "quizzes")
+        self.assertIn("- Case kind: quiz", report)
+        self.assertIn("- Winner: claude", report)
+        self.assertNotIn(str(Path.home()), report)
+        print("--- quasar experiment report quizzes (claude arms, Claude faked) ---")
         print(report)
 
 
