@@ -126,7 +126,7 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
-quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes
+quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens
 quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run] [--enable] # install, start and configure the fast judge's local model (opt-in)
@@ -142,6 +142,19 @@ files and git: your comments and the Decisions, review findings with their
 `Catch:` tags, failed checks, rebases and spec defects, phases that went clean,
 the first-review pass rate, and what became of each landed phase on the base
 branch (merged, reverted, or patched by later commits). It only reads.
+
+Signals also report what each run cost. A phase's time is wall time, from its
+first `start` to the `land` that passed it; a nebula's runs from its first phase
+start to its last phase pass. Tokens are summed over the agents recorded with
+`quasar.py agent`, read from their transcripts and counted once per API request
+(Claude Code repeats a request's usage over several lines). The total includes
+cache reads, which are most of the volume, and output tokens are shown beside
+it. Each agent also shows its own tokens and the time its transcript spans;
+agents run in parallel, so those times aren't added up. The last line gives the
+totals and the median phase time. Signals don't count the scheduler's own
+tokens (your main session) and don't price anything: tokens, not money. A value
+that wasn't recorded, such as an agent without a transcript or a phase that
+hasn't passed, is shown as unknown (`null` in `--json`), never estimated.
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 

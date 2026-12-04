@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -140,8 +141,56 @@ def agents(events: list[dict], phase: str) -> list[dict]:
         if not transcript and agent_id:
             found = ledger.find_transcript(agent_id)
             transcript = str(found) if found else None
-        out.append({"role": str(e.get("role", "")), "agent_id": agent_id, "transcript": transcript})
+        out.append({"role": str(e.get("role", "")), "agent_id": agent_id, "transcript": transcript,
+                    "usage": ledger.transcript_usage(transcript) if transcript else None})
     return out
+
+
+TOKEN_FIELDS = {"input": "input_tokens", "cache_creation": "cache_creation_input_tokens",
+                "cache_read": "cache_read_input_tokens", "output": "output_tokens"}
+
+
+def tokens(agent_list: list[dict]) -> dict:
+    """The agents' tokens summed, with how many had a usage record; a token field is
+    null when none had one."""
+    usages = [a["usage"] for a in agent_list if a["usage"] is not None]
+    out = {k: sum(u[kind] for u in usages) if usages else None for k, kind in TOKEN_FIELDS.items()}
+    out["total"] = sum(out[k] for k in TOKEN_FIELDS) if usages else None
+    out["agents_with_usage"] = len(usages)
+    out["agents_without_usage"] = len(agent_list) - len(usages)
+    return out
+
+
+def sum_tokens(parts: list[dict]) -> dict | None:
+    """Token records added together; None when none of them has usage."""
+    if not any(t["agents_with_usage"] for t in parts):
+        return None
+    out = {k: sum(t[k] for t in parts if t[k] is not None) for k in [*TOKEN_FIELDS, "total"]}
+    out["agents_with_usage"] = sum(t["agents_with_usage"] for t in parts)
+    out["agents_without_usage"] = sum(t["agents_without_usage"] for t in parts)
+    return out
+
+
+def _span(started: str | None, passed: str | None) -> dict:
+    a, b = ledger.parse_time(started), ledger.parse_time(passed)
+    return {"started": started, "passed": passed,
+            "wall_seconds": (b - a).total_seconds() if a is not None and b is not None else None}
+
+
+def phase_time(events: list[dict]) -> dict:
+    """From the phase's first `start` event to the `land` event that passed it."""
+    starts = [e["ts"] for e in events if e.get("event") == "start" and ledger.parse_time(e.get("ts"))]
+    passes = [e["ts"] for e in events if e.get("event") == "land" and ledger.parse_time(e.get("ts"))
+              and e.get("outcome") in ("landed", "passed-no-land")]
+    return _span(starts[0] if starts else None, passes[-1] if passes else None)
+
+
+def nebula_time(phase_times: list[dict]) -> dict:
+    """From the earliest phase start to the latest phase pass, once every phase passed."""
+    starts = [t["started"] for t in phase_times if t["started"]]
+    started = min(starts, key=ledger.parse_time) if starts else None
+    done = bool(phase_times) and all(t["passed"] for t in phase_times)
+    return _span(started, max((t["passed"] for t in phase_times), key=ledger.parse_time) if done else None)
 
 
 def judgement_lines(neb: Nebula) -> int:
@@ -310,24 +359,31 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
         counts = {k: int(counts.get(k, 0) or 0) for k in COUNTS}
         status = _text(st.get("status"), "pending")
         rounds = review_rounds(neb, pid)
+        phase_events = [e for e in events if e.get("phase") == pid]
+        phase_agents = agents(events, pid)
         phases.append({
             "id": pid, "title": title, "status": status, "lands": lands, "counts": counts,
             "clean": status == "passed" and counts["failed_reviews"] == 0 and counts["spec_defects"] == 0,
             "rounds": len(rounds),
             "first_review_pass": rounds[0]["verdict"] == "pass" if rounds else None,
             "findings": [f for r in rounds for f in round_findings(r)],
-            "failed_checks": failed_checks([e for e in events if e.get("phase") == pid]),
-            "agents": agents(events, pid),
+            "failed_checks": failed_checks(phase_events),
+            "agents": phase_agents,
+            "time": phase_time(phase_events),
+            "tokens": tokens(phase_agents),
             "outcome": outcome(neb.repo, neb.name, base, st.get("commit") if pid in ranges else None,
                                ranges.get(pid, []), all_ranges),
         })
     hardening = bool(HARDENING_RE.match(neb.name))
+    nebula_agents = agents(events, "-")
     return {
         "name": neb.name, "title": _text(meta.get("title"), neb.name), "base": base,
         "approval": quasar.approval_status(neb, state), "hardening": hardening,
         "quotes": hardening_quotes(files, nebulas) if hardening else [],
         "phases": phases, "comments": comments(neb), "decisions": decisions(body),
-        "agents": agents(events, "-"),
+        "agents": nebula_agents,
+        "time": nebula_time([p["time"] for p in phases]),
+        "tokens": tokens([a for p in phases for a in p["agents"]] + nebula_agents),
         "extras": {"ledger": (neb.dir / ledger.LEDGER_FILE).is_file(), "judgements": judgement_lines(neb)},
     }
 
@@ -354,7 +410,11 @@ def gather(repo: Path, names: list[str]) -> dict:
         "reverted": sum(bool(p["outcome"]["reverts"]) for p in phases),
         "phases_reviewed": sum(p["rounds"] > 0 for p in phases),
         "first_review_passed": sum(p["first_review_pass"] is True for p in phases),
+        "tokens": sum_tokens([n["tokens"] for n in out]),
     }
+    timed = [p["time"]["wall_seconds"] for p in phases if p["time"]["wall_seconds"] is not None]
+    totals["phases_timed"] = len(timed)
+    totals["median_phase_seconds"] = statistics.median(timed) if timed else None
     return {"repo": repo.name, "nebulas": out, "totals": totals}
 
 
@@ -364,6 +424,38 @@ def gather(repo: Path, names: list[str]) -> dict:
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def duration(seconds: float | None) -> str:
+    """`45s`, `4m` or `1h 12m`; `unknown` for None."""
+    if seconds is None:
+        return "unknown"
+    s = max(0, round(seconds))
+    if s < 60:
+        return f"{s}s"
+    h, m = divmod(s // 60, 60)
+    return f"{h}h {m}m" if h else f"{m}m"
+
+
+def count(n: int) -> str:
+    """`950`, `1.2k`, `66k` or `4.1M`."""
+    if n < 1000:
+        return str(n)
+    if n < 10_000:
+        return f"{n / 1000:.1f}k"
+    if n < 999_500:
+        return f"{round(n / 1000)}k"
+    return f"{n / 1_000_000:.1f}M"
+
+
+def _tokens_text(t: dict | None, unrecorded: bool = True) -> str:
+    if t is None or t["total"] is None:
+        return "tokens unknown"
+    text = f"tokens {count(t['total'])} (output {count(t['output'])})"
+    if unrecorded and t["agents_without_usage"]:
+        agents_n = t["agents_with_usage"] + t["agents_without_usage"]
+        text += f", {t['agents_without_usage']} of {agents_n} agents unrecorded"
+    return text
 
 
 def _phase_line(p: dict) -> str:
@@ -382,18 +474,23 @@ def _phase_line(p: dict) -> str:
         parts.append(_plural(len(o["follow_ups"]), "follow-up"))
     if not p["lands"]:
         parts.append("does not land")
+    parts += [f"time {duration(p['time']['wall_seconds'])}", _tokens_text(p["tokens"])]
     return f"- {p['id']} ({p['title']}): " + ", ".join(parts)
 
 
 def _agent_line(a: dict) -> str:
-    return f"{a['role']} {a['agent_id']}: " + (a["transcript"] or "no transcript found")
+    u = a["usage"]
+    cost = (f"tokens {count(sum(u[k] for k in TOKEN_FIELDS.values()))} (output {count(u['output_tokens'])}), "
+            f"time {duration(u['active_seconds'])}") if u else "tokens unknown, time unknown"
+    return f"{a['role']} {a['agent_id']}: {cost}, " + (a["transcript"] or "no transcript found")
 
 
 def markdown(data: dict) -> str:
     lines = [f"# Signals for {data['repo']}"]
     for n in data["nebulas"]:
         lines += ["", f"## {n['name']}: {n['title']}" + (" (hardening)" if n["hardening"] else ""),
-                  f"Approval: {n['approval']}. Base: {n['base']}.", "", "Phases:"]
+                  f"Approval: {n['approval']}. Base: {n['base']}. Time {duration(n['time']['wall_seconds'])}, "
+                  f"{_tokens_text(n['tokens'])}.", "", "Phases:"]
         for p in n["phases"]:
             lines.append(_phase_line(p))
             lines += [f"  - {n['name']} {p['id']} round {f['round']}: {f['text']}" for f in p["findings"]]
@@ -426,5 +523,8 @@ def markdown(data: dict) -> str:
     lines += ["", f"{t['nebulas']} nebulas, {t['phases']} phases, {t['clean']} clean, "
                   f"{t['failed_reviews']} failed reviews, {t['spec_defects']} spec defects, "
                   f"{t['human_comments']} human comments, {t['merged']} merged, {t['reverted']} reverted; "
-                  f"first review passed for {t['first_review_passed']} of {t['phases_reviewed']} phases"]
+                  f"first review passed for {t['first_review_passed']} of {t['phases_reviewed']} phases; "
+                  f"{_tokens_text(t['tokens'], unrecorded=False)}, median phase time "
+                  + (f"{duration(t['median_phase_seconds'])} over {_plural(t['phases_timed'], 'phase')}"
+                     if t["phases_timed"] else "unknown")]
     return "\n".join(lines)

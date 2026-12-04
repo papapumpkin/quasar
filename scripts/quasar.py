@@ -2022,8 +2022,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.description = ("Print what the named nebulas, or every nebula of the current repository, can "
                       "teach: human comments and decisions, review findings with their Catch: tags, "
                       "failed checks, rebases and spec defects from the ledger and state, outcomes "
-                      "after merge (merged, reverted, follow-up commits), clean phases and the "
-                      "first-review pass rate. Reads files and git only; changes nothing.")
+                      "after merge (merged, reverted, follow-up commits), clean phases, the "
+                      "first-review pass rate, and each phase's wall time and its agents' tokens "
+                      "(from their transcripts, once per request). Reads files and git only; "
+                      "changes nothing.")
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="everything as one JSON object")
     sp.set_defaults(func=cmd_signals)
