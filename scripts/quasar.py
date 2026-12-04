@@ -169,8 +169,7 @@ def as_list(value) -> list[str]:
 # --------------------------------------------------------------------------
 
 def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True,
-                          text=True, errors="surrogateescape")
+    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, capture_output=True, text=True)
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -973,18 +972,26 @@ def worktree_index_without_flags(worktree: str):
                               + proc.stderr.decode(errors="replace").strip())
         return proc.stdout
 
-    assumed, skipped = [], []
+    assumed, skipped, absent_skipped = [], [], []
     for entry in run("ls-files", "-v", "-z").split(b"\0"):
         flag, _, name = entry.partition(b" ")
         if flag.upper() == b"S":
-            skipped.append(name)
+            if os.path.lexists(os.path.join(worktree, os.fsdecode(name))):
+                skipped.append(name)
+            else:
+                absent_skipped.append(name)
         if flag.islower():
             assumed.append(name)
-    if skipped and git("config", "--type=bool", "--get", "core.sparseCheckout",
-                       cwd=worktree, check=False) == "true":
-        # An absent path marked skip-worktree in a sparse checkout is expected.
-        skipped = [name for name in skipped
-                   if os.path.lexists(os.path.join(worktree, os.fsdecode(name)))]
+    if absent_skipped:
+        sparse = git("config", "--type=bool", "--get", "core.sparseCheckout",
+                     cwd=worktree, check=False) == "true"
+        if sparse:
+            # Missing paths outside the active sparse selection are expected.
+            selected = run("sparse-checkout", "check-rules", "-z",
+                           data=b"\0".join(absent_skipped) + b"\0")
+            skipped.extend(name for name in selected.split(b"\0") if name)
+        else:
+            skipped.extend(absent_skipped)
     if not assumed and not skipped:
         yield None
         return
@@ -1007,19 +1014,6 @@ def worktree_has_tracked_changes(worktree: str) -> bool:
         return bool(git("--no-optional-locks", "-c", "core.fsmonitor=false", "status",
                         "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none",
                         cwd=worktree, env=env))
-
-
-def remove_landed_worktree(neb: Nebula, worktree: str) -> None:
-    try:
-        if git("--no-optional-locks", "ls-files", "-z", "--others", "--ignored",
-               "--exclude-standard", cwd=worktree):
-            raise QuasarError("the worktree contains ignored files")
-        with worktree_index_without_flags(worktree) as env:
-            git("-c", "core.fsmonitor=false", "worktree", "remove", worktree,
-                cwd=neb.repo, env=env)
-    except (OSError, QuasarError) as e:
-        print(f"warning: could not remove worktree at {worktree}; inspect it before cleanup.\n{e}",
-              file=sys.stderr)
 
 
 @locked
@@ -1077,9 +1071,9 @@ def cmd_land(args) -> int:
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
                                    "outcome": "passed-no-land", **_friction(ph)})
-        remove_landed_worktree(neb, worktree)
         print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
               f"{neb.branch} is unchanged")
+        print(f"worktree retained at {worktree}")
         return 0
     # Fast-forward the nebula branch by moving the ref directly. That is only safe
     # while no working tree has the branch checked out.
@@ -1100,8 +1094,8 @@ def cmd_land(args) -> int:
                                **_friction(ph)})
     # The phase branch stays: it marks where this phase ends on the nebula branch,
     # which is the head of its pull request when PRs are stacked.
-    remove_landed_worktree(neb, worktree)
     print(f"ok: {neb.branch} -> {head[:10]} ({args.phase} passed, #{order} in the stack)")
+    print(f"worktree retained at {worktree}")
     return 0
 
 

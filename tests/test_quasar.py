@@ -302,7 +302,8 @@ class FlowTests(Fixture):
         self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
         code, out = self.run_cli("land", "demo", "a", sha, "--note", "added a.txt")
         self.assertEqual(code, 0, out)
-        self.assertFalse(Path(info["worktree"]).exists())
+        self.assertTrue(Path(info["worktree"]).is_dir())
+        self.assertIn(f"worktree retained at {info['worktree']}", out)
         nebula_head = subprocess.run(["git", "rev-parse", "quasar/demo"], cwd=self.repo,
                                      capture_output=True, text=True).stdout.strip()
         self.assertEqual(nebula_head, sha)
@@ -326,13 +327,14 @@ class FlowTests(Fixture):
 
     def test_audit_safe_landing(self):
         self.commit_in(self.repo, ".gitignore", "ignored.txt\n")
+        (self.repo / "omitted").mkdir()
+        self.commit_in(self.repo, "omitted/file.txt")
         modes = ("integrate", "throwaway")
-        cleanup_cases = ("untracked", "ignored", "late-edit", "late-assumed", "late-skipped")
         review_histories = ("same-sha", "rejected-rebase", "revoked-source", "unrelated-older",
                             "legacy-source")
         spec = [phase(mode, lands=str(mode == "integrate").lower()) for mode in modes]
         spec += [phase(f"{mode}-{suffix}", lands=str(mode == "integrate").lower())
-                 for mode in modes for suffix in cleanup_cases]
+                 for mode in modes for suffix in ("concurrent", "sparse")]
         spec += [phase(history, lands="false") for history in review_histories]
         spec += [phase(f"advance-{history}") for history in ("rejected-rebase", "revoked-source", "legacy-source")]
         d = self.write_nebula(spec)
@@ -353,6 +355,23 @@ class FlowTests(Fixture):
 
         def refs(info):
             return self.branch_head(info["nebula_branch"]), self.branch_head(info["branch"])
+
+        evidence = []
+
+        def land_retained(pid, info, wt, sha):
+            integration_before = refs(info)[0]
+            code, out = self.run_cli("land", "demo", pid, sha)
+            self.assertEqual(code, 0, out)
+            retained = f"worktree retained at {wt}"
+            self.assertIn(retained, out.splitlines())
+            self.assertTrue(wt.is_dir())
+            self.assertEqual(self.phase_state(d, pid)["status"], "passed")
+            self.assertEqual(refs(info), (sha if info["lands"] else integration_before, sha))
+            event = json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])
+            self.assertEqual((event["event"], event["phase"], event["outcome"]),
+                             ("land", pid, "landed" if info["lands"] else "passed-no-land"))
+            evidence.append(f"{pid}: land={code}, passed, " +
+                            retained.replace(str(wt), "<phase-worktree>"))
 
         for mode in modes:
             info, wt, sha = prepare(mode)
@@ -389,55 +408,53 @@ class FlowTests(Fixture):
                     self.assertEqual((d / "ledger.jsonl").read_bytes(), ledger)
                     self.assertEqual(refs(info), before)
                     self.assertEqual(self.run_cli("next", "demo", "--json"), due)
-                    print(f"{mode} {edit}: land={code}, running, "
-                          "index, file, refs, state, ledger and next action preserved")
+                    evidence.append(f"{mode} {edit}: land={code}, running, "
+                                    "index, file, refs, state, ledger and next action preserved")
                     if not status:
                         sh("git", "update-index", f"--no-{edit}", edited.name, cwd=wt)
                     sh("git", "restore", "--staged", "--worktree", edited.name, cwd=wt)
-            sh("git", "update-index", "--skip-worktree", edited.name, cwd=wt)
-            code, out = self.run_cli("land", "demo", mode, sha)
-            self.assertEqual(code, 0, out)
-            self.assertEqual(self.phase_state(d, mode)["status"], "passed")
-            self.assertFalse(wt.exists())
-            self.assertEqual(refs(info), (sha if mode == "integrate" else before[0], sha))
-            print(f"{mode} clean: land={code}, passed, worktree removed")
+            land_retained(mode, info, wt, sha)
 
-            for suffix in cleanup_cases:
-                with self.subTest(mode=mode, cleanup=suffix):
-                    pid = f"{mode}-{suffix}"
-                    info, wt, sha = prepare(pid)
-                    integration_before = refs(info)[0]
-                    late = suffix.startswith("late-")
-                    preserved = wt / (f"{pid}.txt" if late else f"{suffix}.txt")
-                    contents = f"{suffix} edit\n".encode()
-                    git = quasar.git
-                    flag = {"late-assumed": "--assume-unchanged",
-                            "late-skipped": "--skip-worktree"}.get(suffix)
-                    if flag:
-                        sh("git", "update-index", flag, preserved.name, cwd=wt)
+            with self.subTest(mode=mode, retention="concurrent"):
+                pid = f"{mode}-concurrent"
+                info, wt, sha = prepare(pid)
+                ignored = wt / "ignored.txt"
+                untracked = wt / "untracked.txt"
+                tracked = wt / f"{pid}.txt"
+                ignored.write_bytes(b"ignored before land\n")
+                untracked.write_bytes(b"untracked before land\n")
+                check_tracked = quasar.worktree_has_tracked_changes
 
-                    def git_with_late_edit(*args, **kwargs):
-                        if args[-3:-1] == ("worktree", "remove"):
-                            preserved.write_bytes(contents)
-                        return git(*args, **kwargs)
+                def edit_after_preflight(worktree):
+                    dirty = check_tracked(worktree)
+                    tracked.write_bytes(b"concurrent tracked edit\n")
+                    ignored.write_bytes(b"concurrent ignored edit\n")
+                    return dirty
 
-                    if not late:
-                        preserved.write_bytes(contents)
-                        code, out = self.run_cli("land", "demo", pid, sha)
-                    else:
-                        with unittest.mock.patch.object(quasar, "git", side_effect=git_with_late_edit):
-                            code, out = self.run_cli("land", "demo", pid, sha)
-                    self.assertEqual(code, 0, out)
-                    self.assertEqual(self.phase_state(d, pid)["status"], "passed")
-                    self.assertIn("warning: could not remove worktree", out)
-                    self.assertIn(str(wt), out)
-                    self.assertEqual(preserved.read_bytes(), contents)
-                    self.assertEqual(refs(info),
-                                     (sha if mode == "integrate" else integration_before, sha))
-                    event = json.loads((d / "ledger.jsonl").read_text().splitlines()[-1])
-                    self.assertEqual((event["event"], event["phase"], event["outcome"]),
-                                     ("land", pid, "landed" if mode == "integrate" else "passed-no-land"))
-                    print(f"{mode} {suffix}: land={code}, passed, worktree retained with warning")
+                with unittest.mock.patch.object(quasar, "worktree_has_tracked_changes",
+                                                side_effect=edit_after_preflight):
+                    land_retained(pid, info, wt, sha)
+                self.assertEqual(tracked.read_bytes(), b"concurrent tracked edit\n")
+                self.assertEqual(ignored.read_bytes(), b"concurrent ignored edit\n")
+                self.assertEqual(untracked.read_bytes(), b"untracked before land\n")
+                evidence.append(f"{pid}: tracked, ignored and untracked file bytes preserved")
+
+            with self.subTest(mode=mode, sparse_checkout=True):
+                pid = f"{mode}-sparse"
+                info, wt, sha = prepare(pid)
+                sh("git", "sparse-checkout", "set", "--cone", cwd=wt)
+                self.assertFalse((wt / "omitted" / "file.txt").exists())
+                tracked = wt / f"{pid}.txt"
+                sh("git", "update-index", "--skip-worktree", tracked.name, cwd=wt)
+                tracked.unlink()
+                code, out = self.run_cli("land", "demo", pid, sha)
+                self.assertEqual(code, 1, out)
+                self.assertIn("worktree has tracked changes", out)
+                self.assertEqual(self.phase_state(d, pid)["status"], "running")
+                evidence.append(f"{pid}: land={code}, running after an included path was deleted")
+                tracked.write_bytes(b"x\n")
+                land_retained(pid, info, wt, sha)
+                self.assertFalse((wt / "omitted" / "file.txt").exists())
 
         for history in review_histories:
             with self.subTest(review_history=history):
@@ -472,13 +489,21 @@ class FlowTests(Fixture):
                 if history != "unrelated-older":
                     self.assertEqual(code, quasar.EXIT_REVIEW, out)
                     self.assertEqual(self.phase_state(d, history)["status"], "running")
-                    print(f"{history}: land={code}, running after failed review")
+                    evidence.append(f"{history}: land={code}, running after failed review")
                     checked_review(history, head)
                     code, out = self.run_cli("land", "demo", history, head)
                 self.assertEqual(code, 0, out)
                 self.assertEqual(self.phase_state(d, history)["status"], "passed")
-                self.assertFalse(wt.exists())
-                print(f"{history}: land={code}, passed with the head's successful review")
+                self.assertTrue(wt.is_dir())
+                retained = f"worktree retained at {wt}"
+                self.assertIn(retained, out.splitlines())
+                evidence.append(f"{history}: land={code}, passed with the head's successful review, " +
+                                retained.replace(str(wt), "<phase-worktree>"))
+
+        proof = "\n".join(evidence)
+        self.assertNotIn(self.tmp.name, proof)
+        self.assertNotIn(str(Path(self.tmp.name).resolve()), proof)
+        print(proof)
 
     def branch_head(self, branch):
         return subprocess.run(["git", "rev-parse", branch], cwd=self.repo, capture_output=True,
@@ -612,6 +637,7 @@ class FlowTests(Fixture):
     def test_stack_detects_moved_branch(self):
         self.write_nebula([phase("a")])
         self.pass_phase("a", "a.txt")
+        self.assertEqual(self.run_cli("clean", "demo")[0], 0)
         sh("git", "branch", "-f", "quasar/demo--a", "main", cwd=self.repo)
         code, out = self.run_cli("stack", "demo")
         self.assertEqual(code, 1)
@@ -1080,9 +1106,12 @@ class FlowTests(Fixture):
         (d / "nebula.md").write_text(NEBULA_MD.replace("checks:\n", line + "\nchecks:\n", 1))
 
     def test_clean_keeps_what_pr_bodies_need(self):
-        self.write_nebula([phase("a")])
+        d = self.write_nebula([phase("a")])
         sha = self.pass_phase("a", "a.txt")
+        wt = Path(self.phase_state(d, "a")["worktree"])
+        self.assertTrue(wt.is_dir())
         self.assertEqual(self.run_cli("clean", "demo")[0], 0)
+        self.assertFalse(wt.exists())
         self.assertEqual(self.out("git", "rev-parse", "quasar/demo--a"), sha)
         code, out = self.run_cli("summary", "demo", "--phase", "a")
         self.assertEqual(code, 0, out)
