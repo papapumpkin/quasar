@@ -32,3 +32,7 @@
   as is instead of asking them to merge PRs, and section 6's push fallback says
   it is not for `none`. Re-probed: strict 1 / 0 / 35 / 5, $0.7305. a40's waiver
   reworded, since its step is no longer untouched.
+- dream-worth-testing: section 7's final message now also gives the dreamer's
+  `Try:` items (ideas worth testing with an experiment), never starting one.
+  Re-probed: strict 1 / 0 / 37 / 3, $0.7371; `compare` passes with no
+  regressions.
