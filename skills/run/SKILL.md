@@ -219,7 +219,8 @@ stops early after `judge-setup` was started.
 Don't send the final message yet: section 7 sends it. Note what it must report:
 the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't
 open them), the phases, any spec fixes made along the way, and any phases that
-didn't land with the local branch each one's work is on (`quasar/<name>--<phase>`).
+didn't land with the local branch recorded for each phase in `quasar status <name> --json`.
+When a phase has no branch record, report its status alone.
 For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
 branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
 rebase-merging keep the stack intact; squash-merging means each next PR needs a

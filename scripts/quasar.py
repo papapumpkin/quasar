@@ -374,7 +374,36 @@ class Nebula:
         return meta, phases, self.synced_state(phases)
 
     def phase_branch(self, pid: str) -> str:
-        return f"quasar/{self.name}--{pid}"
+        return f"quasar-phases/{self.name}/{pid}"
+
+    def branch_claims(self) -> dict[str, list[tuple[str, str | None]]]:
+        """Find recorded integration and phase owners in this repository."""
+        claims: dict[str, list[tuple[str, str | None]]] = {}
+        for directory in nebula_dirs(self.dir.parent):
+            path = directory / "state.json"
+            if not path.exists():
+                continue
+            state = json.loads(path.read_text())
+            if state.get("base_sha"):
+                claims.setdefault(f"quasar/{directory.name}", []).append((directory.name, None))
+            for pid, phase in state["phases"].items():
+                if branch := phase.get("branch"):
+                    claims.setdefault(branch, []).append((directory.name, pid))
+        return claims
+
+    def require_branch_owner(self, claims: dict, branch: str, pid: str | None = None,
+                             *, allow_new: bool = False) -> None:
+        owners = claims.get(branch, [])
+        if owners == [(self.name, pid)]:
+            return
+        if owners:
+            labels = ", ".join(f"{name}/{phase}" if phase else f"{name} (integration)"
+                               for name, phase in owners)
+            raise QuasarError(f"branch {branch} has conflicting ownership (recorded: {labels}); "
+                              "resolve the branch ownership records before retrying")
+        if not allow_new or branch_exists(self.repo, branch):
+            raise QuasarError(f"branch {branch} has no recorded owner; "
+                              "verify its history and recover the ownership record before retrying")
 
 
 def find_cycle(graph: dict[str, list[str]]) -> list[str] | None:
@@ -518,6 +547,8 @@ def cmd_status(args) -> int:
             line += "  does not land"
         if ph.get("commit"):
             line += f"  commit {ph['commit'][:10]}"
+        if ph.get("branch"):
+            line += f"  branch {ph['branch']}"
         print(line)
         if ph.get("note"):
             print(f"      note: {ph['note']}")
@@ -531,14 +562,16 @@ def cmd_status(args) -> int:
 
 
 def _ensure_nebula_branch(neb: Nebula, meta: dict, state: dict, base_override: str | None) -> None:
-    if state.get("base_sha") and branch_exists(neb.repo, neb.branch):
+    if state.get("base_sha"):
+        if not branch_exists(neb.repo, neb.branch):
+            raise QuasarError(f"recorded integration branch {neb.branch} is missing; "
+                              "restore it from the last known integration commit before retrying")
         return
     base = base_override or meta.get("base") or git("rev-parse", "--abbrev-ref", "HEAD", cwd=neb.repo)
     if base == "HEAD":
         raise QuasarError("repository is on a detached HEAD; pass --base or set `base:` in nebula.md")
     base_sha = git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=neb.repo)
-    if not branch_exists(neb.repo, neb.branch):
-        git("branch", neb.branch, base_sha, cwd=neb.repo)
+    git("branch", neb.branch, base_sha, cwd=neb.repo)
     state["base"] = base
     state["base_sha"] = base_sha
 
@@ -556,12 +589,31 @@ def cmd_start(args) -> int:
     unmet = [d for d in phases[pid]["depends_on"] if state["phases"][d]["status"] != "passed"]
     if unmet:
         raise QuasarError(f"phase {pid} depends on phases that have not passed: {', '.join(unmet)}")
+    claims = neb.branch_claims()
+    neb.require_branch_owner(claims, neb.branch, allow_new=not state.get("base_sha"))
+    recorded = ph.get("branch")
+    branch = recorded or neb.phase_branch(pid)
+    neb.require_branch_owner(claims, branch, pid, allow_new=not recorded)
+    worktree = Path(ph.get("worktree") or neb.worktrees_dir / pid)
+    if recorded:
+        if not branch_exists(neb.repo, branch):
+            raise QuasarError(f"recorded phase branch {branch} is missing; "
+                              "restore it from the last known phase commit before running `start` again")
+    else:
+        legacy = f"quasar/{neb.name}--{pid}"
+        if legacy not in claims and branch_exists(neb.repo, legacy):
+            neb.require_branch_owner(claims, legacy, pid)
+    if worktree.exists():
+        root = git("rev-parse", "--show-toplevel", cwd=worktree, check=False)
+        head = git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False)
+        if not recorded or root != str(worktree.resolve()) or repo_root(worktree) != neb.repo \
+                or head != f"refs/heads/{branch}":
+            raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
+                              "recover the phase worktree before running `start` again")
     _ensure_nebula_branch(neb, meta, state, args.base)
-    branch = neb.phase_branch(pid)
-    worktree = neb.worktrees_dir / pid
     if not worktree.exists():
         neb.worktrees_dir.mkdir(parents=True, exist_ok=True)
-        if branch_exists(neb.repo, branch):
+        if recorded:
             git("worktree", "add", str(worktree), branch, cwd=neb.repo)
         else:
             git("worktree", "add", "-b", branch, str(worktree), neb.branch, cwd=neb.repo)
@@ -604,6 +656,12 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
         raise QuasarError(
             "nebula.md changed after the phase started (only Decisions may). If this was a "
             "deliberate spec fix, run `start` again to accept it.")
+    claims = neb.branch_claims()
+    neb.require_branch_owner(claims, neb.branch)
+    branch = ph.get("branch")
+    if not branch:
+        raise QuasarError(f"phase {pid} has no recorded branch; recover its ownership record before retrying")
+    neb.require_branch_owner(claims, branch, pid)
     return meta, phases, state, ph
 
 
@@ -1163,11 +1221,15 @@ def stack_entries(neb: Nebula, phases: dict[str, dict], state: dict) -> list[dic
                      if ph.get("status") == "passed" and pid in phases and ph.get("landed", True)),
                     key=lambda pid: state["phases"][pid].get("merge_index", 0))
     entries, base, prev_commit = [], state.get("base"), state.get("base_sha")
+    claims = neb.branch_claims()
     for i, pid in enumerate(passed, 1):
         ph = state["phases"][pid]
-        branch = ph.get("branch") or neb.phase_branch(pid)
+        branch = ph.get("branch")
+        if not branch:
+            raise QuasarError(f"phase {pid} has no recorded branch; recover its ownership record before retrying")
+        neb.require_branch_owner(claims, branch, pid)
         # `clean --all` deletes phase branches, but their commits stay on the nebula branch.
-        ref = branch if branch_exists(neb.repo, branch) else ph["commit"]
+        ref = f"refs/heads/{branch}" if branch_exists(neb.repo, branch) else ph["commit"]
         tip = git("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=neb.repo)
         if tip != ph.get("commit"):
             raise QuasarError(f"{branch} moved after {pid} passed ({tip[:10]} != "
@@ -1243,6 +1305,7 @@ def _phase_pr_body(neb: Nebula, meta: dict, phases: dict[str, dict], state: dict
         label = f"`{e['branch']}`: {e['title']}"
         print(f"{e['index']}. " + (f"**{label} (this PR)**" if e["phase"] == pid else label))
     print(f"\nBase: `{me['base']}`")
+    print(f"\nCommit: `{me['commit']}`")
 
 
 def cmd_summary(args) -> int:
@@ -1270,6 +1333,11 @@ def cmd_summary(args) -> int:
             line += " (run for its proof; its code is not in this pull request)"
         if ph.get("note"):
             line += f": {ph['note']}"
+        if ph.get("branch"):
+            line += f" (branch `{ph['branch']}`"
+            if ph.get("commit"):
+                line += f" at `{ph['commit'][:10]}`"
+            line += ")"
         print(line)
         proof = proofs[pid]
         if proof:
@@ -2182,7 +2250,13 @@ def cmd_judge_stop(args) -> int:
 def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
     state = neb.load_state()
+    claims = neb.branch_claims()
     for pid, ph in state["phases"].items():
+        if branch := ph.get("branch"):
+            neb.require_branch_owner(claims, branch, pid)
+        elif ph.get("worktree"):
+            raise QuasarError(f"phase {pid} has no recorded branch; recover its ownership record before cleanup")
+    for ph in state["phases"].values():
         if ph.get("worktree") and Path(ph["worktree"]).exists():
             git("worktree", "remove", "--force", ph["worktree"], cwd=neb.repo, check=False)
         branch = ph.get("branch")
