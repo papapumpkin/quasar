@@ -235,8 +235,9 @@ def start(range_: str | None, paths: list[str]) -> dict:
         a, sep, b = range_.partition("..")
         if not sep or not a or not b or b.startswith("."):
             raise QuasarError(f"range {range_!r} must be A..B")
-        resolve_commit(a)
+        base = resolve_commit(a)
         sha = resolve_commit(b)
+        range_ = f"{base}..{sha}"
     else:
         sha = resolve_commit("HEAD")
     scope = {"sha": sha, "range": range_, "paths": scope_paths(paths)}

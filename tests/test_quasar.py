@@ -3369,7 +3369,9 @@ class JudgeVerdictCommandTests(Fixture):
 
     def test_changes_nothing_else_and_appends_each_run(self):
         self.check()
-        code, out = self.run_cli("review", "demo", "a", self.sha, "fail", "--report", os.devnull)
+        report = Path(self.tmp.name) / "review.md"
+        report.touch()
+        code, out = self.run_cli("review", "demo", "a", self.sha, "fail", "--report", str(report))
         self.assertEqual(code, 0, out)
         before = self.snapshot()
         self.assertIn("reviews/a.md", before)

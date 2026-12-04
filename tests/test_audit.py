@@ -107,8 +107,49 @@ class AuditRecordsStartTests(AuditFixture):
         os.chdir(self.repo / "src")
         info = self.start_audit("--range", f"{first}..main", ".", "../app.py", "../app.py")
         self.assertEqual((info["sha"], info["range"], info["paths"]),
-                         (self.head, f"{first}..main", ["src", "app.py"]))
+                         (self.head, f"{first}..{self.head}", ["src", "app.py"]))
         self.assertEqual(self.start_audit("..", "src")["paths"], [])
+
+    def test_audit_input_contract(self):
+        end = self.commit_in(self.repo, "audited.txt")
+        sh("git", "branch", "moving", end, cwd=self.repo)
+        later = self.commit_in(self.repo, "later.txt")
+        info = self.start_audit("--range", "HEAD~2..moving")
+        scope = json.loads((Path(info["dir"]) / "scope.json").read_text())
+        self.assertEqual(scope["range"], f"{self.head}..{end}")
+        self.assertEqual(info["range"], scope["range"])
+        checkout = Path(self.ok("audit", "checkout", info["id"], "review").strip())
+        checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                             cwd=checkout, text=True, timeout=5)
+        self.assertEqual(checked_out.strip(), end)
+        branch = subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], cwd=checkout,
+                                capture_output=True, timeout=5)
+        self.assertEqual(branch.returncode, 1)
+
+        def assert_diff(label):
+            changed = subprocess.check_output(["git", "diff", "--name-only", info["range"]],
+                                              cwd=checkout, text=True, timeout=5)
+            self.assertEqual(changed.splitlines(), ["audited.txt"])
+            print(f"Reviewer range {label}: {changed.strip()}")
+
+        assert_diff("after detached checkout")
+        sh("git", "branch", "-f", "moving", later, cwd=self.repo)
+        assert_diff("after moving the audited branch")
+
+        self.record(info["id"], "findings", {"reviewer": "general", "lens": "generalist",
+                                             "findings": []})
+        before = self.stored(info)
+        fifo = self.files / "report.fifo"
+        os.mkfifo(fifo)
+        script = Path(quasar.__file__).resolve()
+        proc = subprocess.run([sys.executable, str(script), "audit", "record", info["id"],
+                               "findings", str(fifo)], cwd=self.repo, capture_output=True,
+                              text=True, timeout=5)
+        self.assertEqual(proc.returncode, 1)
+        rejection = proc.stderr.strip().replace(str(fifo), "<fifo>")
+        self.assertEqual(rejection, "error: refusing the findings file <fifo>: it is not a regular file")
+        self.assertEqual(self.stored(info), before)
+        print(f"FIFO CLI rejection (exit {proc.returncode}): {rejection}")
 
     def test_audit_records_start_refuses_outside_paths_and_bad_ranges(self):
         self.assertIn("outside the repository", self.refused("audit", "start", "../elsewhere"))
