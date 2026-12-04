@@ -914,6 +914,72 @@ class NextCasesTests(ExperimentFixture):
         self.assertEqual((live, replay), ("review", "review"))
         print(f"unapproved live={live} replay={replay} land label omitted")
 
+    def test_revoked_cleanup_restart_replay(self):
+        pid = "sample"
+        older, source, rebased = ("a" * 40, "b" * 40, "c" * 40)
+        restart = ev("start", pid, spec_hash="same-spec", restart_after_cleanup=True,
+                     restart_count=1, worktree="/synthetic/private", branch="synthetic/private-ref")
+        initial = [
+            ev("check", pid, sha=older, ok=True),
+            ev("review", pid, sha=older, verdict="pass"),
+            ev("check", pid, sha=source, ok=True),
+            ev("review", pid, sha=source, verdict="pass"),
+        ]
+        revoke = ev("review", pid, sha=source, verdict="fail")
+        unrelated = ev("review", pid, sha=older, verdict="fail")
+        reject_target = ev("review", pid, sha=rebased, verdict="fail")
+        behind = ev("land", pid, sha=source, outcome="behind")
+        checked = ev("check", pid, sha=rebased, ok=True)
+        approved = ev("review", pid, sha=rebased, verdict="pass")
+        landed = ev("land", pid, sha=rebased, outcome="landed")
+        attempt = [restart, *initial]
+        revoked = attempt + [revoke, behind, checked]
+        rejected_target = attempt + [behind, checked, reject_target, behind, checked]
+        needs_review = ev("land", pid, sha=rebased, outcome="needs-review")
+        changed_spec = ev("start", pid, spec_hash="new-spec", review_reset=True,
+                          restart_after_cleanup=False, restart_count=1)
+        histories = {
+            "revoked-source": (revoked, approved, "review"),
+            "restored": (revoked + [approved, checked], landed, "land"),
+            "unrelated-rejection": (attempt + [unrelated, behind, checked], landed, "land"),
+            "unrelated-before-behind": (attempt + [unrelated, initial[-2]], initial[-1], "review"),
+            "rejected-target": (rejected_target, approved, "review"),
+            "needs-review-recheck": (attempt + [behind, checked, needs_review, checked], approved, "review"),
+            "needs-review-restored": (
+                attempt + [behind, checked, needs_review, checked, approved, checked], landed, "land"
+            ),
+            "changed-spec": (attempt + [changed_spec, behind, checked], approved, "review"),
+            "approved-rebase": (attempt + [behind, checked], landed, "land"),
+            "legacy-rebase": ([ev("start", pid, spec_hash="same-spec"), *initial,
+                               revoke, behind, checked], landed, "land"),
+            "revoked-false-land": (revoked, landed, None),
+            "rejected-target-false-land": (rejected_target, landed, None),
+        }
+        for name, (prefix, following, _) in histories.items():
+            self.ledger_nebula(name, [phase(pid)], prefix + [following])
+
+        cases, skipped = experiment.real_next_cases(self.repo, [])
+        by_id = {case["id"]: case for case in cases}
+        for name, (prefix, _, expected) in histories.items():
+            with self.subTest(scenario=name):
+                cid = f"next-{name}-{pid}-{len(prefix)}"
+                if expected is None:
+                    self.assertNotIn(cid, by_id)
+                    print(f"{name}: land label omitted")
+                    continue
+                case = by_id[cid]
+                self.assertIsNone(experiment.case_problem(case))
+                self.assertNotIn("synthetic/private", json.dumps(case))
+                private_keys = {"ts", "quasar_version", "worktree", "branch"}
+                self.assertEqual(case["data"]["events"], [
+                    {key: value for key, value in event.items() if key not in private_keys}
+                    for event in prefix
+                ])
+                replay = experiment.ARMS["next"]({}, case)["output"]["label"]
+                self.assertEqual((case["label"], replay), (expected, expected))
+                print(f"{name}: labelled={case['label']} replay={replay}")
+        self.assertEqual(skipped["next: check ok then land landed"], 2)
+
     def test_next_cases_build_real(self):
         self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
         self.ledger_nebula("plain", (phase("solo"),), [
