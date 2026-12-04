@@ -1021,6 +1021,17 @@ class PathHelperTests(unittest.TestCase):
         self.assertEqual(skilleval.scrub(text), f"~/work/repo/SKILL.md and ~/notes and {home}x and ~/work/repo")
 
 
+    def test_scrub_covers_symlinked_forms_and_only_whole_names(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "real" / "repo").mkdir(parents=True)
+        (tmp / "link").symlink_to(tmp / "real")
+        repo = tmp / "link" / "repo"
+        with mock.patch.dict(os.environ, {"HOME": str(tmp / "link")}):
+            text = f"{repo}/a and {tmp.resolve()}/real/repo/b and {tmp.resolve()}/real/c and x{repo}/d"
+            self.assertEqual(skilleval.scrub(text, repo=repo), f"./a and ./b and ~/c and x{repo}/d")
+
+
 class ScenarioCase(FakeClaudeCase):
     """Atoms (count 6: a01..a05 from rule numbers 7, 11, 16, 20, 22) in a temporary directory."""
 
@@ -1839,6 +1850,422 @@ class ScriptedMutationTests(FakeClaudeCase):
         self.assertEqual(code, 1)
         self.assertIn("no atom passes strict", stderr)
         self.assertIsNone(doc)
+
+
+SESSIONS = FIXTURES / "sessions"
+TEA_SESSION = "1f0c2a8e-tea-session"
+SUBAGENT = f"{TEA_SESSION}/subagents/agent-a0c4e1f9b2d3.jsonl"
+NOTES_SESSION = "7a9d3b44-notes-session"
+CSS_SESSION = "c3e85f10-css-session"
+CODEX_TEA = "2026/12/02/rollout-2026-12-02T09-00-00-01a3c0de-0000-7000-8000-00000000tea1.jsonl"
+CODEX_CSS = "2026/12/03/rollout-2026-12-03T11-30-00-01a3c0de-0000-7000-8000-00000000css2.jsonl"
+
+
+def sid(rel: str) -> str:
+    return hashlib.sha256(rel.encode()).hexdigest()[:12]
+
+
+class ReaderTests(unittest.TestCase):
+
+    def test_claude_code_reader_parses_messages_tools_and_skill_calls(self):
+        session = skilleval.READERS["claude-code"].parse(SESSIONS / "claude-code" / f"{TEA_SESSION}.jsonl")
+        self.assertIsNone(session.cwd)
+        self.assertEqual(session.uses, ["tea:brew-tea"])
+        self.assertEqual([e["role"] for e in session.events],
+                         ["user", "assistant", "tool", "assistant", "assistant", "tool", "assistant"])
+        texts = "\n".join(e["text"] for e in session.events)
+        self.assertIn('[Skill] {"skill": "tea:brew-tea"}', texts)
+        self.assertIn('[Bash] {"command": "kettle --boil --temp 100"', texts)
+        self.assertNotIn("Base directory for this skill", texts, "meta entries are left out")
+        self.assertNotIn("c2lnbmF0dXJl", texts, "thinking blocks are left out")
+
+    def test_claude_code_subagent_takes_its_agent_type_from_the_meta_file(self):
+        session = skilleval.READERS["claude-code"].parse(SESSIONS / "claude-code" / SUBAGENT)
+        self.assertEqual(session.uses, ["tea:brew-tea"])
+        self.assertEqual(session.events[-2], {"role": "tool", "text": "boiled 1.0 l"})
+
+    def test_claude_code_files_include_subagents(self):
+        files = skilleval.READERS["claude-code"].files(SESSIONS / "claude-code")
+        self.assertEqual(sorted(f.relative_to(SESSIONS / "claude-code").as_posix() for f in files),
+                         sorted([f"{TEA_SESSION}.jsonl", f"{NOTES_SESSION}.jsonl", f"{CSS_SESSION}.jsonl", SUBAGENT]))
+
+    def test_codex_reader_parses_messages_calls_outputs_and_skill_reads(self):
+        reader = skilleval.READERS["codex"]
+        self.assertEqual(sorted(f.relative_to(SESSIONS / "codex").as_posix()
+                                for f in reader.files(SESSIONS / "codex")), [CODEX_TEA, CODEX_CSS])
+        session = reader.parse(SESSIONS / "codex" / CODEX_TEA)
+        self.assertEqual(session.cwd, "@REPO@")
+        self.assertEqual(session.uses, ["brew-tea"])
+        self.assertEqual([e["role"] for e in session.events], ["user", "assistant", "tool", "assistant", "tool",
+                                                               "assistant"])
+        self.assertEqual(session.events[0]["text"], "Please descale the kettle, it's Friday.")
+        self.assertEqual(session.events[3]["text"], "[exec] kettle --descale")
+        self.assertEqual(session.events[4]["text"], "kettle: empty (exit 2)")
+        self.assertNotIn("You are Codex", json.dumps(session.events), "developer messages are left out")
+        self.assertEqual(reader.parse(SESSIONS / "codex" / CODEX_CSS).uses, [])
+
+    def test_a_partial_last_line_is_passed_over(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = tmp / "s.jsonl"
+        path.write_text((SESSIONS / "claude-code" / f"{NOTES_SESSION}.jsonl").read_text() + '{"type": "us')
+        self.assertEqual(len(skilleval.read_claude_code(path).events), 2)
+
+    def test_skill_name_comes_from_frontmatter_else_the_file(self):
+        self.assertEqual(skilleval.skill_name(SAMPLE), "brew-tea")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "pour").mkdir()
+        (tmp / "pour" / "SKILL.md").write_text("# Pour\n")
+        (tmp / "coder.md").write_text("---\nname: 'coder'\ndescription: x\n---\nbody\n")
+        (tmp / "plain.md").write_text("no frontmatter\n")
+        self.assertEqual([skilleval.skill_name(p) for p in (tmp / "pour" / "SKILL.md", tmp / "coder.md",
+                                                             tmp / "plain.md")], ["pour", "coder", "plain"])
+
+
+class TranscriptCase(FakeClaudeCase):
+    """Sample-skill atoms (count 6) and copies of the session fixtures with their placeholders filled.
+
+    The fake home is self.home and the repository self.repo, inside it, so stored paths and evidence
+    must be scrubbed to ~ and . to keep them out of the results.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.repo = self.home / "work" / "tea.repo"
+        self.repo.mkdir(parents=True)
+        os.environ["HOME"] = str(self.home)
+        code, _, stderr = self.run_main("atomize", str(SAMPLE), "--out", str(self.tmp / "atoms"), "--count", "6")
+        self.assertEqual(code, 0, stderr)
+        self.atoms_file = self.tmp / "atoms" / "atoms.json"
+        self.ids = [a["id"] for a in skilleval.load_atoms(self.atoms_file)["atoms"]]
+        self.sessions = self.copy_sessions(self.tmp / "sessions")
+        self.out = self.tmp / "t.json"
+        self.log.unlink()
+
+    def copy_sessions(self, dest: Path, cwd=None) -> Path:
+        shutil.copytree(SESSIONS, dest)
+        for f in dest.rglob("*.json*"):
+            f.write_text(f.read_text().replace("@HOME@", str(self.home)).replace("@REPO@", str(cwd or self.repo)))
+        return dest
+
+    def transcripts(self, *extra, out=None) -> tuple[int, str, str]:
+        return self.run_main("transcripts", str(SAMPLE), "--atoms", str(self.atoms_file),
+                             "--out", str(out or self.out), "--repo", str(self.repo), *extra)
+
+    def from_fixtures(self, *extra) -> tuple[int, str, str]:
+        return self.transcripts("--source", "claude-code", "--sessions", str(self.sessions / "claude-code"),
+                                "--source", "codex", "--sessions", str(self.sessions / "codex"), *extra)
+
+    def graded(self, path=None) -> set[tuple[str, str]]:
+        doc = json.loads((path or self.out).read_text())
+        return {(v["source"], v["session"]) for a in doc["atoms"] for v in a["verdicts"]}
+
+
+class TranscriptsCommandTests(TranscriptCase):
+
+    def test_only_sessions_in_use_are_graded(self):
+        code, stdout, stderr = self.from_fixtures()
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("transcripts: 3 session(s)", stdout)
+        self.assertEqual(self.graded(), {("claude-code", sid(f"{TEA_SESSION}.jsonl")),
+                                         ("claude-code", sid(SUBAGENT)), ("codex", sid(CODEX_TEA))})
+
+    def test_detection_by_skill_call_agent_type_and_match_each_suffice(self):
+        cc = self.sessions / "claude-code"
+        for path, extra, expected in (
+                (cc / f"{TEA_SESSION}.jsonl", (), 1),                  # a Skill call
+                (cc / SUBAGENT, (), 1),                                # a subagent's agentType
+                (cc / f"{NOTES_SESSION}.jsonl", (), 0),                # neither
+                (cc / f"{NOTES_SESSION}.jsonl", ("--match", "sample-skill.md"), 1),
+                (cc / f"{CSS_SESSION}.jsonl", ("--match", "sample-skill.md"), 0)):
+            with self.subTest(path=path.name, extra=extra):
+                code, _, stderr = self.transcripts("--source", "claude-code", "--sessions", str(path), *extra)
+                self.assertEqual(code, 0 if expected else 1, stderr)
+                if expected:
+                    self.assertEqual(self.graded(), {("claude-code", sid(path.name))})
+                else:
+                    self.assertIn("no session in use for 'brew-tea'", stderr)
+
+    def test_detection_ignores_a_plugin_prefix_and_other_names(self):
+        session = skilleval.Session([{"role": "user", "text": "hello"}], ["x:brew-tea"], None)
+        self.assertTrue(skilleval.in_use(session, "brew-tea", []))
+        self.assertFalse(skilleval.in_use(session._replace(uses=["brew-tea-extra", "x:pour"]), "brew-tea", []))
+        self.assertTrue(skilleval.in_use(session._replace(uses=[]), "brew-tea", ["ell"]))
+
+    def test_default_claude_code_location_is_derived_from_the_repo(self):
+        self.assertEqual(skilleval.claude_code_location(Path("/work/my.repo_x")),
+                         self.home / ".claude" / "projects" / "-work-my-repo-x")
+        encoded = "".join(c if c.isascii() and c.isalnum() else "-" for c in str(self.repo.resolve()))
+        shutil.copytree(self.sessions / "claude-code", self.home / ".claude" / "projects" / encoded)
+        code, _, stderr = self.transcripts("--source", "claude-code")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.graded(), {("claude-code", sid(f"{TEA_SESSION}.jsonl")), ("claude-code", sid(SUBAGENT))})
+        self.chdir(self.repo)
+        code, _, stderr = self.run_main("transcripts", str(SAMPLE), "--atoms", str(self.atoms_file),
+                                        "--out", str(self.out), "--source", "claude-code")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self.graded()), 2, "--repo defaults to the current directory")
+
+    def test_codex_cwd_filter_applies_at_the_default_location_only(self):
+        root = self.home / ".codex" / "sessions"
+        shutil.copytree(self.sessions / "codex", root)
+        elsewhere = self.copy_sessions(self.tmp / "elsewhere", cwd=self.home / "work" / "other")
+        inner = self.copy_sessions(self.tmp / "inner", cwd=self.repo / "sub")
+        shutil.copy(elsewhere / "codex" / CODEX_TEA, root / "2026" / "12" / "02" / "rollout-elsewhere.jsonl")
+        shutil.copy(inner / "codex" / CODEX_TEA, root / "2026" / "12" / "02" / "rollout-inner.jsonl")
+        code, _, stderr = self.transcripts()
+        self.assertEqual(code, 0, stderr)
+        self.assertIn(f"note: claude-code: no sessions at ~/.claude/projects/", stderr)
+        self.assertEqual(self.graded(), {("codex", sid(CODEX_TEA)), ("codex", sid("2026/12/02/rollout-inner.jsonl"))})
+        code, _, stderr = self.transcripts("--source", "codex", "--sessions", str(root))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.graded(), {("codex", sid(CODEX_TEA)), ("codex", sid("2026/12/02/rollout-inner.jsonl")),
+                                         ("codex", sid("2026/12/02/rollout-elsewhere.jsonl"))})
+
+    def test_no_location_and_no_session_in_use_exit_1_with_notes(self):
+        code, stdout, stderr = self.transcripts()
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("note: claude-code: no sessions at ~/.claude/projects/-", stderr)
+        self.assertIn("note: codex: no sessions at ~/.codex/sessions; skipped", stderr)
+        self.assertIn("error: no session in use for 'brew-tea'", stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_stored_results_and_chunks_hold_no_home_or_repo_path_or_long_evidence(self):
+        chunks_file = self.tmp / "chunks.json"
+        code, _, stderr = self.from_fixtures("--chunks-out", str(chunks_file))
+        self.assertEqual(code, 0, stderr)
+        stored = self.out.read_text() + chunks_file.read_text()
+        self.assertNotIn(str(self.home), stored)
+        self.assertNotIn(str(self.repo), stored)
+        self.assertNotIn(str(self.tmp), self.out.read_text().replace(str(self.atoms_file), ""))
+        chunks = json.loads(chunks_file.read_text())
+        self.assertIn("~/.codex/skills/brew-tea/SKILL.md", "".join(chunks["chunks"].values()))
+        self.assertIn("./web/site.css", self.chunk_of_css(chunks_file))
+        doc = json.loads(self.out.read_text())
+        verdicts = [v for a in doc["atoms"] for v in a["verdicts"]]
+        self.assertTrue(any(v["applicable"] and v["complied"] for v in verdicts))
+        self.assertTrue(any(v["applicable"] and v["complied"] is False for v in verdicts))
+        self.assertTrue(any(not v["applicable"] for v in verdicts))
+        for v in verdicts:
+            if v["applicable"]:
+                self.assertEqual(len(v["evidence"]), 200)
+                self.assertTrue(v["evidence"].startswith("~/notes: "), v["evidence"])
+            else:
+                self.assertEqual((v["evidence"], v["complied"]), ("", None))
+            self.assertRegex(v["session"], r"^[0-9a-f]{12}$")
+
+    def chunk_of_css(self, chunks_file: Path) -> str:
+        """The CSS session graded through --match, so its edit's repository path is in the chunks."""
+        self.assertEqual(self.from_fixtures("--match", "header overlaps", "--chunks-out", str(chunks_file))[0], 0)
+        return json.loads(chunks_file.read_text())["chunks"][f"{sid(f'{CSS_SESSION}.jsonl')}/0"]
+
+    def test_results_and_chunks_files_follow_the_contract(self):
+        chunks_file = self.tmp / "chunks.json"
+        with mock.patch.object(skilleval, "CHUNK_CHARS", 200):
+            code, _, stderr = self.from_fixtures("--chunks-out", str(chunks_file), "--judge", "opus")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads(self.out.read_text())
+        self.assertEqual(list(doc), ["version", "method", "skill", "skill_sha256", "atoms_file", "atoms_sha256",
+                                     "judge", "sessions", "cost_usd", "atoms"])
+        self.assertEqual((doc["version"], doc["method"], doc["judge"], doc["sessions"]), (1, "transcripts", "opus", 3))
+        self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
+        self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
+        chunks = json.loads(chunks_file.read_text())
+        self.assertEqual(chunks["version"], 1)
+        self.assertGreater(len(chunks["chunks"]), 3, "a small CHUNK_CHARS splits sessions")
+        self.assertEqual([a["id"] for a in doc["atoms"]], self.ids)
+        for atom in doc["atoms"]:
+            self.assertEqual(list(atom), ["id", "applicable", "complied", "violated", "verdicts"])
+            self.assertEqual(sorted(f"{v['session']}/{v['chunk']}" for v in atom["verdicts"]), sorted(chunks["chunks"]))
+            self.assertEqual(atom["applicable"], atom["complied"] + atom["violated"])
+            self.assertEqual(atom["violated"], sum(v["complied"] is False for v in atom["verdicts"]))
+        calls = self.calls()
+        self.assertEqual(len(calls), len(chunks["chunks"]))
+        self.assertEqual(doc["cost_usd"], round(0.0125 * len(calls), 6))
+        judged = {c["stdin"].partition("<session>\n")[2].rpartition("\n</session>")[0] for c in calls}
+        self.assertEqual(judged, set(chunks["chunks"].values()), "the chunks file holds exactly what was judged")
+        for c in calls:
+            self.assertEqual(schema_of(c), "verdicts")
+            self.assertEqual(system_of(c), skilleval.TRANSCRIPT_SYSTEM)
+            self.assertEqual(re.findall(r"^- (a\d+): ", c["stdin"], re.M), self.ids)
+
+    def test_rerun_is_cached_and_free(self):
+        self.assertEqual(self.from_fixtures()[0], 0)
+        first = self.out.read_text()
+        self.log.unlink()
+        code, stdout, stderr = self.from_fixtures()
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertIn("cost $0.0000", stdout)
+        self.assertEqual(json.loads(self.out.read_text())["atoms"], json.loads(first)["atoms"])
+
+    def test_max_sessions_and_since_use_modification_time(self):
+        cc = self.sessions / "claude-code"
+        os.utime(cc / f"{TEA_SESSION}.jsonl", (1_800_000_000, 1_800_000_000))      # 2027-01-15
+        os.utime(cc / SUBAGENT, (1_700_000_000, 1_700_000_000))                   # 2023-11-14
+        code, _, stderr = self.transcripts("--source", "claude-code", "--sessions", str(cc), "--max-sessions", "1")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.graded(), {("claude-code", sid(f"{TEA_SESSION}.jsonl"))})
+        code, _, stderr = self.transcripts("--source", "claude-code", "--sessions", str(cc), "--since", "2024-01-01")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.graded(), {("claude-code", sid(f"{TEA_SESSION}.jsonl"))})
+        code, _, stderr = self.transcripts("--source", "claude-code", "--sessions", str(cc), "--since", "2030-01-01")
+        self.assertEqual(code, 1)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            self.transcripts("--since", "last week")
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_a_made_up_reader_is_used(self):
+        seen = []
+
+        def parse(path):
+            seen.append(path.name)
+            return skilleval.Session([{"role": "user", "text": path.read_text()}], ["brew-tea"], None)
+        reader = skilleval.Reader(parse=parse, files=lambda loc: sorted(loc.glob("*.txt")),
+                                  default_location=lambda repo: repo / "logs")
+        (self.repo / "logs").mkdir()
+        (self.repo / "logs" / "one.txt").write_text("Brewed green tea at 80 C in a warmed pot.")
+        with mock.patch.dict(skilleval.READERS, {"notebook": reader}):
+            code, _, stderr = self.transcripts("--source", "notebook")
+            self.assertEqual(code, 0, stderr)
+            self.assertEqual(self.graded(), {("notebook", sid("one.txt"))})
+            code, _, stderr = self.transcripts("--source", "notebook", "--sessions", str(self.repo / "logs" / "one.txt"))
+            self.assertEqual(code, 0, stderr)
+        self.assertEqual(seen, ["one.txt", "one.txt"])
+        self.assertIn("Brewed green tea", self.calls()[0]["stdin"])
+
+    def test_bad_sources_and_judge_replies(self):
+        code, _, stderr = self.transcripts("--source", "diary")
+        self.assertEqual((code, "unknown session source(s) diary" in stderr), (2, True))
+        code, _, stderr = self.transcripts("--source", "codex", "--sessions", str(self.home / "nowhere"))
+        self.assertEqual(code, 2)
+        self.assertIn("--sessions ~/nowhere: no such file or directory", stderr)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            self.transcripts("--sessions", str(self.sessions))
+        self.assertEqual(cm.exception.code, 2)
+        os.environ["FAKE_CLAUDE_MODE"] = "verdicts_missing"
+        code, _, stderr = self.from_fixtures()
+        self.assertEqual(code, 1)
+        self.assertIn("not one for each of", stderr)
+        self.assertNotIn(str(self.home), stderr)
+        self.assertFalse(self.out.exists())
+        os.environ.pop("FAKE_CLAUDE_MODE")
+        self.log.unlink()
+        self.assertEqual(self.from_fixtures()[0], 0)
+        self.assertEqual(len(self.calls()), 3, "an invalid reply is not cached")
+
+    def test_reply_validation(self):
+        check = skilleval.transcript_reply(["a1", "a2"])
+        good = {"id": "a1", "applicable": False, "complied": None, "evidence": ""}
+        check({"verdicts": [good, {**good, "id": "a2", "applicable": True, "complied": True}]})
+        for bad in ({"verdicts": "no"}, {"verdicts": [good]}, {"verdicts": [good, good]},
+                    {"verdicts": [good, {**good, "id": "a2", "applicable": True}]},
+                    {"verdicts": [good, {**good, "id": "a2", "evidence": None}]}):
+            with self.subTest(bad=bad), self.assertRaises(skilleval.ModelError):
+                check(bad)
+
+    def test_help_documents_sources_defaults_rule_chunks_and_format(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            skilleval.main(["transcripts", "--help"])
+        text = " ".join(out.getvalue().split())
+        for part in ("claude-code", "codex", "~/.claude/projects/<encoded repo>/", "*/subagents/agent-*.jsonl",
+                     "non-alphanumeric character turned into \"-\"", "~/.codex/sessions/", "session_meta cwd",
+                     "turns off the cwd filter", "frontmatter name", "plugin: prefix", "agentType",
+                     "<name>/SKILL.md", "only through --match", "--chunks-out", "keep it out of version control",
+                     '{"version": 1, "chunks": {"<session>/<chunk>": str}}', '"method": "transcripts"',
+                     '"complied": bool | null', '"violated": int', "--max-sessions", "--since", "--repo",
+                     "first 12 hex characters of the sha256", "--judge", "--jobs", "--cache"):
+            self.assertIn(part, text)
+
+
+class TranscriptReportTests(TranscriptCase):
+
+    def setUp(self):
+        super().setUp()
+        code, _, stderr = self.from_fixtures()
+        self.assertEqual(code, 0, stderr)
+        self.doc = json.loads(self.out.read_text())
+
+    def test_atoms_by_most_violations_then_followed_then_never_applicable(self):
+        doc = self.doc
+        atoms = doc["atoms"]
+        atoms[0]["verdicts"] = [{**v, "applicable": False, "complied": None, "evidence": ""} for v in atoms[0]["verdicts"]]
+        atoms[1]["verdicts"] = [{**v, "applicable": True, "complied": True, "evidence": "kept it"} for v in atoms[1]["verdicts"]]
+        for a in atoms:
+            a.update(skilleval.verdict_counts(a["verdicts"]))
+        self.out.write_text(json.dumps(doc))
+        code, out, err = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0, err)
+        heads = [h for h in ("## Summary", "## Violated atoms", "## Followed atoms", "## Never applicable") if h in out]
+        self.assertEqual(heads, ["## Summary", "## Violated atoms", "## Followed atoms", "## Never applicable"])
+        self.assertEqual([out.index(h) for h in heads], sorted(out.index(h) for h in heads))
+        violated = re.findall(r"^### (a\d+): violated (\d+)", self.section(out, "## Violated atoms"), re.M)
+        self.assertEqual([n for _, n in violated], sorted((n for _, n in violated), key=int, reverse=True))
+        self.assertEqual({i for i, _ in violated}, {a["id"] for a in atoms if a["violated"]})
+        followed = self.section(out, "## Followed atoms")
+        self.assertIn(f"### {atoms[1]['id']}: violated 0, complied 3", followed)
+        self.assertIn("- Complied (claude-code session", followed)
+        self.assertIn("kept it", followed)
+        never = self.section(out, "## Never applicable")
+        question = skilleval.load_atoms(self.atoms_file)["atoms"][0]["question"]
+        self.assertIn(f"- {atoms[0]['id']}: {question}", never)
+        self.assertIn("- Question: ", out)
+        self.assertIn("- Sessions graded: 3", out)
+
+    def test_without_a_resolvable_atoms_file_only_ids_are_shown_with_a_note(self):
+        self.atoms_file.unlink()
+        code, out, err = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0, err)
+        self.assertIn("Atoms are shown by id only:", out)
+        self.assertNotIn("- Question: ", out)
+        self.assertRegex(out, r"### a\d+: violated")
+        self.atoms_file.parent.mkdir(exist_ok=True)
+        self.atoms_file.write_text("{}")
+        code, out, err = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0, err)
+        self.assertIn("has changed since", out)
+
+    def test_atoms_file_under_home_is_stored_with_tilde_and_resolved(self):
+        atoms = self.home / "evals" / "atoms.json"
+        atoms.parent.mkdir()
+        shutil.copy(self.atoms_file, atoms)
+        self.atoms_file = atoms
+        self.assertEqual(self.from_fixtures()[0], 0)
+        self.assertEqual(json.loads(self.out.read_text())["atoms_file"], "~/evals/atoms.json")
+        code, out, err = self.run_main("report", str(self.out))
+        self.assertEqual(code, 0, err)
+        self.assertIn("- Question: ", out)
+
+    def test_compare_refuses_and_malformed_results_exit_2(self):
+        code, _, err = self.run_main("compare", str(self.out), str(self.out))
+        self.assertEqual(code, 2)
+        self.assertIn("'transcripts'", err)
+        code, _, err = self.run_main("report", str(self.out), "--html", str(self.tmp / "r.html"))
+        self.assertEqual(code, 2)
+        atom = self.doc["atoms"][0]
+        for change, message in (
+                (lambda d: d.pop("sessions"), "missing top-level key(s) sessions"),
+                (lambda d: d["atoms"][0].update(violated=99), "'violated' is 99"),
+                (lambda d: d["atoms"][0]["verdicts"].append({**atom["verdicts"][0], "applicable": True,
+                                                              "complied": None}), "complied doesn't fit"),
+                (lambda d: d["atoms"][0]["verdicts"][0].update(evidence="x" * 201), "longer than 200")):
+            with self.subTest(message=message):
+                doc = json.loads(json.dumps(self.doc))
+                change(doc)
+                bad = self.tmp / "bad.json"
+                bad.write_text(json.dumps(doc))
+                code, _, err = self.run_main("report", str(bad))
+                self.assertEqual(code, 2)
+                self.assertIn(message, err)
+
+    def section(self, text: str, heading: str) -> str:
+        rest = text[text.index(heading + "\n") + len(heading) + 1:]
+        nxt = rest.find("\n## ")
+        return rest if nxt < 0 else rest[:nxt]
 
 
 if __name__ == "__main__":

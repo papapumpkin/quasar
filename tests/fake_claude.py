@@ -54,6 +54,16 @@ step N ("reach step N"), a with-skill answer then echoes line N of the
 "<skill>" block as " [line N: text]", the text stripped of list markers as the
 atomizer strips an answer (empty when the block has no line N).
 
+- "verdicts" (transcripts' judge, one call per chunk). Schema:
+    {"verdicts": [{"id": str, "applicable": bool, "complied": bool | null,
+                   "evidence": str}]}
+  The prompt lists the rules as "- <id>: ..." lines and the chunk between
+  "<session>" and "</session>". Per rule, a fixed function of its id and the
+  chunk picks one of: not applicable, applicable and complied, applicable and
+  violated. Every verdict's evidence is the home directory ($HOME) followed by
+  the chunk's text, longer than 200 characters, so callers must drop it for
+  not-applicable verdicts, scrub it and cut it.
+
 Later phases add their own schemas here by their top-level property.
 
 Environment:
@@ -70,7 +80,8 @@ Environment:
   the atomizer reply {"items": []} (no "atoms" list), "bad_leak" makes the leak
   check reply {"leaks": "no", "reason": ...} (not a boolean), "contradict_same" and
   "contradict_short" make the contradict reply the lines unchanged or one line
-  short, and "cite" makes the
+  short, "verdicts_missing" makes the transcript judge leave out its last rule,
+  and "cite" makes the
   answerer end every answer with " According to the skill, see the instructions
   in <skill>." (an answer that reveals its source, for redaction).
 """
@@ -177,6 +188,21 @@ def contradict(prompt: str, mode: str) -> dict:
     return {"rewritten": [shifted(line) for line in lines]}
 
 
+def transcript_verdicts(prompt: str, mode: str) -> dict:
+    head, _, rest = prompt.partition("<session>\n")
+    chunk = rest.rpartition("\n</session>")[0]
+    ids = re.findall(r"^- (\S+): ", head, re.M)
+    if mode == "verdicts_missing":
+        ids = ids[:-1]
+    evidence = f"{os.environ.get('HOME', '')}/notes: " + " ".join(chunk.split()) + " " + "x" * 200
+    verdicts = []
+    for atom_id in ids:
+        pick = hashlib.sha256(f"{atom_id}\n{chunk}".encode()).digest()[0] % 3
+        verdicts.append({"id": atom_id, "applicable": pick > 0, "complied": pick == 1 if pick else None,
+                         "evidence": evidence})
+    return {"verdicts": verdicts}
+
+
 def judge(prompt: str, mode: str) -> dict:
     if mode == "bad_judge":
         return {"lenient": "yes", "reason": "malformed on purpose"}
@@ -242,6 +268,8 @@ def main() -> int:
             data = judge(prompt, mode)
         elif "rewritten" in props:
             data = contradict(prompt, mode)
+        elif "verdicts" in props:
+            data = transcript_verdicts(prompt, mode)
         else:
             data = {}
         out["structured_output"] = data
