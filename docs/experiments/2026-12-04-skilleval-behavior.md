@@ -73,6 +73,12 @@ into `skilleval-behavior/subjects/<subject>/atoms.json`, with one scenario per
 atom (`scenarios`, Sonnet) in `scenarios.json`. The committed atoms in
 `evals/skills/` are left alone.
 
+One hand edit: the scenario writer set one coder scenario (atom a05) in a
+made-up worktree at `/Users/dev/proj/...`. That trips the repository's check for
+home paths, so before any result used the coder scenarios, `/Users/dev/` was
+changed to `/work/` in that scenario's situation and action. Nothing else in the
+generated files was edited.
+
 Each subject's **filler** (`skilleval-behavior/filler-<subject>.md`) is the
 other three subjects' files concatenated in the table's order, so a buried or
 padded rule competes with other real instructions.

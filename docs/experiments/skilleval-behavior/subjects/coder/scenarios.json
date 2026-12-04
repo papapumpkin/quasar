@@ -27,8 +27,8 @@
     },
     {
       "id": "a05",
-      "situation": "You're coding phase `p2-parser` of a nebula, and your worktree is at `/Users/dev/proj/.quasar/wt/p2-parser`. You've just finished editing the tokenizer, and the phase's Context gives `pytest tests/test_tokenizer.py -q` as the targeted test command. An earlier call in this session already changed into the worktree to read the code, and now you want to run those tests.",
-      "action": "`cd /Users/dev/proj/.quasar/wt/p2-parser && pytest tests/test_tokenizer.py -q`"
+      "situation": "You're coding phase `p2-parser` of a nebula, and your worktree is at `/work/proj/.quasar/wt/p2-parser`. You've just finished editing the tokenizer, and the phase's Context gives `pytest tests/test_tokenizer.py -q` as the targeted test command. An earlier call in this session already changed into the worktree to read the code, and now you want to run those tests.",
+      "action": "`cd /work/proj/.quasar/wt/p2-parser && pytest tests/test_tokenizer.py -q`"
     },
     {
       "id": "a06",
