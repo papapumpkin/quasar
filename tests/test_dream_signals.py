@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -713,6 +714,62 @@ class PhaseCostsTests(SignalsFixture):
                       "tokens 4.4M (output 70k)\n  - agent coder c0ffee: tokens 4.2M (output 67k), time 12m\n", md)
         self.assertIn("Approval: none. Base: main. Time 26m, tokens 4.4M (output 75k), 1 of 4 agents unrecorded.", md)
         self.assertTrue(md.endswith("; tokens 4.4M (output 75k), median phase time 12m over 2 phases"))
+
+
+
+class FrictionTests(SignalsFixture):
+    def land_with_friction(self, pid, friction, verdicts=("pass",)):
+        wt = self.start(pid)
+        sha = self.commit_in(wt, f"{pid}.txt")
+        self.ok("check", "demo", pid)
+        for verdict in verdicts:
+            self.report.write_text(FAILED_ROUND.format(sha=sha) if verdict == "fail" else "PASS\n")
+            self.ok("review", "demo", pid, sha, verdict, "--report", str(self.report))
+        self.ok("land", "demo", pid, sha, *(["--friction", friction] if friction is not None else []))
+
+    def test_friction_in_signals_json_and_markdown(self):
+        self.write_nebula([phase(p) for p in "abcde"])
+        self.land_with_friction("a", "the full test suite took 3 minutes per check", verdicts=("fail", "pass"))
+        self.land_with_friction("b", None)
+        self.land_with_friction("c", "none")
+        self.land_with_friction("d", "  None. ")
+        data = self.signals()
+        self.assertEqual({p["id"]: p["friction"] for p in self.nebula(data)["phases"]},
+                         {"a": "the full test suite took 3 minutes per check",
+                          "b": None, "c": None, "d": None, "e": None})
+        md = self.ok("signals").splitlines()
+        a = next(i for i, x in enumerate(md) if x.startswith("- a "))
+        self.assertEqual(md[a + 1], "  - friction: the full test suite took 3 minutes per check")
+        self.assertTrue(md[a + 2].startswith("  - demo a round 1: "), md[a + 2])
+        self.assertEqual([x for x in md if "friction" in x],
+                         ["  - friction: the full test suite took 3 minutes per check"])
+        for pid in "bcde":
+            line = next(i for i, x in enumerate(md) if x.startswith(f"- {pid} "))
+            self.assertFalse(md[line + 1].startswith("  - friction"), md[line + 1])
+
+    def test_friction_from_state_that_is_not_text_or_spans_lines(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            "a": {"status": "passed", "friction": "slow checks;\n  a confusing error"},
+            "b": {"status": "passed", "friction": ["not", "text"]}}}))
+        data = self.signals()
+        self.assertEqual(self.phase_of(data, "a")["friction"], "slow checks; a confusing error")
+        self.assertIsNone(self.phase_of(data, "b")["friction"])
+        self.assertIn("\n  - friction: slow checks; a confusing error\n", self.ok("signals"))
+
+    def test_friction_demo(self):
+        self.write_nebula([phase("parser"), phase("docs")])
+        self.land_with_friction("parser", "each check ran the 3-minute suite; the spec didn't say "
+                                          "where the fixtures live", verdicts=("fail", "pass"))
+        self.land_with_friction("docs", "none")
+        md = self.ok("signals").rstrip("\n")
+        md = re.sub(r"(?i)(time) \d+s", r"\1 <s>", md)
+        print("\n" + md)
+        self.assertNotIn(self.tmp.name, md)
+        self.assertNotIn(str(Path.home()), md)
+        self.assertNotRegex(md, r"(^|\s)/\w")
+        self.assertIn("\n  - friction: each check ran the 3-minute suite; the spec didn't say where the "
+                      "fixtures live\n  - demo parser round 1: ", md)
 
 
 if __name__ == "__main__":

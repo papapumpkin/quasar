@@ -193,6 +193,14 @@ def nebula_time(phase_times: list[dict]) -> dict:
     return _span(started, max((t["passed"] for t in phase_times), key=ledger.parse_time) if done else None)
 
 
+def friction(st: dict) -> str | None:
+    """The coder's Friction line kept by `land --friction`; None when none was kept or it says none."""
+    text = st.get("friction")
+    if not isinstance(text, str) or text.strip().rstrip(".").lower() in ("", "none"):
+        return None
+    return " ".join(text.split())
+
+
 def judgement_lines(neb: Nebula) -> int:
     if not neb.judgements_dir.is_dir():
         return 0
@@ -371,6 +379,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
             "agents": phase_agents,
             "time": phase_time(phase_events),
             "tokens": tokens(phase_agents),
+            "friction": friction(st),
             "outcome": outcome(neb.repo, neb.name, base, st.get("commit") if pid in ranges else None,
                                ranges.get(pid, []), all_ranges),
         })
@@ -493,6 +502,8 @@ def markdown(data: dict) -> str:
                   f"{_tokens_text(n['tokens'])}.", "", "Phases:"]
         for p in n["phases"]:
             lines.append(_phase_line(p))
+            if p["friction"]:
+                lines.append(f"  - friction: {p['friction']}")
             lines += [f"  - {n['name']} {p['id']} round {f['round']}: {f['text']}" for f in p["findings"]]
             lines += [f"  - check failed {c['times']}x: {c['scope']}: {c['command']}"
                       for c in p["failed_checks"]]

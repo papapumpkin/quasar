@@ -126,7 +126,8 @@ quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
-quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens
+quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction
+quasar.py land <name> <phase> <sha> [--note TEXT] [--friction TEXT]   # pass a reviewed phase, keeping the coder's handoff and friction
 quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run] [--enable] # install, start and configure the fast judge's local model (opt-in)
@@ -155,6 +156,10 @@ totals and the median phase time. Signals don't count the scheduler's own
 tokens (your main session) and don't price anything: tokens, not money. A value
 that wasn't recorded, such as an agent without a transcript or a phase that
 hasn't passed, is shown as unknown (`null` in `--json`), never estimated.
+
+Each phase also shows the coder's friction, kept by `land --friction`, on a
+`  - friction: <text>` line under the phase (`friction` in `--json`, `null` when
+none was kept or the coder said `none`).
 
 The fast judge is described in [Fast judge (shadow mode)](#fast-judge-shadow-mode).
 
@@ -203,6 +208,13 @@ how many of those only it found.
      first, the coder rebases and checks again. The approval carries over only if the
      phase's changed lines are identical (unchanged lines around them, such as
      another phase's edit nearby, don't count); otherwise, a new reviewer checks them.
+   - every coder report ends with a `Friction:` line: what made the phase harder
+     or slower than it needed to be over the whole phase (slow or flaky checks,
+     missing or wrong context, confusing commands or errors, workarounds), or
+     `none`. The scheduler passes it to `quasar.py land <name> <phase> <sha>
+     --note "<handoff>" --friction "<friction>"`, which keeps it on the phase in
+     `state.json` and on the `land` event that passes it. A later land given
+     `--friction` replaces it, and `start` clears it.
    - the script counts checks, failed reviews, rebases and spec defects per phase;
      `quasar.py status` shows them.
    - every review round is kept. `quasar.py findings` lists what reviewers
@@ -281,7 +293,10 @@ that will stop it:
 The evidence rule keeps memory small: a lesson needs evidence from two different
 nebulas, and an observation from one waits on the watch list. Checks and guidance
 changes are proposed only for corrections that came back, with a reviewer's
-`Catch:` saying how they could be caught. The planner reads the lessons before
+`Catch:` saying how they could be caught. The coders' `Friction:` lines, which
+signals show per phase, count as evidence for lessons and ideas worth testing
+when the same kind recurs in two or more phases or nebulas, but never for a
+check or guidance change, since friction has no `Catch:`. The planner reads the lessons before
 planning, records each one it applied in Decisions (`Applied lesson L2: ...`), and
 gives the file to the spec reviewers, so later dreams can see whether a lesson
 helped.

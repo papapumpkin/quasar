@@ -839,6 +839,77 @@ class FlowTests(Fixture):
                 self.assertIn("proof for a", out)
                 self.assertNotIn("invented", out)
 
+    def land_events(self, d, pid):
+        events = [json.loads(line) for line in (d / "ledger.jsonl").read_text().splitlines()]
+        return [e for e in events if e["event"] == "land" and e["phase"] == pid]
+
+    def test_land_friction_is_kept_when_a_phase_lands_or_passes_without_landing(self):
+        d = self.write_nebula([phase("a"), phase("smoke", ["a"], lands="false"), phase("c")])
+        info = self.start("a")
+        sha = self.commit_in(info["worktree"], "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        code, out = self.run_cli("land", "demo", "a", sha, "--note", "added a.txt",
+                                 "--friction", "the checks took 3 minutes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "a")["friction"], "the checks took 3 minutes")
+        self.assertEqual(self.phase_state(d, "a")["note"], "added a.txt")
+        self.assertEqual([(e["outcome"], e["friction"]) for e in self.land_events(d, "a")],
+                         [("landed", "the checks took 3 minutes")])
+        info = self.start("smoke")
+        sha = self.commit_in(info["worktree"], "smoke.sh")
+        self.assertEqual(self.run_cli("check", "demo", "smoke")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "smoke", sha, "pass")[0], 0)
+        code, out = self.run_cli("land", "demo", "smoke", sha, "--friction", "none")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "smoke")["friction"], "none")
+        self.assertEqual([(e["outcome"], e["friction"]) for e in self.land_events(d, "smoke")],
+                         [("passed-no-land", "none")])
+        self.pass_phase("c", "c.txt")                  # a land without --friction keeps none
+        self.assertNotIn("friction", self.phase_state(d, "c"))
+        self.assertNotIn("friction", self.land_events(d, "c")[0])
+
+    def test_land_friction_from_a_later_land_replaces_it_after_exit_3(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        self.start("a")
+        wt = self.start("b")["worktree"]
+        sha = self.commit_in(wt, "b.py")
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("review", "demo", "b", sha, "pass")[0], 0)
+        self.pass_phase("a", "a.txt")
+        code, out = self.run_cli("land", "demo", "b", sha, "--friction", "a flaky test")
+        self.assertEqual(code, quasar.EXIT_BEHIND, out)
+        self.assertEqual(self.phase_state(d, "b")["friction"], "a flaky test")
+        sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        new = self.out("git", "rev-parse", "HEAD", cwd=wt)
+        code, out = self.run_cli("land", "demo", "b", new, "--friction", "a flaky test and a rebase")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "b")["friction"], "a flaky test and a rebase")
+        self.assertEqual([(e["outcome"], e.get("friction")) for e in self.land_events(d, "b")],
+                         [("behind", None), ("landed", "a flaky test and a rebase")])
+
+    def test_land_friction_survives_a_land_without_it_after_exit_4_and_start_clears_it(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        wt = self.start("a")["worktree"]
+        sha = self.commit_in(wt, "a.txt")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        code, out = self.run_cli("land", "demo", "a", sha, "--friction", "the spec named a missing file")
+        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(self.phase_state(d, "a")["friction"], "the spec named a missing file")
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        code, out = self.run_cli("land", "demo", "a", sha)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.phase_state(d, "a")["friction"], "the spec named a missing file")
+        self.assertEqual([(e["outcome"], e.get("friction")) for e in self.land_events(d, "a")],
+                         [("needs-review", None), ("landed", "the spec named a missing file")])
+        wt = self.start("b")["worktree"]
+        sha = self.commit_in(wt, "b.txt")
+        self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
+        self.assertEqual(self.run_cli("land", "demo", "b", sha, "--friction", "slow")[0], quasar.EXIT_REVIEW)
+        self.start("b")
+        self.assertNotIn("friction", self.phase_state(d, "b"))
+
     # -- regressions found in the first live run
 
     def out(self, *args, cwd=None):
