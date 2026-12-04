@@ -17,6 +17,7 @@ from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 import experiment  # noqa: E402
 import judge  # noqa: E402
 import quasar  # noqa: E402
+import scheduler  # noqa: E402
 import skilleval  # noqa: E402
 
 NEBULAS = ("alpha", "beta", "gamma", "delta")
@@ -845,6 +846,74 @@ class NextCasesTests(ExperimentFixture):
                                            REPLAY_LEDGER + [ev("start", "six", spec_hash="x")])[1]
         self.assertEqual(cut["next: an event of a phase not in the spec"], 1)
 
+    def test_cleanup_restart_replay(self):
+        pid = "sample"
+        old_sha, new_sha, rebased_sha = ("a" * 40, "b" * 40, "c" * 40)
+        specs = [{"id": pid, "depends_on": [], "lands": True}]
+        abandoned = [
+            ev("start", pid, spec_hash="same-spec"),
+            ev("check", pid, sha=old_sha, ok=True),
+            ev("review", pid, sha=old_sha, verdict="pass"),
+        ]
+        markers = {"restart_after_cleanup": True, "restart_count": 1}
+        restart = ev("start", pid, spec_hash="same-spec", worktree="/synthetic/private",
+                     branch="synthetic/private-branch", **markers)
+        resumed = ev("start", pid, spec_hash="same-spec", restart_after_cleanup=False, restart_count=1)
+        checked = ev("check", pid, sha=new_sha, ok=True, failed=None)
+        early_behind = ev("land", pid, sha=new_sha, outcome="behind")
+        approved = ev("review", pid, sha=new_sha, verdict="pass")
+        rebased = ev("check", pid, sha=rebased_sha, ok=True)
+        landed = ev("land", pid, sha=rebased_sha, outcome="landed")
+        legacy_start = ev("start", pid, spec_hash="same-spec")
+        histories = {
+            "fresh-restart": (abandoned + [restart, checked, approved], "review"),
+            "early-behind": (abandoned + [restart, resumed, early_behind, checked, approved], "review"),
+            "approved-rebase": (
+                abandoned + [restart, checked, approved, resumed, early_behind, rebased, landed], "land"
+            ),
+            "legacy-rebase": (
+                abandoned + [legacy_start, early_behind, rebased, landed], "land"
+            ),
+        }
+        for name, (history, _) in histories.items():
+            self.ledger_nebula(name, (phase(pid),), history)
+
+        cases, _ = experiment.real_next_cases(self.repo, [])
+        by_id = {case["id"]: case for case in cases}
+        for name, (history, expected) in histories.items():
+            with self.subTest(history=name):
+                prefix = history[:-1]
+                case = by_id[f"next-{name}-{pid}-{len(prefix)}"]
+                self.assertIsNone(experiment.case_problem(case))
+                live = scheduler.next_actions(specs, prefix)[0]["action"]
+                replay = experiment.ARMS["next"]({}, case)["output"]["label"]
+                self.assertEqual((live, case["label"], replay), (expected, expected, expected))
+                private_keys = {"ts", "quasar_version", "worktree", "branch", "failed"}
+                self.assertEqual(case["data"]["events"], [
+                    {key: value for key, value in event.items() if key not in private_keys}
+                    for event in prefix
+                ])
+                self.assertNotIn("synthetic/private", json.dumps(case["data"]["events"]))
+                self.assertNotIn("synthetic/private", case["data"]["prompt"])
+                for key, value in markers.items():
+                    if name == "legacy-rebase":
+                        self.assertNotIn(key, case["data"]["prompt"])
+                    else:
+                        self.assertIn(f"{key}={json.dumps(value)}", case["data"]["prompt"])
+                print(f"{name} live={live} labelled={case['label']} replay={replay}")
+
+        # Use the collected early-behind case to replay the identical prefix.
+        prefix = histories["early-behind"][0][:-1]
+        misleading = prefix + [ev("land", pid, sha=new_sha, outcome="landed")]
+        cases, skipped = experiment.ledger_next_cases("unapproved", specs, misleading)
+        self.assertNotIn(f"next-unapproved-{pid}-{len(prefix)}", {case["id"] for case in cases})
+        self.assertEqual(skipped["next: check ok then land landed"], 1)
+        live = scheduler.next_actions(specs, prefix)[0]["action"]
+        case = by_id[f"next-early-behind-{pid}-{len(prefix)}"]
+        replay = experiment.ARMS["next"]({}, case)["output"]["label"]
+        self.assertEqual((live, replay), ("review", "review"))
+        print(f"unapproved live={live} replay={replay} land label omitted")
+
     def test_next_cases_build_real(self):
         self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
         self.ledger_nebula("plain", (phase("solo"),), [
@@ -933,6 +1002,10 @@ class NextCasesTests(ExperimentFixture):
             self.next_case(events=[{"event": "launch", "phase": "a"}]),
             self.next_case(events=[{"event": "agent", "phase": "-", "role": "dreamer"}]),
             self.next_case(events=[{"event": "start"}]),
+            self.next_case(events=[{"event": "start", "phase": "a", "restart_after_cleanup": "true"}]),
+            self.next_case(events=[{"event": "start", "phase": "a", "restart_count": True}]),
+            self.next_case(events=[{"event": "start", "phase": "a", "restart_count": 0}]),
+            self.next_case(events=[{"event": "check", "phase": "a", "restart_count": 1}]),
         ]
         for case in bad:
             self.assertIsNotNone(experiment.case_problem(case), case)

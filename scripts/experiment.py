@@ -475,7 +475,8 @@ NEXT_KEYS = ("phases", "events", "focus", "prompt")
 NEXT_LABELS = ("start", "blocked", "wait", "review", "land", "fix", "review-cap", "rebase",
                "fix-spec", "done", "final-review")
 NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
-                   "spec_hash", "nebula_hash", "review_reset", "review_count", "role")
+                   "spec_hash", "nebula_hash", "review_reset", "review_count", "role",
+                   "restart_after_cleanup", "restart_count")
 NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
 PASSED = ("landed", "passed-no-land")
 NEXT_MEANINGS = {
@@ -522,6 +523,12 @@ def check_next(data) -> None:
                 or e.get("event") not in NEXT_EVENTS or not isinstance(e.get("phase"), str)):
             raise ValueError(f"each event is an object with an event ({', '.join(NEXT_EVENTS)}), "
                              f"a phase and no keys but {', '.join(NEXT_EVENT_KEYS)}")
+        if "restart_after_cleanup" in e and (
+                e["event"] != "start" or not isinstance(e["restart_after_cleanup"], bool)):
+            raise ValueError("restart_after_cleanup must be a boolean on a start event")
+        if "restart_count" in e and (
+                e["event"] != "start" or type(e["restart_count"]) is not int or e["restart_count"] < 1):
+            raise ValueError("restart_count must be a positive integer on a start event")
         if e["event"] == "agent" and not _final_reviewer(e):
             raise ValueError("the only agent event kept is the nebula-level reviewer")
     if not isinstance(data["focus"], str) or (data["focus"] != scheduler.FINAL
@@ -598,13 +605,9 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "start" or (kind == "check" and e.get("ok") is not True):
         return "wait" if nk == "check" else None
     if kind == "check":
-        verdicts = [x for x in own[:-1] if x.get("event") in ("land", "review")]
-        latest = verdicts[-1] if verdicts else {}
-        rebased = ((latest.get("event") == "land" and latest.get("outcome") == "behind")
-                   or (latest.get("event") == "review" and latest.get("verdict") == "pass"))
-        if nk == "review" and n.get("sha") == e.get("sha"):
-            return "review"
-        return "land" if rebased and nk == "land" else None
+        if scheduler.checked_commit_can_land(own):
+            return "land" if nk == "land" else None
+        return "review" if nk == "review" and n.get("sha") == e.get("sha") else None
     if kind == "review" and e.get("verdict") == "pass":
         return "land" if nk == "land" else None
     if kind == "review" and e.get("verdict") == "fail":
