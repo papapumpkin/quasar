@@ -36,3 +36,8 @@
   `Try:` items (ideas worth testing with an experiment), never starting one.
   Re-probed: strict 1 / 0 / 37 / 3, $0.7371; `compare` passes with no
   regressions.
+- friction (run-costs): section 3 step 3's `land` call now also passes
+  `--friction "<the coder's Friction text>"` from the coder's latest report, on
+  every `land` call including after exit 3 or 4. Re-probed: strict 1 / 0 / 37 / 3,
+  $0.7258; `compare` passes with no new regressions and no new waivers (a12, a15
+  and a30 are the existing waivers).
