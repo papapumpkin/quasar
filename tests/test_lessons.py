@@ -117,6 +117,31 @@ class LessonsTests(Fixture):
     def test_missing_seen_list(self):
         self.assert_one_error("## Watching\n- [W1] No evidence.\n", 2, "W1", "no seen list")
 
+    def test_empty_lesson_and_watching_text(self):
+        empty = ("## Lessons\n"
+                 "- [L1] (seen: alpha, beta)\n"
+                 "## Watching\n"
+                 "- [W1]   (seen: beta)\n")
+        self.write(empty)
+        expected = ("lessons.md:2: L1: add text before the evidence list\n"
+                    "lessons.md:4: W1: add text before the evidence list\n")
+        for flags in ((), ("--check",)):
+            with self.subTest(flags=flags):
+                code, out = self.run_cli("lessons", *flags)
+                self.assertEqual((code, out.replace(str(self.path), "lessons.md")), (1, expected))
+        print(expected, end="")
+
+        filled = ("## Lessons\n"
+                  "- [L1] Record the test command\n"
+                  "  alongside each fixture. (seen: alpha, beta)\n"
+                  "## Watching\n"
+                  "- [W1] Keep fixtures small. (seen: beta)\n")
+        self.write(filled)
+        self.assertEqual(self.run_cli("lessons"), (0, filled.split("## Watching")[0]))
+        code, out = self.run_cli("lessons", "--check")
+        self.assertEqual((code, out), (0, "ok: 1 lessons, 1 watching\n"))
+        print(out, end="")
+
     def test_unknown_nebula(self):
         self.assert_one_error("## Watching\n- [W1] A. (seen: notes)\n", 2, "W1",
                               "'notes' in the seen list is not a nebula")
