@@ -1241,6 +1241,23 @@ def worktree_has_tracked_changes(worktree: str) -> bool:
                         cwd=worktree, env=env))
 
 
+def restart_needs_review(neb: Nebula, pid: str, restart_count: int) -> bool:
+    """Recover a review requirement recorded before land cleared approvals."""
+    needs_review = False
+    for event in reversed(_ledger().read_ledger(neb.dir)):
+        if event.get("phase") != pid:
+            continue
+        kind = event.get("event")
+        if kind == "start" and event.get("restart_after_cleanup") is True:
+            return event.get("restart_count") == restart_count and needs_review
+        if not needs_review:
+            if kind == "land" and event.get("outcome") == "needs-review":
+                needs_review = True
+            elif kind == "review" and event.get("verdict") == "pass":
+                return False
+    return False
+
+
 @locked
 def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
@@ -1272,11 +1289,15 @@ def cmd_land(args) -> int:
     verified_proof(neb, args.phase, ph, head)
     approved = ph.get("approved_sha")
     rejected = rejected_commits(neb, args.phase, ph)
-    if approved in rejected:
+    restart_count = ph.get("restart_count", 0)
+    if approved in rejected or (
+            approved and restart_count and restart_needs_review(neb, args.phase, restart_count)):
         approved = None
     # A clean rebase keeps a valid approval only when the phase's changes are identical.
     if head in rejected or not approved or (
             approved != head and phase_changes(neb, approved) != phase_changes(neb, head)):
+        if restart_count:
+            ph.pop("approved_sha", None)
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head,
                                    "outcome": "needs-review"})
