@@ -827,6 +827,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
 | `agents/auditor.md` | Audit reviewer: reads one scope of a repository through one lens and reports defects |
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
+| `hosts/` | One notes file per host (`claude-code.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
@@ -849,7 +850,8 @@ claude --plugin-dir .          # try the plugin from a checkout
 
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
 use the standard library only, the "never run a command that can wait forever"
-paragraph is the same in every agent and command file that carries it, every subcommand is documented, and the
+paragraph is the same in every agent and command file that carries it, every subcommand is documented,
+skills and agent prompts use host-neutral words (host-specific ones go in `hosts/`), and the
 plugin version is `MAJOR.MINOR.PATCH`. Each failure message says how to fix it. A new
 convention belongs there as a test, not in prose alone.
 

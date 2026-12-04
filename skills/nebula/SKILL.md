@@ -11,9 +11,20 @@ that start with no memory of this conversation and see only the nebula files and
 the code. Anything you know but do not write down is lost to them. Your job is to
 turn what you know into a spec they can execute without you.
 
-`quasar` below means `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Before running any
-command, read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md`, and before writing
-anything, the file format in `FORMAT.md` beside it, which is complete: don't read `quasar.py`.
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `quasar` below means `"<plugin-root>/scripts/quasar.py"`.
+Before running any command, read `<plugin-root>/skills/nebula/COMMANDS.md`, and
+before writing anything, the file format in `FORMAT.md` beside it, which is
+complete: don't read `quasar.py`.
+
+Spawning, resuming and waiting for agents is done differently on each host.
+Before your first spawn, read the notes in `<plugin-root>/hosts/`: the file there
+for the host you are running in. They give each role's agent type, how to spawn
+an agent in the background with fresh context, which id to record with
+`quasar agent`, how to resume the same agent with a message, how to wait for
+reports, and how a user invokes a skill. Offer skills to the user written that
+way.
 
 ## Principles
 
@@ -68,7 +79,7 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    that shaped the spec, add a Decisions entry starting `Applied lesson L<n>:`
    that says how. If you deliberately go against a lesson, add a Decisions entry
    saying why. If `quasar lessons` reports errors, tell the user, plan without
-   lessons and suggest `/quasar:dream` to repair the file. Never edit the lessons
+   lessons and suggest the `quasar:dream` skill to repair the file. Never edit the lessons
    file yourself.
 3. **Name it** in kebab-case and run `quasar dir <name>` to get the folder.
 4. **Write `nebula.md`**, then the phase files in `phases/`. Start `nebula.md`
@@ -81,9 +92,10 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    frontmatter, even for `stacked`, and a one-line Decisions entry giving the
    shape and why.
 5. **Validate:** `quasar validate <name>`. Fix every error.
-6. **Spec review.** With 3 phases or fewer in total, spawn one `quasar:spec-reviewer`
+6. **Spec review.** With 3 phases or fewer in total, spawn one `spec-reviewer` agent
    that reviews every phase and the whole nebula; with more, spawn one per phase plus
-   one for the whole nebula, all in parallel in one message. Give each only the
+   one for the whole nebula, all in parallel at once. Each starts with fresh
+   context. Give each only the
    repository path and the absolute paths to `nebula.md` and its phase file (or the
    `phases/` folder), and the path of the lessons file when it exists (the path
    `quasar lessons --path` prints). Pass no summary of this conversation: the files
@@ -96,10 +108,10 @@ anything, the file format in `FORMAT.md` beside it, which is complete: don't rea
    saying why. Re-validate, and re-review any phase you changed substantially.
 8. **Hand off.** Tell the user the nebula's name, its phases and their
    dependency order in a few lines. Tell them to read the nebula on its page with
-   `/quasar:show <name>`, comment on anything, and approve it there when satisfied;
-   `/quasar:run` doesn't wait for that approval. If they asked you to build the
-   work, not just plan it, continue straight into the `quasar:run` skill; otherwise
-   offer `/quasar:run <name>`. A hardening nebula is the exception: always offer it,
+   the `quasar:show` skill and `<name>`, comment on anything, and approve it there
+   when satisfied; the `quasar:run` skill doesn't wait for that approval. If they
+   asked you to build the work, not just plan it, continue straight into the
+   `quasar:run` skill; otherwise offer the `quasar:run` skill with `<name>`. A hardening nebula is the exception: always offer it,
    never run it (see "Hardening nebulas").
 
 ## Pull request shape
@@ -146,8 +158,9 @@ the nebula, so rebuild your memory from the files first:
    changed anything in `nebula.md` besides Decisions, every other running phase
    must accept it too: run `quasar start <name> <phase>` for each, then tell its
    coder to re-read `nebula.md`, run check again and report.
-5. Have one `quasar:spec-reviewer` agent review the changed phase before it runs again,
-   and record it: `quasar agent <name> <phase> spec-reviewer <agent-id>`.
+5. Have one `spec-reviewer` agent review the changed phase before it runs again:
+   spawn it with fresh context and give it only the repository path and the
+   absolute paths to `nebula.md` and the phase file. Record it: `quasar agent <name> <phase> spec-reviewer <agent-id>`.
 
 ## Adding fix-up phases
 
@@ -159,7 +172,7 @@ then validate and spec-review them like any other phase.
 
 A hardening nebula, named `<nebula>-hardening` (or `-hardening-2`, ...), stops
 mistakes that reviewers keep correcting by hand. It is planned from the dreamer's
-`Harden:` items, usually by `/quasar:run` after a run, with the same steps as any
+`Harden:` items, usually by the `quasar:run` skill after a run, with the same steps as any
 nebula, plus these rules:
 
 - **One recurring mistake per phase, at the cheapest layer that will hold it.**
@@ -182,8 +195,9 @@ nebula, plus these rules:
   addresses as `<nebula> <phase> round <N>`, the form `quasar signals` reads back
   as quotes, so later dreams skip them and can see whether the mistake came back.
   Quote no more than a few words of any review or comment.
-- **Offer it, never run it.** Hand-off always offers `/quasar:run <name>` and never
-  runs it, even when planning was started by `/quasar:run`: it is new scope the
-  user hasn't seen. Planned from `/quasar:run`'s "Dream and harden" step, it asks
+- **Offer it, never run it.** Hand-off always offers the `quasar:run` skill with
+  `<name>` and never runs it, even when planning was started by the `quasar:run`
+  skill: it is new scope the user hasn't seen. Planned from the `quasar:run`
+  skill's "Dream and harden" step, it asks
   the user nothing (decide, and record each choice in Decisions), and its `base:`
   is the base branch of the nebula that produced it.

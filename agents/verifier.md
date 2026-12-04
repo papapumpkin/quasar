@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Tries to reproduce reported code issues with commands in a throwaway checkout and returns evidence anyone can re-run. Spawned by the quasar audit skill (/quasar:audit); not for general use.
+description: Tries to reproduce reported code issues with commands in a throwaway checkout and returns evidence anyone can re-run. Spawned by the quasar audit skill (quasar:audit); not for general use.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: inherit
 ---

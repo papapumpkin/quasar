@@ -1,9 +1,10 @@
 # Running commands
 
-In the quasar skills, `quasar` means `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`
-(`${CLAUDE_PLUGIN_ROOT}` is the plugin folder, two levels above this file). Run it
-directly from inside the repository, as one quoted path:
-`"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py" status <name>`. If you keep it in a
+In the quasar skills, `<plugin-root>` is the plugin's folder, two levels above this
+file's folder (the one holding `scripts/`, `skills/` and `hosts/`), and `quasar`
+means `"<plugin-root>/scripts/quasar.py"`. Write `<plugin-root>` as its absolute
+path. Run the script directly from inside the repository, as one quoted path:
+`"<plugin-root>/scripts/quasar.py" status <name>`. If you keep it in a
 variable, store only the path and run `"$Q" status <name>`. zsh doesn't split
 variables, so a variable holding `python3 <path>` fails. Never run a bare `quasar`:
 it could be an older program.

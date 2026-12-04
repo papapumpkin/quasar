@@ -177,10 +177,10 @@ class NextCommandRuleTests(unittest.TestCase):
     def test_next_command_every_kind_has_its_command_and_say(self):
         name, pid = "neb", "p"
         cases = {
-            "start": ([], "quasar start neb p", "quasar:coder"),
+            "start": ([], "quasar start neb p", "coder agent with fresh context"),
             "wait": ([start(pid)], None, "fresh coder"),
             "review": ([start(pid), check(pid, A)],
-                       f"quasar review neb p {A} pass|fail --report <file>", "new quasar:reviewer"),
+                       f"quasar review neb p {A} pass|fail --report <file>", "new reviewer agent with fresh context"),
             "land": ([start(pid), check(pid, A), review(pid, A, "pass")],
                      f'quasar land neb p {A} --note "<the coder\'s Handoff text>" '
                      '--friction "<the coder\'s Friction text>"', None),

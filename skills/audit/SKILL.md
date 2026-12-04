@@ -6,9 +6,9 @@ argument-hint: "[PATH ... | A..B]"
 
 # Audit a codebase
 
-An audit finds defects that reproduce. Three `quasar:auditor` agents read the
+An audit finds defects that reproduce. Three `auditor` agents read the
 same code independently, each through its own lens; you merge their findings
-into distinct issues; `quasar:verifier` agents try to show each bug and risk
+into distinct issues; `verifier` agents try to show each bug and risk
 with a command on a throwaway checkout. The report lists what was confirmed,
 with the reproduction, and how each reviewer did, so the default mix of
 reviewers can be re-checked on real audits.
@@ -16,9 +16,18 @@ reviewers can be re-checked on real audits.
 An audit needs only a git repository. It is not dreaming: dreaming learns from
 quasar's own run records and never reads code for bugs.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
-`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command, and
-run every command from inside the repository.
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `quasar` below means the script
+`"<plugin-root>/scripts/quasar.py"`. Read `<plugin-root>/skills/nebula/COMMANDS.md`
+before running any command, and run every command from inside the repository.
+
+Spawning, resuming and waiting for agents is done differently on each host.
+Before your first spawn, read the notes in `<plugin-root>/hosts/`: the file there
+for the host you are running in. They give each role's agent type, how to spawn
+an agent in the background with fresh context, which id to record with
+`quasar agent`, how to resume the same agent with a message, how to wait for
+reports, and how a user invokes a skill.
 
 Rules for the whole audit:
 
@@ -50,8 +59,9 @@ changes are not.
    the audited commit. All three auditors read it.
 2. Run `quasar list`. If it shows any nebulas, the repository's nebula folder is
    the parent folder of `quasar dir <one of the listed names>`.
-3. Spawn three `quasar:auditor` agents in parallel, one per lens: `general`,
-   `edge-cases` and `safety`. The reviewer id is the lens name. Give each only:
+3. Spawn three `auditor` agents in parallel, one per lens: `general`,
+   `edge-cases` and `safety`, each with fresh context. The reviewer id is the
+   lens name. Give each only:
    the checkout's path, the sha, the scope (the paths, none meaning the whole
    repository, or the range), its reviewer id and lens, and the nebula folder
    when there is one. Nothing else from this conversation.
@@ -85,7 +95,8 @@ Only `bug` and `risk` issues are verified; nits are listed unverified.
 1. Split the bug and risk issues into batches of about four.
 2. For each batch, `quasar audit checkout <id> verify-<n>` (`verify-1`,
    `verify-2`, ...) makes its own checkout.
-3. Spawn one `quasar:verifier` agent per batch, all in parallel. Give each only
+3. Spawn one `verifier` agent per batch, all in parallel, each with fresh
+   context. Give each only
    its checkout's path and, for each of its issues, the id, title, location,
    description and severity, as recorded.
 4. Write each reply's JSON to a temp file and run
@@ -119,5 +130,5 @@ In a few lines:
 - anything left out under section 6;
 - the report's path.
 
-Then offer to plan a fix nebula from the report with `/quasar:nebula`. Don't
+Then offer to plan a fix nebula from the report with the `quasar:nebula` skill. Don't
 start one unless the user asks.

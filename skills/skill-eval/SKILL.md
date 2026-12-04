@@ -29,10 +29,12 @@ argument-hint: "<skill-or-prompt-file>"
 Decide mainly by **strict** outcomes, but treat an atom harmful in *either* mode
 as harmful, as the report does.
 
-`skilleval.py` below means `"${CLAUDE_PLUGIN_ROOT}/scripts/skilleval.py"`, run
-directly as one quoted path from the root of the repository that holds the file
-being evaluated. Read `${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before
-running any command. `skilleval.py <command> --help` gives every flag and file
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `skilleval.py` below means
+`"<plugin-root>/scripts/skilleval.py"`, run directly as one quoted path from the
+root of the repository that holds the file being evaluated. Read
+`<plugin-root>/skills/nebula/COMMANDS.md` before running any command. `skilleval.py <command> --help` gives every flag and file
 format.
 
 ## Cost

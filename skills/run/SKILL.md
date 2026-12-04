@@ -6,15 +6,25 @@ argument-hint: "<nebula-name>"
 
 # Run a nebula (you are the scheduler)
 
-You coordinate; you do not write the code. Coders (`quasar:coder` agents) work
+You coordinate; you do not write the code. Coders (agents of role `coder`) work
 in their own worktrees and keep their context for the whole phase. Reviewers
-(`quasar:reviewer` agents) are fresh for every review, so they judge the work
+(agents of role `reviewer`) are fresh for every review, so they judge the work
 only against the written criteria. When a spec needs fixing you briefly become
 the planner, using the `quasar:nebula` skill's "Fixing a spec defect" section.
 
-`quasar` below means the script `"${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py"`. Read
-`${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md` before running any command.
+`<plugin-root>` below is the plugin's folder, two levels above the folder that
+holds this skill file (your host gives that folder's path when the skill loads),
+written as its absolute path. `quasar` below means the script
+`"<plugin-root>/scripts/quasar.py"`. Read `<plugin-root>/skills/nebula/COMMANDS.md`
+before running any command.
 Run commands exactly; never edit `state.json` by hand.
+
+Spawning, resuming and waiting for agents is done differently on each host.
+Before your first spawn, read the notes in `<plugin-root>/hosts/`: the file there
+for the host you are running in. They give each role's agent type, how to spawn
+an agent in the background with fresh context, which id to record with
+`quasar agent`, how to resume the same agent with a message, how to wait for
+reports, and how a user invokes a skill.
 
 The run's own files (the coder's notes, reviews, defect reports and PR bodies)
 go in the nebula's scratch directory, called `<scratch>` below: the `scratch`
@@ -63,19 +73,20 @@ didn't happen. Any other exit code is an outcome the command recorded: run
 
 What each action needs beyond its command:
 
-- **`start`**: run the command, then spawn a `quasar:coder` agent in the
-  background (after a spec fix, see section 4). Give it: the nebula name, the
-  phase id, the JSON `start` printed, the full path to `quasar.py`, and the
+- **`start`**: run the command, then spawn a `coder` agent in the
+  background with fresh context (after a spec fix, see section 4). Give it
+  only: the nebula name, the phase id, the JSON `start` printed, the full path to `quasar.py`, and the
   handoff notes of the phases it depends on (from `quasar status <name>
   --json`, field `note`). Nothing else from this conversation. Remember which
-  agent ID belongs to which phase, and record it in the ledger:
+  agent id belongs to which phase, and record it in the ledger:
   `quasar agent <name> <phase> coder <agent-id>`. Do this for every coder you
   spawn, including on resume. It only records; carry on whatever it prints.
 - **`wait`**: do nothing unless this session has no coder for the phase; then
   do what the action says.
 - **`review`**:
   1. Write the coder's latest full report, unchanged, to `<scratch>/<phase>-notes.md`.
-     Spawn a **new** `quasar:reviewer` agent in the background (never reuse one).
+     Spawn a **new** `reviewer` agent in the background with fresh context
+     (never reuse one).
      Give it: the phase file path, the `nebula.md` path, the worktree path, the
      nebula branch, the proof file path, and the notes file's path, saying that
      its `Notes` section holds the coder's claims to verify. Nothing else: no text
@@ -97,7 +108,7 @@ What each action needs beyond its command:
      so a later round can't record them again.
 - **`land`**: pass the coder's latest `Handoff` and `Friction` text. Pass both
   on every `land` call: `quasar land <name> <phase> <sha> --note "<the coder's Handoff text>" --friction "<the coder's Friction text>"`.
-- **`fix`**: resume the same coder with SendMessage (its agent ID) and send the
+- **`fix`**: resume the same coder (by its agent id) with a message holding the
   reviewer's blocking findings verbatim. It fixes them and reports again.
 - **`rebase`**: resume the coder with the action's message.
 - **`review-cap`**: read the reviews and the spec as the planner. If a criterion
@@ -131,7 +142,7 @@ SPEC-DEFECT."
 
 ## 4. Fixing a spec defect
 
-Follow "Fixing a spec defect" in `${CLAUDE_PLUGIN_ROOT}/skills/nebula/SKILL.md`.
+Follow "Fixing a spec defect" in `<plugin-root>/skills/nebula/SKILL.md`.
 Only you, as the planner, edit spec files. After a fix,
 `quasar start <name> <phase>` accepts the new spec. If the phase's coder is
 still live, resume that same coder instead of spawning one: "The phase file was
@@ -142,8 +153,8 @@ that are already running, resume their coders with the same message.
 
 When `quasar next` prints `final-review`:
 
-1. Spawn one fresh `quasar:reviewer` in **nebula mode**. Give it the `nebula.md`
-   path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
+1. Spawn one `reviewer` agent with fresh context, in **nebula mode**. Give it
+   only the `nebula.md` path, the `phases/` and `proofs/` folders, the repository path, the base sha and the nebula
    branch (both from `quasar status <name> --json`). Then run
    `quasar agent <name> - reviewer <agent-id>`.
 2. `PASS`: go to section 6.
@@ -224,8 +235,8 @@ showed secrets. Don't run it when the run stopped earlier, for example with
 phases stuck in spec-defect. Dreaming and hardening never delay or change the
 pull requests, or what section 6 handed the user instead.
 
-1. **Dream.** Spawn one `quasar:dreamer` agent. Give it the absolute repository
-   path, the absolute path of `${CLAUDE_PLUGIN_ROOT}/scripts/quasar.py` and
+1. **Dream.** Spawn one `dreamer` agent with fresh context. Give it only the
+   absolute repository path, the absolute path of `<plugin-root>/scripts/quasar.py` and
    `nebula: <name>`. Record it with `quasar agent <name> - dreamer <agent-id>`.
    Wait for its report. If it fails, or its report has no `DREAM` block, note that
    in one line for the final message and skip to step 4.
@@ -250,8 +261,9 @@ pull requests, or what section 6 handed the user instead.
    - what the dream changed: the report's `Lessons:` line, or the one line saying
      the dreamer failed;
    - when a hardening nebula was planned: its name, its phases and the findings
-     each addresses, and the offer `/quasar:run <hardening-name>`, telling the user
-     to merge this nebula's pull requests and pull before running it (for `none`,
+     each addresses, and the offer to run it with the `quasar:run` skill and
+     `<hardening-name>`, written as the host notes say a user invokes a skill,
+     telling the user to merge this nebula's pull requests and pull before running it (for `none`,
      instead say it builds on the nebula branch, so it can run as is, and the user
      merges or keeps that branch as they choose);
    - the dreamer's `Try:` items when they are not `- none`, as ideas the user

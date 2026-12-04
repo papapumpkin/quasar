@@ -21,7 +21,8 @@ RUN_SKILL = "skills/run/SKILL.md"
 
 # Text only Claude Code understands. The dreamer is given two paths and must work
 # from any coding agent.
-BANNED = ["${CLAUDE_PLUGIN_ROOT}", "subagent", "Agent tool", "Task tool"]
+BANNED = ["${CLAUDE_PLUGIN_ROOT}", "subagent", "Agent tool", "Task tool", "SendMessage",
+          "/quasar:"]
 
 DREAM_BLOCK = """\
 DREAM
@@ -47,7 +48,7 @@ class DreamerAgentTests(unittest.TestCase):
                          f"{DREAMER}: set 'tools: Read, Grep, Glob, Bash, Write'")
         self.assertEqual(meta.get("model"), "inherit", f"{DREAMER}: set 'model: inherit'")
         description = str(meta.get("description", ""))
-        for skill in ("/quasar:run", "/quasar:dream"):
+        for skill in ("quasar:run skill", "quasar:dream skill"):
             self.assertIn(skill, description,
                           f"{DREAMER}: the description must say it is spawned by {skill}")
 
@@ -62,7 +63,7 @@ class DreamerAgentTests(unittest.TestCase):
             self.assertIn(text, body, f"{DREAMER}: the report must contain {text!r}")
         self.assertIn(DREAM_BLOCK, body, (
             f"{DREAMER}: the DREAM block must be exactly the one in the dreamer phase's "
-            "Contracts, which /quasar:run and /quasar:dream read:\n" + DREAM_BLOCK))
+            "Contracts, which the quasar:run and quasar:dream skills read:\n" + DREAM_BLOCK))
 
     def test_works_outside_claude_code(self):
         _, body = frontmatter(DREAMER)
@@ -80,7 +81,8 @@ class DreamSkillTests(unittest.TestCase):
         self.assertEqual(meta.get("name"), "dream", f"{DREAM_SKILL}: set 'name: dream'")
         self.assertIn("lessons", str(meta.get("description", "")),
                       f"{DREAM_SKILL}: the description must trigger on showing or updating lessons")
-        self.assertIn("quasar:dreamer", body, f"{DREAM_SKILL}: it must spawn quasar:dreamer")
+        self.assertIn("`dreamer` agent with fresh context", body,
+                      f"{DREAM_SKILL}: it must spawn a `dreamer` agent with fresh context")
         self.assertIn("quasar lessons --all", body,
                       f"{DREAM_SKILL}: showing the lessons runs `quasar lessons --all`")
 
@@ -111,7 +113,7 @@ class AfterRunTests(unittest.TestCase):
         self.assertIn("Dream", heading, (
             f"{RUN_SKILL}: the last section must be the dream-and-harden step, run after "
             f"the pull requests are open; it is '## {heading}'"))
-        for needle in ("quasar:dreamer", "-hardening"):
+        for needle in ("`dreamer` agent", "-hardening"):
             self.assertIn(needle, body, (
                 f"{RUN_SKILL}: the '## {heading}' section must name {needle!r}: it spawns "
                 "the dreamer and plans a `<name>-hardening` nebula"))
