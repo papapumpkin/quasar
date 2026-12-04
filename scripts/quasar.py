@@ -757,11 +757,7 @@ def cmd_start(args) -> int:
         ph.pop("rejected_shas", None)
         ph.pop("fails_since_start", None)
     if recreate:
-        proof_path = neb.proofs_dir / f"{pid}.md"
-        if proof_path.exists():
-            archived_proof = neb.proofs_dir / pid / f"{ph.get('restart_count', 0):03d}.md"
-            archived_proof.parent.mkdir(parents=True, exist_ok=True)
-            proof_path.replace(archived_proof)
+        ph.setdefault("archive_proof", ph.get("restart_count", 0))
         ph.pop("cleaned_branch")
         for key in ("commit", "landed", "merge_index"):
             ph.pop(key, None)
@@ -930,7 +926,17 @@ def cmd_check(args) -> int:
             _ledger().record(neb.dir, event)
             return EXIT_FAIL
         neb.proofs_dir.mkdir(parents=True, exist_ok=True)
-        (neb.proofs_dir / f"{args.phase}.md").write_bytes(proof.encode())
+        proof_path = neb.proofs_dir / f"{args.phase}.md"
+        archive = ph.pop("archive_proof", None)
+        if archive is not None and proof_path.exists():
+            archived_proof = neb.proofs_dir / args.phase / f"{archive:03d}.md"
+            archived_proof.parent.mkdir(parents=True, exist_ok=True)
+            if not archived_proof.exists():
+                with tempfile.TemporaryDirectory(dir=archived_proof.parent) as tmp:
+                    staged_proof = Path(tmp) / archived_proof.name
+                    shutil.copyfile(proof_path, staged_proof)
+                    staged_proof.replace(archived_proof)
+        proof_path.write_bytes(proof.encode())
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
         neb.save_state(state)
@@ -1970,6 +1976,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
                     "proof": neb.proofs_dir / f"{pid}.md"}[name]
             if name == "review" and run.get("review_stale"):
                 continue
+            if name == "proof" and "archive_proof" in run:
+                continue
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()
@@ -2170,7 +2178,9 @@ def cmd_judge(args) -> int:
     phase = phases[args.phase]
     diff, changes = phase_diff(neb, sha)
     proof_path = neb.proofs_dir / f"{args.phase}.md"
-    proof = proof_path.read_text(errors="replace") if proof_path.exists() else None
+    proof = None
+    if "archive_proof" not in ph and proof_path.exists():
+        proof = proof_path.read_text(errors="replace")
     facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
     record = judge.judge_phase(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha)
     with neb.lock():

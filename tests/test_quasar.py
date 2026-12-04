@@ -568,7 +568,7 @@ class FlowTests(Fixture):
         evidence = []
         for outcome in ("pass", "behind"):
             with self.subTest(outcome=outcome):
-                d = self.write_nebula([phase("build"), phase("advance"),
+                d = self.write_nebula([phase("build"), phase("advance"), phase("advance-again"),
                                        phase("probe", lands="false")], outcome)
                 info = self.start("build", outcome)
                 branch, integration = info["branch"], info["nebula_branch"]
@@ -616,6 +616,16 @@ class FlowTests(Fixture):
                 self.assertEqual(self.branch_head(branch), sha)
                 self.out("git", "branch", "-D", branch)
                 if outcome == "behind":
+                    before = (d / "state.json").read_bytes()
+                    obstruction = f"{branch}/nested"
+                    self.out("git", "branch", obstruction, sha)
+                    self.assertIn("git update-ref", cli("start", outcome, "build", expected=1))
+                    self.assertEqual((d / "state.json").read_bytes(), before)
+                    self.assertEqual(proof_path.read_bytes(), proof)
+                    self.assertFalse((proof_path.parent / "build").exists())
+                    self.out("git", "branch", "-D", obstruction)
+                    evidence.append("Failed ref creation left the saved state and active proof intact")
+
                     hooks = d / "fixture-hooks"
                     hooks.mkdir()
                     hook = hooks / "post-checkout"
@@ -642,11 +652,18 @@ class FlowTests(Fixture):
                     self.assertNotIn(key, state)
                 self.assertTrue(state["review_stale"])
                 self.assertEqual(state["fails_since_start"], quasar.REVIEW_CAP - 1)
-                self.assertFalse(proof_path.exists())
+                self.assertEqual(proof_path.read_bytes(), proof)
                 self.assertEqual(review_path.read_bytes(), report)
 
                 new_sha = self.commit_in(wt, "build.txt")
                 self.assertIn("run `check` first", cli("land", outcome, "build", new_sha, expected=1))
+                if outcome == "behind":
+                    tip = self.pass_phase("advance-again", "advance-again.txt", name=outcome)
+                    cli("land", outcome, "build", new_sha, expected=quasar.EXIT_BEHIND)
+                    self.assertEqual(next_action(outcome, "build")["action"], "rebase")
+                    self.out("git", "rebase", quasar.branch_ref(integration), cwd=wt)
+                    new_sha = self.branch_head(branch)
+                    evidence.append("An early land and rebase after restart still required fresh review")
                 cli("check", outcome, "build")
                 self.assertNotEqual(proof_path.read_bytes(), proof)
                 self.assertEqual((proof_path.parent / "build" / "000.md").read_bytes(), proof)
