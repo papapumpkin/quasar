@@ -52,8 +52,8 @@ Strict outcomes of the 41 atoms:
 - The answerer barely matters for quasar's prompts. Almost everything they
   teach is specific to quasar (its commands, files and rules), which no model
   knows without the prompt, however strong.
-- A stronger answerer would trim nothing more: no atom became redundant
-  under strict grading.
+- A stronger answerer would trim nothing more: under strict grading, no
+  atom besides a27 became redundant.
 - Haiku stays the default. Opus costs about 7 times as much and Fable about
   11 times, and neither found anything new.
 
