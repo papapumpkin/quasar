@@ -87,6 +87,22 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
             for p in sorted(phases.values(), key=lambda p: p["file"])]
 
 
+def checked_commit_can_land(events: list[dict]) -> bool:
+    """Whether a successful check can reuse a prior review approval."""
+    last_verdict = {}
+    passed = restarted = False
+    for event in reversed(events):
+        if event.get("event") == "start" and event.get("restart_after_cleanup") is True:
+            restarted = True
+            break
+        if event.get("event") in ("land", "review"):
+            last_verdict = last_verdict or event
+            passed |= event.get("event") == "review" and event.get("verdict") == "pass"
+    # A restart needs its own passing review before a rebase can reuse approval.
+    return last_verdict.get("verdict") == "pass" or (
+        last_verdict.get("outcome") == "behind" and (not restarted or passed))
+
+
 def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     """The action for one phase from its own events, before dependencies are
     considered: "start" here means the phase is pending."""
@@ -106,19 +122,8 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
     if kind == "check":
         if last.get("ok") is not True:
             return action("wait", pid, name=name)
-        last_verdict = {}
-        passed = restarted = False
-        for event in reversed(events):
-            if event.get("event") == "start" and event.get("restart_after_cleanup") is True:
-                restarted = True
-                break
-            if event.get("event") in ("land", "review"):
-                last_verdict = last_verdict or event
-                passed |= event.get("event") == "review" and event.get("verdict") == "pass"
-        # A restart needs its own passing review before a rebase can reuse approval.
-        rebased = last_verdict.get("verdict") == "pass" or (
-            last_verdict.get("outcome") == "behind" and (not restarted or passed))
-        return action("land" if rebased else "review", pid, sha, name)
+        next_kind = "land" if checked_commit_can_land(events) else "review"
+        return action(next_kind, pid, sha, name)
     if kind == "review":
         if last.get("verdict") == "pass":
             return action("land", pid, sha, name)
