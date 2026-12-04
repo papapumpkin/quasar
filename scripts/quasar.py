@@ -972,16 +972,14 @@ def worktree_index_without_flags(worktree: str):
                               + proc.stderr.decode(errors="replace").strip())
         return proc.stdout
 
-    assumed, skipped, absent_skipped = [], [], []
-    for entry in run("ls-files", "-v", "-z").split(b"\0"):
-        flag, _, name = entry.partition(b" ")
-        if flag.upper() == b"S":
-            if os.path.lexists(os.path.join(worktree, os.fsdecode(name))):
-                skipped.append(name)
-            else:
-                absent_skipped.append(name)
-        if flag.islower():
-            assumed.append(name)
+    flagged, absent_skipped = {}, {}
+    for entry in run("ls-files", "-v", "--stage", "-z").split(b"\0"):
+        flag, _, index_entry = entry.partition(b" ")
+        _, _, name = index_entry.partition(b"\t")
+        if flag.upper() == b"S" and not os.path.lexists(os.path.join(worktree, os.fsdecode(name))):
+            absent_skipped[name] = index_entry
+        elif flag.upper() == b"S" or flag.islower():
+            flagged[name] = index_entry
     if absent_skipped:
         sparse = git("config", "--type=bool", "--get", "core.sparseCheckout",
                      cwd=worktree, check=False) == "true"
@@ -989,10 +987,10 @@ def worktree_index_without_flags(worktree: str):
             # Missing paths outside the active sparse selection are expected.
             selected = run("sparse-checkout", "check-rules", "-z",
                            data=b"\0".join(absent_skipped) + b"\0")
-            skipped.extend(name for name in selected.split(b"\0") if name)
+            flagged.update((name, absent_skipped[name]) for name in selected.split(b"\0") if name)
         else:
-            skipped.extend(absent_skipped)
-    if not assumed and not skipped:
+            flagged.update(absent_skipped)
+    if not flagged:
         yield None
         return
 
@@ -1002,10 +1000,10 @@ def worktree_index_without_flags(worktree: str):
         shutil.copyfile(index, private_index)
         env = {**os.environ, "GIT_INDEX_FILE": private_index}
         config = ("-c", "core.fsmonitor=false", "-c", "core.splitIndex=false")
-        for flag, names in (("--no-assume-unchanged", assumed), ("--no-skip-worktree", skipped)):
-            if names:
-                run(*config, "update-index", flag, "-z", "--stdin", env=env,
-                    data=b"\0".join(names) + b"\0")
+        # Rebuild flagged entries from their staged data, clearing cached stat
+        # information as well as the flags so Git must compare the file contents.
+        run(*config, "update-index", "-z", "--index-info", env=env,
+            data=b"\0".join(flagged.values()) + b"\0")
         yield env
 
 

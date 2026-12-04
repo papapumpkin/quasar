@@ -326,6 +326,7 @@ class FlowTests(Fixture):
         self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
 
     def test_audit_safe_landing(self):
+        sh("git", "config", "core.trustctime", "false", cwd=self.repo)
         self.commit_in(self.repo, ".gitignore", "ignored.txt\n")
         (self.repo / "omitted").mkdir()
         self.commit_in(self.repo, "omitted/file.txt")
@@ -382,9 +383,21 @@ class FlowTests(Fixture):
                      ("skip-worktree", ""))
             for edit, status in edits:
                 with self.subTest(mode=mode, edit=edit):
-                    if not status:
+                    if status:
+                        content = b"edit after approval\n"
+                        edited.write_bytes(content)
+                    else:
+                        # Put the cached mtime well before the index write so
+                        # racy-index checks cannot accidentally expose the edit.
+                        os.utime(edited, (1_700_000_000, 1_700_000_000))
+                        sh("git", "update-index", "--refresh", cwd=wt)
                         sh("git", "update-index", f"--{edit}", edited.name, cwd=wt)
-                    edited.write_bytes(b"edit after approval\n")
+                        old_stat = edited.stat()
+                        content = b"y\n"
+                        self.assertEqual(len(content), old_stat.st_size)
+                        edited.write_bytes(content)
+                        os.utime(edited, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+                        self.assertEqual(edited.stat().st_mtime_ns, old_stat.st_mtime_ns)
                     if edit == "staged":
                         sh("git", "add", edited.name, cwd=wt)
                     before = refs(info)
@@ -398,7 +411,7 @@ class FlowTests(Fixture):
                     self.assertIn("Commit or stash", out)
                     self.assertIn(str(wt), out)
                     self.assertEqual(index.read_bytes(), index_bytes)
-                    self.assertEqual(edited.read_bytes(), b"edit after approval\n")
+                    self.assertEqual(edited.read_bytes(), content)
                     observed = subprocess.check_output(
                         ["git", "--no-optional-locks", "status", "--porcelain=v1"], cwd=wt)
                     self.assertEqual(observed, f"{status} {edited.name}\n".encode()
@@ -408,7 +421,8 @@ class FlowTests(Fixture):
                     self.assertEqual((d / "ledger.jsonl").read_bytes(), ledger)
                     self.assertEqual(refs(info), before)
                     self.assertEqual(self.run_cli("next", "demo", "--json"), due)
-                    evidence.append(f"{mode} {edit}: land={code}, running, "
+                    edit_name = edit if status else f"{edit} (same size and mtime)"
+                    evidence.append(f"{mode} {edit_name}: land={code}, running, "
                                     "index, file, refs, state, ledger and next action preserved")
                     if not status:
                         sh("git", "update-index", f"--no-{edit}", edited.name, cwd=wt)
