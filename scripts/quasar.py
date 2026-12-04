@@ -2260,6 +2260,8 @@ def cmd_clean(args) -> int:
     neb = Nebula(args.nebula)
     state = neb.load_state()
     claims = neb.branch_claims()
+    if state.get("base_sha"):
+        neb.require_branch_owner(claims, neb.branch)
     for pid, ph in state["phases"].items():
         if branch := ph.get("branch"):
             neb.require_branch_owner(claims, branch, pid)

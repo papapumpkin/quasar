@@ -617,13 +617,27 @@ class FlowTests(Fixture):
         self.write_nebula([phase("next")], "legacy--build")
         other_neb = quasar.Nebula("legacy--build")
         refuse(("start", other_neb.name, "next"), "conflicting ownership")
+        self.assertEqual(self.run_cli("check", "legacy", "build")[0], 0)
+        self.assertEqual(self.run_cli("review", "legacy", "build", original, "pass")[0], 0)
+        legacy_state = neb.load_state()
+        neb.state_path.unlink()
         other_state = other_neb.load_state()
         other_state.update(base="main", base_sha=main)
         other_neb.save_state(other_state)
-        refuse(("start", "legacy", "build"), "conflicting ownership")
-        refuse(("clean", "legacy", "--all"), "conflicting ownership")
+        independent = self.start("next", other_neb.name)
+        next_sha = self.commit_in(independent["worktree"], "independent.txt")
+        self.assertEqual(self.run_cli("check", other_neb.name, "next")[0], 0)
+        self.assertEqual(self.run_cli("review", other_neb.name, "next", next_sha, "pass")[0], 0)
+        neb.save_state(legacy_state)
+
+        for name, pid, head in (("legacy", "build", original), (other_neb.name, "next", next_sha)):
+            with self.subTest(claimant=name):
+                refuse(("start", name, pid), "conflicting ownership")
+                refuse(("land", name, pid, head), "conflicting ownership")
+                refuse(("clean", name), "conflicting ownership")
+                refuse(("clean", name, "--all"), "conflicting ownership")
         other_neb.state_path.unlink()
-        print("Conflicting integration and phase claims refused with refs, worktrees, and state intact")
+        print("Both conflicting owners refused start, land, and cleanup with refs, worktrees, and state intact")
 
         orphan_dir = self.write_nebula([phase("build")], "orphan")
         self.assertEqual(self.run_cli("set", "orphan", "build", "running")[0], 0)
@@ -640,8 +654,7 @@ class FlowTests(Fixture):
         refuse(("start", "orphan", "build"), f"recorded phase branch {fresh['branch']} is missing")
         print("Unowned refs and a missing active ref refused with refs, worktrees, and state intact")
 
-        for command in (("check", "legacy", "build"), ("review", "legacy", "build", original, "pass"),
-                        ("land", "legacy", "build", original), ("clean", "legacy", "--all")):
+        for command in (("land", "legacy", "build", original), ("clean", "legacy", "--all")):
             code, out = self.run_cli(*command)
             self.assertEqual(code, 0, out)
         self.assertFalse(quasar.branch_exists(self.repo, legacy))
