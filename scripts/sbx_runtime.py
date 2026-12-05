@@ -158,9 +158,10 @@ class Runtime:
                 and set(kit.get("sandbox", {})) == {"image", "entrypoint", "command"}
                 and kit["sandbox"]["image"] == KIT, "resolved shell kit was not qualified")
 
-    def identity(self, name):
+    def identity(self, name, states=("running",)):
+        """Return the guest's id and state after checking its fixed configuration."""
         info = self.obj("inspect", name)
-        require(info.get("name") == name and info.get("state") == "running"
+        require(info.get("name") == name and info.get("state") in states
                 and info.get("agent") == "shell" and info.get("kits") == [KIT]
                 and info.get("image_digest") == DIGEST
                 and info.get("daemon_version") == info.get("created_version") == f"v{VERSION}"
@@ -170,7 +171,7 @@ class Runtime:
                 and info.get("mcp_mode") == "static" and info.get("mcp_servers") == []
                 and isinstance(info.get("id"), str) and bool(info["id"]),
                 "guest is missing or its effective configuration changed")
-        return info["id"]
+        return info["id"], info["state"]
 
     def policy(self, name):
         rules = self.obj("policy", "ls", name).get("rules")
@@ -214,15 +215,26 @@ class Runtime:
             if self.profile["https"]:
                 self.checked("policy", "allow", "network", "--sandbox", name,
                              ",".join(host + ":443" for host in self.profile["https"]))
-            return {"name": name, "id": self.identity(name), "policy": self.policy(name)}
+            return {"name": name, "id": self.identity(name)[0], "policy": self.policy(name)}
         except BoundaryError:
             self.destroy(name)
             raise
 
     def validate(self, guest):
+        """Check the recorded guest, starting it again if sbx stopped it while idle.
+
+        A stopped guest is resumed with one no-op exec only when its fixed
+        configuration and id still match, and is used only after it is running
+        again with the same id and policy.
+        """
         self.qualify()
         name = guest["name"]
-        require(self.identity(name) == guest["id"], "guest identity changed")
+        found, state = self.identity(name, ("running", "stopped"))
+        require(found == guest["id"], "guest identity changed")
+        if state == "stopped":
+            code, _, _ = self.raw("exec", "--no-progress", name, "true", timeout=60)
+            require(code == 0, "stopped guest could not be resumed")
+            require(self.identity(name)[0] == guest["id"], "guest identity changed")
         policy = self.policy(name)
         require(policy == guest["policy"], "guest policy changed")
         return policy
@@ -231,32 +243,33 @@ class Runtime:
         """Run argv in the guest and return its own exit status and output.
 
         The wrapper reports the command's status after a per-call marker and
-        exits zero, so a nonzero sbx exit means the transport failed.
+        exits zero, so a nonzero sbx exit means the transport failed. A command
+        that reaches its own in-guest limit reports 124 or 137 as an outcome.
+        Any boundary failure removes the guest so it can never be resumed.
         """
-        self.validate(guest)
         marker = f"quasar-exit-{uuid.uuid4().hex}".encode()
         try:
-            started = time.monotonic()
+            self.validate(guest)
             code, output, errors = self.raw(
                 "exec", "--no-progress", guest["name"], "sh", "-c", EXIT_WRAPPER, "quasar",
                 marker.decode(), str(timeout), *argv, timeout=timeout + 8)
-            elapsed = time.monotonic() - started
             head, found, status = errors.rpartition(b"\n" + marker + b" ")
-            require(code == 0 and found and re.fullmatch(rb"[0-9]{1,3}\n", status),
-                    "guest transport failed")
-            status = int(status)
-            require(status <= 255 and not (status in (124, 137) and elapsed >= timeout),
-                    "guest command timed out")
+            require(code == 0 and found and re.fullmatch(rb"[0-9]{1,3}\n", status)
+                    and int(status) <= 255, "guest transport failed")
             self.validate(guest)
-            return status, output, head
+            return int(status), output, head
         except BoundaryError:
-            self.stop(guest["name"])
+            self.destroy(guest["name"])
             raise
 
     def copy_in(self, guest, source, destination):
-        self.validate(guest)
-        self.checked("cp", str(source), f'{guest["name"]}:{destination}')
-        self.validate(guest)
+        try:
+            self.validate(guest)
+            self.checked("cp", str(source), f'{guest["name"]}:{destination}')
+            self.validate(guest)
+        except BoundaryError:
+            self.destroy(guest["name"])
+            raise
 
     def denial(self, guest):
         self.validate(guest)
@@ -267,9 +280,6 @@ class Runtime:
         return {row["host"]: digest(row) for row in rows[:20] if row.get("sandbox_id") == guest["name"]
                 and isinstance(row.get("host"), str)
                 and re.fullmatch(r"[a-zA-Z0-9.-]{1,253}:[0-9]{1,5}", row["host"])}
-
-    def stop(self, name):
-        self.checked("stop", name, timeout=10)
 
     def destroy(self, name):
         self.checked("rm", name, "--force")

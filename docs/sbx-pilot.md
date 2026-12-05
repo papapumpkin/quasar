@@ -38,7 +38,11 @@ approved public HTTPS. Quasar reports blocked destinations without paths or
 query strings. Apply profile changes by starting a new run. The broker checks
 preflight compatibility, guest identity, configured mounts and effective
 policy before using the guest. It fails closed if the guest is missing or the
-runtime or policy changes.
+runtime or policy changes. Docker Sandboxes stops a guest after about 30 seconds
+without a command; the broker starts it again with one no-op command only while
+its id and configuration still match, and checks its policy before use. A
+transport failure or drift removes the guest, so it is never resumed. A command
+that reaches its own time limit inside the guest is reported as exit 124 or 137.
 
 Use ordinary Quasar commands from the host:
 

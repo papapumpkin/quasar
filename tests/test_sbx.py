@@ -16,6 +16,7 @@ import experiment
 import quasar
 import sbx_pilot
 import sbx_git
+import sbx_runtime
 import sbx_session
 from sbx_git import Git, validate_path
 from sbx_runtime import BoundaryError, Runtime, object_json
@@ -95,6 +96,107 @@ class FakeTransport:
     def destroy(self, name):
         self.history.append(("destroy", name))
         self.guests.pop(name, None)
+
+
+class SimulatedSbx:
+    """Answers Runtime.raw like local sbx v0.55.0, including its idle stop."""
+
+    DENY = {"id": "default-deny-all", "decision": "deny", "resource_type": "network",
+            "resources": ["**"], "actions": ["net:connect:tcp", "net:connect:udp"]}
+
+    def __init__(self, idle=False):
+        self.guests = {}
+        self.calls = []
+        self.idle = idle
+        self.status = b"0"
+        self.code = 0
+        self.after_command = None
+        self.restart = lambda guest: guest.update(state="running")
+        self.heads = {}
+
+    def runtime(self):
+        runtime = Runtime("/does-not-exist", Path("/"), dict(FakeTransport.profile))
+        runtime.raw = self.raw
+        runtime.qualify = lambda: None
+        return runtime
+
+    def info(self, name):
+        guest = self.guests[name]
+        return {"name": name, "id": guest["id"], "state": guest["state"], "agent": "shell",
+                "kits": [sbx_runtime.KIT], "image_digest": sbx_runtime.DIGEST,
+                "daemon_version": f"v{sbx_runtime.VERSION}", "created_version": f"v{sbx_runtime.VERSION}",
+                "host_mounts": guest["mounts"], "runtime_mounts": [], "working_dir": "",
+                "mcp_mode": "static", "mcp_servers": []}
+
+    def stop_all(self):
+        for guest in self.guests.values():
+            guest["state"] = "stopped"
+
+    def commands(self, name=None):
+        return [call[-1] for call in self.calls
+                if call[0] == "exec" and "quasar" in call and (name is None or call[2] == name)]
+
+    def resumes(self, name):
+        return self.calls.count(("exec", "--no-progress", name, "true"))
+
+    def respond(self, name, command):
+        if "git unpack-objects" in command:
+            self.heads[name] = re.search(r"git reset --hard -q ([0-9a-f]{40})", command)[1]
+        if "git rev-parse HEAD" in command:
+            return self.heads[name].encode() + b"\n"
+        if command == "proof-candidate":
+            return b"fixture-scenario pass\n"
+        if "diff --cached" in command:
+            return PATCH
+        return b""
+
+    def raw(self, *args, timeout):
+        self.calls.append(args)
+        found = lambda: (1, b"", b"error: sandbox not found")
+        if args[0] == "create":
+            name = args[args.index("--name") + 1]
+            self.guests[name] = {"id": "id-" + name, "state": "running", "mounts": [], "rules": []}
+            return 0, b"", b""
+        if args[:3] == ("policy", "allow", "network"):
+            name = args[4]
+            self.guests[name]["rules"].append({
+                "decision": "allow", "resource_type": "network", "scope": f"sandbox:{name}",
+                "resources": args[5].split(","), "actions": ["net:connect:tcp"]})
+            return 0, b"", b""
+        name = args[2] if args[:2] in (("policy", "ls"), ("policy", "log")) else args[1]
+        if args[0] == "exec":
+            name = args[2]
+        if args[0] == "cp":
+            name = args[2].split(":")[0]
+        if name not in self.guests:
+            return found()
+        guest = self.guests[name]
+        if args[0] == "inspect":
+            return 0, json.dumps(self.info(name)).encode(), b""
+        if args[:2] == ("policy", "ls"):
+            return 0, json.dumps({"rules": [self.DENY, *guest["rules"]]}).encode(), b""
+        if args[:2] == ("policy", "log"):
+            return 0, json.dumps({"blocked": []}).encode(), b""
+        if args[0] == "rm":
+            del self.guests[name]
+            return 0, b"", b""
+        if args[0] == "exec" and args[3:] == ("true",):
+            if guest["state"] == "stopped":
+                self.restart(guest)
+            return 0, b"", b""
+        assert guest["state"] == "running", f"{args[0]} reached a stopped guest"
+        if args[0] == "cp":
+            result = 0, b"", b""
+        else:
+            assert args[0] == "exec" and "quasar" in args, f"unexpected sbx call {args}"
+            marker = args[args.index("quasar") + 1].encode()
+            output = self.respond(name, args[-1])
+            result = self.code, output, b"stderr\n" + marker + b" " + self.status + b"\n"
+        if self.after_command:
+            self.after_command(guest)
+        if self.idle:
+            self.stop_all()
+        return result
 
 
 class Pilot(Fixture):
@@ -315,28 +417,173 @@ Run only in the guest.
         self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 1)
         self.push.assert_not_called()
 
-    def test_transport_timeout_stops_guest(self):
-        def reports(status, code=0):
-            def raw(*args, timeout):
-                marker = args[args.index("quasar") + 1].encode()
-                return code, b"success", b"stderr\n" + marker + b" " + status + b"\n"
-            return raw
+    def test_idle_stopped_guest_is_resumed_once_and_then_used(self):
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        sbx.stop_all()
+        self.assertEqual(runtime.validate(guest), guest["policy"])
+        self.assertEqual(sbx.resumes(guest["name"]), 1)
+        sbx.stop_all()
+        self.assertEqual(runtime.execute(guest, ["edit"], 30), (0, b"", b"stderr"))
+        self.assertEqual(sbx.resumes(guest["name"]), 2)
+        resume = sbx.calls.index(("exec", "--no-progress", guest["name"], "true"), len(sbx.calls) - 8)
+        self.assertEqual(sbx.calls[resume + 1], ("inspect", guest["name"], "--json"))
+        self.assertEqual(sbx.commands(guest["name"]), ["edit"])
+        self.assertEqual(sbx.guests[guest["name"]]["state"], "running")
 
-        runtime = Runtime("/does-not-exist", Path("/"), {})
-        with mock.patch.object(runtime, "validate"), mock.patch.object(runtime, "stop") as stop:
-            for status in (b"127", b"126", b"130", b"137", b"124"):
-                with mock.patch.object(runtime, "raw", side_effect=reports(status)):
-                    self.assertEqual(runtime.execute({"name": "guest"}, ["test"], 60),
-                                     (int(status), b"success", b"stderr"))
-            stop.assert_not_called()
-            for raw in (mock.Mock(return_value=(124, b"success", b"")), reports(b"0", 1),
-                        mock.Mock(return_value=(0, b"", b"\nquasar-exit-forged 0\n")),
-                        reports(b"124"), reports(b"137")):
-                stop.reset_mock()
-                with mock.patch.object(runtime, "raw", side_effect=raw):
-                    with self.assertRaises(BoundaryError):
-                        runtime.execute({"name": "guest"}, ["test"], 0)
-                stop.assert_called_once_with("guest")
+    def test_stopped_guest_with_changed_id_or_policy_fails_closed_unused(self):
+        for drift in ("id", "mounts", "policy"):
+            sbx = SimulatedSbx()
+            runtime = sbx.runtime()
+            guest = runtime.create()
+            sbx.stop_all()
+            if drift == "id":
+                sbx.guests[guest["name"]]["id"] = "replacement"
+            elif drift == "mounts":
+                sbx.guests[guest["name"]]["mounts"] = ["/Users"]
+            else:
+                sbx.guests[guest["name"]]["rules"][0]["resources"].append("evil.example.org:443")
+            with self.assertRaises(BoundaryError):
+                runtime.validate(guest)
+            with self.assertRaises(BoundaryError):
+                runtime.execute(guest, ["edit"], 30)
+            self.assertEqual(sbx.commands(), [])
+            if drift != "policy":
+                self.assertEqual(sbx.resumes(guest["name"]), 0)
+
+    def test_restart_that_does_not_return_running_with_same_id_fails_closed(self):
+        for restart in (lambda guest: None, lambda guest: guest.update(state="running", id="replacement"),
+                        lambda guest: guest.update(state="error")):
+            sbx = SimulatedSbx()
+            runtime = sbx.runtime()
+            guest = runtime.create()
+            sbx.stop_all()
+            sbx.restart = restart
+            with self.assertRaises(BoundaryError):
+                runtime.validate(guest)
+            self.assertEqual(sbx.resumes(guest["name"]), 1)
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        sbx.stop_all()
+        sbx.raw = mock.Mock(side_effect=[(0, json.dumps(sbx.info(guest["name"])).encode(), b""),
+                                         (1, b"", b"error")])
+        runtime.raw = sbx.raw
+        with self.assertRaises(BoundaryError):
+            runtime.validate(guest)
+
+    def test_removed_or_other_state_guest_fails_closed_without_replacement(self):
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        for state in ("creating", "error", "paused"):
+            sbx.guests[guest["name"]]["state"] = state
+            with self.assertRaises(BoundaryError):
+                runtime.validate(guest)
+        self.assertEqual(sbx.resumes(guest["name"]), 0)
+        del sbx.guests[guest["name"]]
+        created = len([call for call in sbx.calls if call[0] == "create"])
+        with self.assertRaises(BoundaryError):
+            runtime.validate(guest)
+        with self.assertRaises(BoundaryError):
+            runtime.execute(guest, ["edit"], 30)
+        self.assertEqual(len([call for call in sbx.calls if call[0] == "create"]), created)
+        self.assertEqual(sbx.guests, {})
+        self.assertEqual(sbx.commands(), [])
+
+    def test_idle_stopped_coder_and_verifier_guests_are_resumed_for_each_step(self):
+        sbx = SimulatedSbx(idle=True)
+        self.provision.return_value = sbx.runtime()
+        self.start(PHASE)
+        coder = dict(self.neb.load_state()["phases"][PHASE]["sbx_guest"])
+        sha = self.submit()
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 0, output)
+        verifier = self.neb.load_state()["phases"][PHASE]["sbx_verification"]["guest"]
+        name = verifier.removeprefix("id-")
+        self.assertEqual(sbx.commands(name)[1:-1], ["setup-candidate", "check-candidate", "proof-candidate"])
+        self.assertGreaterEqual(sbx.resumes(name), 4)
+        self.assertNotIn(name, sbx.guests)
+        self.assertEqual(self.cli("review", PHASE, sha, "pass")[0], 0)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(self.neb.load_state()["phases"][PHASE]["sbx_guest"], coder)
+        self.assertGreater(sbx.resumes(coder["name"]), 2)
+        self.assertEqual(len([call for call in sbx.calls if call[0] == "create"]), 2)
+        self.shell.assert_not_called()
+
+    def test_in_guest_timeout_is_an_outcome_and_keeps_the_guest(self):
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        for status in (b"124", b"137", b"127", b"0"):
+            sbx.status = status
+            self.assertEqual(runtime.execute(guest, ["slow-install"], 0)[0], int(status))
+            self.assertEqual(runtime.validate(guest), guest["policy"])
+        self.assertIn(guest["name"], sbx.guests)
+        self.assertFalse([call for call in sbx.calls if call[0] in ("rm", "stop")])
+
+    def test_boundary_failure_removes_guest_instead_of_stopping_it(self):
+        def transport(status=b"0", code=0, raises=False, forged=False, drift=None):
+            sbx = SimulatedSbx()
+            sbx.status, sbx.code = status, code
+            runtime = sbx.runtime()
+            guest = runtime.create()
+            real = sbx.raw
+
+            def raw(*args, timeout):
+                if args[0] == "exec" and "quasar" in args:
+                    if raises:
+                        raise BoundaryError("isolated process timed out")
+                    if forged:
+                        return 0, b"", b"\nquasar-exit-forged 0\n"
+                return real(*args, timeout=timeout)
+
+            runtime.raw = raw
+            sbx.after_command = drift
+            return sbx, runtime, guest
+
+        cases = [transport(code=1), transport(status=b"999"), transport(raises=True), transport(forged=True),
+                 transport(drift=lambda guest: guest["rules"][0]["resources"].append("evil.example.org:443")),
+                 transport(drift=lambda guest: guest.update(mounts=["/Users"]))]
+        for sbx, runtime, guest in cases:
+            with self.assertRaises(BoundaryError):
+                runtime.execute(guest, ["edit"], 30)
+            self.assertNotIn(guest["name"], sbx.guests)
+            self.assertIn(("rm", guest["name"], "--force"), sbx.calls)
+            self.assertFalse([call for call in sbx.calls if call[0] == "stop"])
+        sbx, runtime, guest = transport(drift=lambda guest: guest.update(id="replacement"))
+        with self.assertRaises(BoundaryError):
+            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
+        self.assertNotIn(guest["name"], sbx.guests)
+        self.assertFalse(hasattr(Runtime, "stop"))
+
+    def test_resumed_coder_guest_record_drives_candidate_review_and_land(self):
+        resumed = []
+        validate = self.runtime.validate
+
+        def resume(guest):
+            if guest["name"] in stopped:
+                stopped.discard(guest["name"])
+                resumed.append(guest["name"])
+            validate(guest)
+
+        stopped = set()
+        self.runtime.validate = resume
+        self.start(PHASE)
+        coder = dict(self.neb.load_state()["phases"][PHASE]["sbx_guest"])
+        sha = self.submit()
+        self.assertEqual(self.cli("check", PHASE)[0], 0)
+        for operation, args in (("candidate", (PHASE,)), ("review", (PHASE, sha, "pass")),
+                                ("land", (PHASE, sha))):
+            stopped.add(coder["name"])
+            code, output = self.cli(operation, *args)
+            self.assertEqual(code, 0, output)
+            self.assertNotIn(coder["name"], stopped)
+        self.assertEqual(resumed, [coder["name"]] * 3)
+        self.assertEqual(self.neb.load_state()["phases"][PHASE]["sbx_guest"], coder)
+        self.assertEqual(self.runtime.next, 2)
+        self.shell.assert_not_called()
 
     def test_ordinary_guest_exit_is_an_outcome_not_a_boundary_failure(self):
         self.start(PHASE)
