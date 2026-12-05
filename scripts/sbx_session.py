@@ -190,8 +190,9 @@ def turn(nebula, phase, prompt):
                     params = event.get("params", {})
                     if event.get("method") == "item/completed" and params.get("turnId") == started:
                         item = params["item"]
-                        require(item["type"] not in {"commandExecution", "webSearch"},
-                                "restricted Codex attempted a native command or web search")
+                        require(item["type"] not in {"commandExecution", "webSearch"}
+                                and not (item["type"] == "fileChange" and item.get("status") == "completed"),
+                                "restricted Codex used a native host capability")
                         if item["type"] == "agentMessage":
                             messages.append(item["text"])
                     if event.get("method") == "turn/completed" and params["turn"]["id"] == started:

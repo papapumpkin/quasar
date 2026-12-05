@@ -16,7 +16,7 @@ from sbx_runtime import CODEX_VERSION, HOST, SHA, BoundaryError, Runtime, bounde
 
 PROFILE_KEYS = {"https", "private_snapshots", "publish_remote", "publish_ref"}
 QUALIFIED_POLICY = "8aa6576740f0550f0d13b33281ce884fb0bcd721f84661d09d984062e17d6246"
-SHELL_PREFIX = ["sh", "-c", 'cd "$1"; exec sh -c "$2"', "quasar", WORKSPACE]
+SHELL_PREFIX = ["sh", "-c", 'cd "$1" && exec sh -c "$2"', "quasar", WORKSPACE]
 
 
 def open_runtime(state):
@@ -73,12 +73,15 @@ def seed(runtime, guest, store, sha):
             staged = root / f"private-{index}.tar"
             staged.write_bytes(data)
             runtime.copy_in(guest, staged, f"/tmp/quasar-private-{index}.tar")
-    code, _, _ = runtime.execute(guest, [*SHELL_PREFIX,
-        'set -e; test -z "$(ls -A)"; tar -xf /tmp/quasar-candidate.tar; rm /tmp/quasar-candidate.tar; '
+    code, output, _ = runtime.execute(guest, [*SHELL_PREFIX,
+        'set -e; test -z "$(ls -A)"; tar -xf /tmp/quasar-candidate.tar; '
         'git init -q --template=; git add -A; '
-        'git -c user.name=Quasar -c user.email=quasar@localhost commit -q --allow-empty -m baseline'
+        'git -c user.name=Quasar -c user.email=quasar@localhost commit -q --allow-empty -m baseline; '
+        'git rev-parse HEAD'
     ], 30)
-    require(code == 0, "guest could not initialize the pinned candidate")
+    head = output.decode("ascii", "replace").strip()
+    require(code == 0 and SHA.fullmatch(head), "guest could not initialize the pinned candidate")
+    return head
 
 
 def start_guest(nebula, state, phase, tip, new_refs):
@@ -111,7 +114,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
         require(guest["id"] != phase["sbx_guest"]["id"]
                 and guest["id"] != phase.get("sbx_verification", {}).get("guest")
                 and guest["policy"] == phase["sbx_guest"]["policy"], "verifier identity or policy changed")
-        seed(runtime, guest, Git(nebula.repo), head)
+        checkout_head = seed(runtime, guest, Git(nebula.repo), head)
         for kind, command in steps:
             code, _, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
             outcomes.append(code)
@@ -123,9 +126,9 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
                 break
         if not failed:
             code, output, _ = runtime.execute(guest, [
-                *SHELL_PREFIX, 'git status --porcelain --untracked-files=no'
+                *SHELL_PREFIX, 'git rev-parse HEAD && git status --porcelain --untracked-files=no'
             ], 30)
-            if code or output:
+            if code or output.strip() != checkout_head.encode():
                 failed.append({"scope": "proof", "command": "(changed tracked files)"})
     finally:
         runtime.destroy(guest["name"])

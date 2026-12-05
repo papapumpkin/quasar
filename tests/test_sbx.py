@@ -59,6 +59,8 @@ class FakeTransport:
     def execute(self, guest, argv, timeout):
         self.validate(guest)
         self.history.append(("execute", guest["name"], argv[-1]))
+        if "git rev-parse HEAD" in argv[-1]:
+            return 0, b"a" * 40 + b"\n", b""
         if "diff --cached" in argv[-1]:
             return 0, self.patch, b""
         if argv[-1] in ("check-candidate", "blocked-request"):

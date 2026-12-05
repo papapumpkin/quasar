@@ -118,6 +118,9 @@ class Git:
 
 
     def publish(self, sha, remote, ref):
+        keys = self.call("config", "--list", "--name-only").decode("utf-8", "replace").splitlines()
+        require(not any(key.lower().startswith("url.") and key.lower().endswith((".insteadof", ".pushinsteadof"))
+                        for key in keys), "Git URL rewriting is outside the isolated publication profile")
         resolved = self.call("ls-remote", "--get-url", "--", remote).decode().strip()
         require(resolved == remote, "Git rewrites the approved publication remote")
         self.call("push", "--porcelain", "--", remote, f"{sha}:{ref}")
