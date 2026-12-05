@@ -62,14 +62,25 @@ bounded output of `quasar candidate` and use `quasar check` for any executable
 phase verification. Use `quasar candidate RUN PHASE --source PATH` to read a
 file from the checked commit, including source from a passed throwaway phase. Each check uses a fresh guest, and every SHA change requires
 fresh verification and review. The fresh verifier receives the exact commit as
-a shallow Git checkout. Declare any printable scenario names in the trusted
-phase's optional `proof_labels` list. Proof captures only the matching bounded
-`scenario-label pass` rows and records command exit status independently.
+a shallow Git checkout. Each isolated phase declares its expected scenario
+names in a nonempty `proof_labels` list in the trusted phase frontmatter. Its
+proof commands must exit zero and emit one `scenario-label pass` row for each
+declared name. Quasar retains the matching bounded rows and records exit
+status independently.
+
+To migrate an existing phase, add a label such as
+`proof_labels: [fixture-check]`. Make the proof command print
+`fixture-check pass` only when its evidence check succeeds. Have the scheduler
+accept the revised plan with `quasar start RUN PHASE`, then run `quasar check`
+again. Trusted checks keep their existing proof format.
 
 For a single integration push, obtain the bounded final diff using
 `quasar candidate RUN -`. Record the final reviewer verdict on its exact SHA
-with `quasar review RUN - EXACT_SHA pass --report FINAL_REVIEW`. Then run
-`quasar publish RUN EXACT_SHA APPROVED_HTTPS_REMOTE APPROVED_REF`. Quasar
+with `quasar review RUN - EXACT_SHA pass --report FINAL_REVIEW`. Generate
+`quasar summary RUN` and inspect the pull request body and proof before
+publishing. Then run `quasar publish RUN EXACT_SHA APPROVED_HTTPS_REMOTE APPROVED_REF`.
+Create the pull request in the approved remote repository using the approved
+ref's branch name as its head. Quasar
 validates the final approval, current refs and phase verification evidence
 before pushing the explicit SHA-to-ref refspec. The push disables tag following
 and submodule pushes and rejects URL aliases, HTTP overrides and extra push

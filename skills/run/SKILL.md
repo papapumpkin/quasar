@@ -53,11 +53,22 @@ file with `--source <path>` and run executable phase verification through
 throwaway phases.
 
 For publication, follow the final reviewer gate using
-`quasar candidate <name> -`. Record the passing final review with
-`quasar review <name> - <sha> pass --report <file>` and use
-`quasar publish <name> <sha> <approved-remote> <approved-ref>` for the single
-integration push. Use the regular pull request step after the reviewed push.
-The existing host coder and push steps below apply to trusted runs.
+`quasar candidate <name> -` and record the passing final review with
+`quasar review <name> - <sha> pass --report <file>`. For `pr: none`, or if
+nothing landed, stop before publication. For the isolated pilot's single
+integration pull request:
+
+1. Run `quasar summary <name> > <scratch>/pr.md` before pushing. Read the
+   summary and its proof. If it fails or exposes secrets or personal data,
+   stop before publishing.
+2. Run `quasar publish <name> <sha> <approved-remote> <approved-ref>`.
+3. Open the pull request in the approved remote repository. Use
+   `gh pr create --repo <approved-host/owner/repo> --base <base> --head <approved-branch> --title "<nebula title>" --body-file <scratch>/pr.md`.
+   Derive the repository from the approved HTTPS remote and the head branch
+   by removing `refs/heads/` from the approved ref. If the pull request cannot
+   be opened, report that approved branch and the validated body.
+
+The host coder and publication steps below apply to trusted runs.
 
 ## 1. Prepare
 

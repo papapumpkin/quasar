@@ -106,6 +106,7 @@ def new_denials(previous, current):
 
 
 def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *, proof_labels):
+    require(proof_labels, "isolated proof requires proof_labels in the trusted phase plan")
     runtime = open_runtime(state)
     runtime.validate(phase["sbx_guest"])
     store = Git(nebula.repo)
@@ -143,6 +144,11 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
             ], 30)
             if code or output.strip() != head.encode():
                 failed.append({"scope": "proof", "command": "(changed tracked files)"})
+            observed = {row.encode() for rows in proof_rows.values() for row in rows}
+            missing = sorted(row.decode("ascii") for row in allowed_rows - observed)
+            if missing:
+                print("fail: isolated proof did not emit expected rows: " + ", ".join(missing))
+                failed.append({"scope": "proof", "command": "(missing approved proof rows)"})
     finally:
         runtime.destroy(guest["name"])
     if failed:
