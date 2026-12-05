@@ -101,7 +101,7 @@ def start_guest(nebula, state, phase, tip, new_refs):
     state["sbx_profile"] = digest(runtime.profile)
 
 
-def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
+def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *, proof_labels):
     runtime = open_runtime(state)
     runtime.validate(phase["sbx_guest"])
     store = Git(nebula.repo)
@@ -110,6 +110,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
     guest = runtime.create()
     steps = [("setup", c) for c in setup] + checks + [("proof", c) for c in proof_commands]
     outcomes = []
+    allowed_rows = {f"{label} pass".encode() for label in proof_labels}
     failed = []
     try:
         require(guest["id"] != phase["sbx_guest"]["id"]
@@ -121,8 +122,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
             code, output, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
             outcomes.append(code)
             if kind == "proof" and code == 0:
-                rows = [line.decode("ascii") for line in output.splitlines()
-                        if re.fullmatch(rb"[a-z][a-z0-9-]{0,79} pass", line)]
+                rows = [line.decode("ascii") for line in output.splitlines() if line in allowed_rows]
                 require(len(rows) <= quasar.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
                 proof_rows[len(outcomes)] = rows
             if code:
@@ -151,6 +151,8 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
 
 
 def validate_evidence(nebula, state, phase, sha):
+    require(sha == Git(nebula.repo).sha(quasar.branch_ref(phase["branch"])),
+            "isolated candidate ref changed outside the transport")
     open_runtime(state).validate(phase["sbx_guest"])
     result = phase.get("sbx_verification", {})
     require(sha == phase.get("sbx_candidate") == result.get("sha")

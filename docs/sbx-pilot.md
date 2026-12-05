@@ -58,8 +58,9 @@ symlinks and gitlinks. Candidate code has no host phase worktree. Review the
 bounded output of `quasar candidate` and use `quasar check` for any executable
 verification. Each check uses a fresh guest, and every SHA change requires
 fresh verification and review. The fresh verifier receives the exact commit as
-a shallow Git checkout. Proof captures bounded rows of the form
-`scenario-label pass` and records command exit status independently.
+a shallow Git checkout. Declare any printable scenario names in the trusted
+phase's optional `proof_labels` list. Proof captures only the matching bounded
+`scenario-label pass` rows and records command exit status independently.
 
 For a single integration push, obtain the bounded final diff using
 `quasar candidate RUN -`. Record the final reviewer verdict on its exact SHA

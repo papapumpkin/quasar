@@ -290,6 +290,10 @@ class Nebula:
             if not as_list(fm.get("proof")):
                 errors.append(f"{rel}: 'proof' needs at least one command whose output shows "
                               "the phase working")
+            proof_labels = as_list(fm.get("proof_labels"))
+            if len(proof_labels) > 64 or len(set(proof_labels)) != len(proof_labels) or any(
+                    not re.fullmatch(r"[a-z][a-z0-9-]{0,79}", label) for label in proof_labels):
+                errors.append(f"{rel}: 'proof_labels' must have up to 64 unique scenario labels")
             lands = str(fm.get("lands", "true")).lower()
             if lands not in ("true", "false"):
                 errors.append(f"{rel}: 'lands' must be true or false")
@@ -304,6 +308,7 @@ class Nebula:
                 "depends_on": as_list(fm.get("depends_on")),
                 "checks": as_list(fm.get("checks")),
                 "proof": as_list(fm.get("proof")),
+                "proof_labels": proof_labels,
                 "lands": lands != "false",
                 "hash": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "body": body,
@@ -939,7 +944,8 @@ def cmd_check(args) -> int:
     if mode == "sbx":
         try:
             proof, failed, evidence = _sbx().verify(
-                neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout)
+                neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout,
+                proof_labels=phase["proof_labels"])
         except (QuasarError, OSError) as error:
             print(f"fail: isolated verification boundary: {error}")
             failed = [{"scope": "isolation", "command": "(verify candidate)"}]
