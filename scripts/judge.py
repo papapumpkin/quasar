@@ -277,14 +277,19 @@ def _read_answer(question: Question, answer) -> float | dict[str, float]:
             for option in question.criteria}
 
 
+URI_PATH = re.compile(r"(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*")
+
+
 def _valid_endpoint(url: str) -> bool:
+    """Validate an HTTP base URI before constructing the request target."""
+    if not url.isascii() or any(ord(char) <= 32 or ord(char) == 127 for char in url):
+        return False
     try:
         parts = urllib.parse.urlsplit(url)
         port = parts.port
         return (parts.scheme in ("http", "https") and bool(parts.hostname)
-                and port != 0 and not parts.netloc.endswith(":")
-                and not parts.query and not parts.fragment
-                and not any(char.isspace() or ord(char) < 32 for char in url))
+                and parts.username is None and port != 0 and not parts.netloc.endswith(":")
+                and "?" not in url and "#" not in url and bool(URI_PATH.fullmatch(parts.path)))
     except ValueError:
         return False
 
@@ -870,10 +875,12 @@ def _diff_receipt(diff: str):
     return _Receipt([_DiffFile(f) for f in files], ("file of the diff", "files of the diff"))
 
 
-def _proof_receipt(proof: str | None):
+def _proof_receipt(proof: str | None, *, expected_sha: str | None = None):
     if proof is None:
         return _Fixed("(no proof captured: `quasar.py check` has not passed for this phase)\n")
-    commands = parse_proof(proof)[1]
+    proof_sha, commands = parse_proof(proof)
+    if expected_sha is not None and proof_sha != expected_sha:
+        return _Fixed("(proof belongs to another or unknown commit and is unavailable for this review)\n")
     if not commands:
         return _Fixed("(the proof file lists no commands)\n")
     return _Receipt([_ProofCommand(c) for c in commands], ("proof command", "proof commands"))
@@ -929,7 +936,15 @@ TYPED_OPTIONS = {
 }
 TEMPLATE_VERSIONS = {"baseline": "numbered-v1", **dict.fromkeys(TYPED_PROFILES, "criterion-v1")}
 CI_COMMAND_ITEM = re.compile(r"`([^`]+)` (?:passes|exits (?:0|successfully))[.]?", re.I)
-PROOF_REQUIRED = re.compile(r"\bproof (?:shows|includes|demonstrates|contains|records|prints)\b", re.I)
+PROOF_REQUIRED = re.compile(
+    r"\b(?:proof(?: (?:command|output|receipt|file|artifact))? "
+    r"(?:must|should|will|shows?|includes?|demonstrates?|contains?|records?|prints?|confirms?|verif(?:y|ies)|"
+    r"documents?|validates?|exists?|is captured|is present)"
+    r"|(?:shown|confirmed|demonstrated|verified|recorded|captured|printed|included)"
+    r" (?:in|by) (?:(?:the|a|current|captured|same-commit) )*proof"
+    r"|(?:requires?|captures?|provides?|produces?) (?:(?:the|a|current|captured|same-commit) )*proof)\b",
+    re.I,
+)
 
 
 def _typed_questions(items: Sequence[str]) -> list[Question]:
@@ -972,13 +987,12 @@ def _diff_hunks(diff: str):
         yield _lines(headers + hunk), _lines([headers[0]] + hunk)
 
 
-def _ranked_receipts(proof: str | None, diff: str, items: Sequence[str]):
+def _ranked_receipts(proof_blocks: Sequence[_ProofCommand], diff: str, items: Sequence[str]):
     """Rank complete commands and hunks by their overlap with written criteria."""
     blocks = []
     terms = list(map(_terms, items))
     for kind, receipts in (
-        ("proof", [(p.whole, p.whole) for p in
-                   map(_ProofCommand, parse_proof(proof or "")[1])]),
+        ("proof", [(block.whole, block.whole) for block in proof_blocks]),
         ("diff", list(_diff_hunks(diff))),
     ):
         for text, searchable in receipts:
@@ -990,8 +1004,10 @@ def _ranked_receipts(proof: str | None, diff: str, items: Sequence[str]):
 
 def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget):
     counter = config.count_input_tokens
-    blocks, ranked = _ranked_receipts(proof, diff, items)
-    originals = (("proof", _proof_receipt(proof)), ("diff", _diff_receipt(diff)))
+    proof_receipt = _proof_receipt(proof, expected_sha=sha)
+    proof_blocks = proof_receipt.blocks if isinstance(proof_receipt, _Receipt) else []
+    blocks, ranked = _ranked_receipts(proof_blocks, diff, items)
+    originals = (("proof", proof_receipt), ("diff", _diff_receipt(diff)))
 
     omitted_counts = {
         kind: sum(block[0] == kind for block in blocks) for kind, _ in originals
@@ -1104,8 +1120,9 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
         overhead = question_chars(questions)
         if not baseline:
             overhead = len(_render_input("", questions))
+        receipts = None if baseline else (_proof_receipt(proof, expected_sha=sha), _diff_receipt(diff))
         state, _ = build_state(spec, facts, proof, diff, notes, sha,
-                               config.max_chars - overhead, cuts=cuts)
+                               config.max_chars - overhead, receipts=receipts, cuts=cuts)
         budget.update(limit=config.max_chars, unit="characters",
                       rendered_input=len(state) + overhead,
                       omissions=cuts,

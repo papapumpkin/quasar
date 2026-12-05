@@ -70,6 +70,34 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(record["defer_reason"], "insufficient evidence")
         self.assertEqual(record["insufficient_criteria"], ["done_1"])
 
+    def test_compound_criterion_requires_current_proof_even_with_supporting_diff(self):
+        wording = (
+            "a current proof command confirms its output",
+            "the proof output must verify its result",
+            "the outcome is demonstrated by the captured proof",
+            "the check produces current proof for its output",
+        )
+        receipts = {"missing": None, "stale": PROOF.replace(SHA, "b" * 40),
+                    "unknown": PROOF.replace(f"Commit: `{SHA}`", ""),
+                    "empty": f"Commit: `{SHA}`"}
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            for profile in judge.TYPED_PROFILES:
+                for phrase in wording:
+                    spec = {**SPEC, "done when": f"- Rotation updates the key and {phrase}."}
+                    for name, receipt in receipts.items():
+                        with self.subTest(profile=profile, phrase=phrase, proof=name):
+                            record = score(profile, server.url, spec=spec, proof=receipt)
+                            state = server.requests[-1]["body"]["state"]
+                            self.assertIn("+rotation_version = 2", state)
+                            self.assertNotIn("rotation version 2", state)
+                            self.assertEqual(record["criteria"]["done_1"], SATISFIED)
+                            self.assertEqual(record["missing_criteria"], ["done_1"])
+                            self.assertEqual(record["defer_reason"], "missing required evidence")
+                            self.assertIsNone(record["risk_score"])
+                    current = score(profile, server.url, spec=spec)
+                    self.assertEqual(current["risk_score"], 0.15)
+                    self.assertIn("rotation version 2", server.requests[-1]["body"]["state"])
+
     def test_ci_command_uses_current_check_receipt(self):
         spec = {**SPEC, "done when": "- `verify` passes."}
         with FakeJudge(answers={"done_1": choice(INSUFFICIENT)}) as server:
@@ -221,6 +249,23 @@ class CandidateTests(unittest.TestCase):
                         output = json.dumps(record) + "\n".join(judge.result_lines(record, "phase"))
                         self.assertNotIn(endpoint, output)
                 opener.assert_not_called()
+
+    def test_endpoint_path_requires_valid_uri_encoding(self):
+        malformed = ("/café", "/caf%C3%A", "/private%ZZ", "/x%/y", "/has space",
+                     "/x\x7f", "/x\r\ny", "/{}|", "/path?", "/path#")
+        with FakeJudge() as server:
+            for suffix in malformed:
+                for profile in judge.PROFILES:
+                    with self.subTest(suffix=suffix, profile=profile):
+                        record = score(profile, server.url + suffix)
+                        self.assertEqual(record["error"], "invalid endpoint")
+                        self.assertEqual(record["defer_reason"], "invalid endpoint")
+                        self.assertNotIn(server.url, json.dumps(record))
+            self.assertEqual(server.requests, [])
+            encoded = score("typed", server.url + "/caf%C3%A9")
+        self.assertEqual(encoded["error"], "HTTP error")  # The fixture serves its root only.
+        request, = server.requests
+        self.assertEqual(request["path"], "/caf%C3%A9/v1/systemone")
 
     def test_deadline_stops_a_trickling_response(self):
         stopping = threading.Event()
