@@ -539,15 +539,18 @@ NOT_FOR_THROWAWAY = ("tests_added", "no_scratch")
 DONE_WHEN_CAP = 12   # Done when items asked about one by one; the rest only via done_evidence
 
 
-def done_when_items(text: str) -> list[str]:
-    """The top-level `- ` bullets of a Done when section. An item's continuation
-    lines and nested bullets are joined to it with single spaces; a paragraph after
-    a blank line that isn't indented belongs to no item."""
+TYPED_LIST_ITEM = re.compile(r"^(?:[-+*]|[0-9]+[.)])[ \t]+(.*)")
+
+
+def done_when_items(text: str, *, include_prose: bool = False) -> list[str]:
+    """Read top-level criteria and keep wrapped and nested lines with their item."""
     items: list[list[str]] = []
     open_item, gap = False, False
     for line in text.splitlines():
-        if line.startswith("- "):
-            items.append([line[2:].strip()])
+        typed_item = TYPED_LIST_ITEM.match(line) if include_prose else None
+        if line.startswith("- ") or typed_item:
+            item = typed_item[1] if typed_item else line[2:]
+            items.append([item.strip()])
             open_item, gap = True, False
         elif not line.strip():
             gap = True
@@ -555,6 +558,9 @@ def done_when_items(text: str) -> list[str]:
             open_item = open_item and (line[:1].isspace() or not gap)
             if open_item:
                 items[-1].append(line.strip())
+            elif include_prose:
+                items.append([line.strip()])
+                open_item = True
             gap = False
     return [" ".join(parts) for parts in items]
 
@@ -1074,14 +1080,10 @@ def _criterion_receipts(items, facts, proof, sha):
     for i, item in enumerate(items, 1):
         qid = f"done_{i}"
         match = CI_COMMAND_ITEM.fullmatch(item)
-        if match:
-            exits = ({checks[match[1]]} if match[1] in checks
-                     else {p.exit for p in current if p.command == match[1]})
-            if len(exits) == 1 and next(iter(exits)).isdigit():
-                outcome = "satisfied" if exits == {"0"} else "violated"
-                objective[qid] = {option: float(option == outcome) for option in TYPED_OPTIONS}
-            else:
-                missing.append(qid)
+        exit_code = checks.get(match[1]) if match else None
+        if isinstance(exit_code, str) and exit_code.isdecimal():
+            outcome = "satisfied" if exit_code == "0" else "violated"
+            objective[qid] = {option: float(option == outcome) for option in TYPED_OPTIONS}
         elif not current:
             missing.append(qid)
     return objective, missing
@@ -1100,8 +1102,10 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
         raise ValueError(f"unsupported judge profile: {profile!r}")
     started = time.monotonic()
     baseline = profile == "baseline"
-    items = done_when_items(spec.get("done when", ""))
+    items = done_when_items(spec.get("done when", ""), include_prose=not baseline)
     questions = questions_for(phase, facts) if baseline else _typed_questions(items)
+    if not baseline:
+        spec = {**spec, "done when": "\n".join(f"- {item}" for item in items)}
     objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha)
     budget = {}
     if profile == "typed_compact":
@@ -1138,7 +1142,7 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     if not baseline and record["defer_reason"] is None:
         if budget["rendered_input"] > budget["limit"]:
             record["defer_reason"] = "oversize"
-        elif not items or re.search(r"^(?:[*+] |[0-9]+[.)] )", spec.get("done when", ""), re.M):
+        elif not items or not all(items):
             record["defer_reason"] = "unsupported criteria"
 
     if record["defer_reason"] is None:
@@ -1226,17 +1230,23 @@ def band(p_accept: float) -> str:
     return BANDS[4]
 
 
-def pair_reviews(records: Sequence[dict]) -> list[tuple[dict, dict | None]]:
-    """Each review line with the last judge line for the same sha before it in the
-    file, or None. File order decides; a judge line after its review is not paired."""
-    last: dict[str, dict] = {}
-    pairs = []
+def _reviews_with_profiles(records: Sequence[dict]):
+    """Find the most recent judgment for each profile before the same-SHA review."""
+    last: dict[str, dict[str, dict]] = {}
     for record in records:
         if record.get("kind") == "judge":
-            last[record["sha"]] = record
+            profile = record.get("profile")
+            if profile not in TYPED_PROFILES:
+                profile = "baseline"
+            last.setdefault(record["sha"], {})[profile] = record
         elif record.get("kind") == "review":
-            pairs.append((record, last.get(record["sha"])))
-    return pairs
+            yield record, last.get(record["sha"], {})
+
+
+def pair_reviews(records: Sequence[dict]) -> list[tuple[dict, dict | None]]:
+    """Pair each review with the latest same-SHA result per profile in file order."""
+    return [(review, judgement) for review, by_profile in _reviews_with_profiles(records)
+            for judgement in (by_profile.values() if by_profile else [None])]
 
 
 def _probabilities(value) -> bool:
@@ -1302,20 +1312,23 @@ def report_data(phases) -> dict:
                 latencies.append(record["latency_ms"])
             if record["input_tokens"] is not None:
                 tokens.append(record["input_tokens"])
-        for review, judgement in pair_reviews(records):
+        for review, by_profile in _reviews_with_profiles(records):
             counts["reviews"] += 1
-            if judgement is None:
+            if not by_profile:
                 counts["not_judged"] += 1
-            elif judgement.get("profile") in TYPED_PROFILES:
-                typed.append({"nebula": nebula, "phase": phase, "sha": judgement["sha"],
-                              "profile": judgement["profile"], "review_verdict": review["verdict"],
-                              "risk_score": judgement["risk_score"],
-                              "defer_reason": judgement["defer_reason"]})
-            elif judgement["error"] is not None:
-                counts["unavailable"] += 1
-            else:
-                counts["judged"] += 1
-                judged.append((nebula, phase, review_file, review["verdict"], judgement))
+            baseline = by_profile.get("baseline")
+            if baseline is not None:
+                if baseline["error"] is not None:
+                    counts["unavailable"] += 1
+                else:
+                    counts["judged"] += 1
+                    judged.append((nebula, phase, review_file, review["verdict"], baseline))
+            for profile in TYPED_PROFILES:
+                if (judgement := by_profile.get(profile)) is not None:
+                    typed.append({"nebula": nebula, "phase": phase, "sha": judgement["sha"],
+                                  "profile": profile, "review_verdict": review["verdict"],
+                                  "risk_score": judgement["risk_score"],
+                                  "defer_reason": judgement["defer_reason"]})
 
     matrix = {}
     for rule in RULES:
