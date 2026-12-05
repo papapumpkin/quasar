@@ -33,6 +33,8 @@ scoped-retry fresh-verifier-while-granted driver-interrupted expired-independent
 """.split())
 HOST = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 SHA = re.compile(r"[a-f0-9]{40}")
+EXIT_WRAPPER = ('marker=$1; limit=$2; shift 2; timeout --kill-after=2 "$limit" "$@"; '
+                'printf "\\n%s %d\\n" "$marker" "$?" >&2')
 MODEL_HOSTS = ("chatgpt.com", "openai.com", "docker.internal", "localhost")
 
 
@@ -226,13 +228,27 @@ class Runtime:
         return policy
 
     def execute(self, guest, argv, timeout):
+        """Run argv in the guest and return its own exit status and output.
+
+        The wrapper reports the command's status after a per-call marker and
+        exits zero, so a nonzero sbx exit means the transport failed.
+        """
         self.validate(guest)
+        marker = f"quasar-exit-{uuid.uuid4().hex}".encode()
         try:
-            result = self.raw("exec", "--no-progress", guest["name"], "timeout",
-                              "--kill-after=2", str(timeout), *argv, timeout=timeout + 8)
-            require(0 <= result[0] < 124, "guest command timed out or transport failed")
+            started = time.monotonic()
+            code, output, errors = self.raw(
+                "exec", "--no-progress", guest["name"], "sh", "-c", EXIT_WRAPPER, "quasar",
+                marker.decode(), str(timeout), *argv, timeout=timeout + 8)
+            elapsed = time.monotonic() - started
+            head, found, status = errors.rpartition(b"\n" + marker + b" ")
+            require(code == 0 and found and re.fullmatch(rb"[0-9]{1,3}\n", status),
+                    "guest transport failed")
+            status = int(status)
+            require(status <= 255 and not (status in (124, 137) and elapsed >= timeout),
+                    "guest command timed out")
             self.validate(guest)
-            return result
+            return status, output, head
         except BoundaryError:
             self.stop(guest["name"])
             raise

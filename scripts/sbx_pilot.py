@@ -136,7 +136,9 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
                 require(len(rows) <= quasar.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
                 proof_rows[len(outcomes)] = rows
             if code:
-                failed.append({"scope": kind, "command": command})
+                scope = kind if kind in ("setup", "proof") else "check"
+                print(f"fail [{scope}] exit {code}: {command}")
+                failed.append({"scope": scope, "command": command})
                 break
         if not failed:
             code, output, _ = runtime.execute(guest, [

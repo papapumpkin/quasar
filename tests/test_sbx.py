@@ -316,13 +316,43 @@ Run only in the guest.
         self.push.assert_not_called()
 
     def test_transport_timeout_stops_guest(self):
+        def reports(status, code=0):
+            def raw(*args, timeout):
+                marker = args[args.index("quasar") + 1].encode()
+                return code, b"success", b"stderr\n" + marker + b" " + status + b"\n"
+            return raw
+
         runtime = Runtime("/does-not-exist", Path("/"), {})
-        with mock.patch.object(runtime, "validate"), mock.patch.object(
-            runtime, "raw", return_value=(124, b"success", b"")
-        ), mock.patch.object(runtime, "stop") as stop:
-            with self.assertRaises(BoundaryError):
-                runtime.execute({"name": "guest"}, ["test"], 1)
-            stop.assert_called_once_with("guest")
+        with mock.patch.object(runtime, "validate"), mock.patch.object(runtime, "stop") as stop:
+            for status in (b"127", b"126", b"130", b"137", b"124"):
+                with mock.patch.object(runtime, "raw", side_effect=reports(status)):
+                    self.assertEqual(runtime.execute({"name": "guest"}, ["test"], 60),
+                                     (int(status), b"success", b"stderr"))
+            stop.assert_not_called()
+            for raw in (mock.Mock(return_value=(124, b"success", b"")), reports(b"0", 1),
+                        mock.Mock(return_value=(0, b"", b"\nquasar-exit-forged 0\n")),
+                        reports(b"124"), reports(b"137")):
+                stop.reset_mock()
+                with mock.patch.object(runtime, "raw", side_effect=raw):
+                    with self.assertRaises(BoundaryError):
+                        runtime.execute({"name": "guest"}, ["test"], 0)
+                stop.assert_called_once_with("guest")
+
+    def test_ordinary_guest_exit_is_an_outcome_not_a_boundary_failure(self):
+        self.start(PHASE)
+        guest = dict(self.neb.load_state()["phases"][PHASE]["sbx_guest"])
+        self.runtime.result = 127, b"", b"sh: check-candidate: not found"
+        worker = sbx_session.model_request(self.neb, PHASE, "guest_command", {"command": "check-candidate"})
+        self.assertEqual(worker["exit"], 127)
+        self.runtime.validate(guest)
+        self.submit()
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 1)
+        self.assertIn("fail [check] exit 127: check-candidate", output)
+        checks = [e for e in quasar._ledger().read_ledger(self.directory) if e["event"] == "check"]
+        self.assertEqual(checks[-1]["failed"], [{"scope": "check", "command": "check-candidate"}])
+        self.runtime.validate(guest)
+        self.shell.assert_not_called()
 
 
     def test_boundary_failure_invalidates_previously_passing_evidence(self):
