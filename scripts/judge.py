@@ -11,16 +11,19 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import io
 import ipaddress
 import json
 import math
 import re
 import socket
 import statistics
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -282,18 +285,69 @@ def is_loopback(url: str) -> bool:
         return False
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+def _connect_loopback(address, deadline):
+    host, port = address
+    # Resolve localhost without DNS and allow either loopback address family.
+    hosts = ("127.0.0.1", "::1") if host == "localhost" else (host,)
+    for index, target in enumerate(hosts):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        try:
+            return socket.create_connection((target, port), remaining)
+        except OSError:
+            if index == len(hosts) - 1:
+                raise
 
 
+@contextmanager
 def _open(request: urllib.request.Request, timeout: float):
-    """urlopen, but a request to this machine never goes through a proxy."""
-    if is_loopback(request.full_url):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect()).open(
-            request, timeout=timeout)
-    return urllib.request.urlopen(request, timeout=timeout)
+    """Use the configured endpoint directly on loopback, with an absolute deadline."""
+    url = request.full_url
+    if not is_loopback(url):
+        # The probe carries a fixed synthetic receipt and can also test hosted models.
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            yield response
+        return
 
+    deadline = time.monotonic() + timeout
+    parts = urllib.parse.urlsplit(url)
+    connection_type = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    connection = connection_type(parts.hostname, parts.port, timeout=timeout)
+    connection._create_connection = lambda address, *_args: _connect_loopback(address, deadline)
+    timer = None
+    expired = threading.Event()
+    try:
+        connection.connect()
+        transport = connection.sock
+
+        def expire():
+            expired.set()
+            try:
+                transport.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        timer = threading.Timer(remaining, expire)
+        timer.daemon = True
+        timer.start()
+        path = urllib.parse.urlunsplit(("", "", parts.path or "/", parts.query, ""))
+        connection.request(request.get_method(), path, request.data, dict(request.header_items()))
+        with connection.getresponse() as response:
+            if not 200 <= response.status < 300:
+                detail = response.read(DETAIL_CHARS * 4)
+                raise urllib.error.HTTPError(url, response.status, response.reason,
+                                             response.headers, io.BytesIO(detail))
+            yield response
+    finally:
+        if timer is not None:
+            timer.cancel()
+        connection.close()
+        if expired.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError
 
 def ask(config: JudgeConfig, state: str, questions: Sequence[Question]) -> Answers:
     """Ask every question about `state` in one request. Raises JudgeUnavailable
@@ -326,6 +380,9 @@ def ask(config: JudgeConfig, state: str, questions: Sequence[Question]) -> Answe
         if isinstance(reason, ConnectionRefusedError):
             raise JudgeUnavailable(f"connection refused: {url} (is the server running?)", "connection refused") from None
         raise JudgeUnavailable(f"can't reach {url}: {_one_line(str(reason))}") from None
+    except ConnectionRefusedError:
+        raise JudgeUnavailable(f"connection refused: {url} (is the server running?)",
+                               "connection refused") from None
     except (TimeoutError, socket.timeout):
         raise JudgeUnavailable(f"timed out after {config.timeout:g} s: {url}", "timeout") from None
     except (OSError, http.client.HTTPException) as e:
@@ -618,6 +675,7 @@ FACT_LABELS = {
     "proof_sha": "commit the proof was captured at",
     "proof_commands": "commands in the proof",
     "is_checked_sha": "the last passing `quasar.py check` was at this commit",
+    "check_results": "configured check results from Quasar at the named commit",
     "done_when_omitted": f"Done when items past the first {DONE_WHEN_CAP}, not asked about one by one",
 }
 REPORT_HEADING = "## Coder's report: a claim to check against the receipts, not evidence"
@@ -957,16 +1015,19 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
     return state
 
 
-def _criterion_receipts(items, proof, sha, diff):
+def _criterion_receipts(items, facts, proof, sha, diff):
     """Resolve narrowly recognizable command criteria from exact-SHA receipts."""
     proof_sha, commands = parse_proof(proof or "")
     current = commands if proof_sha == sha else []
+    receipt = facts.get("check_results", {})
+    checks = receipt.get("commands", {}) if receipt.get("sha") == sha else {}
     objective, missing = {}, []
     for i, item in enumerate(items, 1):
         qid = f"done_{i}"
         match = CI_COMMAND_ITEM.fullmatch(item)
         if match:
-            exits = {p.exit for p in current if p.command == match[1]}
+            exits = ({checks[match[1]]} if match[1] in checks
+                     else {p.exit for p in current if p.command == match[1]})
             if len(exits) == 1 and next(iter(exits)).isdigit():
                 outcome = "satisfied" if exits == {"0"} else "violated"
                 objective[qid] = {option: float(option == outcome) for option in TYPED_OPTIONS}
@@ -992,7 +1053,7 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     baseline = profile == "baseline"
     items = done_when_items(spec.get("done when", ""))
     questions = questions_for(phase, facts) if baseline else _typed_questions(items)
-    objective, missing = ({}, []) if baseline else _criterion_receipts(items, proof, sha, diff)
+    objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha, diff)
     budget = {}
     if profile == "typed_compact":
         state = _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget)
@@ -1018,14 +1079,15 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
               "error": None, "profile": profile, "template_version": TEMPLATE_VERSIONS[profile],
               "criteria": {}, "risk_score": None, "defer_reason": None, "budget": budget,
               "evidence_digest": hashlib.sha256(rendered.encode("utf-8")).hexdigest()}
+    if not is_loopback(config.url):
+        record.update(error="nonlocal endpoint", defer_reason="nonlocal endpoint")
     if not baseline:
         record.update(objective_criteria=objective, missing_criteria=missing)
+    if not baseline and record["defer_reason"] is None:
         if budget["rendered_input"] > budget["limit"]:
             record["defer_reason"] = "oversize"
         elif not items or re.search(r"^(?:[*+] |[0-9]+[.)] )", spec.get("done when", ""), re.M):
             record["defer_reason"] = "unsupported criteria"
-        elif not is_loopback(config.url):
-            record.update(error="nonlocal endpoint", defer_reason="nonlocal endpoint")
 
     if record["defer_reason"] is None:
         try:

@@ -2212,7 +2212,7 @@ def cmd_judge(args) -> int:
     notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
-        _, phases, _, ph = _running_phase(neb, args.phase)
+        meta, phases, _, ph = _running_phase(neb, args.phase)
         sha = resolve_on_branch(neb, ph, args.sha)
     # From here on the fast judge only reports: it never fails the run.
     judge = _judge()
@@ -2232,6 +2232,10 @@ def cmd_judge(args) -> int:
     if "archive_proof" not in ph and proof_path.exists():
         proof = proof_path.read_text(errors="replace")
     facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
+    if args.profile in judge.TYPED_PROFILES and facts["is_checked_sha"]:
+        checks = as_list(meta.get("checks")) + phase["checks"]
+        if checks:
+            facts["check_results"] = {"sha": sha, "commands": dict.fromkeys(checks, "0")}
     record = judge.score_review(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha,
                                 profile=args.profile or "baseline")
     with neb.lock():

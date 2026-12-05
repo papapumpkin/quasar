@@ -5,8 +5,11 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import unittest
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -153,6 +156,55 @@ class CandidateTests(unittest.TestCase):
                     self.assertNotIn(sentinel, json.dumps(record))
                     self.assertNotIn(sentinel, "\n".join(judge.result_lines(record, "phase")))
 
+    def test_live_scoring_rejects_nonlocal_endpoints_for_all_profiles(self):
+        with patch.object(judge, "_open") as opener:
+            for profile in judge.PROFILES:
+                with self.subTest(profile=profile):
+                    record = score(profile, "http://judge.example:11434")
+                    self.assertEqual(record["error"], "nonlocal endpoint")
+                    self.assertEqual(record["defer_reason"], "nonlocal endpoint")
+                    self.assertIsNone(record["risk_score"])
+        opener.assert_not_called()
+
+    def test_deadline_stops_a_trickling_response(self):
+        stopping = threading.Event()
+        started_stream = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Content-Length", "200")
+                self.end_headers()
+                try:
+                    while not stopping.is_set():
+                        self.wfile.write(b" ")
+                        self.wfile.flush()
+                        started_stream.set()
+                        if stopping.wait(0.015):
+                            break
+                except OSError:
+                    pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}"
+                start = time.monotonic()
+                record = score("typed", url, config=fixtures.judge_config(url, timeout=0.4))
+                elapsed = time.monotonic() - start
+            finally:
+                stopping.set()
+                server.shutdown()
+                thread.join()
+        self.assertTrue(started_stream.is_set())
+        self.assertLess(elapsed, 1.2)
+        self.assertEqual(record["defer_reason"], "timeout")
+
     def test_reports_pair_typed_and_legacy_results_without_accept_probability(self):
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
             typed = score("typed", server.url)
@@ -191,6 +243,28 @@ class CandidateEntryPointTests(fixtures.Fixture):
                     self.run_cli("judge", "demo", "a", sha, "--profile", "unknown")
                 self.assertEqual(exc.exception.code, 2)
         self.assertEqual(len(server.requests), 2)
+
+    def test_cli_scores_command_from_configured_check_at_candidate_sha(self):
+        command = "test -f feature.py"
+        nebula = self.write_nebula([fixtures.phase("a", checks=[command],
+                                                 done=f"- `{command}` passes.",
+                                                 proof=["echo proof-only"])])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        worktree = Path(json.loads(out)["worktree"])
+        sha = self.commit_in(worktree, "feature.py", "FEATURE = 1\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(command, (nebula / "proofs" / "a.md").read_text())
+        newer = self.commit_in(worktree, "next.py", "NEXT = 2\n")
+        with FakeJudge(answers={"done_1": choice(INSUFFICIENT)}) as server:
+            with patch.dict(os.environ, {"QUASAR_JUDGE_URL": server.url}):
+                code, out = self.run_cli("judge", "demo", "a", sha, "--profile", "typed")
+                self.assertEqual(code, 0, out)
+                self.assertIn("typed risk=0.00", out)
+                code, out = self.run_cli("judge", "demo", "a", newer, "--profile", "typed")
+                self.assertEqual(code, 0, out)
+                self.assertIn("defer (missing required evidence)", out)
 
     def test_run_skill_command_opt_in(self):
         skill = (fixtures.ROOT / "skills" / "run" / "SKILL.md").read_text()

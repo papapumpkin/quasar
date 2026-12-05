@@ -521,8 +521,8 @@ complete proof commands and changed hunks that match the criteria. Its rendered-
 budget includes the question schema. The client labels the UTF-8 byte estimate separately
 from the server's observed `input_tokens`.
 
-**Another server.** Quasar speaks only the Jev wire API, so any Jev-compatible
-server works: set `url` and `model` (and `api_key` if it needs one). A judge on this machine
+**Another server.** Live shadow scoring uses a loopback endpoint. The synthetic
+probe also supports remote Jev-compatible servers: set `url` and `model` (and `api_key` if it needs one). A judge on this machine
 (`localhost`, `127.0.0.0/8` or `::1`) is always asked directly; any other URL goes
 through your proxy settings (`HTTP_PROXY`, `HTTPS_PROXY` or the system's). Examples are
 `razorback16/openjev` (local, on MLX or
@@ -538,7 +538,7 @@ environment variable overrides the file's key.
 | `url` | `QUASAR_JUDGE_URL` | `http://127.0.0.1:11434` | Server base URL; quasar posts to `<url>/v1/systemone` |
 | `model` | `QUASAR_JUDGE_MODEL` | `nimble` | Model name sent with each request |
 | `api_key` | `QUASAR_JUDGE_API_KEY` | none | Sent as `Authorization: Bearer <key>`, only when set |
-| `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Seconds to wait for the one request |
+| `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Total seconds for a live scoring request |
 | `accept` | `QUASAR_JUDGE_ACCEPT` | `0.30` | p(accept) at or above this is `pass` |
 | `reject` | `QUASAR_JUDGE_REJECT` | `0.05` | p(accept), or any question's p(yes), at or below this is `fail` |
 | `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Character budget for baseline and typed receipts and questions |
