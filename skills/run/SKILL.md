@@ -95,7 +95,9 @@ What each action needs beyond its command:
      from the notes, and never earlier reviews. Then run
      `quasar agent <name> <phase> reviewer <agent-id>`, as for every reviewer you spawn.
   2. While it works, run the fast judge on the same sha:
-     `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md > /dev/null 2>&1 || true`.
+     `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md --profile "${QUASAR_JUDGE_PROFILE:-baseline}" > /dev/null 2>&1 || true`.
+     Use the baseline by default. Set `QUASAR_JUDGE_PROFILE` to `typed` or `typed_compact`
+     only when the user explicitly opts in to that shadow profile.
      This is shadow mode: nothing about the judge, its output or its records is
      ever given to any agent or used for any decision. If it is cut off or fails,
      carry on. Do this every time you spawn a reviewer for a sha, always before

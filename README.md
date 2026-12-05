@@ -191,7 +191,7 @@ quasar.py lessons --check [FILE]            # check the lessons file; --path pri
 quasar.py judge-setup [--dry-run] [--enable] # install, start and configure the fast judge's local model (opt-in)
 quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
-quasar.py judge <name> <phase> <sha> [--notes FILE]   # record the fast judge's shadow verdict
+quasar.py judge <name> <phase> <sha> [--notes FILE] [--profile PROFILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
@@ -501,7 +501,7 @@ To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 {"url": "http://127.0.0.1:11434", "model": "nimble"}
 ```
 
-Nimble's prompt must fit in **8,192 tokens**, receipts and questions together.
+For the baseline on Nimble, the prompt budget is **8,192 tokens**, receipts and questions together.
 That is why `max_chars` defaults to 18000 characters: diffs run about three to four
 characters per token, which leaves room for the questions and the server's own
 template. The state says once, at the top, to judge only from the receipts, and
@@ -512,6 +512,14 @@ end; when even the headers don't fit, the last files or commands are left out an
 the state says how many, so the request never passes `max_chars`.
 `judge-probe` and every record show the server's `input_tokens`, so you can see
 how close a phase came to the limit.
+
+Use `--profile typed` or `--profile typed_compact` to try criterion-level shadow scoring
+on a local endpoint. For the run skill, set `QUASAR_JUDGE_PROFILE` to the chosen profile.
+The default is `baseline`. Typed scoring reports either a risk score (the highest
+criterion violation score) or a deferral with a reason. The compact profile prioritizes
+complete proof commands and changed hunks that match the criteria. Its rendered-input
+budget includes the question schema. The client labels the UTF-8 byte estimate separately
+from the server's observed `input_tokens`.
 
 **Another server.** Quasar speaks only the Jev wire API, so any Jev-compatible
 server works: set `url` and `model` (and `api_key` if it needs one). A judge on this machine
@@ -533,13 +541,14 @@ environment variable overrides the file's key.
 | `timeout` | `QUASAR_JUDGE_TIMEOUT` | `60` | Seconds to wait for the one request |
 | `accept` | `QUASAR_JUDGE_ACCEPT` | `0.30` | p(accept) at or above this is `pass` |
 | `reject` | `QUASAR_JUDGE_REJECT` | `0.05` | p(accept), or any question's p(yes), at or below this is `fail` |
-| `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Characters of receipts and questions sent |
+| `max_chars` | `QUASAR_JUDGE_MAX_CHARS` | `18000` | Character budget for baseline and typed receipts and questions |
+| `max_input_tokens` | `QUASAR_JUDGE_MAX_INPUT_TOKENS` | `8192` | Rendered-input budget for `typed_compact` |
 
 `judge-setup` also reads `QUASAR_JUDGE_SETUP_WAIT` (default `30`: seconds to wait
 for a server it started to answer) and `QUASAR_JUDGE_PLATFORM` (default: the
 detected platform, `darwin` or `linux`; the tests use it to fake a machine).
 
-**The questions.** Every question is phrased so "yes" means good. Asked about
+**Baseline questions.** Every yes/no question is phrased so "yes" means good. Asked about
 every phase:
 
 - `claims_backed`: is every claim in the coder's report backed by the diff or the proof?

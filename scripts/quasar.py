@@ -1846,6 +1846,8 @@ def _judgement_readable(record) -> bool:
         return isinstance(record.get("verdict"), str)
     if record.get("kind") != "judge" or "error" not in record:
         return False
+    if record.get("profile") in _judge().TYPED_PROFILES:
+        return _judge().readable_record(record)
     if record["error"] is not None:
         return True
     verdict, answers = record.get("verdict"), record.get("answers")
@@ -1868,11 +1870,19 @@ def _judge_parts(text: str) -> list | None:
     latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
     if latest is None:
         return None
-    if latest["error"] is not None:
+    judge = _judge()
+    if latest["error"] is not None and latest.get("profile") not in judge.TYPED_PROFILES:
         return ["### Fast judge (shadow)", {"summary": f"judge unavailable: {latest['error']}",
                                             "body": "The model gave no answers for this commit."}]
-    judge = _judge()
     review = next((r for r, j in judge.pair_reviews(records) if j is latest), None)
+    if latest.get("profile") in judge.TYPED_PROFILES:
+        lines = judge.result_lines(latest, "")
+        comparison = f"reviewer {review['verdict']}" if review else "not reviewed yet"
+        summary = lines[0].removeprefix("judge: ").strip()
+        return ["### Fast judge (shadow)", {
+            "summary": f"{summary} · {_code_span(latest['model'])} · {comparison}",
+            "body": "\n".join(line.strip() for line in lines[1:])}]
+
     decision = latest["decision"]
     if review is None:
         comparison = "not reviewed yet"
@@ -2191,6 +2201,13 @@ def cmd_judge_probe(args) -> int:
     return 0
 
 
+def _judge_profile(value: str) -> str:
+    profiles = _judge().PROFILES
+    if value not in profiles:
+        raise argparse.ArgumentTypeError(f"unknown judge profile {value!r}. Choose from {', '.join(profiles)}")
+    return value
+
+
 def cmd_judge(args) -> int:
     notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
@@ -2215,7 +2232,8 @@ def cmd_judge(args) -> int:
     if "archive_proof" not in ph and proof_path.exists():
         proof = proof_path.read_text(errors="replace")
     facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
-    record = judge.judge_phase(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha)
+    record = judge.score_review(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha,
+                                profile=args.profile or "baseline")
     with neb.lock():
         try:
             _running_phase(neb, args.phase)
@@ -2670,6 +2688,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("judge", cmd_judge, "record the fast judge's shadow verdict on a phase commit", phase=True)
     sp.add_argument("sha")
     sp.add_argument("--notes", metavar="FILE", help="the coder's READY report, judged as a claim")
+    sp.add_argument("--profile", type=_judge_profile, metavar="PROFILE",
+                    help="shadow scoring profile: baseline (default), typed, or typed_compact")
     sp.description = ("Ask the configured decision model about a running phase's commit from its "
                       "receipts (spec, facts, proof, diff) and the coder's report, and append its "
                       "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "

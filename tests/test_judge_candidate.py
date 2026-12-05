@@ -1,0 +1,231 @@
+"""Fixture-backed tests for advisory criterion scoring."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import test_quasar as fixtures
+from fake_judge_server import FakeJudge, choice, noul
+
+judge, quasar = fixtures.judge, fixtures.quasar
+SHA = "a" * 40
+SPEC = {"goal": "Rotate keys", "done when": "- Rotation updates the key and records its version."}
+DIFF = "diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n+rotation_version = 2\n"
+PROOF = fixtures.proof_text(("verify", 0, ["rotation version 2"]), sha=SHA)
+SATISFIED = {"satisfied": 0.8, "violated": 0.15, "insufficient_evidence": 0.05}
+VIOLATED = {"satisfied": 0.15, "violated": 0.8, "insufficient_evidence": 0.05}
+INSUFFICIENT = {"satisfied": 0.15, "violated": 0.05, "insufficient_evidence": 0.8}
+
+
+def score(profile, url, *, spec=SPEC, proof=PROOF, diff=DIFF, config=None,
+          notes="private coder notes"):
+    phase = fixtures.spec_phase(spec["done when"])
+    facts = judge.phase_facts("M\0rotation.py\0", proof, SHA, SHA, phase)
+    return judge.score_review(config or fixtures.judge_config(url), phase, spec, facts, proof,
+                              diff, notes, SHA, profile=profile)
+
+
+class CandidateTests(unittest.TestCase):
+    def test_profiles_share_question_schema_and_preserve_raw_distribution(self):
+        spec = {**SPEC, "done when": SPEC["done when"] + "\n- The old key is rejected."}
+        with FakeJudge(answers={"done_1": choice(SATISFIED), "done_2": choice(VIOLATED)},
+                       usage=True, model="fixture-model") as server:
+            typed = score("typed", server.url, spec=spec)
+            compact = score("typed_compact", server.url, spec=spec)
+        first, second = [r["body"] for r in server.requests]
+        self.assertEqual(first["questions"], second["questions"])
+        self.assertEqual(list(first["questions"]), ["done_1", "done_2"])
+        self.assertIn(judge.done_when_items(spec["done when"])[0],
+                      first["questions"]["done_1"]["instructions"])
+        self.assertEqual(first["questions"]["done_1"]["criteria"], judge.TYPED_OPTIONS)
+        for record in (typed, compact):
+            self.assertEqual(record["risk_score"], 0.8)
+            self.assertIsNone(record["defer_reason"])
+            self.assertEqual(record["criteria"], {"done_1": SATISFIED, "done_2": VIOLATED})
+            self.assertEqual(record["input_tokens"], 1234)
+            self.assertEqual(record["model"], "fixture-model")
+            self.assertEqual(record["sha"], SHA)
+            self.assertRegex(record["evidence_digest"], r"^[0-9a-f]{64}$")
+            self.assertGreaterEqual(record["latency_ms"], 0)
+            self.assertNotIn("private coder notes", json.dumps(record))
+            self.assertNotIn("+rotation_version", json.dumps(record))
+        self.assertEqual(typed["template_version"], compact["template_version"])
+
+    def test_missing_compound_evidence_defers_even_if_another_criterion_is_violated(self):
+        spec = {**SPEC, "done when": SPEC["done when"] + "\n- The old key is rejected."}
+        with FakeJudge(answers={"done_1": choice(INSUFFICIENT), "done_2": choice(VIOLATED)}) as server:
+            record = score("typed", server.url, spec=spec)
+        self.assertIsNone(record["risk_score"])
+        self.assertEqual(record["defer_reason"], "insufficient evidence")
+        self.assertEqual(record["insufficient_criteria"], ["done_1"])
+
+    def test_ci_command_uses_current_check_receipt(self):
+        spec = {**SPEC, "done when": "- `verify` passes."}
+        with FakeJudge(answers={"done_1": choice(INSUFFICIENT)}) as server:
+            current = score("typed", server.url, spec=spec)
+            stale = score("typed", server.url, spec=spec, proof=PROOF.replace(SHA, "b" * 40))
+            failed = score("typed", server.url, spec=spec, proof=PROOF.replace("exit 0", "exit 1"))
+        self.assertEqual(current["criteria"], {"done_1": INSUFFICIENT})
+        self.assertEqual(current["objective_criteria"]["done_1"]["satisfied"], 1)
+        self.assertEqual(current["risk_score"], 0)
+        self.assertEqual(failed["risk_score"], 1)
+        self.assertEqual(stale["defer_reason"], "missing required evidence")
+
+    def test_compact_prioritizes_relevant_hunks_and_preserves_proof(self):
+        large = ("diff --git a/unrelated.py b/unrelated.py\n@@ -1 +1 @@\n+" + "z" * 10000
+                 + "\n" + DIFF)
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed_compact", server.url, diff=large)
+        state = server.requests[0]["body"]["state"]
+        self.assertIn("1 diff hunks omitted", state)
+        self.assertIn("+rotation_version = 2", state)
+        self.assertIn("rotation version 2", state)
+        self.assertEqual(record["budget"]["omissions"], {"diff": 1, "proof": 0, "notes": True})
+        self.assertEqual(record["budget"]["unit"], "utf8_byte_token_estimate")
+        self.assertEqual(record["risk_score"], 0.15)
+
+    def test_compact_leaves_room_for_receipts_before_notes(self):
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed_compact", server.url, notes="private coder notes " * 1000)
+        state = server.requests[0]["body"]["state"]
+        self.assertIn("Coder report omitted", state)
+        self.assertNotIn("private coder notes", state)
+        self.assertIn("+rotation_version", state)
+        self.assertEqual(record["risk_score"], 0.15)
+
+    def test_omitted_relevant_evidence_defers(self):
+        large = DIFF + "@@ -5 +5 @@\n+rotation_version = " + "z" * 10000
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            for profile in judge.TYPED_PROFILES:
+                with self.subTest(profile=profile):
+                    limits = {"max_chars": 3500, "max_input_tokens": 3500}
+                    record = score(profile, server.url, diff=large,
+                                   config=fixtures.judge_config(server.url, **limits))
+                    self.assertEqual(record["defer_reason"], "omitted evidence")
+                    self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
+
+    def test_compact_budget_accounts_for_entire_schema(self):
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            config = fixtures.judge_config(server.url, count_input_tokens=len)
+            full = score("typed_compact", server.url, diff="", proof=None, config=config)
+            used = full["budget"]["rendered_input"]
+            at_limit = score("typed_compact", server.url, diff="", proof=None,
+                             config=replace(config, max_input_tokens=used))
+            over = score("typed_compact", server.url, diff="", proof=None,
+                         config=replace(config, max_input_tokens=used - 1))
+        self.assertEqual(len(server.requests), 2)
+        self.assertEqual(at_limit["budget"]["unit"], "tokenizer")
+        self.assertIsNone(at_limit["error"])
+        self.assertEqual(over["defer_reason"], "oversize")
+        body = server.requests[0]["body"]
+        self.assertEqual(used, len(json.dumps({k: body[k] for k in ("state", "questions")},
+                                               ensure_ascii=False, separators=(",", ":"))))
+
+    def test_unsupported_criterion_format_and_profile(self):
+        with FakeJudge() as server:
+            with self.assertRaisesRegex(ValueError, "unsupported judge profile"):
+                score("wrong", server.url)
+            record = score("typed", server.url, spec={**SPEC, "done when": "1. It works."})
+        self.assertEqual(record["defer_reason"], "unsupported criteria")
+        self.assertEqual(server.requests, [])
+
+    def test_extra_options_and_malformed_distributions_are_visible(self):
+        for answer in (choice({**SATISFIED, "other": 0}), choice({**SATISFIED, "satisfied": 0.6})):
+            with self.subTest(answer=answer), FakeJudge(answers={"done_1": answer}) as server:
+                record = score("typed", server.url)
+                self.assertEqual(record["error"], "malformed response")
+                self.assertIsNone(record["risk_score"])
+
+    def test_private_server_error_is_absent_in_records_and_display(self):
+        sentinel = "PRIVATE_SENTINEL_124"
+        for status, category in ((503, "HTTP error"), (200, "malformed response")):
+            with self.subTest(status=status), FakeJudge() as server:
+                server.respond = lambda body: (status, {}, sentinel.encode())
+                for profile in judge.PROFILES:
+                    record = score(profile, server.url)
+                    self.assertEqual((record["error"], record["defer_reason"]), (category, category))
+                    self.assertNotIn(sentinel, json.dumps(record))
+                    self.assertNotIn(sentinel, "\n".join(judge.result_lines(record, "phase")))
+
+    def test_reports_pair_typed_and_legacy_results_without_accept_probability(self):
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            typed = score("typed", server.url)
+        baseline = fixtures.judge_line("b" * 40, 0.7)
+        records = [typed, fixtures.review_line(SHA, "fail"),
+                   baseline, fixtures.review_line("b" * 40, "pass")]
+        self.assertTrue(judge.readable_record(typed))
+        self.assertTrue(judge.readable_record(baseline))
+        data = judge.report_data([("neb", "phase", records, None)])
+        self.assertEqual(data["counts"]["typed"], 1)
+        self.assertEqual(data["counts"]["judged"], 1)
+        pair, = data["typed"]
+        self.assertEqual((pair["risk_score"], pair["review_verdict"]), (0.15, "fail"))
+        self.assertNotIn("p_accept", pair)
+        self.assertIn("typed risk=0.15, reviewer fail", "\n".join(judge.report_lines(data)))
+
+
+class CandidateEntryPointTests(fixtures.Fixture):
+    def test_cli_explicit_selection_and_default(self):
+        self.write_nebula([fixtures.phase("a")])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        sha = self.commit_in(Path(json.loads(out)["worktree"]), "feature.py", "FEATURE = 1\n")
+        with FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
+                       defaults={"noul": noul(0.9)}) as server:
+            with patch.dict(os.environ, {"QUASAR_JUDGE_URL": server.url,
+                                         "QUASAR_JUDGE_PROFILE": "typed"}):
+                code, out = self.run_cli("judge", "demo", "a", sha)
+                self.assertEqual(code, 0, out)
+                self.assertIn("p(accept)=0.80", out)
+                server.answers["done_1"] = choice(SATISFIED)
+                code, out = self.run_cli("judge", "demo", "a", sha, "--profile", "typed")
+                self.assertEqual(code, 0, out)
+                self.assertIn("typed risk=0.15", out)
+                with self.assertRaises(SystemExit) as exc:
+                    self.run_cli("judge", "demo", "a", sha, "--profile", "unknown")
+                self.assertEqual(exc.exception.code, 2)
+        self.assertEqual(len(server.requests), 2)
+
+    def test_run_skill_command_opt_in(self):
+        skill = (fixtures.ROOT / "skills" / "run" / "SKILL.md").read_text()
+        command, = re.findall(r"`(quasar judge <name> <phase> <sha> [^`]+)`", skill)
+        command = command.replace("<name>", "demo").replace("<phase>", "a").replace(
+            "<sha>", SHA).replace("<scratch>", "scratch")
+        # The function verifies the actual argument vector assembled by the skill.
+        program = 'quasar() { test "$#" = 8 && test "$7" = --profile && test "$8" = "$EXPECTED"; }; '
+        for selected in ("", "typed_compact"):
+            subprocess.run(["sh", "-c", program + command.split(" > ", 1)[0]],
+                           env={**os.environ, "QUASAR_JUDGE_PROFILE": selected,
+                                "EXPECTED": selected or "baseline"},
+                           timeout=5, check=True)
+
+
+def proof():
+    with FakeJudge(answers={"done_1": choice(SATISFIED),
+                            "verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
+                   defaults={"noul": noul(0.9)}) as server:
+        typed = score("typed_compact", server.url)
+        missing = score("typed", server.url, proof=None,
+                        spec={**SPEC, "done when": "- Proof shows the key rotation."})
+        del server.answers["done_1"]
+        baseline = score("baseline", server.url)
+    assert typed["risk_score"] == 0.15 and typed["defer_reason"] is None
+    assert missing["defer_reason"] == "missing required evidence" and missing["risk_score"] is None
+    assert baseline["decision"] == "pass" and baseline["verdict"]["accept"] == 0.8
+    assert len(server.requests) == 3
+    print("typed risk=0.15")
+    print("typed defer=missing required evidence")
+    print("baseline pass p(accept)=0.80")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--proof"]:
+        proof()
+    else:
+        unittest.main()

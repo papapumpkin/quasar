@@ -993,7 +993,8 @@ class RunSkillNextTests(Fixture):
 
     def test_run_skill_next_keeps_the_shadow_judge_rule(self):
         self.assertIn("quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md "
-                      "> /dev/null 2>&1 || true", self.skill)
+                      '--profile "${QUASAR_JUDGE_PROFILE:-baseline}" > /dev/null 2>&1 || true',
+                      self.skill)
         self.assertIn("nothing about the judge, its output or its records is ever given to any "
                       "agent or used for any decision", self.skill)
 
