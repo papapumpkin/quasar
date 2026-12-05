@@ -2491,7 +2491,7 @@ def cmd_candidate(args):
         base = state["base_sha"]
         if args.source is None:
             data["phases"] = [
-                {"phase": pid, "commit": ph["commit"], "landed": ph["landed"],
+                {"phase": pid, "commit": ph["commit"], "landed": ph.get("landed", True),
                  "proof": verified_proof(neb, pid, ph, ph["commit"])}
                 for pid, ph in state["phases"].items() if pid in phases
             ]

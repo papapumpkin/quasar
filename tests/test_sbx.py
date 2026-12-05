@@ -705,6 +705,18 @@ for raw in sys.stdin:
             self.assertEqual(outcome["exit"], 0)
             self.assertEqual(outcome["denied_https"], expected)
 
+    def test_worktree_free_reviewer_handoff_reports_normally_landed_phase(self):
+        self.start(PHASE)
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        code, handoff = self.cli("candidate", "-")
+        self.assertEqual(code, 0, handoff)
+        data = json.loads(handoff)
+        self.assertEqual(data["phases"][0]["phase"], PHASE)
+        self.assertEqual(data["phases"][0]["commit"], sha)
+        self.assertTrue(data["phases"][0]["landed"])
+
     def test_worktree_free_reviewer_handoff_includes_throwaway_source(self):
         plan = self.directory / "phases" / "01-pilot.md"
         plan.write_text(isolated_phase(PHASE, lands="false"))

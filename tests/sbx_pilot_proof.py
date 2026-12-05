@@ -5,7 +5,7 @@ import unittest
 from test_sbx import Pilot
 
 
-SCENARIOS = 32
+SCENARIOS = 33
 
 
 if __name__ == "__main__":
