@@ -27,10 +27,11 @@ the checkout. The latter has these fields.
 | `publish_ref` | Exact destination branch ref, such as `refs/heads/quasar/trial` |
 
 Use the host read identity to stage private snapshots. Each approved archive
-is copied to `/tmp/quasar-private-N.tar` inside the guest. Configure a repo-local
-credential helper for the scheduler's push identity. Git global config is
-disabled for the isolated Git transport. The guest receives neither that
-configuration nor those credentials.
+is copied to `/tmp/quasar-private-N.tar` inside the guest. Use the host Git credential helper for the scheduler's push identity.
+Publication uses the usual Git configuration, including global and system
+helpers. Candidate transfer and
+inspection use separate restricted Git settings. The guest receives neither
+the host configuration nor its credentials.
 
 The fixed profile is enforced outside the guest and may permit registries and
 approved public HTTPS. Quasar reports blocked destinations without paths or
@@ -71,8 +72,9 @@ with `quasar review RUN - EXACT_SHA pass --report FINAL_REVIEW`. Then run
 `quasar publish RUN EXACT_SHA APPROVED_HTTPS_REMOTE APPROVED_REF`. Quasar
 validates the final approval, current refs and phase verification evidence
 before pushing the explicit SHA-to-ref refspec. The push disables tag following
-and submodule pushes and rejects URL aliases, repo-local HTTP overrides and
-extra push options. Repo-local credential helpers remain available.
+and submodule pushes and rejects URL aliases, HTTP overrides and extra push
+options in the effective host configuration. Scoped credential helpers retain
+Git's normal ordering and matching rules.
 
 The pilot leaves coder guests available for resume. After a run, look up its
 recorded guest names in `quasar status RUN --json` and remove only those

@@ -109,7 +109,13 @@ Run only in the guest.
 """)
         self.neb = quasar.Nebula("demo")
         self.runtime = FakeTransport()
-        isolated = mock.patch.dict(os.environ, {"QUASAR_CODER_RUNTIME": "sbx"})
+        self.host_git_config = Path(self.tmp.name) / "fixture-global.gitconfig"
+        self.host_git_config.touch()
+        isolated = mock.patch.dict(os.environ, {
+            "QUASAR_CODER_RUNTIME": "sbx",
+            "GIT_CONFIG_GLOBAL": str(self.host_git_config),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        })
         isolated.start()
         self.addCleanup(isolated.stop)
         provision = mock.patch.object(sbx_pilot, "open_runtime", return_value=self.runtime)
@@ -614,3 +620,47 @@ for raw in sys.stdin:
                 self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 1)
                 store.call("config", "--local", "--unset", key)
         self.push.assert_not_called()
+
+
+    def test_publication_uses_scoped_global_credential_helpers_in_git_order(self):
+        self.start(PHASE)
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
+
+        root = Path(self.tmp.name)
+        trace = root / "helper-trace"
+        for name, reply in (("general", "username=fixture-user"), ("scoped", "password=fixture-password")):
+            helper = root / name
+            helper.write_text(f"#!/bin/sh\n"
+                              f"printf '%s %s\\n' '{name}' \"$1\" >> '{trace}'\n"
+                              f"printf '%s\\n' '{reply}'\n")
+            helper.chmod(0o700)
+        included = root / "scope.gitconfig"
+        store = Git(self.repo)
+        store.call("config", "--file", str(self.host_git_config), "credential.helper", str(root / "general"))
+        store.call("config", "--file", str(self.host_git_config), "credential.useHttpPath", "true")
+        store.call("config", "--file", str(self.host_git_config), "include.path", included.name)
+        store.call("config", "--file", str(included), f"credential.{REMOTE}.helper", str(root / "scoped"))
+
+        def authenticate(argv, **options):
+            self.assertEqual(argv[-2:], [REMOTE, f"{sha}:{REF}"])
+            args = [*argv[:argv.index("push")], "credential", "fill"]
+            options["data"] = f"url={REMOTE}\n\n".encode()
+            code, output, _ = sbx_pilot.bounded(args, **options)
+            self.assertEqual(code, 0)
+            self.assertIn(b"username=fixture-user", output)
+            self.assertIn(b"password=fixture-password", output)
+            return 0, b"", b""
+
+        self.push.side_effect = authenticate
+        code, output = self.cli("publish", sha, REMOTE, REF)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(trace.read_text().splitlines(), ["general get", "scoped get"])
+        self.push.assert_called_once()
+
+        store.call("config", "--file", str(self.host_git_config),
+                   "url.https://wrong.example/.pushInsteadOf", REMOTE)
+        self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 1)
+        self.push.assert_called_once()

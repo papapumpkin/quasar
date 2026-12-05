@@ -34,12 +34,17 @@ class Git:
     def __init__(self, repo):
         self.repo = Path(repo)
 
-    def call(self, *commands, directory=None, index=None, data=None, limit=TREE_LIMIT):
+    def call(self, *commands, directory=None, index=None, data=None, limit=TREE_LIMIT, publication=False):
         env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "TMPDIR", "USER")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
-                   GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
+        env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
                    GIT_AUTHOR_NAME="Quasar broker", GIT_AUTHOR_EMAIL="quasar@localhost",
                    GIT_COMMITTER_NAME="Quasar broker", GIT_COMMITTER_EMAIL="quasar@localhost")
+        if publication:
+            host_config = ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+                           "GH_CONFIG_DIR")
+            env.update((key, os.environ[key]) for key in host_config if key in os.environ)
+        else:
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         if index:
             env["GIT_INDEX_FILE"] = str(index)
         code, output, _ = bounded(
@@ -124,7 +129,7 @@ class Git:
 
 
     def publish(self, sha, remote, ref):
-        entries = self.call("config", "--null", "--list", "--name-only", "--show-scope")
+        entries = self.call("config", "--null", "--list", "--name-only", "--show-scope", publication=True)
         fields = entries.decode("utf-8", "replace").split("\0")[:-1]
         keys = [key.lower() for scope, key in zip(fields[::2], fields[1::2]) if scope != "command"]
         remote_section = f"remote.{remote.lower()}."
@@ -132,7 +137,7 @@ class Git:
                         for key in keys), "Git URL rewriting is outside the isolated publication profile")
         require(not any(key.startswith(("http.", remote_section)) or key == "push.pushoption" for key in keys),
                 "Git configuration could redirect or broaden isolated publication")
-        resolved = self.call("ls-remote", "--get-url", "--", remote).decode().strip()
+        resolved = self.call("ls-remote", "--get-url", "--", remote, publication=True).decode().strip()
         require(resolved == remote, "Git rewrites the approved publication remote")
         self.call("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
-                  "--", remote, f"{sha}:{ref}")
+                  "--", remote, f"{sha}:{ref}", publication=True)
