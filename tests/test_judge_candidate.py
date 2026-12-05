@@ -93,7 +93,8 @@ class CandidateTests(unittest.TestCase):
         self.assertIn("rotation version 2", state)
         self.assertEqual(record["budget"]["omissions"], {"diff": 1, "proof": 0, "notes": True})
         self.assertEqual(record["budget"]["unit"], "utf8_byte_token_estimate")
-        self.assertEqual(record["risk_score"], 0.15)
+        self.assertIsNone(record["risk_score"])
+        self.assertEqual(record["defer_reason"], "omitted evidence")
 
     def test_compact_skips_an_oversized_high_ranking_hunk(self):
         huge = ("diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n"
@@ -112,6 +113,28 @@ class CandidateTests(unittest.TestCase):
                     self.assertNotIn("zzzz", state)
                     self.assertLessEqual(record["budget"]["rendered_input"], 3500)
                     self.assertEqual(record["defer_reason"], "omitted evidence")
+
+    def test_compact_defers_if_an_omitted_hunk_uses_different_terminology(self):
+        spec = {**SPEC, "done when": "- Rotation updates the key and rejects retired credentials."}
+        omitted = ("diff --git a/verify.py b/verify.py\n@@ -1 +1 @@\n+accept_previous = True\n"
+                   "+" + "z" * 10000 + "\n")
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed_compact", server.url, spec=spec, diff=DIFF + omitted)
+            state = server.requests[0]["body"]["state"]
+        self.assertIn("+rotation_version = 2", state)
+        self.assertNotIn("accept_previous", state)
+        self.assertEqual(record["criteria"]["done_1"], SATISFIED)
+        self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
+        self.assertEqual(record["defer_reason"], "omitted evidence")
+        self.assertIsNone(record["risk_score"])
+
+    def test_compact_uses_affirmative_ci_evidence_despite_omitted_code(self):
+        spec = {**SPEC, "done when": "- `verify` passes."}
+        with FakeJudge(answers={"done_1": choice(INSUFFICIENT)}) as server:
+            record = score("typed_compact", server.url, spec=spec, diff=DIFF + "+" + "z" * 10000)
+        self.assertEqual(record["budget"]["omissions"]["diff"], 1)
+        self.assertIsNone(record["defer_reason"])
+        self.assertEqual(record["risk_score"], 0)
 
     def test_compact_leaves_room_for_receipts_before_notes(self):
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
@@ -185,6 +208,19 @@ class CandidateTests(unittest.TestCase):
                     self.assertEqual(record["defer_reason"], "nonlocal endpoint")
                     self.assertIsNone(record["risk_score"])
         opener.assert_not_called()
+
+    def test_malformed_loopback_endpoint_is_a_sanitized_deferral(self):
+        for endpoint in ("http://127.0.0.1:private-port", "http://[::1", "http://localhost:99999"):
+            with patch.object(judge, "_open") as opener:
+                for profile in judge.PROFILES:
+                    with self.subTest(endpoint=endpoint, profile=profile):
+                        record = score(profile, endpoint)
+                        self.assertEqual(record["error"], "invalid endpoint")
+                        self.assertEqual(record["defer_reason"], "invalid endpoint")
+                        self.assertIsNone(record["risk_score"])
+                        output = json.dumps(record) + "\n".join(judge.result_lines(record, "phase"))
+                        self.assertNotIn(endpoint, output)
+                opener.assert_not_called()
 
     def test_deadline_stops_a_trickling_response(self):
         stopping = threading.Event()

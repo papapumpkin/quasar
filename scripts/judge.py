@@ -135,9 +135,12 @@ def _check_value(key: str, value, name: str):
         if not isinstance(value, str) or not value:
             raise ValueError(f"{name} must be a non-empty string")
         if key == "url":
-            parts = urllib.parse.urlsplit(value)
+            try:
+                parts = urllib.parse.urlsplit(value)
+            except ValueError:
+                raise ValueError(f"{name} must be an http:// or https:// URL") from None
             if parts.scheme not in ("http", "https") or not parts.netloc:
-                raise ValueError(f"{name} must be an http:// or https:// URL, got {value!r}")
+                raise ValueError(f"{name} must be an http:// or https:// URL")
         return value
     if kind == "key":
         if value is not None and (not isinstance(value, str) or not value):
@@ -274,6 +277,18 @@ def _read_answer(question: Question, answer) -> float | dict[str, float]:
             for option in question.criteria}
 
 
+def _valid_endpoint(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+        return (parts.scheme in ("http", "https") and bool(parts.hostname)
+                and port != 0 and not parts.netloc.endswith(":")
+                and not parts.query and not parts.fragment
+                and not any(char.isspace() or ord(char) < 32 for char in url))
+    except ValueError:
+        return False
+
+
 def is_loopback(url: str) -> bool:
     """Whether the URL's host is this machine: localhost, 127.0.0.0/8 or ::1."""
     host = urllib.parse.urlsplit(url).hostname or ""
@@ -364,6 +379,8 @@ def ask(config: JudgeConfig, state: str, questions: Sequence[Question]) -> Answe
     ids = [q.id for q in questions]
     if len(set(ids)) != len(ids):
         raise ValueError(f"question ids must be unique: {', '.join(ids)}")
+    if not _valid_endpoint(config.url):
+        raise JudgeUnavailable("invalid endpoint", "invalid endpoint")
     url = config.url.rstrip("/") + ENDPOINT
     body = {"model": config.model, "state": state, "questions": {q.id: q.wire() for q in questions}}
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -965,9 +982,10 @@ def _ranked_receipts(proof: str | None, diff: str, items: Sequence[str]):
         ("diff", list(_diff_hunks(diff))),
     ):
         for text, searchable in receipts:
-            hits = tuple(len(words & _terms(searchable)) for words in terms)
+            searchable_terms = _terms(searchable)
+            hits = sum(len(words & searchable_terms) for words in terms)
             blocks.append((kind, text, hits))
-    return blocks, sorted(range(len(blocks)), key=lambda i: -sum(blocks[i][2]))
+    return blocks, sorted(range(len(blocks)), key=lambda i: -blocks[i][2])
 
 
 def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget):
@@ -1032,13 +1050,10 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
     else:
         omitted_counts = no_omissions
     budget["rendered_input"] = size
-    omitted = [block for i, block in enumerate(blocks) if i not in kept]
     budget["omissions"] = {**omitted_counts, "notes": notes_omitted}
-    # For a criterion with no lexical match, omitted blocks cannot be ruled out.
-    budget["affected_criteria"] = [
-        q.id for i, q in enumerate(questions)
-        if omitted and (not any(b[2][i] for b in blocks) or any(b[2][i] for b in omitted))
-    ]
+    # Ranking decides which evidence to show. Omitted receipts may bear on any
+    # criterion that needs model judgment, even without shared vocabulary.
+    budget["affected_criteria"] = [q.id for q in questions] if any(omitted_counts.values()) else []
     return state
 
 
@@ -1106,7 +1121,9 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
               "error": None, "profile": profile, "template_version": TEMPLATE_VERSIONS[profile],
               "criteria": {}, "risk_score": None, "defer_reason": None, "budget": budget,
               "evidence_digest": hashlib.sha256(rendered.encode("utf-8")).hexdigest()}
-    if not is_loopback(config.url):
+    if not _valid_endpoint(config.url):
+        record.update(error="invalid endpoint", defer_reason="invalid endpoint")
+    elif not is_loopback(config.url):
         record.update(error="nonlocal endpoint", defer_reason="nonlocal endpoint")
     if not baseline:
         record.update(objective_criteria=objective, missing_criteria=missing)
