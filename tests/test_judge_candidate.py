@@ -76,6 +76,7 @@ class CandidateTests(unittest.TestCase):
             "the proof output must verify its result",
             "the outcome is demonstrated by the captured proof",
             "the check produces current proof for its output",
+            "the captured proof establishes that the old key is rejected",
         )
         receipts = {"missing": None, "stale": PROOF.replace(SHA, "b" * 40),
                     "unknown": PROOF.replace(f"Commit: `{SHA}`", ""),
@@ -355,6 +356,8 @@ class CandidateEntryPointTests(fixtures.Fixture):
         code, out = self.run_cli("start", "demo", "a")
         self.assertEqual(code, 0, out)
         sha = self.commit_in(Path(json.loads(out)["worktree"]), "feature.py", "FEATURE = 1\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
         with FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
                        defaults={"noul": noul(0.9)}) as server:
             with patch.dict(os.environ, {"QUASAR_JUDGE_URL": server.url,
@@ -389,6 +392,11 @@ class CandidateEntryPointTests(fixtures.Fixture):
                 code, out = self.run_cli("judge", "demo", "a", sha, "--profile", "typed")
                 self.assertEqual(code, 0, out)
                 self.assertIn("typed risk=0.00", out)
+                (nebula / "proofs" / "a.md").unlink()
+                for profile in judge.TYPED_PROFILES:
+                    code, out = self.run_cli("judge", "demo", "a", sha, "--profile", profile)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn(f"{profile} risk=0.00", out)
                 code, out = self.run_cli("judge", "demo", "a", newer, "--profile", "typed")
                 self.assertEqual(code, 0, out)
                 self.assertIn("defer (missing required evidence)", out)

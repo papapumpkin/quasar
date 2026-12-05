@@ -516,8 +516,9 @@ how close a phase came to the limit.
 Use `--profile typed` or `--profile typed_compact` to try criterion-level shadow scoring
 on a local endpoint. For the run skill, set `QUASAR_JUDGE_PROFILE` to the chosen profile.
 The default is `baseline`. Typed scoring reports either a risk score (the highest
-criterion violation score) or a deferral with a reason. The compact profile prioritizes
-complete proof commands and changed hunks that match the criteria. Its rendered-input
+criterion violation score) or a deferral with a reason. Model-judged criteria require
+verified proof at the candidate commit. An exact-commit check result can resolve a
+criterion that names that command. The compact profile prioritizes complete proof commands and changed hunks that match the criteria. Its rendered-input
 budget includes the question schema. The client labels the UTF-8 byte estimate separately
 from the server's observed `input_tokens`.
 

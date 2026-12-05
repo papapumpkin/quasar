@@ -936,15 +936,6 @@ TYPED_OPTIONS = {
 }
 TEMPLATE_VERSIONS = {"baseline": "numbered-v1", **dict.fromkeys(TYPED_PROFILES, "criterion-v1")}
 CI_COMMAND_ITEM = re.compile(r"`([^`]+)` (?:passes|exits (?:0|successfully))[.]?", re.I)
-PROOF_REQUIRED = re.compile(
-    r"\b(?:proof(?: (?:command|output|receipt|file|artifact))? "
-    r"(?:must|should|will|shows?|includes?|demonstrates?|contains?|records?|prints?|confirms?|verif(?:y|ies)|"
-    r"documents?|validates?|exists?|is captured|is present)"
-    r"|(?:shown|confirmed|demonstrated|verified|recorded|captured|printed|included)"
-    r" (?:in|by) (?:(?:the|a|current|captured|same-commit) )*proof"
-    r"|(?:requires?|captures?|provides?|produces?) (?:(?:the|a|current|captured|same-commit) )*proof)\b",
-    re.I,
-)
 
 
 def _typed_questions(items: Sequence[str]) -> list[Question]:
@@ -1073,8 +1064,8 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
     return state
 
 
-def _criterion_receipts(items, facts, proof, sha, diff):
-    """Resolve narrowly recognizable command criteria from exact-SHA receipts."""
+def _criterion_receipts(items, facts, proof, sha):
+    """Resolve exact-SHA command facts and require current proof for model judgment."""
     proof_sha, commands = parse_proof(proof or "")
     current = commands if proof_sha == sha else []
     receipt = facts.get("check_results", {})
@@ -1091,7 +1082,7 @@ def _criterion_receipts(items, facts, proof, sha, diff):
                 objective[qid] = {option: float(option == outcome) for option in TYPED_OPTIONS}
             else:
                 missing.append(qid)
-        elif (not current and PROOF_REQUIRED.search(item)) or (not current and not diff.strip()):
+        elif not current:
             missing.append(qid)
     return objective, missing
 
@@ -1111,7 +1102,7 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     baseline = profile == "baseline"
     items = done_when_items(spec.get("done when", ""))
     questions = questions_for(phase, facts) if baseline else _typed_questions(items)
-    objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha, diff)
+    objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha)
     budget = {}
     if profile == "typed_compact":
         state = _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget)
