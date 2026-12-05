@@ -337,3 +337,17 @@ Run only in the guest.
             with self.assertRaises(BoundaryError):
                 runtime.execute({"name": "guest"}, ["test"], 1)
             stop.assert_called_once_with("guest")
+
+
+    def test_runtime_effective_revocation_failure_stops_guest(self):
+        runtime = Runtime("/does-not-exist", Path("/"), {})
+        guest = {"name": "guest"}
+        scope = {"host": "example.org"}
+        with mock.patch.object(runtime, "obj", return_value={"rules": [{
+            "scope": "sandbox:guest", "resources": ["example.org:443"], "id": "grant"}]
+        }), mock.patch.object(runtime, "checked"), mock.patch.object(
+            runtime, "validate", side_effect=BoundaryError("rule still active")
+        ), mock.patch.object(runtime, "stop") as stop:
+            with self.assertRaisesRegex(BoundaryError, "revocation"):
+                runtime.revoke(guest, scope)
+            stop.assert_called_once_with("guest")

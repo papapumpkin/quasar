@@ -2206,7 +2206,9 @@ def cmd_judge(args) -> int:
     notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
-        _, phases, _, ph = _running_phase(neb, args.phase)
+        _, phases, state, ph = _running_phase(neb, args.phase)
+        if run_runtime(state) == "sbx":
+            raise QuasarError("Isolated review data requires the dedicated broker and QUASAR_SBX_SOCKET.")
         sha = resolve_on_branch(neb, ph, args.sha)
     # From here on the fast judge only reports: it never fails the run.
     judge = _judge()

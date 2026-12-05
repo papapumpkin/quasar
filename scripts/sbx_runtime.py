@@ -118,7 +118,9 @@ class Runtime:
         self.owner = os.geteuid()
 
     def raw(self, *args, timeout=20):
-        return bounded([self.executable, "--no-input", *args], timeout=timeout)
+        env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "XDG_RUNTIME_DIR")
+               if key in os.environ}
+        return bounded([self.executable, "--no-input", *args], timeout=timeout, env=env)
 
     def checked(self, *args, timeout=20):
         code, output, _ = self.raw(*args, timeout=timeout)
@@ -179,7 +181,8 @@ class Runtime:
             if rule.get("decision") == "deny":
                 continue
             require(rule.get("decision") == "allow" and rule.get("scope") == f"sandbox:{name}"
-                    and type(rule.get("resources")) is list,
+                    and type(rule.get("resources")) is list
+                    and all(type(resource) is str for resource in rule["resources"]),
                     "unexpected effective network grant")
             if lease and rule["resources"] == [lease["host"] + ":443"]:
                 require(rule.get("methods") == [lease["method"]]
@@ -240,10 +243,14 @@ class Runtime:
     def denial(self, guest):
         self.validate(guest)
         log = self.obj("policy", "log", guest["name"], "--limit", "20")
-        approvals = json.loads(self.checked("policy", "approval", "ls", "--json"))
-        require(type(approvals) is list and type(log.get("blocked")) is list,
+        raw = self.checked("policy", "approval", "ls", "--json")
+        approvals = object_json(b'{"approvals":' + raw.strip() + b'}').get("approvals")
+        rows = log.get("blocked")
+        require(type(approvals) is list and all(type(entry) is dict for entry in approvals)
+                and type(rows) is list and all(type(row) is dict for row in rows),
                 "malformed observed denial")
-        observed = {row["host"] for row in log["blocked"] if row.get("sandbox_id") == guest["name"]}
+        observed = {row["host"] for row in rows if row.get("sandbox_id") == guest["name"]
+                    and type(row.get("host")) is str}
         return [entry for entry in approvals if entry.get("sandbox_name") == guest["name"]
                 and entry.get("title") in observed]
 
@@ -256,11 +263,17 @@ class Runtime:
                 and result.get("context") == f'sandbox:{guest["name"]}',
                 "runtime did not confirm the scoped denial")
 
-    def grant(self, guest, scope):
+    def grant(self, guest, scope, deadline):
         self.validate(guest)
-        self.checked("policy", "allow", "network", "--sandbox", guest["name"],
-                     scope["host"] + ":443", "--method", scope["method"], "--path", scope["path"])
-        self.validate(guest, scope)
+        require(time.monotonic() + 6 < deadline, "grant expired before policy update")
+        try:
+            self.checked("policy", "allow", "network", "--sandbox", guest["name"],
+                         scope["host"] + ":443", "--method", scope["method"],
+                         "--path", scope["path"], timeout=5)
+            self.validate(guest, scope)
+        except BoundaryError:
+            self.stop(guest["name"])
+            raise
 
     def revoke(self, guest, scope):
         name = guest["name"]
@@ -289,7 +302,12 @@ class Runtime:
             os.close(signal_done)
             with selectors.DefaultSelector() as wait:
                 wait.register(completion, selectors.EVENT_READ)
-                wait.select(max(0, deadline - time.monotonic()))
+                timely = wait.select(max(0, deadline - time.monotonic()))
+                if timely and os.read(completion, 1) != b"1":
+                    # EOF means the driver died. A management subprocess could
+                    # still be applying the grant, so wait for its absolute expiry.
+                    wait.unregister(completion)
+                    wait.select(max(0, deadline - time.monotonic()))
             os.close(completion)
             try:
                 self.revoke(guest, scope)
@@ -298,7 +316,7 @@ class Runtime:
             os._exit(0)
         os.close(completion)
         try:
-            self.grant(guest, scope)
+            self.grant(guest, scope, deadline)
             remain = int(deadline - time.monotonic()) - 2
             require(remain > 0, "grant expired before retry")
             url = "https://" + scope["host"] + scope["path"]
@@ -308,7 +326,12 @@ class Runtime:
                 "--output", "/tmp/quasar-access-response", "--", url
             ], remain, scope)
         finally:
-            os.close(signal_done)
-            _, status = os.waitpid(child, 0)
+            try:
+                os.write(signal_done, b"1")
+            except BrokenPipeError:
+                pass
+            finally:
+                os.close(signal_done)
+                _, status = os.waitpid(child, 0)
             require(status == 0, "grant could not be revoked")
         return {"retry": "passed" if code == 0 else "failed"}
