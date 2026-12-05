@@ -15,6 +15,12 @@ whose root, here `r2`, the "Skill roots" table maps to an absolute folder).
 every command. Shell commands you run see neither `PLUGIN_ROOT` nor
 `CLAUDE_PLUGIN_ROOT` (only hook commands get them), so never rely on either.
 
+## Isolated coder pilot
+
+For an isolated run, use the dedicated scheduler session and broker in the
+[local pilot guide](../docs/sbx-pilot.md). The existing interactive Codex
+session can serve as the operator interface.
+
 ## One-time setup: the agent types
 
 Codex does not load the plugin's `agents/*.md`. Quasar's agents become Codex

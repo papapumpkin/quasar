@@ -688,6 +688,10 @@ def failed_reviews(events: list[dict]) -> int:
 def cmd_start(args) -> int:
     neb = Nebula(args.nebula)
     meta, phases, state = neb.require_valid()
+    mode = run_runtime(state, new=True)
+    if mode == "sbx":
+        return _sibling("sbx_entry").cli_start(neb, meta, phases, state, args)
+    state["coder_runtime"] = mode
     pid = args.phase
     if pid not in phases:
         raise QuasarError(f"unknown phase {pid!r}")
@@ -891,7 +895,10 @@ def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int) ->
 def cmd_check(args) -> int:
     neb = Nebula(args.nebula)
     with neb.lock():
-        meta, phases, _, started = _running_phase(neb, args.phase)
+        meta, phases, state, started = _running_phase(neb, args.phase)
+        mode = run_runtime(state)
+    if mode == "sbx":
+        return _sibling("sbx_entry").cli_check(neb, args)
     phase, wt = phases[args.phase], Path(started["worktree"])
     dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
     if dirty:
@@ -1141,6 +1148,8 @@ def cmd_review(args) -> int:
     report = None if args.report is None else read_report(args.report, "review report")
     neb = Nebula(args.nebula)
     _, _, state, ph = _running_phase(neb, args.phase)
+    if run_runtime(state) == "sbx":
+        return _sibling("sbx_entry").cli_review(neb, args)
     sha = resolve_on_branch(neb, ph, args.sha)
     rejected = rejected_commits(neb, args.phase, ph)
     if args.verdict == "pass":
@@ -1262,6 +1271,8 @@ def restart_needs_review(neb: Nebula, pid: str, restart_count: int) -> bool:
 def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, state, ph = _running_phase(neb, args.phase)
+    if run_runtime(state) == "sbx":
+        return _sibling("sbx_entry").cli_land(neb, args)
     lands = phases[args.phase]["lands"]
     integration_ref = branch_ref(neb.branch)
     head = git("rev-parse", branch_ref(ph["branch"]), cwd=neb.repo)
@@ -2406,6 +2417,16 @@ def coder_runtime() -> str:
     return runtime
 
 
+def run_runtime(state: dict, *, new: bool = False) -> str:
+    requested = os.environ.get("QUASAR_CODER_RUNTIME")
+    saved = state.get("coder_runtime")
+    if saved is None:
+        saved = coder_runtime() if new and not state.get("base_sha") else "trusted"
+    if saved not in ("trusted", "sbx") or (requested is not None and requested != saved):
+        raise QuasarError("Coder runtime is fixed for this run. Start a new run to switch modes.")
+    return saved
+
+
 def cmd_dependency_preflight(args) -> int:
     runtime = coder_runtime()
     print(f"Quasar coder runtime: {runtime}")
@@ -2543,6 +2564,15 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=func)
         return sp
 
+    sp = sub.add_parser("sbx-broker", help="serve one operator-configured isolated run")
+    sp.add_argument("--profile", required=True)
+    sp.set_defaults(func=lambda args: _sibling("sbx_entry").serve_cli(args.profile))
+    sp = sub.add_parser("sbx-call", help="submit a typed operation to an isolated run")
+    sp.add_argument("nebula")
+    sp.add_argument("role", choices=("scheduler", "reviewer", "operator"))
+    sp.add_argument("operation")
+    sp.add_argument("--arguments", default="{}")
+    sp.set_defaults(func=lambda args: _sibling("sbx_entry").call_cli(args))
     sp = sub.add_parser("list", help="list nebulas for the current repository")
     sp.set_defaults(func=cmd_list)
     sp = sub.add_parser("findings", help="list failed review findings and the first-review pass rate")
@@ -2747,6 +2777,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command in ("start", "check", "review", "land", "next", "status", "judge"):
+            if os.environ.get("QUASAR_SBX_SOCKET"):
+                if os.environ.get("QUASAR_CODER_RUNTIME") == "trusted":
+                    raise QuasarError("Coder runtime is fixed for this run. Start a new run to switch modes.")
+                return _sibling("sbx_entry").routed_cli(args)
+            if os.environ.get("QUASAR_CODER_RUNTIME") == "sbx":
+                raise QuasarError("Isolated mode requires the dedicated broker and QUASAR_SBX_SOCKET.")
         return args.func(args)
     except QuasarError as e:
         print(f"error: {e}", file=sys.stderr)

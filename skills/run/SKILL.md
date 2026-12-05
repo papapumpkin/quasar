@@ -38,6 +38,12 @@ page, but never check or wait for that. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
 check that cannot run on this machine).
 
+## Isolated Codex pilot
+
+For `QUASAR_CODER_RUNTIME=sbx`, follow the [local pilot guide](../../docs/sbx-pilot.md).
+Use the dedicated scheduler session for phase actions and the independent
+reviewer account for verdicts. Use these host scheduler steps for trusted runs.
+
 ## 1. Prepare
 
 - Run `quasar dependency-preflight` in the scheduler environment before starting
