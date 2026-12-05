@@ -29,8 +29,11 @@ Run it again after every plugin update, so the agents match the installed
 prompts. `quasar.py codex-agents --check` exits 1 when they are missing or out
 of date.
 
-From inside the target repository, use the installed plugin to check both agent
-files on disk and write access to the repository's Quasar state location:
+From inside the target repository, use the installed plugin to check host
+dependencies, agent files on disk, and write access to Quasar state. Trusted mode
+is the default. Set `QUASAR_CODER_RUNTIME=sbx` to include Docker Sandboxes in
+the check after installing it and signing in with `sbx login`. For installation
+options see [Host dependencies](../README.md#host-dependencies).
 
 ```bash
 python3 <plugin-root>/scripts/quasar.py codex-preflight

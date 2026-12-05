@@ -40,6 +40,8 @@ check that cannot run on this machine).
 
 ## 1. Prepare
 
+- Run `quasar dependency-preflight` in the scheduler environment before starting
+  or resuming a run. Resolve any required-tool failure before continuing.
 - If no nebula name was given, run `quasar list` and pick the only unfinished
   one, or ask which.
 - `quasar validate <name>` must pass. Then `quasar status <name>`.

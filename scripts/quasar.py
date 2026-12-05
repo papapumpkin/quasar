@@ -2399,7 +2399,54 @@ def _probe_state_directory(path: Path) -> None:
         (destination / "write-test").write_bytes(b"quasar preflight")
 
 
+def coder_runtime() -> str:
+    runtime = os.environ.get("QUASAR_CODER_RUNTIME", "trusted")
+    if runtime not in ("trusted", "sbx"):
+        raise QuasarError("Set QUASAR_CODER_RUNTIME to trusted or sbx.")
+    return runtime
+
+
+def cmd_dependency_preflight(args) -> int:
+    runtime = coder_runtime()
+    print(f"Quasar coder runtime: {runtime}")
+    print(f"Python: OK ({sys.version.split()[0]})")
+
+    if shutil.which("gh") is None:
+        print("gh: optional (missing from PATH). Install GitHub CLI for automatic pull request creation.")
+    else:
+        print("gh: available")
+
+    tools = [("git", "--version", "Install Git with your preferred tools and put it on PATH.")]
+    if runtime == "sbx":
+        tools.append(("sbx", "version",
+                      "Install Docker Sandboxes, put sbx on PATH, and run sbx login. "
+                      "See https://docs.docker.com/ai/sandboxes/install/."))
+
+    ready = True
+    for tool, version_arg, guidance in tools:
+        executable = shutil.which(tool)
+        if executable is None:
+            problem = "missing from PATH"
+        else:
+            try:
+                subprocess.run([executable, version_arg], check=True, timeout=10,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                problem = f"{tool} {version_arg} failed"
+            else:
+                print(f"{tool}: OK")
+                continue
+        print(f"{tool}: FAIL ({problem}). {guidance}")
+        ready = False
+
+    return 0 if ready else EXIT_FAIL
+
+
 def cmd_codex_preflight(args) -> int:
+    if cmd_dependency_preflight(args):
+        return EXIT_FAIL
+
     codex_agents = _codex_agents()
     agents_ok = False
     try:
@@ -2539,7 +2586,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="write nothing; exit 1 and list each file that is missing, different, "
                          "unmarked or left over")
     sp.set_defaults(func=cmd_codex_agents)
-    sp = sub.add_parser("codex-preflight", help="check Codex agent files and repository state access")
+    sp = sub.add_parser("dependency-preflight", help="check host tools for the selected coder runtime")
+    sp.set_defaults(func=cmd_dependency_preflight)
+    sp = sub.add_parser("codex-preflight", help="check host tools, Codex agents and repository state access")
     sp.set_defaults(func=cmd_codex_preflight)
     sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
     sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
