@@ -402,7 +402,7 @@ for raw in sys.stdin:
             self.assertIn(requirement, isolated)
         self.assertNotIn("git show", isolated)
 
-    def test_overlapping_rebase_transfers_both_changes_for_guest_resolution(self):
+    def test_overlapping_rebase_can_resume_before_applying_a_second_advance(self):
         root = Path(self.tmp.name) / "simulated-guests"
         root.mkdir()
 
@@ -431,6 +431,7 @@ for raw in sys.stdin:
         phases = self.directory / "phases"
         (phases / "01-pilot.md").write_text(phase(PHASE, proof=("test -s README.md",)))
         (phases / "02-peer.md").write_text(phase("peer", proof=("test -s README.md",)))
+        (phases / "03-later.md").write_text(phase("later", deps=("peer",), proof=("test -s latest.txt",)))
         self.start("peer")
         self.start(PHASE)
         (root / "guest-1" / "work" / "README.md").write_text("first change\n")
@@ -442,22 +443,45 @@ for raw in sys.stdin:
         self.assertEqual(self.cli("land", "peer", peer)[0], 0)
         self.assertEqual(self.cli("land", PHASE, old)[0], quasar.EXIT_BEHIND)
 
+        work = root / "guest-2" / "work"
+        with mock.patch.object(sbx_session, "turn", return_value="conflict left unresolved") as turn:
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
+            self.assertIn("quasar-rebase.patch", turn.call_args.args[2])
+        conflicted = (work / "README.md").read_text()
+        self.assertIn("first change", conflicted)
+        self.assertIn("second change", conflicted)
+        self.assertIn("<<<<<<<", conflicted)
+
+        self.start("later")
+        later_guest = self.neb.load_state()["phases"]["later"]["sbx_guest"]["name"]
+        (root / later_guest / "work" / "latest.txt").write_text("latest integration\n")
+        newest = sbx_session.model_request(self.neb, "later", "submit_candidate", {})["candidate"]
+        self.assertEqual(self.cli("check", "later")[0], 0)
+        self.assertEqual(self.cli("review", "later", newest, "pass")[0], 0)
+        self.assertEqual(self.cli("land", "later", newest)[0], 0)
+
         def resolve(nebula, pid, prompt):
-            work = root / "guest-2" / "work"
-            conflicted = (work / "README.md").read_text()
-            self.assertIn("first change", conflicted)
-            self.assertIn("second change", conflicted)
-            self.assertIn("<<<<<<<", conflicted)
+            self.assertEqual((work / "README.md").read_text(), conflicted)
+            self.assertIn("still has an unresolved rebase", prompt)
             self.assertIn(peer, prompt)
-            self.assertIn("quasar-rebase.patch", prompt)
+            self.assertIn(newest, prompt)
+            self.assertEqual(self.neb.load_state()["phases"][PHASE]["sbx_base"], peer)
             (work / "README.md").write_text("both changes\n")
             subprocess.run(["git", "add", "README.md"], cwd=work, check=True, timeout=10)
             return "resolved"
 
         with mock.patch.object(sbx_session, "turn", side_effect=resolve):
             self.assertEqual(self.cli("coder", PHASE)[0], 0)
+        with self.assertRaisesRegex(BoundaryError, "integration advanced"):
+            self.submit()
+        with mock.patch.object(sbx_session, "turn", return_value="ready on newest") as turn:
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
+            self.assertIn(newest, turn.call_args.args[2])
+        self.assertEqual((work / "latest.txt").read_text(), "latest integration\n")
         sha = self.submit()
         self.assertNotEqual(sha, old)
+        store = Git(self.repo)
+        self.assertEqual(store.sha(sha + "^"), newest)
         self.review(sha)
         self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
-        self.assertEqual(Git(self.repo).source(sha, "README.md"), "both changes\n")
+        self.assertEqual(store.source(sha, "README.md"), "both changes\n")

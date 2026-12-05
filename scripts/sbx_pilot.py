@@ -217,6 +217,12 @@ def prepare_rebase(nebula, state, phase, runtime):
     if base == previous:
         return ""
     guest = phase["sbx_guest"]
+    code, unresolved, _ = runtime.execute(guest, [*SHELL_PREFIX, "git ls-files -u"], 30)
+    require(code == 0, "could not inspect the guest index before rebasing")
+    if unresolved:
+        return (f"The guest still has an unresolved rebase at {previous}. Integration has advanced "
+                f"to {base}. Resolve and stage the existing conflicts, then end this turn without "
+                "submitting. Resume quasar coder to apply the newer base.")
     destination = f"/tmp/quasar-rebase-{base}.pack"
     with tempfile.TemporaryDirectory(prefix="quasar-sbx-rebase-") as staging:
         pack = Path(staging) / "integration.pack"
