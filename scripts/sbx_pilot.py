@@ -63,6 +63,7 @@ def seed(runtime, guest, store, sha):
         root = Path(directory)
         bundle = root / "candidate.tar"
         store.snapshot(sha, bundle)
+        bundle.chmod(0o644)
         runtime.copy_in(guest, bundle, "/tmp/quasar-candidate.tar")
         for index, snapshot in enumerate(runtime.profile["private_snapshots"]):
             flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -72,6 +73,7 @@ def seed(runtime, guest, store, sha):
                     "private snapshot exceeds the limit or changed")
             staged = root / f"private-{index}.tar"
             staged.write_bytes(data)
+            staged.chmod(0o644)
             runtime.copy_in(guest, staged, f"/tmp/quasar-private-{index}.tar")
     code, output, _ = runtime.execute(guest, [*SHELL_PREFIX,
         'set -e; test -z "$(ls -A)"; tar -xf /tmp/quasar-candidate.tar; '
