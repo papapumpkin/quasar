@@ -912,20 +912,40 @@ def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int) ->
     return False
 
 
+def frozen_phase(neb, phases, state, pid):
+    """Validate a passed phase without replacing its reviewed evidence."""
+    ph = state["phases"][pid]
+    sha = ph.get("commit")
+    if (ph["status"] != "passed" or not sha or ph.get("approved_sha") != sha
+            or ph.get("spec_hash") != phases[pid]["hash"]):
+        raise QuasarError("isolated phase no longer has current frozen review evidence")
+    _sbx().validate_evidence(neb, state, ph, sha)
+    verified_proof(neb, pid, ph, sha)
+    return ph
+
+
 def cmd_check(args) -> int:
     neb = Nebula(args.nebula)
     with neb.lock():
-        meta, phases, state, started = _running_phase(neb, args.phase)
+        state = neb.load_state()
         mode = run_runtime(state)
-        if mode == "sbx":
-            phase_state = state["phases"][args.phase]
-            started = dict(phase_state)
-            for key in ("sbx_verification", "checked_sha", "proof_hash"):
-                phase_state.pop(key, None)
-            neb.save_state(state)
+        frozen = mode == "sbx" and state["phases"].get(args.phase, {}).get("status") == "passed"
+        if frozen:
+            meta, phases, state = neb.require_valid()
+            if args.phase not in phases:
+                raise QuasarError("the frozen phase plan is missing")
+            started = frozen_phase(neb, phases, state, args.phase)
+        else:
+            meta, phases, state, started = _running_phase(neb, args.phase)
+            if mode == "sbx":
+                started = dict(started)
+                phase_state = state["phases"][args.phase]
+                for key in ("sbx_verification", "checked_sha", "proof_hash"):
+                    phase_state.pop(key, None)
+                neb.save_state(state)
     phase = phases[args.phase]
     if mode == "sbx":
-        head = started["sbx_candidate"]
+        head = started["commit"] if frozen else started["sbx_candidate"]
     else:
         wt = Path(started["worktree"])
         dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
@@ -963,6 +983,19 @@ def cmd_check(args) -> int:
                     print("no command checks defined")
             if not failed:
                 proof, failed = run_proof(phase, checkout, head, timeout, args.tail)
+    if frozen:
+        with neb.lock():
+            _, phases, current = neb.require_valid()
+            if (run_runtime(current) != "sbx" or args.phase not in phases
+                    or current["phases"][args.phase] != started):
+                raise QuasarError("isolated review evidence changed during verification")
+            frozen_phase(neb, phases, current, args.phase)
+        if proof is None:
+            for failure in failed:
+                print(f"fail [{failure['scope']}] {failure['command']}")
+            return EXIT_FAIL
+        print(proof)
+        return 0
     seconds = round(time.monotonic() - started_at, 1)
     with neb.lock():
         # Reload: other phases, or this one, may have changed in the meantime.

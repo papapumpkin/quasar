@@ -402,11 +402,13 @@ for raw in sys.stdin:
             self.assertIn(requirement, isolated)
         self.assertNotIn("git show", isolated)
 
-    def test_overlapping_rebase_can_resume_before_applying_a_second_advance(self):
+    def local_git_guest(self):
         root = Path(self.tmp.name) / "simulated-guests"
         root.mkdir()
 
         class LocalGit(FakeTransport):
+            fail_apply = False
+
             def create(self):
                 guest = super().create()
                 (root / guest["name"] / "work").mkdir(parents=True)
@@ -421,12 +423,19 @@ for raw in sys.stdin:
                 self.history.append(("execute", guest["name"], argv[-1]))
                 directory = root / guest["name"]
                 command = argv[-1].replace("/tmp/quasar-", str(directory) + "/quasar-")
+                if self.fail_apply:
+                    command = command.replace("git apply --3way --index .git/quasar-rebase.patch",
+                                              "false")
                 process = subprocess.run([*argv[:-2], str(directory / "work"), command],
                                          capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
                 return process.returncode, process.stdout, process.stderr
 
         self.runtime = LocalGit()
         self.provision.return_value = self.runtime
+        return root
+
+    def test_overlapping_rebase_can_resume_before_applying_a_second_advance(self):
+        root = self.local_git_guest()
         (self.directory / "nebula.md").write_text("---\ntitle: test\n---\n## Goal\nMerge fixture.\n")
         phases = self.directory / "phases"
         (phases / "01-pilot.md").write_text(phase(PHASE, proof=("test -s README.md",)))
@@ -485,3 +494,72 @@ for raw in sys.stdin:
         self.review(sha)
         self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
         self.assertEqual(store.source(sha, "README.md"), "both changes\n")
+
+
+    def test_empty_submission_runs_check_review_and_land(self):
+        self.start(PHASE)
+        self.runtime.patch = b""
+        sha = self.submit()
+        self.assertEqual(sha, Git(self.repo).sha("main"))
+        self.assertIn("quasar check demo pilot", self.cli("next")[1])
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+
+    def test_passed_phase_can_be_checked_again_without_changing_frozen_evidence(self):
+        self.start(PHASE)
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
+        files = [self.neb.state_path, self.neb.proofs_dir / f"{PHASE}.md",
+                 self.directory / quasar._ledger().LEDGER_FILE]
+        snapshot = [file.read_bytes() for file in files]
+        old_verifier = self.neb.load_state()["phases"][PHASE]["sbx_verification"]["guest"]
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 0, output)
+        self.assertIn(sha, output)
+        recheck_guest = next(name for kind, name, *args in reversed(self.runtime.history)
+                             if kind == "execute" and args == ["check-candidate"])
+        self.assertNotEqual(recheck_guest, old_verifier)
+        self.assertEqual(self.runtime.heads[recheck_guest], sha)
+        self.assertEqual([file.read_bytes() for file in files], snapshot)
+        self.runtime.result = 1, b"forged pass", b""
+        self.assertEqual(self.cli("check", PHASE)[0], 1)
+        self.assertEqual([file.read_bytes() for file in files], snapshot)
+        self.shell.assert_not_called()
+
+    def test_nonconflict_rebase_failure_restores_edits_and_blocks_submission(self):
+        root = self.local_git_guest()
+        (self.directory / "nebula.md").write_text("---\ntitle: test\n---\n## Goal\nRebase fixture.\n")
+        phases = self.directory / "phases"
+        for pid, filename in ((PHASE, "01-pilot.md"), ("peer", "02-peer.md")):
+            (phases / filename).write_text(phase(pid, proof=("test -s README.md",)))
+            self.start(pid)
+        worker = root / "guest-1" / "work"
+        (worker / "README.md").write_text("pending edits\n")
+        (worker / "draft.txt").write_text("new draft\n")
+        (root / "guest-2" / "work" / "peer.txt").write_text("new integration\n")
+        peer = sbx_session.model_request(self.neb, "peer", "submit_candidate", {})["candidate"]
+        self.assertEqual(self.cli("check", "peer")[0], 0)
+        self.assertEqual(self.cli("review", "peer", peer, "pass")[0], 0)
+        self.assertEqual(self.cli("land", "peer", peer)[0], 0)
+        original = Git(self.repo).sha("main")
+        self.runtime.fail_apply = True
+        with mock.patch.object(sbx_session, "turn", return_value="retained") as turn:
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
+            self.assertIn("Restored all staged edits", turn.call_args.args[2])
+        self.assertEqual(self.neb.load_state()["phases"][PHASE]["sbx_base"], original)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=worker,
+                                                timeout=10).decode().strip(), original)
+        self.assertEqual((worker / "README.md").read_text(), "pending edits\n")
+        self.assertEqual((worker / "draft.txt").read_text(), "new draft\n")
+        self.assertTrue((worker / ".git" / "quasar-rebase.patch").stat().st_size)
+        with self.assertRaisesRegex(BoundaryError, "integration advanced"):
+            self.submit()
+        self.runtime.fail_apply = False
+        with mock.patch.object(sbx_session, "turn", return_value="restored to newest"):
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
+        sha = self.submit()
+        self.assertEqual(Git(self.repo).sha(sha + "^"), peer)
+        self.assertEqual(Git(self.repo).source(sha, "draft.txt"), "new draft\n")
+        self.assertEqual(Git(self.repo).source(sha, "README.md"), "pending edits\n")

@@ -31,7 +31,9 @@ and each phase's exact commit and proof. Use `quasar candidate <name> - --source
 <path>` for integration source. To inspect a passed throwaway phase, use
 `quasar candidate <name> <phase> --source <path>` with its phase ID. Its source
 is pinned to the commit in its proof. If additional executable evidence is
-needed after landing, ask the scheduler for fresh guest verification.
+needed after landing, use `quasar check <name> <phase>`. It runs the frozen
+phase plan against its exact passed commit in a fresh guest and keeps the
+recorded proof and approval intact.
 
 Use the criteria, proof-quality and output rules below, using these evidence
 commands in place of the worktree and raw Git instructions.

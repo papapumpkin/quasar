@@ -187,8 +187,8 @@ def worker_operation(nebula, pid, operation, command=None):
                     "denied_https": new_denials(denied, runtime.denial(guest))}
         require(operation == "submit_candidate", "unsupported coder tool")
         code, patch, _ = runtime.execute(guest, [
-            *SHELL_PREFIX, 'test -z "$(git ls-files -u)" && git -c core.hooksPath=/dev/null add -A && '
-                           'git diff --cached --binary --no-renames --no-ext-diff --no-textconv '
+            *SHELL_PREFIX, 'test ! -e .git/quasar-rebase-pending && test -z "$(git ls-files -u)" && '
+                           'git -c core.hooksPath=/dev/null add -A && git diff --cached --binary --no-renames --no-ext-diff --no-textconv '
                            + phase["sbx_base"] + ' --'
         ], 30)
         require(code == 0, "guest could not export candidate patch")
@@ -198,6 +198,7 @@ def worker_operation(nebula, pid, operation, command=None):
         candidate = store.import_patch(base, patch)
         old = phase["sbx_candidate"]
         if base == phase["sbx_parent"] and store.diff(base, old) == store.diff(base, candidate):
+            quasar._ledger().record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": old})
             return {"candidate": old}
         store.update(quasar.branch_ref(phase["branch"]), candidate, old)
         phase.update(sbx_candidate=candidate, sbx_parent=base)
@@ -217,8 +218,15 @@ def prepare_rebase(nebula, state, phase, runtime):
     if base == previous:
         return ""
     guest = phase["sbx_guest"]
-    code, unresolved, _ = runtime.execute(guest, [*SHELL_PREFIX, "git ls-files -u"], 30)
+    code, unresolved, _ = runtime.execute(guest, [
+        *SHELL_PREFIX, 'if test -e .git/quasar-rebase-pending; then printf "pending\\n"; '
+                       'else git ls-files -u; fi'
+    ], 30)
     require(code == 0, "could not inspect the guest index before rebasing")
+    if unresolved == b"pending\n":
+        return (f"An interrupted rebase left a recovery tree in .git/quasar-rebase-pending at {previous}. "
+                "Restore the original checkout and index from that tree, remove the pending marker "
+                "after recovery, then resume quasar coder. Submission remains blocked.")
     if unresolved:
         return (f"The guest still has an unresolved rebase at {previous}. Integration has advanced "
                 f"to {base}. Resolve and stage the existing conflicts, then end this turn without "
@@ -233,17 +241,24 @@ def prepare_rebase(nebula, state, phase, runtime):
         'set -e; test -z "$(git ls-files -u)"; git add -A; '
         f'git diff --cached --binary --no-ext-diff --no-textconv {previous} -- > .git/quasar-rebase.patch; '
         f'git unpack-objects -q < {destination}; '
+        'saved_tree=$(git write-tree); printf "%s\\n" "$saved_tree" > .git/quasar-rebase-pending; '
         f"printf '%s\\n' {base} >> .git/shallow; git reset --hard -q {base}; "
-        'if test -s .git/quasar-rebase.patch; then '
-        'if ! git apply --3way --index .git/quasar-rebase.patch; then '
-        'printf "%s\\n" "Resolve the conflict or recover edits from .git/quasar-rebase.patch"; fi; fi; '
-        'git status --short'
+        'if test -s .git/quasar-rebase.patch && ! git apply --3way --index .git/quasar-rebase.patch; then '
+        'unmerged=$(git ls-files -u); if test -z "$unmerged"; then '
+        f'git reset --hard -q {previous}; git read-tree --reset -u "$saved_tree"; '
+        'rm .git/quasar-rebase-pending; exit 75; fi; '
+        'printf "%s\\n" "Resolve the conflict or recover edits from .git/quasar-rebase.patch"; fi; '
+        'git status --short; rm .git/quasar-rebase-pending'
     )
     code, output, errors = runtime.execute(guest, [*SHELL_PREFIX, script], 90)
+    status = (output + errors)[:8192].decode("utf-8", "replace")
+    if code == 75:
+        return (f"Git could not apply the saved patch to {base} and left no conflict entries. "
+                f"Restored all staged edits at {previous}. Inspect the diagnostics, repair the edits "
+                "and resume quasar coder before submitting. Bounded Git diagnostics:\n" + status)
     require(code == 0, "could not prepare the current integration in the guest; inspect the recorded worker")
     phase["sbx_base"] = base
     nebula.save_state(state)
-    status = (output + errors)[:8192].decode("utf-8", "replace")
     return (f"Updated the guest checkout from {previous} to integration commit {base}. "
             "Resolve conflicts in the guest and stage resolved paths before submission. "
             "The saved patch is .git/quasar-rebase.patch. Bounded Git diagnostics:\n" + status)
