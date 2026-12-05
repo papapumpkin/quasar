@@ -560,7 +560,7 @@ def rebase_head_name(worktree: Path) -> str | None:
 def cmd_handoff(neb: Nebula, pid: str) -> int:
     _, phases, state, ph = _running_phase(neb, pid)
     if run_runtime(state) == "sbx":
-        _sibling("sbx_pilot").open_runtime(state).validate(ph["sbx_guest"])
+        _sbx().open_runtime(state).validate(ph["sbx_guest"])
         notes = {dep: state["phases"][dep].get("note") for dep in phases[pid]["depends_on"]}
         print(json.dumps({"start": phase_handoff(neb, phases[pid], ph), "dependency_notes": notes,
                           "review": str(neb.reviews_dir / f"{pid}.md")}, indent=2))
@@ -791,7 +791,7 @@ def cmd_start(args) -> int:
         ph.pop("worktree", None)
         if restarting:
             ph.pop("sbx_guest", None)
-        _sibling("sbx_pilot").start_guest(neb, state, ph, tip, new_refs)
+        _sbx().start_guest(neb, state, ph, tip, new_refs)
         neb.save_state(state)
     else:
         with _start_worktree(neb, retained_state, worktree, branch, new_refs):
@@ -931,7 +931,7 @@ def cmd_check(args) -> int:
     # The lock is not held here: commands can be slow, and other phases keep moving.
     evidence = None
     if mode == "sbx":
-        proof, failed, evidence = _sibling("sbx_pilot").verify(
+        proof, failed, evidence = _sbx().verify(
             neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout)
     else:
         with clean_checkout(neb, args.phase, head) as checkout:
@@ -1199,7 +1199,7 @@ def cmd_review(args) -> int:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
         verified_proof(neb, args.phase, ph, sha)
         if mode == "sbx":
-            _sibling("sbx_pilot").validate_evidence(neb, state, ph, sha)
+            _sbx().validate_evidence(neb, state, ph, sha)
         ph["approved_sha"] = sha
         rejected.discard(sha)
     else:
@@ -1345,7 +1345,7 @@ def cmd_land(args) -> int:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")
     verified_proof(neb, args.phase, ph, head)
     if mode == "sbx":
-        _sibling("sbx_pilot").validate_evidence(neb, state, ph, head)
+        _sbx().validate_evidence(neb, state, ph, head)
     approved = ph.get("approved_sha")
     rejected = rejected_commits(neb, args.phase, ph)
     restart_count = ph.get("restart_count", 0)
@@ -2121,6 +2121,10 @@ def _sibling(name: str):
     return importlib.import_module(name)
 
 
+def _sbx():
+    return _sibling("sbx_pilot")
+
+
 def _ledger():
     """The ledger module, imported on first use."""
     return _sibling("ledger")
@@ -2271,7 +2275,7 @@ def cmd_judge(args) -> int:
     # The lock is not held here: the model takes seconds, and other phases keep moving.
     phase = phases[args.phase]
     if run_runtime(state) == "sbx":
-        store = _sibling("sbx_git").Git(neb.repo)
+        store = _sbx().Git(neb.repo)
         diff, changes = store.diff(ph["sbx_parent"], sha), store.changes(ph["sbx_parent"], sha)
     else:
         diff, changes = phase_diff(neb, sha)
@@ -2409,7 +2413,7 @@ def cmd_coder(args):
         _, phases, state, ph = _running_phase(neb, args.phase)
         if run_runtime(state) != "sbx":
             raise QuasarError("coder is for isolated runs")
-        _sibling("sbx_pilot").open_runtime(state).validate(ph["sbx_guest"])
+        _sbx().open_runtime(state).validate(ph["sbx_guest"])
         plan = phases[args.phase]["body"]
         notes = {dep: state["phases"][dep].get("note") for dep in phases[args.phase]["depends_on"]}
     if len(args.guidance) > 16384:
@@ -2418,7 +2422,7 @@ def cmd_coder(args):
               "Use submit_candidate to export your changes when ready. Keep edits uncommitted in "
               "the guest so the scheduler can collect them.\n" + plan[:65536]
               + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + args.guidance)
-    print(_sibling("sbx_session").turn(neb, args.phase, prompt))
+    print(_sbx().coder_turn(neb, args.phase, prompt))
     return 0
 
 
@@ -2429,16 +2433,16 @@ def cmd_candidate(args):
         if run_runtime(state) != "sbx":
             raise QuasarError("candidate is for isolated runs")
         sha = publication_tip(neb, state, phases)
-        store = _sibling("sbx_git").Git(neb.repo)
+        store = _sbx().Git(neb.repo)
         print(json.dumps({"commit": sha, "diff": store.diff(state["base_sha"], sha)}))
         return 0
     _, _, state, ph = _running_phase(neb, args.phase)
     if run_runtime(state) != "sbx":
         raise QuasarError("candidate is for isolated runs")
     sha = ph["sbx_candidate"]
-    _sibling("sbx_pilot").validate_evidence(neb, state, ph, sha)
+    _sbx().validate_evidence(neb, state, ph, sha)
     proof = verified_proof(neb, args.phase, ph, sha)
-    store = _sibling("sbx_git").Git(neb.repo)
+    store = _sbx().Git(neb.repo)
     print(json.dumps({"commit": sha, "proof": proof, "diff": store.diff(ph["sbx_parent"], sha)}))
     return 0
 
@@ -2449,7 +2453,7 @@ def publication_tip(neb, state, phases):
         sha = ph.get("commit")
         if ph["status"] != "passed" or ph.get("approved_sha") != sha or ph.get("spec_hash") != phases[pid]["hash"]:
             raise QuasarError("isolated publication requires current approval of every phase")
-        _sibling("sbx_pilot").validate_evidence(neb, state, ph, sha)
+        _sbx().validate_evidence(neb, state, ph, sha)
         verified_proof(neb, pid, ph, sha)
         if git("rev-parse", branch_ref(ph["branch"]), cwd=neb.repo) != sha:
             raise QuasarError("isolated publication candidate ref changed")
@@ -2474,7 +2478,7 @@ def cmd_publish(args):
     tip = publication_tip(neb, state, phases)
     if args.sha != tip or state.get("sbx_final_review") != final_review_binding(state, tip):
         raise QuasarError("publication requires a final review of the exact commit and evidence")
-    _sibling("sbx_pilot").publish(neb, state, tip, args.remote, args.ref)
+    _sbx().publish(neb, state, tip, args.remote, args.ref)
     print(f"ok: published reviewed isolated commit {tip}")
     return 0
 

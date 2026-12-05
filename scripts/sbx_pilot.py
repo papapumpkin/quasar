@@ -195,3 +195,10 @@ def publish(nebula, state, sha, remote, ref):
     require(remote == runtime.profile["publish_remote"] and ref == runtime.profile["publish_ref"],
             "publication destination differs from the fixed operator profile")
     Git(nebula.repo).publish(sha, remote, ref)
+
+
+
+def coder_turn(nebula, phase, prompt):
+    from sbx_session import turn
+
+    return turn(nebula, phase, prompt)
