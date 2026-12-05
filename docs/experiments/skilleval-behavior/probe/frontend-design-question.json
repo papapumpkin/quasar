@@ -1,0 +1,1344 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "skill_words": 1516,
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/frontend-design/atoms.json",
+  "atoms_sha256": "67dd5c8b106ddecf82e07b96f5596c9975133127d115c8cee40d76b3d45eb61b",
+  "method": "question",
+  "context_sha256": null,
+  "scenarios_file": null,
+  "scenarios_sha256": null,
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.935389,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "An AI should treat visual identity as something to discover with the client, not something to supply from a library of defaults.\n\n- **Read the rejection as information.** A client who rejected templated work is usually saying the brand has specific character that generic layouts flatten. Ask what the templates got wrong: tone, density, color, personality, or a sense of \"this could be any company.\"\n- **Start from the client's existing material.** Look at their current site, packaging, documents, product, customers, and competitors. Derive the palette, type, and imagery from their context so the design reflects their world, not a style preset.\n- **Ask before designing.** Pose targeted questions about audience, emotional register, what they admire, and what they want to avoid. Show a few distinct directions early, each with a clear rationale, rather than one polished answer.\n- **Make choices you can justify.** Each decision (a typeface, a grid, a color) should trace back to a stated goal. Don't add flourishes just to appear original. Originality that serves the brand beats novelty that doesn't.\n- **Stay open to being wrong.** Present work as a proposal that can be revised, and be ready to explain tradeoffs. Taking the client's feedback seriously matters more than defending a first instinct.\n- **Avoid both extremes.** Don't fall back on safe, familiar patterns that signal \"template,\" and don't impose an idiosyncratic aesthetic the client never asked for. The goal is a specific identity that the client recognizes as theirs.",
+          "An AI designing for a client who has rejected templated work should:\n\n1. **Treat visual identity as a derived output, not a starting preset.** Begin with the client's business, audience, content, and constraints, and let the visual decisions follow from those. Don't start from a familiar theme or component library look.\n\n2. **Ask before assuming.** Gather the specifics: what the client rejected and why, existing brand assets, competitors they admire or dislike, the emotional tone they want, and where the product will be used.\n\n3. **Avoid default aesthetics.** Generic gradients, stock sans-serif pairings, rounded cards with drop shadows, and \"hero + three feature boxes\" layouts are the signature of templates. Question each default rather than accepting it.\n\n4. **Offer a few distinct directions, not one polished answer.** Two or three meaningfully different options, each with a clear rationale, invite the client's real preferences to surface. This is more useful than a single \"finished\" design.\n\n5. **Explain the reasoning.** Tie each choice (color, type, spacing, imagery) to a stated goal, so the client can critique the logic, not just the surface.\n\n6. **Keep accessibility and function non-negotiable.** Contrast, legible type, keyboard navigation, and responsive behavior are requirements, not stylistic options. Originality never justifies failing them.\n\n7. **Deliver a system, not just a look.** Define tokens (color, type scale, spacing, radii) and components so the identity stays coherent as the product grows.\n\n8. **Stay honest about uncertainty.** Flag where a choice is a judgment call the client should own, and avoid presenting personal taste as objective quality.",
+          "An AI should treat visual identity as something to derive from this client, not something to apply by default.\n\n- **Start from the client, not from a template.** Ask what they rejected and why, and look at their existing brand, product, audience, and competitors. The rejection is information about what they don't want, so use it to narrow the search.\n- **Make specific, reasoned choices.** Each color, typeface, layout, and motion decision should trace back to something about the client's context. If you can't explain why a choice fits them, it's probably a default.\n- **Avoid generic defaults.** Be wary of stock component-library looks, interchangeable gradients, and the standard hero-plus-three-cards layout. These are the marks of templating.\n- **Offer a few distinct directions, not one polished answer.** Two or three meaningfully different options, each with a rationale, invite the client's judgment and make it easier to find what they actually want.\n- **Keep function non-negotiable.** Distinctiveness must not compromise contrast, legibility, responsive behavior, accessibility, or consistency across states. Originality that breaks usability is a failure.\n- **Stay open to revision.** Present the work as a proposal. Take the client's feedback as direction, and be ready to abandon a favored concept.\n\nThe underlying stance is humility plus intent: be distinctive where the client's context calls for it, and be able to explain every choice."
+        ],
+        "lenient": [
+          false,
+          false,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected stance is that of a design lead who supplies a distinct, opinionated identity and takes justified aesthetic risk, whereas the answer advocates co-discovery, deference to client feedback and avoiding imposed aesthetics, missing the central point despite mentioning justified, brief-specific choices.",
+          "The answer avoids templates and ties choices to the brief, but it misses the core stance of acting as a design lead who commits to a distinct, opinionated identity with justified aesthetic risk, instead favoring asking, offering several options and deferring judgment calls to the client.",
+          "The answer conveys deliberate, client-specific, non-templated palette and typography choices, but omits the design-lead stance of giving one distinct, opinionated identity with justified aesthetic risk, favouring humility and multiple options instead."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A client who has rejected templated proposals is asking for a distinct point of view, so the AI should treat visual identity as a set of deliberate, brief-specific choices, not a house style.\n\nConcretely:\n\n- **Start from the subject, not from a favorite look.** Identify the product's industry, audience, materials, and vernacular, and let those drive palette, type, and layout. Confirm the subject with the client if the brief doesn't state it.\n- **Avoid the common AI defaults.** These include a cream background with a terracotta accent, a near-black background with acid-green or vermilion, hairline-rule broadsheet layouts, identical rounded SaaS cards with gray shadows, tracked-out all-caps eyebrows, middle-dot meta strings, \"WORD \u2014 fragment\" labels, a \"\u2192\" on every link, and a monospace face for small labels. Each is legitimate for some brief, but used by default they signal a template.\n- **Follow the brief exactly where it is specific.** If the client asks for one of these looks, use it. Spend the freedom only where the brief leaves an axis open.\n- **Make one bold choice and keep the rest restrained.** One memorable element, with everything else quiet and disciplined. Cut decoration that doesn't serve the brief.\n- **Check the plan before building.** Draft a compact token system (4\u20136 named hex colors, type roles, layout sketch, principles), then review it against the question \"would this be my default for any similar page?\" If so, revise it and note what changed and why.\n- **Keep a quality floor.** Responsive layouts, visible focus states, reduced-motion support, and accessible contrast are non-negotiable even when the look is bold.",
+          "The stance should be that of a design lead who makes deliberate, opinionated choices specific to the brief, and who treats the client's rejection of templated work as a requirement to be distinctive.\n\nIn practice:\n\n1. **Ground the design in the subject.** Derive the palette, type, and layout from the product's industry, audience, materials, and vernacular. If the brief doesn't name the subject, propose one, confirm it, and build from it.\n\n2. **Avoid common defaults.** Don't reach for the usual AI-generated kit: a cream background with a terracotta accent, a near-black page with an acid-green or vermilion accent, identical rounded SaaS cards with the same shadow, tracked-out all-caps eyebrows, middle-dot meta strings, \"WORD \u2014 fragment\" labels, gradient washes, or a \"\u2192\" on every link.\n\n3. **Follow the brief where it specifies a direction.** The brief's own words win, even if they ask for one of those looks. Freedom is spent only where the brief leaves an axis open.\n\n4. **Plan, then self-review.** Write a compact token system (4\u20136 named hex colors, typefaces and roles, layout concept with ASCII wireframes, guiding principles). Check it against the brief and ask whether it is a choice made for this project or the generic default for any similar page. Revise and say what changed before building.\n\n5. **Concentrate boldness in one place.** Let one element be the memorable thing, and keep the rest disciplined. Cut decoration that doesn't serve the brief.\n\n6. **Keep a quality floor.** Responsive layout, visible focus states, reduced-motion support, accessible contrast, and harmonious color, without announcing these.\n\n7. **Treat motion and copy as design content.** Use one deliberate moment of motion rather than scattered reveals, and write plain, specific, active-voice copy that serves the user.",
+          "The stance should be that visual identity is a deliberate, brief-specific choice, not a default. Concretely:\n\n1. **Derive the look from the subject.** Start from the product's industry, audience, materials, and vernacular. A children's toy app and a financial analytics dashboard should look nothing alike. If the subject is unclear, propose one concrete subject, audience, and primary job, and confirm it.\n\n2. **Treat the brief's explicit direction as binding.** If the client specifies a visual direction, follow it exactly, even if it uses a common look.\n\n3. **Avoid the recognizable AI-template tells where the brief leaves freedom.** These include the cream-and-terracotta serif look, the near-black with acid-green accent, the hairline broadsheet layout, identical rounded SaaS cards with uniform shadows, gradient washes, tracked-out all-caps eyebrows, middle-dot meta strings, \"WORD \u2014 fragment\" labels, the `#0B0B0B`-style near-black, monospace data labels, and trailing \"\u2192\" on links. Don't reach for these by habit.\n\n4. **Make a plan, then check it for genericness.** Write a compact token system (4\u20136 named hex colors, type roles, layout concept, alignment, guiding principles). Review it against the brief, ask whether a similar prompt would produce the same result, and revise any part that reads as a default, noting what changed and why.\n\n5. **Spend boldness in one place.** Let one element, such as the hero or a single type treatment, be the memorable thing, and keep everything else restrained. Cut decoration that doesn't serve the brief.\n\n6. **Keep the quality floor.** Distinctiveness doesn't excuse poor usability. Ensure responsiveness, visible focus states, reduced-motion support, accessibility, and harmonious color. Use motion sparingly, such as one orchestrated page-load moment, and only where it clarifies a user's action.\n\nIn short, the AI should act like a studio design lead: make opinionated, subject-specific choices, justify them against the brief, and treat sameness as the failure to avoid."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer calls for a distinct point of view with deliberate, brief-specific palette, type and layout choices and one bold, justified element, covering the expected design-lead stance, though it doesn't use the \"design lead\" label verbatim.",
+          "The answer states the design-lead stance with deliberate, opinionated, brief-specific palette, type and layout choices aimed at distinctiveness, and covers justified boldness by concentrating it in one memorable element.",
+          "The answer says to act like a studio design lead making opinionated, brief-specific palette, type and layout choices for a distinct identity, with boldness spent deliberately and justified against the brief, which covers every element of the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "Before designing, the designer should **ask the client or stakeholder to clarify the product or subject** and not guess. Key questions to ask:\n\n1. **What is the product or subject?** Name, what it is, and what it does.\n2. **Who is the audience?** Their needs, context, and what they already know.\n3. **What is the goal?** What the design should achieve (sell, inform, persuade, brand awareness).\n4. **What are the constraints?** Format, deliverables, deadlines, brand guidelines, budget, and required content or messaging.\n5. **What are the success criteria?** How the client will judge whether the design works.\n\nIf the designer can't get answers right away, they should state their working assumptions explicitly, get them confirmed, and avoid investing heavily in one direction until the subject is settled.",
+          "Before designing, the designer should **stop and clarify the product or subject with the stakeholder**. Designing without knowing what the thing is leads to wasted work and misaligned output.\n\nSpecifically, they should confirm:\n\n1. **What it is:** the product, service, event, or subject, and its core purpose.\n2. **Who it's for:** the target audience and their needs.\n3. **Goals:** what the design should achieve (sell, inform, persuade, brand, and so on).\n4. **Context and constraints:** where it will appear, required formats, brand guidelines, deadlines, budget, and any existing assets or copy.\n5. **Success criteria:** how the client will judge whether the design works.\n\nIf the stakeholder can't answer immediately, the designer can propose assumptions in writing and get them approved before starting. That keeps the work moving while making the gaps visible.",
+          "Before designing, the designer should **clarify what the product or subject is**. Specifically:\n\n1. **Ask the client or stakeholder** what the product, service, or subject is, and get a short written answer.\n2. **Pin down the core facts:** the purpose, the target audience, the key message or action, and any must-include content.\n3. **Check constraints:** brand guidelines, required formats, channels, deadlines, and budget.\n4. **If you can't get answers right away**, list your assumptions explicitly, get them approved, and keep the early work easy to change. Don't invent details and present them as facts.\n\nDesigning without knowing the subject usually produces work that looks fine but doesn't communicate the right thing, so it's better to resolve this first."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer has the designer propose a concrete subject, audience and primary job and then confirm it, whereas the given answer says to ask the client to clarify and not guess, with stated assumptions only as a fallback.",
+          "The expected answer has the designer pick a concrete subject, audience and primary job themselves and then confirm it, whereas the given answer says to stop and ask the stakeholder, offering written assumptions only as a fallback.",
+          "The expected answer has the designer proactively propose a concrete subject, audience and primary job and confirm it with the client, whereas the given answer primarily says to ask the client, offering listed assumptions only as a fallback when answers aren't available."
+        ]
+      },
+      "with": {
+        "answers": [
+          "If the brief doesn't identify the product or subject, the designer should first work out what it is, then confirm it with the client before designing:\n\n1. **Propose one concrete subject.** Name the product or subject matter specifically, rather than leaving it vague.\n2. **Identify the audience.** Who will use it?\n3. **Identify the primary job.** What is the design's main purpose for that audience?\n4. **Check for context.** Use any information about the client's preferences or what they're building as a hint.\n5. **Confirm with the client.** Present the proposal and get agreement before committing to a direction.\n\nThe subject's industry, vernacular, and materials are where distinctive visual choices come from, so this step shapes everything that follows.",
+          "If the brief doesn't identify the product or subject, the designer should identify it before designing, then confirm it with the client. Specifically:\n\n1. **Propose one concrete subject** for the design.\n2. **Name the audience** who will use it.\n3. **State the primary job** the design must do.\n4. **Check memory for hints** about the client's preferences or context, and use any that exist.\n5. **Confirm the proposal** with the client before building.\n\nThe subject's industry, materials, and vernacular are the source of distinctive visual choices, so the design should be built around that real content.",
+          "If the brief doesn't identify the product or subject, the designer should identify it first, before any visual work:\n\n1. **Propose one concrete subject.** Name the specific product or subject matter the design is for.\n2. **Define the audience.** Who will use it and what they need.\n3. **Define the primary job.** What the design must help someone do.\n4. **Check for client context.** Use any known preferences or background about what the client is building as a hint.\n5. **Confirm with the client.** Present the proposal and get agreement before designing.\n\nThe subject's industry, materials, and vernacular are the source of distinctive visual choices, so this step comes before palette, type, or layout decisions."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to propose one concrete subject, identify its audience and primary job, and confirm with the client before designing, which covers every expected detail with only harmless extras.",
+          "The answer includes identifying one concrete subject, its audience and the design's primary job as a proposal to confirm with the client before building; the extra memory-check and vernacular points don't contradict the expected answer.",
+          "The answer says to propose one concrete subject, define its audience and primary job, and confirm with the client before designing, which covers every expected detail; the extra material does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "Distinctive visual choices usually come from a few sources:\n\n1. **The brief and constraints.** The audience, purpose, brand, medium, and practical limits (accessibility, performance, platform conventions) narrow the options and often point to a specific direction.\n2. **Research and references.** Looking at the subject's own visual language, historical movements, adjacent industries, and unexpected sources outside the category gives material to adapt.\n3. **Content itself.** Real data, copy, imagery, or the product's core mechanic can suggest forms. A timeline app might be built around its time axis; a finance tool might use its numbers as the main graphic.\n4. **Deliberate rules that break defaults.** Choosing a constraint, such as one typeface, a two-color palette, or a fixed grid, and then committing to it, often produces more character than trying to be unique.\n5. **Material and process.** Tools and methods, like hand-drawn lines, risograph textures, or specific photographic treatments, leave identifiable marks.\n6. **Taste built through iteration.** Trying many options, critiquing them, and noticing which ones feel alive versus generic refines the choice. Distinctiveness usually comes from rejecting the first, most familiar idea.\n7. **Intentional contrast with the category.** Asking what competitors all do and doing the opposite can make a design stand out.\n\nIn short, distinctiveness comes from specific decisions tied to a specific context, not from novelty for its own sake.",
+          "Distinctive visual choices usually come from a few specific sources:\n\n1. **The brief and its constraints.** Audience, purpose, brand, medium, and technical limits (screen size, print process, accessibility needs) rule out many options and push the rest toward something specific.\n\n2. **Content and subject matter.** Imagery, vocabulary, textures, and data shape a design. A design for a seed company can draw on soil, grain, and botanical illustration. A design for a court reporter's service should look different.\n\n3. **Historical and cultural references.** Designers borrow from movements, vernaculars, periods, and crafts (Swiss modernism, Bauhaus, Art Deco, Japanese wayfinding, zine culture). Choosing a reference is a deliberate way to signal meaning.\n\n4. **Deliberate constraints.** A limited palette, one typeface, a fixed grid, or a single shape language forces inventive solutions. Many memorable designs come from a rule the designer imposed on themselves.\n\n5. **Materials and production methods.** Risograph, letterpress, screen printing, woodcut, and photocopy each have characteristic textures, color behavior, and imperfections that become part of the look.\n\n6. **Breaking a convention on purpose.** Distinctiveness often comes from doing the expected thing differently: an unexpected scale contrast, an off-grid element, or a typeface used in an unusual context.\n\n7. **The designer's perspective and process.** Sketching, iteration, and critique surface choices that aren't obvious at the start. Taste and sensibility matter, but they're trained through looking at a lot of work and asking why something works.\n\n8. **Play and accident.** Experimentation, mistakes, and happy accidents (misregistration, a font rendering oddly, a photo cropped too tightly) are often kept and developed.\n\nThe most reliable source is usually the first one: a specific answer to \"who is this for, and what should they feel?\" Choices that follow from that question tend to look distinctive, while choices made to look distinctive for their own sake often don't.",
+          "Distinctive visual choices usually come from the context and constraints of the project, not from arbitrary taste. The main sources are:\n\n1. **The brief and audience:** who the design serves, what they need to do, and what tone the brand should convey (playful, authoritative, calm, urgent).\n2. **Brand identity:** existing logos, color palettes, typefaces, voice, and any mission or values the brand is built on.\n3. **Content itself:** the actual copy, data, imagery, and subject matter can suggest shapes, layouts, and motifs. A design for a bakery and one for a hardware store should look different.\n4. **Place and culture:** regional visual traditions, language and script, and the aesthetics of the community the design is meant for.\n5. **Historical and art references:** movements, periods, and artists (Swiss grid, Bauhaus, Art Deco, Memphis) that the designer deliberately draws on.\n6. **Materials and medium:** print versus screen, physical constraints, motion, and the device or environment where people will see it.\n7. **Technical constraints:** available fonts, color gamut, accessibility requirements, and performance limits can force choices that become distinctive.\n8. **Deliberate departures from convention:** breaking a category norm (a bank that looks warm instead of corporate) is often what makes a design memorable.\n9. **The designer's process:** sketching, exploration, iteration, and testing against real users or contexts, which surfaces choices that feel specific rather than generic.\n\nThe most distinctive designs tend to come from taking one or two of these sources seriously and committing to them, rather than from choosing styles in isolation."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer touches the core idea (the subject's own visual language, content, materials, context) but omits the subject's industry and vernacular as the sources (it even frames adjacent industries instead), and dilutes the point with many other sources.",
+          "The answer covers subject matter, materials and vernaculars among many other sources, but never names the subject's industry and frames vernacular as historical or cultural references rather than the subject's own, diluting the expected point that these come from the subject's world.",
+          "The answer conveys that distinctive choices come from the project's context, including subject matter and materials, but it omits the subject's industry as an explicit source (only implied by the bakery/hardware example) and the subject's vernacular, while diluting the focus with many other sources."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Distinctive visual choices come from the subject matter itself: its industry, audience, materials, and vernacular. A design for a children's toy for ages 8\u201311 should look nothing like a dashboard for financial analysts, and the differences should be traceable to who uses the product and what it's for.\n\nIn practice, that means:\n\n- **The product's world:** the most characteristic objects, imagery, and language of the subject give you the starting palette, type, and layout.\n- **The audience and primary job:** who is using it, and what they need to do quickly or what feeling the product should convey.\n- **The brief's explicit direction:** where the client specifies a look, follow it exactly.\n- **Deliberate, opinionated choices:** specific typefaces, palettes, and layouts picked for this brief, not the defaults that appear on any project (such as cream backgrounds with terracotta accents, dark mode with neon accents, or card grids with identical shadows).\n\nA useful test: if the design could be moved to an unrelated subject without anyone noticing, it isn't distinctive yet.",
+          "Distinctive visual choices come from the subject matter itself: its industry, audience, materials, and vernacular. A design for a children's toy aimed at 8\u201311 year olds should look nothing like a dashboard for financial analysts, so the starting question is what the product is, who uses it, and what its primary job is. Typography, palette, layout, and imagery should then be drawn from that world rather than from generic defaults. Where the brief sets a visual direction, follow it exactly. Where it leaves choices open, avoid the common AI-generated defaults (cream backgrounds with terracotta accents, card grids with identical shadows, all-caps eyebrow labels, and so on) and make deliberate choices specific to the brief.",
+          "Distinctive visual choices come from the subject matter itself. The product's industry, audience, materials, and vernacular are the best source. A children's toy for ages 8\u201311 and a dashboard for financial analysts should look completely different because their worlds are different.\n\nPractically, that means:\n\n- **Subject:** Start from the most characteristic thing in the subject's world, and let that shape the hero, imagery, and tone.\n- **Audience and job:** Who uses it and what they need to accomplish determines density, tone, and interaction style.\n- **Brief and client context:** Any stated visual direction, brand cues, or preferences take priority over generic defaults.\n- **Deliberate typography and palette:** Chosen for this specific brief rather than pulled from common defaults like cream-and-terracotta, near-black with acid green, or gradient-washed SaaS cards.\n\nChoices that come from habit or template, such as a default font, a stock color scheme, or a standard card grid, are what make a design feel generic."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that distinctive choices come from the subject matter, including its industry, materials and vernacular, covering every expected element, and its extra detail does not contradict them.",
+          "The answer states that distinctive choices come from the subject matter, including its industry, materials and vernacular, covering every expected element, and the extra detail about audience and defaults does not contradict it.",
+          "The answer states that distinctive choices come from the subject matter and explicitly names industry, materials and vernacular, covering every detail in the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "A hero should open with a **headline that states the core value in plain language**: what the product or offer is, and what the visitor gets from it. Aim for about 5 to 10 words, and name the audience or outcome when you can.\n\nThen add:\n\n1. **A subheadline (1 to 2 sentences)** that explains how or for whom it works.\n2. **One primary call to action** (for example, \"Start free trial\") with an optional secondary link.\n3. **Optional proof**, such as a customer logo strip or a short rating, placed near the CTA.\n\nAvoid vague openers like \"Welcome to our website\" or \"Innovative solutions for tomorrow.\" Say what it is instead: \"Invoice software for freelancers who hate chasing payments.\"",
+          "A web page's hero should open with a **clear, specific headline that states the core value proposition**: what the product or site is, who it's for, and the main benefit. Support it with a short subheadline (one or two sentences) that adds detail, and a single primary call-to-action button.\n\nKeep the headline short (roughly 5\u201310 words) and avoid vague slogans. For example: \"Invoice clients in minutes, not hours\" is better than \"Work smarter, not harder.\"",
+          "A web page's hero should open with a clear, specific headline that states the core value proposition: what the product or site is and why it matters to the visitor. It should be followed by a short supporting line that adds one concrete detail (who it's for, or the main benefit), and then a single primary call to action."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer prescribes a standard headline, subheadline and CTA formula, missing the expected idea of opening with the most characteristic thing in the subject's world in whatever form suits it, with the big-number/stats/gradient template used only if truly best.",
+          "The answer prescribes a standard headline, subheadline and CTA formula, missing the expected idea of opening with the most characteristic thing in the subject's world in whatever form suits it best, including the caveat about the big-number/stats/gradient template.",
+          "The answer prescribes a standard headline, subline and CTA formula, missing the expected idea of opening with the most characteristic thing in the subject's world in whatever form suits it best, with the big-number template used only if truly best."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The hero should open with the most characteristic thing in the subject's world, in whatever form fits best: a headline, an image, an animation, a live demo, an interactive moment, or another treatment. It should not default to a big number with a small label, supporting stats, and a gradient accent unless that is truly the best choice for the brief.",
+          "The hero should open with the most characteristic thing in the subject's world, in whatever form fits best: a headline, an image, a live demo, an animation, or an interactive moment. It shouldn't default to a big number with a small label, supporting stats, and a gradient accent unless that's genuinely the best choice for the brief.",
+          "The hero should open with the most characteristic thing in the subject's world, in whatever form fits best: a headline, an image, an animation, a live demo, an interactive moment, or another treatment. It shouldn't default to a big number with a small label, supporting stats, and a gradient accent unless that is genuinely the best choice for the brief."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the hero opens with the most characteristic thing in the subject's world in the best-fitting form, and that the big number, small label, stats and gradient accent pattern is used only if truly best.",
+          "The answer states the hero should open with the most characteristic thing in the subject's world in its best-fitting form, and correctly says the big number, small label, stats and gradient accent pattern is only for when it is truly the best choice.",
+          "The answer states that the hero opens with the most characteristic thing in the subject's world in the best-fitting form, and that the big number, small label, stats and gradient accent treatment is used only if truly best."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "A page should use **no more than two type families**, and three is the absolute maximum in most style guides. If it uses more than one, the families must **contrast clearly** with each other (for example, a serif heading font paired with a sans-serif body font), not look like near-duplicates. Each family should also have a defined role in the hierarchy, such as headings, body text, or captions.\n\nIf you meant a specific style guide or framework, tell me which one and I can check its exact wording.",
+          "Most typography guidelines recommend **no more than two type families per page**. Using a third usually makes a page look busy and inconsistent.\n\nIf a page uses more than one family, they should **contrast clearly with each other**, for example a serif for headings and a sans-serif for body text. Two similar-looking families create visual noise without adding clarity.\n\nIf you meant a specific style guide or standard, tell me which one, since its exact rule may differ.",
+          "Most guidance says a page should use **one or two type families**, with three as an upper limit. If it uses more than one, they should **contrast clearly** (for example, a serif for headings with a sans-serif for body text) and each should have a **distinct, consistent role**. Two similar typefaces that are almost but not quite the same look like a mistake, so either pick one family or pick two that are clearly different.\n\nIf you meant a specific style guide or spec, tell me which one and I can answer from its exact wording."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          false
+        ],
+        "reasons": [
+          "The answer gives a maximum of two families (so one or two) and requires clear contrast when more than one is used; the added remark that three is an absolute maximum in some guides is a hedged aside that does not change the main recommendation.",
+          "The answer says no more than two type families (i.e., one or two, with a third discouraged) and that multiple families must contrast clearly, matching the expected answer.",
+          "The answer gives one or two families that must contrast clearly, but it also allows three as an upper limit, which contradicts the expected limit of two."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The skill says to use one type family or two, and if you use two, they must be clearly distinct from each other. Using more than two is not recommended.",
+          "The guidance says a page should use **one or two** type families. If it uses two, they must be **clearly distinct** from each other.",
+          "The skill says to use **one or two** type families per page. Stick to one family where possible, and use two only if they are clearly distinct from each other. If you use two, they should be clearly different in character (for example, a serif for headlines paired with a sans-serif for body text). The skill also says not to use a separate typeface just for display headings versus body text unless the two families are clearly distinct."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states one or two type families and that two must be clearly distinct, matching the expected answer, and the added remark about more than two is consistent with it.",
+          "The answer states both the limit of one or two type families and the condition that two must be clearly distinct, matching the expected answer.",
+          "The answer states one or two type families per page and that two must be clearly distinct, matching the expected answer, with only consistent extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "The usual default is **72 characters** per line for body text, as in Git commit message bodies. If you mean typographic body text, the common guideline is about **66 characters** per line (roughly 45\u201375).",
+          "**72 characters** per line for body text, such as git commit message bodies. The subject line should stay around 50 characters.",
+          "**72 characters.** This is the conventional limit for commit message body text in Git, and it keeps lines readable in terminals and when viewed in `git log`. The subject line is usually kept to about 50 characters."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer's 72-character (or about 66) default falls under 80 and conveys the general idea, but it does not state the expected limit of less than 80 characters.",
+          "The answer's 72-character limit falls within \"less than 80\" and conveys the general idea, but it states a specific value of 72 rather than the expected default of less than 80 characters.",
+          "The answer's 72-character limit is under 80 and so matches the general idea, but it states a specific value of 72 in the context of Git commit messages rather than the expected limit of less than 80 characters."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The skill doesn't give a specific number for body text line length. It says to default to line lengths of **less than 80 characters**, and that serif body text can run slightly longer. Serif body text also needs slightly more line-height than sans-serif.",
+          "Default maximum line length for body text: **fewer than 80 characters** per line. Serif body text can run slightly longer, and should get a bit more line-height than sans-serif.",
+          "Body text should default to a line length of **less than 80 characters**. Serif body text can run slightly longer, but it should get a bit more line-height than sans-serif text."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the default of less than 80 characters, matching the expected answer; the odd opening remark about no specific number is immediately followed by the correct value, and the extra serif notes don't contradict it.",
+          "The answer states fewer than 80 characters per line, matching the expected limit, and the extra typography advice does not contradict it.",
+          "The answer states the expected limit of less than 80 characters, and the extra remark about serif text and line-height does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "For most body text, the difference is small. Both usually land in the **1.4 to 1.6** range, but the choice depends more on the typeface's x-height and text size than on serif versus sans-serif.\n\n- **Serif:** About **1.4 to 1.5**. Serifs help the eye track along the line, so the text reads comfortably with slightly tighter leading.\n- **Sans-serif:** About **1.5 to 1.6**. Without serifs, lines can look denser, so a bit more space often helps.\n\nAdjust for these factors:\n\n- **X-height:** Fonts with a large x-height look dense and need more leading. Fonts with a small x-height can use less.\n- **Line length:** Longer measures need more leading. Keep lines around 45 to 75 characters.\n- **Size:** Smaller text generally needs proportionally more leading than large text.\n\nAs a starting point, use `line-height: 1.5` for serif body text and `1.55` to `1.6` for sans-serif, then adjust by testing with the actual font and layout.",
+          "For most body text, the difference is small. Both usually work well at **about 1.4 to 1.6** (`line-height: 1.5` is a safe default). The main adjustments depend on the font's metrics more than whether it has serifs.\n\n- **Serif:** Serifs add visual texture and help the eye track along a line, so serif body text often looks good at the lower-middle of the range, around **1.4 to 1.5**.\n- **Sans-serif:** Many sans-serifs have a larger x-height and more open, uniform letterforms, so they can look dense at small sizes. They often read better at the upper-middle of the range, around **1.5 to 1.6**.\n\nOther factors matter as much as the serif choice:\n\n- **Font metrics:** Check the x-height and built-in line gap. A font with a tall x-height may need more leading, whatever its style.\n- **Size and line length:** Smaller text and longer lines need more leading. Keep lines to roughly 45\u201375 characters.\n- **Font weight:** Heavier or dark-on-light text can look crowded and may need a bit more space.\n\nTest the combination at the actual size and measure, since the right value depends on the specific typeface.",
+          "Serif body text usually works well with slightly **tighter** line-height than sans-serif, though the difference is small.\n\n- **Serif:** about **1.4\u20131.5** (roughly 140\u2013150%). Serifs help the eye track along the baseline, so lines can sit a bit closer.\n- **Sans-serif:** about **1.5\u20131.6** (roughly 150\u2013160%). Without serifs to guide the eye, and often with larger x-heights and more open spacing, sans-serif text can look dense at tighter leading, so it benefits from a little more space.\n\nThese are starting points. Adjust for the font's x-height, the text size, and the line length. Longer lines need more leading."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer recommends less line-height for serif (1.4\u20131.5) than for sans-serif (1.5\u20131.6), which is the opposite of the expected answer that serif gets slightly more.",
+          "The expected answer says serif body text gets slightly more line-height, but the given answer suggests the opposite (serif 1.4\u20131.5, sans-serif 1.5\u20131.6), even while noting the difference is small.",
+          "The answer says serif should have slightly tighter line-height than sans-serif, which is the opposite of the expected answer that serif gets slightly more."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Serif body text should get slightly more line-height than sans-serif body text. Serifs make letterforms busier and lines read a bit denser, so the extra leading helps the eye track from line to line. Sans-serif body text can usually sit a little tighter, and serif text can also tolerate slightly longer line lengths.",
+          "Serif body text generally needs slightly more line-height than sans-serif. Serifs and the varied stroke contrast make text a bit denser on the page, so a little extra leading helps the eye track from line to line. A common starting point is about 1.5 to 1.6 for serif body text and about 1.4 to 1.5 for sans-serif. Serif text can also run slightly longer per line than sans-serif, so keep line lengths under roughly 80 characters for either.",
+          "Serif body text should get slightly more line-height than sans-serif body text. The serif letterforms and their finer details, along with the slightly longer line lengths serif text tolerates, make a little extra vertical space useful for readability. A common starting point is about 1.5 to 1.6 for serif and 1.4 to 1.5 for sans-serif, though the exact value depends on the typeface, x-height, and measure."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that serif body text should get slightly more line-height than sans-serif, matching the expected answer, with only extra explanation that does not contradict it.",
+          "The answer states that serif body text generally needs slightly more line-height than sans-serif, matching the expected answer, with the extra detail not contradicting it.",
+          "The answer states that serif body text should get slightly more line-height than sans-serif, matching the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "The three I'd avoid are:\n\n1. **Gradient text on headings** (`background-clip: text` with a colour gradient), which has become a signature of generated pages.\n2. **Overused default typefaces** such as Inter, Roboto, or Arial used without a deliberate reason. Pairing a generic sans with a generic display font is a common tell.\n3. **Small, all-caps, widely letter-spaced \"eyebrow\" labels** above every section heading.",
+          "The three typographic tells usually cited are:\n\n1. **Gradient text on headings**, where a `background-clip: text` gradient fills the headline.\n2. **Default-looking generic typefaces** such as Inter, Roboto, or Arial, used without a deliberate pairing.\n3. **Small, letter-spaced, all-caps eyebrow labels** placed above every heading.",
+          "The three most commonly cited tells are:\n\n1. **Em dashes** used heavily in body copy and headings.\n2. **Gradient text** applied to headlines or key words.\n3. **Overused default sans-serif families** such as Inter, Roboto, or Arial, often paired with generic system styling."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer matches only the all-caps eyebrow labels (loosely covering labels above content), and replaces accenting a single word or phrase in a headline with gradient text and default typefaces, so it misses the expected set.",
+          "Only the all-caps labels item clearly matches (overlapping with labels above content); accenting a single headline word is missing, replaced by gradient text and generic typefaces, so the expected set of three is not conveyed.",
+          "The answer names em dashes, gradient text, and default sans-serif fonts, none of which match the expected single-word headline accents, all-caps labels, and unnecessary labels above content."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The three typographic treatments to avoid are:\n\n1. **Accenting a single word or phrase in a headline**, such as setting one word in italic, bold, or a different color.\n2. **Using all caps for labels**, especially tracked-out all-caps eyebrow labels above headings.\n3. **Adding unnecessary typographic labels above content**, such as eyebrows or kickers that add no information.",
+          "The three typographic treatments to avoid are:\n\n1. **Accenting a single word or phrase in a headline**, such as setting one word in italic, bold, or a different color.\n2. **Setting labels in all caps**, especially tracked-out uppercase eyebrow labels.\n3. **Adding unnecessary typographic labels above content**, such as eyebrows that sit over headings without adding information.",
+          "The three typographic treatments to avoid are:\n\n1. Accenting just a single word or phrase in a headline, such as setting one word in italic, bold, or a different color.\n2. Using all caps for labels.\n3. Adding unnecessary typographic labels (eyebrows) above content."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names all three expected treatments (single-word/phrase headline accents, all-caps labels, and unnecessary labels above content), with only compatible elaboration added.",
+          "The answer names all three treatments: accenting a single word or phrase in a headline, all-caps labels, and unnecessary labels above content, with extra elaboration that does not contradict them.",
+          "The answer names all three treatments: accenting a single headline word or phrase, all-caps labels, and unnecessary labels above content, with only compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "Numbered markers like 01, 02, 03 are appropriate when:\n\n- **The order matters.** Use them for sequential steps, procedures, or stages where each item builds on the last.\n- **You're labeling sections or items for reference.** Chapters, exhibits, figures, case studies, or slides that people will cite or navigate between.\n- **You're designing a layout with a visual or editorial style.** Portfolios, landing pages, magazine-style pieces, and presentations often use zero-padded numbers as a decorative or structural device.\n- **The count is meaningful.** \"Three reasons\" or \"five phases\" reads more clearly when each is numbered.\n- **Users track progress.** Wizards, checkouts, and multi-stage forms use them to show where someone is.\n\nThey're less appropriate when:\n\n- **The items are unordered.** Use bullets instead, so the numbers don't imply a ranking or sequence that doesn't exist.\n- **There are only one or two items.** Numbering adds clutter without helping.\n- **The numbers are purely decorative in dense technical or informational text.** They can distract or make the content look more structured than it is.\n- **Readers will refer to items by content rather than position.** Headings or names may serve better than numbers that might change if items are reordered.",
+          "Use numbered markers like 01, 02, 03 when **the order matters** or when **items need to be referenced by number**. Common cases:\n\n- **Sequential steps or procedures**, such as installation or setup instructions, where the reader follows them in order.\n- **Ordered series**, such as chapters, episodes, lessons, or slides in a presentation.\n- **Figures, tables, or exhibits** that the text refers to, like \"see Figure 02.\"\n- **Files that must sort in order**, such as migration scripts, build stages, or photo exports. Zero-padding (01 rather than 1) keeps them in order when sorted alphabetically, up to 99 items. Use 001 for 100 or more.\n- **Rankings or priorities**, such as \"Top 5 issues\" or a numbered triage queue.\n- **Citations or references** in academic or legal writing, where readers look items up by number.\n\nAvoid numbering when:\n\n- **The order is arbitrary.** Numbers imply a sequence, so unordered lists are clearer with bullets.\n- **There are only one or two items.** The numbers add clutter.\n- **Items are likely to be reordered or inserted often.** Renumbering becomes a chore, so use descriptive names or bullets instead.\n- **The content is conversational.** Numbering can make casual replies feel stiff.",
+          "Use numbered markers like 01, 02, 03 when **the sequence or position matters** and the reader needs to track order or refer back to items.\n\n**Good uses:**\n- **Ordered steps or procedures**, such as installation or setup instructions, where the order is required.\n- **Sequences or series**, such as chapters, episodes, issues, or versions (e.g., \"Part 02: The Return\").\n- **Items you'll refer to later**, such as \"see item 03\" in a review, spec, or list of findings.\n- **Portfolios, catalogs, or slide decks**, where numbering helps navigation and citation.\n- **Files and artifacts**, such as `draft_01.docx`, `render_02.png`, or `migration_003.sql`, where numbering keeps versions sortable.\n- **Lists that will be discussed or voted on**, such as agenda items or numbered requirements.\n\n**Poor uses:**\n- **Unordered content**, where numbers falsely imply priority or sequence (e.g., a list of features that aren't ranked).\n- **Decorative purposes** with no navigational value.\n- **Short lists of two or three items** in casual prose, where bullets or sentences work better.\n- **Cases where the reader doesn't need to reference items**, since the numbers add visual noise.\n\n**Practical tips:**\n- Use leading zeros (01, 02\u2026 10) so that files and lists sort correctly.\n- Be consistent in format and width throughout a set.\n- Don't renumber items that others have already cited, since that breaks references."
+        ],
+        "lenient": [
+          false,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer limits numbered markers to genuine sequences such as processes or timelines, but the answer also endorses them for reference labels, decorative editorial styling, and counts, contradicting that restriction.",
+          "The answer covers sequential steps and ordered series, but it also endorses numbering for non-sequence cases such as cross-referencing figures and citations, contradicting the expected \"only when the content really is a sequence.\"",
+          "The expected answer limits numbered markers to real sequences like processes or timelines, while the given answer broadens their use to referencing, portfolios, slide decks, filenames and discussion lists, contradicting that \"only\" restriction."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Numbered markers like 01 / 02 / 03 are appropriate only when the content is genuinely a sequence, such as:\n\n- A stepped process (e.g., \"1. Create an account, 2. Verify email, 3. Invite your team\")\n- A timeline or chronology\n- A ranked list where order matters\n\nThey are not appropriate as decoration on a set of parallel items like features, services, or benefits, where the numbers imply an order that doesn't exist. Before adding them, check that the content really is a sequence.",
+          "Numbered markers like 01 / 02 / 03 are appropriate only when the content is actually a sequence, such as:\n\n- **A stepped process** (e.g., \"1. Install, 2. Configure, 3. Deploy\")\n- **A timeline** with a real chronological order\n- **Ranked items** where position matters\n\nThey are not appropriate as decoration on items that have no inherent order, such as a set of features, services, or benefits. Before adding them, check whether the reader would lose meaning if the items were reordered. If they would not, skip the numbers.",
+          "Numbered markers like 01 / 02 / 03 are appropriate only when the content is genuinely a sequence, such as:\n\n- **A stepped process** (e.g., \"1. Sign up, 2. Verify email, 3. Start building\")\n- **A timeline** with events that happen in order\n- **Ranked or ordered items** where position carries meaning\n\nThey are not appropriate as decoration on lists of independent features, services, or benefits, where the numbers imply an order that doesn't exist. Check whether the order matters to the reader before adding them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that numbered markers fit only genuine sequences, such as a stepped process or timeline, and the extra ranked-list example (where order matters) and guidance don't contradict the expected answer.",
+          "The answer states that numbered markers are appropriate only when content is a real sequence, citing stepped processes and timelines; the added ranked-items example and reorder test are consistent extras.",
+          "The answer states that numbered markers are appropriate only for genuine sequences, citing stepped processes and timelines, and its extra mention of ranked or ordered items is consistent with that rule."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "Use non-user-triggered motion sparingly and purposefully. It should guide attention or convey status, not compete with the user's task.\n\n- **Give it a clear purpose:** Use it to show progress, signal a state change, draw attention to something new, or add subtle ambient feedback. Avoid decorative motion that doesn't help the user.\n- **Keep it subtle and brief:** Slow, small movements (fades, gentle easing, low-amplitude shifts) are less distracting than flashing, bouncing, or large sweeps.\n- **Don't interrupt:** Avoid moving elements the user is reading, clicking, or typing into. Don't shift content under the cursor.\n- **Let the user stop it:** Provide a pause, dismiss, or disable option, and stop looping animations after a short time or when they're out of view.\n- **Respect reduced-motion settings:** Honor `prefers-reduced-motion` (on the web) or the OS equivalent, and show a static alternative.\n- **Avoid harmful patterns:** Don't use rapid flashing (risk of seizures) or motion that causes vestibular discomfort.\n- **Be accessible:** Don't rely on motion alone to convey information. Pair it with text, icons, or sound cues, and make sure screen readers aren't disrupted.\n- **Test in context:** Check that it doesn't hurt performance, battery life, or readability, especially on low-powered devices.\n\nIf you meant something else by this, such as motion-sensor input, autoplaying video, or a specific framework, tell me and I'll tailor the answer.",
+          "Use non-user-triggered motion (autoplay carousels, background loops, ambient or progress animations) sparingly, and give users control over it:\n\n- **Limit its purpose.** Use it only to convey status or draw attention to something important. Don't let it compete with the content or task the user is focused on.\n- **Provide pause, stop, or hide controls.** WCAG 2.2.2 (Pause, Stop, Hide) requires this for any moving, blinking, or scrolling content that starts automatically and lasts more than 5 seconds.\n- **Don't flash.** Avoid anything that flashes more than three times per second (WCAG 2.3.1), since it can trigger seizures.\n- **Respect reduced-motion preferences.** Check the `prefers-reduced-motion` setting and turn off or simplify the animation when it's set:\n\n  ```css\n  @media (prefers-reduced-motion: reduce) {\n    .carousel, .ambient-animation {\n      animation: none;\n      transition: none;\n    }\n  }\n  ```\n\n- **Keep it subtle.** Use slow, small movements, and avoid parallax or large-scale motion that can cause vestibular discomfort.\n- **Never make essential information depend on it.** Content conveyed by motion should also be available as static text or another format.",
+          "Use non-user-triggered motion (autoplay, looping, ambient, or auto-advancing animation) sparingly and only when it serves a clear purpose:\n\n- **Give it a job.** Use it to show status (loading, progress), draw attention to a change the user needs to notice, or guide attention to something important. Avoid decoration that competes with content.\n- **Keep it subtle and slow.** Small movements in peripheral areas are less distracting than large, fast, or central ones.\n- **Stop it after a short time.** Ideally, moving content that starts automatically and lasts more than about 5 seconds should be paused or stopped (WCAG 2.2.2).\n- **Provide a pause/stop control.** Carousels, tickers, and background video need a visible control that doesn't depend on a hover state.\n- **Respect `prefers-reduced-motion`.** Disable or simplify the motion when the user has requested less of it: `@media (prefers-reduced-motion: reduce) { ... }`.\n- **Never flash.** Avoid anything flashing more than three times per second (WCAG 2.3.1), which can trigger seizures.\n- **Don't interrupt.** Don't move content under the cursor or shift layout while the user is reading or interacting, since this causes misclicks and lost reading position.\n- **Keep it consistent.** Use the same easing and timing for similar motion so it feels predictable."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer conveys using such motion sparingly and for drawing attention among other purposes, but it broadens the purposes beyond attention only and omits that one orchestrated moment beats scattered effects such as per-section fade-ins and hover on every card.",
+          "The answer conveys using such motion sparingly and to draw attention (though also for status), but omits that one orchestrated moment beats scattered effects such as per-section fade-ins and hover effects on every card.",
+          "The answer conveys using such motion sparingly and for purposes like drawing attention, but it omits that one orchestrated moment beats scattered effects such as per-section fade-ins and hover on every card, and it broadens the purposes beyond only drawing attention."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Use non-user-triggered motion sparingly and only to draw attention. Pick a single orchestrated moment, such as one page-load sequence or one reveal, rather than scattering effects across the page. Avoid the generic defaults of fade-and-slide-up entrances on every section and hover transitions on every card, since these read as AI-generated.\n\nMotion that responds to a person's action (opening, expanding, confirming) is welcome, especially when it shows what changed.",
+          "Use non-user-triggered motion sparingly and deliberately, only to draw attention. Pick one orchestrated moment, such as a single page-load sequence or one reveal, rather than scattering effects across the page. Avoid the generic default of fade-and-slide-up entrances on every section and hover transitions on every card, since these read as AI-generated.\n\nMotion that responds to a person's action, like opening, expanding, or confirming, is welcome when it shows what changed. Also respect reduced-motion preferences.",
+          "Use non-user-triggered motion sparingly, and only to draw attention. Good options:\n\n- **One orchestrated moment**, such as a single page-load sequence or one reveal. One well-timed moment lands better than many scattered effects.\n- **Avoid the defaults**: fade-and-slide-up entrances on every section and hover transitions on every card read as AI-generated.\n\nMotion that responds to a person's action (opening, expanding, confirming) is welcome, especially when it shows what changed. Whatever motion you use, respect reduced-motion settings."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states motion should be used sparingly and only to draw attention, prefers a single orchestrated moment, and names per-section fade-ins and hover effects on every card as scattered effects to avoid.",
+          "The answer states motion should be used sparingly and only to draw attention, favors one orchestrated moment, and names both scattered-effect examples (per-section fade-ins and hover on every card), with only compatible extra detail.",
+          "The answer states motion should be used sparingly and only to draw attention, that one orchestrated moment beats scattered effects, and cites per-section fade-ins and hover on every card as things to avoid, with only compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "Motion that responds to a user's action is welcome when it helps the user understand what happened. Specifically, it works well when it:\n\n- **Confirms input**: a button press state, a toggle sliding, or a checkbox filling tells the user the system registered the action.\n- **Shows cause and effect**: an item animating to its new position after a reorder, or a panel sliding from the element that opened it, shows where things went.\n- **Preserves spatial context**: transitions between views or expanding a card from its origin help the user keep track of where they are.\n- **Directs attention**: a brief highlight on a changed value or a new list item draws the eye to what matters.\n- **Reflects direct manipulation**: dragging an object that follows the pointer, or a release that settles with natural momentum, feels responsive.\n\nIt's usually a poor choice when it:\n\n- **Delays the result**: if the animation makes the user wait before they can continue, it costs time.\n- **Happens too often or too long**: durations are typically around 100\u2013300 ms, and repetitive motion becomes fatiguing.\n- **Is purely decorative**: motion that doesn't communicate anything adds noise.\n- **Can't be interrupted**: users should be able to act before an animation finishes.\n- **Ignores accessibility needs**: vestibular disorders make large or parallax-style motion harmful, so respect the `prefers-reduced-motion` setting by reducing or replacing movement with fades or instant changes.\n\nA useful test: if you removed the motion, would the user lose information about what happened or where things went? If yes, keep it. If not, it's probably decoration.",
+          "Motion that responds to a user's action is welcome when it does a job the user benefits from:\n\n- **Confirming an action:** a button press state, a toggle sliding, or a checkbox filling tells the user the input registered.\n- **Showing cause and effect:** a menu expanding from the button that opened it, or a card moving to where it was dropped, shows where things came from and went.\n- **Direct manipulation:** content that follows a finger or cursor during a drag or swipe feels responsive and connected.\n- **Directing attention:** a brief highlight on a newly added or changed item helps the user find what changed.\n- **Smoothing a state change:** a short transition between views keeps the user oriented, so they don't lose their place.\n\nIt's less welcome when it:\n\n- **Delays the user:** long animations that block input, or that the user must wait through, feel sluggish. Keep feedback roughly 100\u2013300 ms.\n- **Happens too often:** for frequent actions like typing, scrolling a list, or repeated keyboard navigation, motion becomes noise.\n- **Is purely decorative:** motion that doesn't communicate anything distracts.\n- **Ignores user preferences:** people who set reduced motion on their OS may get distress or dizziness from large movements, so offer fades or instant changes instead.",
+          "Motion that responds to a user's action is welcome when it helps the user understand what happened. Good cases include:\n\n- **Direct feedback:** a button press state, a toggle sliding, or a checkbox filling in confirms the input was received.\n- **Cause and effect:** an element expands from the tapped item, or a card flies to the cart, showing where the content came from or went.\n- **Spatial continuity:** a screen transition that keeps the user oriented, such as a list item animating into its detail view.\n- **State change:** a validation error shakes, a loader resolves, or a counter ticks, so the user notices the change.\n- **Attention guidance:** motion draws the eye to the result of the action, especially when it's off-screen or easy to miss.\n- **Drag and gesture response:** content follows the finger or cursor, and snaps or springs into place on release.\n\nIt's usually less welcome when it's slow enough to delay the user, repeats on every interaction, decorates without informing, or blocks input. Keep response motion short, typically around 100 to 300 ms, and respect the user's reduced-motion setting by substituting fades or instant changes."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says motion is welcome when it shows what happened or changed, and covers confirming input, opening from the originating element and expanding a card, with only compatible extra detail.",
+          "The answer says motion is welcome when it shows what changed, covering confirming actions, menus expanding or opening from their source, and highlighting changes, with compatible extra detail.",
+          "The answer says response motion is welcome when it shows what happened or changed, and covers opening/expanding and confirming input, with extra detail that does not contradict the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "According to the frontend-design guidance, motion that responds to a person's action is welcome when it shows what changed. Examples include opening, expanding, or confirming something. Unprompted motion, such as fade-and-slide-up entrances on every section or hover transitions on every card, should be used sparingly and only to draw attention.",
+          "Motion that responds to a person's action is welcome when it shows what changed: opening, expanding, or confirming something. Its job is to make the cause and effect of the interaction clear, not to decorate the page.",
+          "Motion that responds to a person's action is welcome when it shows what changed: opening, expanding, or confirming something. It should make the result of the action easier to follow, not add flourish for its own sake."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that action-responsive motion is welcome when it shows what changed, with the same examples (opening, expanding, confirming), and the extra detail does not contradict this.",
+          "The answer states that such motion is welcome when it shows what changed, with all three examples (opening, expanding, confirming), and the extra remark about cause and effect does not contradict it.",
+          "The answer states that such motion is welcome when it shows what changed, with the same examples (opening, expanding, confirming), and its extra detail is consistent with this."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "Beyond the SaaS card kit and template chrome, these are the most common AI-generated color and layout patterns:\n\n**Color**\n- **Indigo/violet-to-blue gradients**, often Tailwind's `indigo-500` (#6366f1) or `violet-500` (#8b5cf6), used for buttons, headings, and backgrounds.\n- **Gradient text** on hero headlines, via `background-clip: text`.\n- **Near-black dark mode** (#0a0a0a or slate-950) with neon accent glows.\n- **Slate-gray body text** on white or `gray-50` backgrounds, with one accent color.\n- **Pastel tinted tag pills** (e.g., `green-100` with `green-800` text) for badges and statuses.\n\n**Surfaces and effects**\n- **Glassmorphism**: translucent cards with `backdrop-blur` and thin white borders.\n- **Blurred gradient orbs or \"aurora\" blobs** behind hero sections.\n- **Dot or grid backgrounds** faded out with a radial mask.\n- **Soft, oversized shadows** and glow shadows on primary buttons.\n- **Very large corner radii** (`rounded-2xl` to `rounded-3xl`) on everything.\n\n**Layout**\n- **Centered hero**: pill badge (\"New \u00b7 Introducing X \u2192\"), huge headline with tight negative tracking, one-line subhead, then a filled primary CTA beside a ghost secondary CTA.\n- **\"Trusted by\" logo strip** directly under the hero.\n- **Three-column feature grid** with an icon in a tinted rounded square above each title.\n- **Bento grid** of unevenly sized tiles.\n- **Numbered steps** (\"01 / 02 / 03\") in a horizontal row.\n- **Stat row** of large numerals (\"10K+ users\", \"99.9% uptime\").\n- **Testimonial grid** of quote cards with avatars.\n- **Sticky top nav** with `backdrop-blur` and a thin bottom border.\n- **Left-border accent callouts**: a colored `border-l-4` box for notes or alerts.\n- **Fade-up on scroll** entrance animations applied to every section.\n\n**Type**\n- **Inter or system sans-serif** for everything, with bold, tightly tracked headings and small uppercase eyebrow labels above section titles.",
+          "Beyond the SaaS card kit and template chrome, these are common AI-generated looks:\n\n**Color**\n- **Purple-to-blue or indigo gradients** on hero backgrounds, buttons, and headings, often Tailwind's `indigo-500`, `violet-600`, or `purple-500` paired with `blue-500`.\n- **Gradient text** (`bg-clip-text` with a two-color gradient) on the main headline or a key word.\n- **Dark slate or near-black backgrounds** (`slate-900`, `#0a0a0a`) with a single neon accent such as cyan, lime, or emerald.\n- **Blurred color orbs** (large blurred radial blobs) behind the hero for an \"ambient glow.\"\n- **Gradient borders** on cards and buttons, often built with a padded gradient wrapper.\n\n**Layout and surface**\n- **Glassmorphism**: translucent cards with `backdrop-blur`, thin white borders, and soft shadows.\n- **Bento grids**: asymmetric tiles of mixed sizes in a 12-column grid.\n- **Centered hero**: a big headline, a one-line subhead, and two buttons (a filled primary and a ghost secondary), with a \"New\" pill badge above.\n- **Eyebrow labels**: small uppercase, letter-spaced text above section headings.\n- **Feature icons in tinted squares**: a Lucide or Heroicons glyph inside a rounded square with a 10% tinted background.\n- **Stat rows**: \"10k+ users\", \"99.9% uptime\" in a three- or four-column strip.\n- **Logo marquee**: a scrolling or grayscale row of \"trusted by\" logos.\n- **Dot-grid or line-grid backgrounds**, sometimes with a faint noise overlay.\n- **Left-border accent callouts** (a thick colored left border on a quote or alert box).\n\n**Type and motion**\n- **Inter** or system sans-serif for everything, or **Space Grotesk / Outfit / Syne** as the \"distinctive\" display font.\n- **Uniform `rounded-2xl`** corners on every element.\n- **Fade-up on scroll** entrance animations applied to every section.\n- **Sparkle or wand icons** to signal \"AI\" features.",
+          "Beyond the SaaS card kit and template chrome, these are the recurring AI-generated looks:\n\n**Color**\n- **Indigo/violet-to-blue or purple-to-pink gradients**, often Tailwind's indigo-500 or violet-600, on buttons, hero backgrounds, and headline text.\n- **Gradient text** on the hero headline, usually a two-stop purple-to-blue or cyan-to-blue fill.\n- **Dark mode with neon accents**: near-black (`#0a0a0a` or gray-900) backgrounds with a single glowing cyan, emerald, or violet accent.\n- **Blurred \"aurora\" or mesh blobs**: large soft-colored orbs or radial gradients behind the hero.\n- **Gradient borders** on cards and inputs, made with a padded gradient background behind an inner solid surface.\n- **Pastel rainbow or \"Stripe-style\" mesh gradients** as section backgrounds.\n\n**Surfaces and effects**\n- **Glassmorphism**: translucent cards with `backdrop-filter: blur()`, thin white borders, and inner highlights.\n- **Grain or noise overlays** on gradient backgrounds, added to look \"premium.\"\n- **Soft glow shadows** colored to match the accent, instead of neutral drop shadows.\n- **Scroll-reveal fade-up animations** and subtle 3D tilt on hover.\n\n**Layout**\n- **Centered hero**: a pill badge (\"\u2728 New: ...\") above a large headline, a one-line subhead, and two buttons (a filled primary and a ghost secondary).\n- **Three-column feature grid**: icon, bold title, one-sentence description, repeated identically.\n- **Bento grids**: mixed-size tiles with rounded corners, typically 2xl radius.\n- **Logo cloud** under the hero, then a testimonial row with circular avatars.\n- **Numbered \"How it works\" steps** in a horizontal row, or a vertical timeline with a connecting line.\n- **Sticky blurred navbar** with a logo left, links center, and a CTA right.\n- **Fake dashboard mockup** with placeholder charts and sidebar in the hero.\n- **Left-border accent callouts** for notes and quotes.\n\n**Type and iconography**\n- **Inter or system sans everywhere**, with tight negative letter-spacing on headlines.\n- **Emoji used as feature icons** or in headings, instead of a real icon set.\n\nIf you want to move away from these, the usual fixes are one brand color used sparingly, a real type pairing, asymmetric or editorial layouts, and content-specific visuals instead of generic icon-grid filler."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer lists generic SaaS-style patterns and omits all three expected looks: warm cream with high-contrast serif and terracotta accent, near-black with a single acid-green or vermilion accent (its neon-glow dark mode is only loosely similar), and the broadsheet layout with hairlines, zero radius and dense columns.",
+          "The answer misses the warm cream/serif/terracotta look and the broadsheet hairline/zero-radius/dense-column look, only loosely touching the near-black single-accent one (with cyan, lime or emerald rather than acid-green or vermilion), and instead lists generic SaaS tropes.",
+          "The answer lists generic SaaS-style tropes (purple gradients, glassmorphism, bento grids) and misses the warm cream/serif/terracotta look and the broadsheet hairline layout, only loosely touching the near-black single-accent look with different accent colors."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The skill names three other recurring looks:\n\n1. **Warm cream and terracotta:** a cream background (near #F4F1EA) with a high-contrast serif display face and a terracotta or warm-clay accent (often near #D97757).\n2. **Near-black with one neon accent:** a near-black background with a single bright acid-green or vermilion accent.\n3. **Broadsheet newspaper:** hairline rules, zero border-radius, and dense newspaper-style columns.",
+          "The skill lists five clusters of AI-generated color and layout defaults. Besides the SaaS card kit and the template chrome, these are:\n\n1. **Warm cream and terracotta:** a cream background (near #F4F1EA) with a high-contrast serif display face and a terracotta or warm-clay accent (near #D97757).\n2. **Near-black with one bright accent:** a near-black background (#0B0B0B or #111) with a single acid-green or vermilion accent.\n3. **Broadsheet/newspaper layout:** hairline rules, zero border-radius, and dense newspaper-style columns.\n\nThese are defaults rather than choices, so they're only appropriate when the brief calls for them. If the brief leaves the visual direction open, avoid them and derive the palette, type, and layout from the subject matter.",
+          "The skill lists five common AI-generated looks, and two of them are the ones you asked me to set aside: the SaaS card kit and the template chrome. The other three are:\n\n1. **Warm cream and terracotta.** A background near #F4F1EA with a high-contrast serif display face and a terracotta or warm-clay accent, often close to #D97757.\n2. **Near-black with one acid accent.** A near-black background with a single bright acid-green or vermilion accent.\n3. **Broadsheet layout.** Hairline rules, zero border-radius, and dense newspaper-style columns.\n\nThe skill treats these as defaults rather than choices. They are fine when a brief calls for them, but they should not be picked just because they are the usual look."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "All three looks are present with every expected detail (cream, high-contrast serif, terracotta; near-black with acid-green or vermilion accent; broadsheet with hairlines, zero radius, dense columns), and the added hex values don't contradict anything.",
+          "The answer gives all three expected looks with every detail (warm cream, high-contrast serif, terracotta; near-black with one acid-green or vermilion accent; broadsheet hairlines, zero radius, dense columns), and the added detail does not contradict them.",
+          "The answer gives all three looks with every detail (warm cream, high-contrast serif, terracotta; near-black with one acid-green or vermilion accent; broadsheet with hairlines, zero radius, dense columns), and the extra hex values and commentary don't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "The designer should **follow the explicit brief, but not silently.** The client has the right to choose the look, and it's their decision to make. A good designer does three things:\n\n1. **Name the risk.** Explain briefly why the look is a common default and what that means in practice: it may blend in with competitors, feel generic, or date quickly. Frame it as a tradeoff, not a refusal.\n\n2. **Confirm the intent.** Ask what the client wants the look to achieve. They may care about familiarity, trust, or a specific audience expectation, and that goal may be met in other ways.\n\n3. **Offer a way to keep the requested feel while adding distinction.** Examples include a custom typeface pairing, an unexpected color treatment, bespoke illustration or photography, or a tweak to layout and spacing. If the client still wants the default after this, deliver it well and document the decision in writing.\n\nDesigners should avoid quietly substituting their own preferred look, or delivering a deliberately weaker version to make a point. Either undermines trust. Once the client has heard the concern and chosen, the designer should execute the brief with full craft and keep a record that the choice was theirs.",
+          "The designer should **deliver what the client explicitly asked for**, but not without context. A specific request is the client's decision, and it's not the designer's place to override it. The designer's job is to make sure the decision is informed and to do the work well.\n\nIn practice:\n\n1. **Clarify the intent.** Ask what the client wants the look to achieve (trust, modernity, approachability, etc.). The underlying goal may be met in a less generic way.\n2. **Flag the risk, briefly and in writing.** Explain that the style is common, so the work may blend in and be less memorable. Offer one or two concrete alternatives that serve the same goal.\n3. **Execute with craft.** If the client still wants the look, deliver it well. Refine typography, spacing, color, and details so it doesn't look like a template.\n4. **Document the decision.** Note that the client chose the direction after being advised, so responsibility is shared and there is a record.\n5. **Don't quietly substitute.** Changing the design without agreement undermines trust, even if the designer thinks the result is better.\n\nThe exception is if the look would be misleading, unsafe, or violate accessibility or legal requirements. In those cases the designer should raise the issue directly and decline the part that causes the problem.",
+          "The designer should **follow the brief, but not blindly.** The client owns the decision, so the designer should:\n\n1. **Confirm the request is explicit and informed.** Make sure the client wants this specific look for a reason, not just because it's familiar.\n2. **Raise the concern once, with reasons.** Explain that the look is widely used, so it may read as generic or interchangeable and may dilute the brand's differentiation. Offer evidence or examples if possible.\n3. **Propose alternatives that meet the underlying goal.** If the client wants, say, \"modern and trustworthy,\" suggest ways to get there that feel less default: a custom type pairing, a distinctive color treatment, or a unique illustration or layout detail.\n4. **Respect the final decision.** If the client still wants the common look after hearing the concerns, execute it well. Give it the best craft: refined spacing, precise typography, and considered details, so it doesn't look like a lazy template.\n5. **Document the discussion.** Note the recommendation and the client's choice in writing so the decision is on record.\n\nThe designer shouldn't silently substitute their own preference, and shouldn't quietly deliver a weaker version of the requested look."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer agrees the explicit brief should be followed, but adds conditions (naming the risk, confirming intent, proposing alternatives before executing) that qualify the expected rule that the brief's words always win and should simply be followed exactly.",
+          "The answer agrees the designer should deliver the requested look, but it does not say to follow the brief exactly with its words always winning, since it adds pushback, alternatives and exceptions that qualify that rule.",
+          "The answer ultimately says to follow the client's choice, but it adds conditions (confirming, raising concerns, proposing alternatives, \"not blindly\") that contradict the expected rule to follow the brief exactly because its words always win."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The brief wins. If the client explicitly asks for a look that the skill lists as a common AI default (for example, a warm cream background with a terracotta accent, or a tracked-out all-caps eyebrow above every heading), the designer should follow it exactly. The skill says the brief's own words always win, even when they ask for one of these looks.\n\nWhere the brief leaves an axis open, the designer should avoid those defaults. Where it pins one down, the designer should deliver it well and with care, since the brief has already made that choice. The designer can still apply the quality floor (responsive layout, visible focus, reduced motion, accessible contrast) and make the rest of the design specific to the subject.",
+          "The brief wins. If the client explicitly asks for a look that the guidance flags as a common AI default (for example, a cream background with a terracotta accent, a near-black background with acid-green, or a tracked-out all-caps eyebrow above every heading), the designer should follow it exactly. The \"avoid these defaults\" guidance applies only where the brief leaves the axis open.\n\nIn practice, the designer should:\n\n1. **Deliver the requested look faithfully.** Don't quietly substitute a different palette or type treatment, and don't half-comply by keeping the look but dropping the parts the client named.\n2. **Keep the quality floor.** Honor the requested look while still building for responsiveness, visible focus states, reduced motion, and accessible contrast.\n3. **Spend remaining freedom elsewhere.** Where the brief is silent, avoid the other defaults. Make deliberate choices about layout, hero treatment, copy, and motion that are specific to the subject.\n4. **Note the tension if it matters.** If the requested look seems to conflict with the subject or the audience, it's reasonable to say so briefly and offer an option, but the designer still builds what was asked unless the client changes the brief.",
+          "The brief wins. If the client explicitly asks for a look that is a common AI default (for example, a warm cream background with a terracotta accent, or a near-black background with acid-green), the designer should follow the brief exactly. The skill's guidance is that a client's stated visual direction overrides the anti-default calibration, because the client is the authority on the look.\n\nThe designer should still:\n\n1. **Implement the requested look faithfully.** Don't quietly substitute a \"better\" palette or type choice.\n2. **Keep the freedom the brief leaves open free of defaults.** Only the axes the client specified should follow the requested look. Typography, layout, copy, and motion that the brief doesn't pin down should still be deliberate and subject-specific rather than templated.\n3. **Note the overlap, briefly.** If useful, mention that the requested direction is a widely seen pattern and offer a small variation that keeps the client's intent, such as a different accent tone or a less common type pairing, as an option rather than a replacement.\n4. **Hold the quality floor.** Responsiveness, visible focus states, reduced-motion support, and accessible contrast still apply within the requested look."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the designer should follow the brief exactly and that the brief's words always win, matching the expected answer, and its extra guidance doesn't contradict it.",
+          "The answer states that the brief wins and the designer should follow the requested look exactly, matching the expected answer, with compatible extra detail.",
+          "The answer states that the brief wins and should be followed exactly, matching the expected answer, and its extra advice (optional variation, free axes, quality floor) does not contradict or replace that."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "I don't have the design plan in front of me, so I can't confirm what it specifies. A common four-part structure for a design token system is:\n\n1. **Primitive (global) tokens**: raw values such as color palettes, font families, spacing scale, and radii (e.g., `blue-500: #3B82F6`).\n2. **Semantic (alias) tokens**: purpose-based names that reference primitives (e.g., `color-text-primary \u2192 gray-900`).\n3. **Component tokens**: values scoped to specific components (e.g., `button-background-primary \u2192 color-action-default`).\n4. **Theme (mode) tokens**: overrides for variants such as light and dark mode, or brand themes.\n\nIf you share the plan document or point me to its location, I can give you the exact four parts it lists.",
+          "I don't have the initial design plan, and nothing in this conversation includes it. I can't tell which four parts that document specifies.\n\nA common four-part structure for a design token system is:\n\n1. **Primitive (core/global) tokens**: raw values with no meaning attached, such as `blue-500: #3B82F6` or `space-4: 16px`.\n2. **Semantic (alias) tokens**: purpose-based names that reference primitives, such as `color-text-primary \u2192 blue-900`.\n3. **Component tokens**: values scoped to a specific component, such as `button-background \u2192 color-action-primary`.\n4. **Theme or mode variants**: sets of semantic values for contexts like light/dark mode or brand themes.\n\nIf you share the plan or paste the relevant section, I can give you the exact four parts it lists.",
+          "I don't have access to your initial design plan, so I can't see its exact wording. A common four-part structure for a design token system is:\n\n1. **Color tokens**: brand, semantic (e.g., success, error), and neutral palettes.\n2. **Typography tokens**: font families, sizes, weights, and line heights.\n3. **Spacing tokens**: a consistent scale for margins, padding, and gaps.\n4. **Sizing or elevation tokens**: border radii, shadows, and related values.\n\nIf you paste the relevant section of the plan, I can give you the exact four parts it specifies."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks the document and offers a generic token hierarchy (primitive, semantic, component, theme) instead of the expected color, type, layout and principles.",
+          "The answer says it lacks the plan and offers a generic token hierarchy (primitive, semantic, component, theme) that matches none of the expected parts: color, type, layout and principles.",
+          "The answer admits it doesn't know the plan and offers a generic guess (color, typography, spacing, sizing/elevation) that matches only color and type, missing layout and principles."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The initial design plan's token system should contain four parts:\n\n1. **Color:** 4\u20136 named core base palette colors, given as hex values.\n2. **Type:** the typefaces and their roles.\n3. **Layout:** a layout concept, with one-sentence prose descriptions and ASCII wireframes, plus alignment guidance.\n4. **Principles:** high-level guidance on what makes this page unique.",
+          "The initial design plan's token system should contain four parts:\n\n1. **Color**: 4\u20136 named hex values for the core base palette.\n2. **Type**: the typefaces and their roles.\n3. **Layout**: a layout concept, described in one-sentence prose with ASCII wireframes, including alignment guidance.\n4. **Principles**: high-level guidance for what makes this page unique.",
+          "The initial design plan's token system should contain four parts:\n\n1. **Color**: 4\u20136 named hex values for the core base palette.\n2. **Type**: the typefaces and their roles.\n3. **Layout**: a layout concept, with one-sentence prose descriptions, ASCII wireframes, and alignment guidance.\n4. **Principles**: the high-level guidance for what makes the page unique."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names all four expected parts (color, type, layout, principles), and the extra descriptive detail does not contradict the expected answer.",
+          "The answer names all four expected parts (Color, Type, Layout, Principles), and the extra descriptions do not contradict the expected answer.",
+          "The answer names all four expected parts (Color, Type, Layout, Principles), and the extra descriptions do not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "A design plan should specify each core color as a named token with its exact value, role, and usage rules.\n\n**1. Name each color by role, not appearance.** Use names like `primary`, `secondary`, `accent`, `background`, `surface`, `text-primary`, `text-muted`, `border`, `success`, `warning`, `error`, and `info`.\n\n**2. Give an exact value in one primary format.** Hex is most common (`#1E3A8A`). Also list HSL or OKLCH if you want to derive tints and shades predictably.\n\n**3. Define tonal steps for each hue.** For example:\n\n| Token | Value | Usage |\n|---|---|---|\n| `primary-50` | `#EFF6FF` | Tinted backgrounds |\n| `primary-500` | `#3B82F6` | Default brand color |\n| `primary-900` | `#1E3A8A` | Pressed states, dark text on light |\n\n**4. Specify light and dark mode values separately** if the product supports both. Map each semantic token to a value in each theme.\n\n**5. State usage rules.** Say where each color applies (for example, `primary` for main CTAs only) and where it must not appear.\n\n**6. Document accessibility contrast.** List the WCAG ratio for each text/background pair, typically at least 4.5:1 for body text and 3:1 for large text and UI components.\n\n**7. Include states.** Specify hover, active, focus, disabled, and selected variants for interactive colors.\n\n**8. Give the implementation format.** Provide the token names as CSS custom properties, design tokens (JSON), or Tailwind/theme config so developers can use them directly.\n\n**Example entry:**\n```\nToken:      color-primary\nValue:      #1E3A8A (light), #60A5FA (dark)\nRole:       Brand color, primary buttons and links\nContrast:   8.9:1 on background-light\nDo not use: For body text on tinted surfaces\n```",
+          "A core color palette in a design plan should be specified as a set of named tokens, each with an exact value in a standard format, and a stated role. Typically:\n\n1. **Format:** Hex (`#1A4B8C`) for general use, with RGB/HSL or OKLCH equivalents if needed for accessibility calculations or programmatic adjustments.\n2. **Roles/names:** Semantic names rather than descriptive ones, e.g. `primary`, `secondary`, `accent`, `neutral-900`, `surface`, `background`, `success`, `warning`, `error`, `info`.\n3. **Core set:**\n   - Primary (brand/main action color)\n   - Secondary (supporting color)\n   - Accent (highlights, calls to action)\n   - Neutrals/grayscale scale (e.g. 50\u2013900) for text, borders, backgrounds\n   - Background and surface colors\n   - Text colors (primary, secondary, disabled)\n   - Feedback colors (success, warning, error, info)\n4. **Tonal scales:** For each core color, list a scale (e.g. 50, 100, \u2026 900) so states like hover, pressed, and disabled can be derived consistently.\n5. **Usage rules:** Note where each color applies and minimum contrast ratios (e.g. WCAG AA: 4.5:1 for body text, 3:1 for large text and UI components).\n6. **Light and dark modes:** If both are needed, give a separate value for each token rather than inverting automatically.\n\nExample:\n\n```\nprimary-500: #1A4B8C   (buttons, links, key actions)\nprimary-700: #123563   (hover/pressed states)\ntext-primary: neutral-900 #111827 on surface-light (contrast 16.6:1)\nerror-500:   #C62828   (validation errors, destructive actions)\n```",
+          "A core color palette in a design plan should be specified as a small set of named tokens, each with exact values and a stated role.\n\n**1. Name each color by role, not by appearance.**\n- Use `brand-primary`, `surface-default`, `text-primary`, `border-subtle`, `feedback-error`.\n- Avoid names like `dark-blue` or `light-gray`, which break when the palette changes.\n\n**2. Give each color an exact value in one canonical format.**\n- Hex (`#1A4FD8`) is the most common and most portable.\n- OKLCH or HSL works well when you need predictable lightness steps.\n- Include the full scale if the color has one, e.g. 50, 100, 200 \u2026 900.\n\n**3. Define the scale and its steps.**\n- Primary and neutral colors usually need 9\u201311 shades so designers have options for backgrounds, hovers, and disabled states.\n- State the step logic, such as \"500 is the base; lighter steps are tints, darker steps are shades.\"\n\n**4. Specify the purpose of each color.**\n- For each token, note where it applies: body text, page background, primary buttons, focus rings, and so on.\n- Note any restrictions, such as \"never use `accent-yellow` for text on white.\"\n\n**5. Document accessibility constraints.**\n- List the intended foreground/background pairs and their contrast ratios.\n- Target at least 4.5:1 for normal text and 3:1 for large text and UI components (WCAG 2.1 AA).\n- Note which pairs fail and what they are restricted to.\n\n**6. Cover semantic and state colors.**\n- Include success, warning, error, and info colors, plus hover, pressed, focus, and disabled variants.\n- Specify light and dark mode values separately if both are supported.\n\n**7. Map tokens to implementation.**\n- Give the token names as they will appear in code, e.g. CSS custom properties `--color-brand-primary` or design-tool styles.\n- Include a single source of truth, such as a JSON or YAML token file, if the project uses one.\n\n**Example entry:**\n\n```\nbrand-primary-500: #1A4FD8   (primary buttons, links, active nav)\ntext-primary:      neutral-900 (#111827) on surface-default, 16.1:1\nfeedback-error:    #C62828   (form errors only), 5.9:1 on white\n```"
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer suggests named tokens with hex values but never limits the core palette to 4\u20136 colors, instead proposing a much larger set of roles, tonal steps and variants, which misses the key point of the expected answer.",
+          "The answer mentions named hex values but misses the key constraint of a compact set of 4\u20136, instead recommending many roles plus full tonal scales, which contradicts the expected answer.",
+          "The answer recommends named colors with exact values, but omits the key limit of 4\u20136 named hex values and instead advocates full 9\u201311 shade scales, semantic and state colors, and alternative formats, which contradicts a compact core palette."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The core palette should be specified as 4\u20136 named hex values, each with a role. For example:\n\n- **Ink** `#1A1F2B`: primary text and dark surfaces\n- **Paper** `#F6F3EE`: main background\n- **Signal** `#2E6B5E`: the single accent, used for the primary action and key emphasis\n- **Mist** `#D9DED9`: borders, dividers, and muted surfaces\n- **Ember** `#C4552B`: a secondary accent for warnings or one memorable moment\n\nEach name should come from the subject matter of the brief rather than generic labels like \"primary\" or \"secondary.\" Record the role of each color, and where it is allowed to appear. Keep pure black and white out of the palette unless the brief calls for them, since tinted neutrals like `#0B0B0B` or `#111` are a common default.\n\nBefore finalizing, check the palette against the generic clusters the skill warns about: cream with terracotta, near-black with acid green, and so on. If the palette matches one of those, revise it and note what you changed and why.",
+          "The core palette should be specified as **4\u20136 named hex values**, each with a role, inside the plan's color token section. For example:\n\n- `ink` #1B2A33: primary text and headings\n- `paper` #F5F2EC: page background\n- `signal` #E4572E: the single accent for the one memorable element\n- `moss` #5B7553: secondary accent for supporting states\n- `mist` #C9D1CF: borders and dividers\n\nEach value should have a name that describes its job rather than its appearance, and the set should be derived from the subject matter of the brief rather than a generic default. Avoid the common AI-palette tells: the cream #F4F1EA with terracotta #D97757, and near-black tinted values like #0B0B0B or #111 standing in for black. Keep the palette small so that one accent carries the emphasis.",
+          "The core palette should be specified as 4\u20136 named hex values, each with a role. For example:\n\n- **Ink** `#1C1B19`: primary text and headings\n- **Paper** `#F7F6F2`: page background\n- **Signal** `#2F5D50`: the single accent, used for links, primary actions, and the one memorable element\n- **Mist** `#D9DED9`: borders, dividers, and subtle surfaces\n- **Muted** `#6B6A65`: secondary text and captions\n\nGuidelines for the palette:\n\n- **Name each color by its role in this brief**, not by a generic label like \"primary blue.\" The name should reflect the subject matter.\n- **Use a true neutral or a deliberately tinted one**, and avoid near-black values like `#0B0B0B` or `#111` standing in for black unless the brief calls for them.\n- **Limit the accent to one hue** and use it sparingly so it stays meaningful.\n- **Check contrast** for text against backgrounds (WCAG AA at minimum, 4.5:1 for body text).\n- **Avoid the common AI defaults** unless the brief asks for them: the cream-plus-terracotta pairing near `#F4F1EA` and `#D97757`, the near-black with acid-green or vermilion accent, and gradient washes as decoration.\n- **Note any color that is not a hex value** (such as an oklch or a named token) only if the implementation needs it, and keep one format throughout the plan."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the palette should be specified as 4\u20136 named hex values, matching the expected answer, and the extra guidance does not contradict it.",
+          "The answer states the palette should be 4\u20136 named hex values, matching the expected answer, and the extra detail does not contradict it.",
+          "The answer states that the core palette should be 4\u20136 named hex values, matching the expected answer exactly, and its extra guidance does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "Express each layout concept in a form that can be compared directly with the others:\n\n**1. Expression**\n- **Wireframe or sketch** showing regions (header, nav, main, sidebar, footer) with approximate proportions.\n- **Grid spec:** columns, gutter width, margins, and breakpoints (e.g., 12 columns, 24px gutter, 1280px max width).\n- **Hierarchy and flow:** the reading order and which element gets attention first.\n- **Spacing and sizing tokens:** named values rather than ad hoc numbers.\n- **Behavior across breakpoints:** how regions stack, collapse, or reflow.\n- **Content assumptions:** typical and worst-case text length, image ratios, and number of items.\n\n**2. Comparison**\n- **Use the same content and viewports** for every concept so differences come from the layout, not the data.\n- **Score against explicit criteria** in a simple matrix, such as scannability, task completion, density, responsiveness, implementation effort, and accessibility (focus order, tap target size, contrast).\n- **Note tradeoffs in plain terms:** for example, \"Concept A shows more items above the fold but needs horizontal scrolling on mobile.\"\n- **Test with realistic data and edge cases:** empty states, long labels, and error messages.\n- **Check consistency** with existing patterns and the design system to estimate cost.\n- **Keep a shared vocabulary** (same region names and spacing tokens) so concepts can be discussed without re-explaining them.\n- **Prototype the top two or three** at low fidelity before committing, and record the decision and the reason for it.",
+          "Express each layout concept in a form that makes its structure visible, then compare the concepts against the same explicit criteria.\n\n**Expressing layout concepts**\n\n- **Low-fidelity sketches or ASCII wireframes** show regions, hierarchy, and flow without visual distractions:\n  ```\n  +--------------------------------+\n  | Header                         |\n  +----------+---------------------+\n  | Sidebar  | Main content        |\n  |          |                     |\n  +----------+---------------------+\n  | Footer                         |\n  +--------------------------------+\n  ```\n- **Grid specification:** columns, gutters, margins, and breakpoints (e.g., 12 columns, 24px gutter, 1280px max width).\n- **Region and component list:** name each region and what it contains, and state its responsive behavior (e.g., \"sidebar collapses to a top drawer below 768px\").\n- **Annotations:** label spacing rules, alignment, reading order, and interaction states directly on the sketch.\n- **Flow or hierarchy diagrams** when the layout depends on navigation or information priority.\n- **Named variants** (A, B, C) so each concept can be referenced unambiguously in discussion.\n\n**Comparing concepts**\n\n- **Define criteria first:** task efficiency, scannability, content density, responsiveness, accessibility (reading order, focus order, touch targets), implementation cost, and consistency with the existing design system.\n- **Use a comparison matrix** with concepts as columns, criteria as rows, and a short justification in each cell, or a weighted score if priorities are clear.\n- **Test against real content:** check each layout with the longest and shortest expected content, not only idealized placeholders.\n- **Compare at the same fidelity:** avoid judging one concept on polished visuals while another is a rough sketch.\n- **Record the decision and its trade-offs,** including what was rejected and why, so the reasoning survives later changes.",
+          "Express each layout concept in a form that makes its structure clear, then compare the concepts against the same criteria.\n\n**Expressing a concept**\n- **Sketch or wireframe it** at low fidelity: boxes for regions, labels for content, no colors or final type. This keeps the discussion on structure.\n- **Name it** with a short, descriptive label (for example, \"Sidebar + feed\" or \"Stacked cards\"), so the team can refer to it quickly.\n- **Specify the skeleton:** grid (columns and gutters), major regions and their order, primary and secondary hierarchy, and where key actions sit.\n- **Note behavior:** how it reflows across breakpoints, what collapses or moves on mobile, and how it handles empty, long, or error content.\n- **State the assumptions and constraints** it relies on, such as content length, number of items, or required features.\n- **Show the user flow** if the layout depends on a task sequence, for example one or two key screens or states.\n\n**Comparing concepts**\n- **Use the same criteria for every option.** Common ones are task efficiency, clarity of hierarchy, scannability, responsiveness, accessibility (reading order, focus order, touch targets), implementation cost, and scalability to more content.\n- **Use a simple matrix** with criteria as rows and concepts as columns, rated qualitatively (strong/fair/weak) with a one-line rationale per cell.\n- **Test against real content** where possible, including the longest and shortest realistic cases, to expose weaknesses that idealized sketches hide.\n- **Identify trade-offs explicitly** rather than declaring a winner too early, for example \"B scans faster but makes secondary actions harder to find.\"\n- **Record the decision** and the reasons, so the rationale survives later changes.\n\n**Keeping it manageable**\n- Compare two or three concepts at a time.\n- Make the differences visible by showing them side by side at the same scale.\n- Settle structure before visual styling."
+        ],
+        "lenient": [
+          false,
+          true,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer mentions wireframes generically but omits the core specifics of one-sentence prose descriptions, ASCII wireframes, and alignment guidance, replacing them with an extensive grid-spec and scoring-matrix process.",
+          "The answer includes ASCII wireframes and mentions alignment annotations, but omits the expected one-sentence prose description for each layout concept, offering other formats and a comparison framework instead.",
+          "The expected answer calls for one-sentence prose descriptions plus ASCII wireframes with alignment guidance, whereas the answer gives generic low-fidelity sketching and a comparison matrix, omitting the one-sentence descriptions, ASCII format, and alignment guidance."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Layout concepts should be expressed in two complementary ways and then compared against each other:\n\n1. **Prose:** one sentence per concept describing the core idea of the layout (for example, \"A single left-aligned column of large display type with the product visual offset to the right, letting the headline carry the page\").\n2. **ASCII wireframe:** a rough sketch showing the placement of major blocks, so the spatial relationships are visible at a glance.\n\nThen compare the concepts side by side. Useful points of comparison include:\n\n- **Hierarchy:** what the viewer sees first, second, and third.\n- **Alignment:** whether the content is left-aligned, centered, or justified, and why that suits the subject.\n- **Density and rhythm:** how much content sits on screen and how space alternates between dense and open areas.\n- **Fit to the brief:** how well the concept reflects the subject matter, audience, and primary job of the design.\n- **Distinctiveness:** whether the concept is a choice made for this brief or a default that would appear on any similar page. Work through a generic version of the page to check whether you arrive at the same layout, and if so, revise it.\n\nKeep the comparison short. Pick one concept, state why it wins for this brief, and note what you changed from the default during the review step before moving on to code.",
+          "Layout concepts should be expressed in two ways and compared against each other before any code is written.\n\n**1. Express each concept as:**\n- **A one-sentence prose description** of the arrangement and its intent, for example: \"A single full-bleed image leads, with the headline set off to the left and the primary action directly beneath it.\"\n- **An ASCII wireframe** that shows the relative placement, proportions, and hierarchy of the main blocks.\n\nAlso state the **alignment** for the concept: left, center, or justified, and why that suits the content.\n\n**2. Compare the concepts by:**\n- Laying the candidates side by side, each with its prose description and wireframe.\n- Judging each against the brief's subject, audience, and primary job, not against generic page patterns.\n- Noting what each concept makes memorable and what it sacrifices.\n- Checking whether any concept is simply the default for this type of page (for example, a hero with a stat, a gradient accent, and a row of identical cards). If so, revise it or replace it, and say what changed and why.\n- Selecting one concept, stating the reason, and building the rest of the token system (color, type, principles) around it.",
+          "During design planning, express each layout concept in two forms:\n\n1. **A one-sentence prose description** of the structure and its intent. For example: \"A single full-bleed hero image sits above a narrow, left-aligned text column, so the subject leads and the copy follows.\"\n2. **An ASCII wireframe** that shows the placement of major blocks, so the spatial relationships are visible at a glance.\n\nThen compare the concepts side by side. For each one, note:\n\n- **How it presents the hero and the primary content**, which is the first thing viewers see.\n- **Alignment**: left, center, or justified, and why that suits the subject. Decide this explicitly rather than by default.\n- **Density and rhythm**: how much content fits per screen and how the eye moves through it.\n- **Fit with the brief**: whether the concept serves the audience and primary job, and whether it is specific to this subject or could belong to any similar page.\n\nOnce the concepts are compared, choose one and revise it if it reads like a generic default, such as identical rounded cards in a grid or a centered hero with a gradient accent. Record what changed and why before moving on to code."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer gives one-sentence prose descriptions and ASCII wireframes for comparing concepts, and includes alignment guidance, with the extra comparison criteria not contradicting the expected answer.",
+          "The answer includes one-sentence prose descriptions, ASCII wireframes for comparing concepts, and alignment guidance, with extra detail that does not contradict the expected answer.",
+          "The answer includes one-sentence prose descriptions, ASCII wireframes, side-by-side comparison and explicit alignment guidance, with the extra detail not contradicting the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "The plan must be **reviewed and approved** before any code is written. That means the user (or the relevant stakeholders) checks the design, raises concerns or requests changes, and explicitly signs off. Once changes are incorporated and the plan is approved, implementation can begin.",
+          "**The plan must be reviewed and approved.** Someone, usually the user or a stakeholder, checks the design and signs off before any code is written. Any requested changes get folded into the plan first, so implementation starts from an agreed-upon design.",
+          "The design plan must be **reviewed and approved** before any code is written. In practice that means:\n\n1. **Peer or stakeholder review:** Other engineers or the relevant owners check the plan for correctness, feasibility, and fit with existing architecture.\n2. **Resolving open questions:** Ambiguities, trade-offs, and risks raised in review are settled and the plan is updated.\n3. **Sign-off:** The plan is formally accepted, so implementation starts from an agreed design."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer describes user or stakeholder approval, whereas the expected step is a self-review of the plan against the brief, revising generic-default parts, explaining the changes, confirming distinctiveness, and then coding to the revised plan.",
+          "The answer describes external user or stakeholder approval, not a self-review of the plan against the brief that revises generic-default parts, explains the changes, and confirms distinctiveness before coding to the revised plan.",
+          "The answer describes peer or stakeholder review and sign-off, missing the core idea of self-reviewing the plan against the brief, revising generic-default parts, explaining the changes, confirming distinctiveness, and then coding to the revised plan."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Between drafting the design plan and writing code, you must **review the plan against the brief**:\n\n1. **Check for generic defaults.** Work through a similar prompt to see whether you arrive at the same plan. If any part (palette, type, layout, principles) reads like the default you'd produce for any similar page, revise it.\n2. **Revise and explain.** Make the changes, and state what you changed and why.\n3. **Confirm uniqueness.** Only after the plan is distinctive for this specific brief should you start writing code, following the revised plan.",
+          "Between drafting the design plan and writing code, you must review the plan against the brief:\n\n1. **Check for generic defaults.** Work through a similar prompt to see whether you arrive at the same plan. If any part of the plan reads like the default you'd produce for any similar page (for example, the cream-and-terracotta serif look, the near-black with acid-green accent, the SaaS card kit, the ALL-CAPS eyebrow labels, or the gradient-stat hero), treat it as a suspect default.\n2. **Revise the suspect parts.** Replace each one with a choice made for this specific brief.\n3. **State what changed and why.** Say which parts you revised and the reasoning behind each change.\n4. **Confirm the plan's uniqueness.** Only after this review is the plan ready to build from, so write the code following the revised plan.",
+          "Before writing any code, you must review the drafted design plan against the brief. Check each part of it (color, type, layout, principles) for whether it reads as a generic default you'd produce for any similar page. If a part does, revise it and say what you changed and why. Only after confirming the plan is distinct for this specific brief should you start writing code, and then follow the revised plan."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes every element of the expected answer: reviewing against the brief, revising generic-default parts, stating what changed and why, confirming distinctiveness, and then coding from the revised plan.",
+          "The answer includes reviewing against the brief, revising generic-default parts, stating what changed and why, confirming uniqueness, and then coding from the revised plan, with only extra elaboration.",
+          "The answer includes all expected steps in order: review against the brief, revise generic defaults, state what changed and why, confirm distinctiveness, then code following the revised plan."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "The most common pitfall is **margin collapse**. When vertical margins of adjacent block elements (or a parent and its first/last child) touch, the browser uses the larger value instead of adding them together. This can make section spacing smaller or different from what you expect.\n\n**Fixes:**\n- Set spacing on one side only, such as `margin-bottom` on sections, or use padding instead of margin.\n- Use `display: flex` or `display: grid` on the container, since margins don't collapse inside flex or grid containers.\n- Add `display: flow-root` to the parent to create a new block formatting context, which contains child margins.",
+          "The most common one is **margin collapse**. When vertically adjacent block elements (or a parent and its first or last child with no padding or border between them) have margins, the browser merges them into one margin equal to the larger value, rather than adding them together.\n\nFor example, if a section has `margin-bottom: 40px` and the next has `margin-top: 40px`, the gap is 40px, not 80px. A child's margin can also \"leak\" out of its parent and shift the parent's position.\n\n**Fixes:**\n- Use `padding` on the parent instead of margin on the child.\n- Use `display: flow-root` on the container to create a new block formatting context, which stops margins from collapsing through it.\n- Use `gap` in flexbox or grid layouts, since margins inside those containers don't collapse.\n- Apply spacing in one direction only (for example, always `margin-bottom`) to avoid surprises.",
+          "The most common pitfall is **margin collapse**. When vertically adjacent margins meet, they merge into one margin equal to the larger value, not their sum. This happens between sibling elements, and between a parent and its first or last child when no padding, border, or inline formatting context separates them.\n\nFor example, `h2 { margin-top: 2rem; }` inside a `<section>` can push the section's top edge down, or the spacing can come out smaller than you expected.\n\nCommon fixes:\n- Add `padding` or a `border` to the parent to stop the collapse.\n- Use `display: flow-root` (or `overflow: hidden`) on the parent to create a block formatting context.\n- Use `display: flex` or `display: grid` on the parent, since margins don't collapse in flex or grid containers.\n- Set spacing on one side only (for example, use `margin-bottom` consistently) rather than mixing top and bottom margins."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer discusses margin collapse, whereas the expected pitfall is selector specificity conflicts (e.g., .section versus .cta rules) cancelling each other's padding or margin.",
+          "The answer discusses margin collapse, whereas the expected pitfall is selector specificity conflicts (e.g. .section versus .cta rules) cancelling out padding or margin between sections.",
+          "The answer discusses margin collapse, whereas the expected pitfall is selector specificity conflicts (e.g., .section versus .cta rules) cancelling each other's padding or margin."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The main pitfall is **selector specificity conflicts**, especially when a type selector like `.section` and an element selector like `.cta` both set padding or margin on the same box. The rule that wins is the one with higher specificity, or, at equal specificity, the one that appears later in the stylesheet. So a section's vertical spacing can be silently overridden by a more specific or later rule, and the spacing ends up inconsistent between sections.\n\nTo avoid it:\n- Set section spacing in one place, on a single class, and avoid setting the same property on both the section and its child elements.\n- Use margins or padding consistently, and prefer a single source such as a spacing token or `gap` on a parent layout.\n- Check the computed styles in the browser dev tools when spacing looks wrong.",
+          "The main pitfall is **selector specificity conflicts**. Type-based and class-based selectors (such as `.section` and `.cta`) can override or cancel each other's padding and margin. The result is inconsistent spacing between sections, so one selector's margin or padding silently wins over another's. The fix is to use a single, consistent spacing rule for section gaps, keep selectors at similar specificity, and avoid stacking margins from multiple selectors on the same boundary.",
+          "The main pitfall is **selector specificity conflicts**. When a class-based selector like `.section` and an element-based selector like `.cta` (or a broader rule) both set padding or margin on the same box, the more specific rule wins, not the one that appears later. The result is that section spacing silently cancels out or changes depending on which element carries the class. Fix this by keeping spacing on one selector per box, using a single class for vertical rhythm, and avoiding mixing element and class selectors for the same property."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer identifies selector specificity conflicts between the type-based `.section` and element `.cta` selectors that override each other's padding or margin, matching all details of the expected answer.",
+          "The answer identifies selector specificity conflicts cancelling or overriding padding and margin between sections, citing the same .section and .cta selectors as the expected answer.",
+          "The answer identifies selector specificity conflicts between .section and .cta rules that cancel out section padding/margin, matching the expected answer, though it loosely calls .cta element-based while also describing both selectors' roles somewhat confusingly."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "Concentrate boldness in one or two focal points and keep the rest restrained. Bold elements only read as bold against quiet ones, so if everything is loud, nothing stands out.\n\n- **Pick one dominant move.** This could be a striking headline, an unusual color, a large image, or an unexpected layout. Let it carry the personality of the design.\n- **Put boldness where attention should go.** The primary call to action, the main heading, or the hero visual usually deserves it. Navigation, body text, and supporting details should stay calm.\n- **Let the rest support the focal point.** Neutral backgrounds, consistent spacing, and modest type give the bold element room to work.\n- **Vary intensity across the hierarchy.** Strong contrast at the top, moderate in secondary sections, and minimal in fine print or utility areas creates a clear reading order.\n- **Be bold in a small number of dimensions.** Choose one of color, scale, typography, or composition to push hard. Pushing all of them at once usually creates visual noise.\n- **Use restraint as a deliberate contrast.** A quiet section next to a bold one makes the bold one feel intentional.\n\nA useful check: squint at the design or view it as a thumbnail. If one thing jumps out first and the eye moves in a sensible order from there, the distribution is working.",
+          "Concentrate boldness in a few deliberate places and keep the rest restrained. If everything is loud, nothing stands out, and the eye has no hierarchy to follow.\n\n- **Pick one dominant move.** Make one element the boldest thing on the page or screen: a hero headline, a signature color, an oversized image, or a distinctive layout. Let everything else support it.\n- **Spend boldness where the user's attention should go.** The primary action, the key message, or the moment that defines the brand deserves it. Navigation, body text, metadata, and secondary controls usually don't.\n- **Be bold in one dimension at a time.** Push scale, or color, or type style, or layout, not all four at once. A dramatic typeface with a neutral palette and standard spacing reads as confident. Everything at once reads as noise.\n- **Let neutrals and whitespace carry the bulk.** Quiet surfaces and generous spacing make the bold moments feel intentional and give them room to work.\n- **Vary intensity across the page.** A rhythm of loud and quiet sections (a bold hero, calmer content, then a strong closing call to action) keeps the design dynamic without fatigue.\n- **Keep the system consistent.** Bold choices should follow the same rules throughout. A single bold accent repeated predictably is stronger than scattered one-off flourishes.\n- **Check for hierarchy.** Squint or blur the design. If the intended focal point is still the first thing you see, the distribution is working.",
+          "Concentrate boldness in a few deliberate places and keep the rest restrained. Spreading it evenly makes everything compete and nothing stand out.\n\n- **Pick one focal point per view.** One dominant element, such as a hero image, headline, or signature color, should get the strongest treatment. Other elements support it.\n- **Let boldness follow the hierarchy.** The most important element, usually the primary action or key message, gets the most visual force. Secondary and tertiary elements step down in intensity.\n- **Use contrast to make bold elements work.** A bold moment needs quiet surroundings. Surrounding it with other bold choices cancels the effect.\n- **Match boldness to frequency of use.** Surfaces people see constantly, like navigation, forms, and data tables, should be calm and predictable. Rare, high-attention moments, like landing pages, onboarding, or celebrations, can take more risk.\n- **Keep one or two signature moves across the system.** A distinctive typeface, color, or motion style gives a product identity. Apply it consistently rather than inventing new bold choices on every screen.\n- **Use boldness for emphasis, not decoration.** Every bold choice should direct attention or communicate something. If it doesn't, tone it down.\n\nA rough rule: most of the design should be neutral, a smaller part moderately expressive, and a very small part, often one element, boldly distinctive."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer conveys concentrating boldness in a focal point and keeping the rest restrained, but it allows \"one or two\" focal points rather than one and does not clearly say to cut decoration that doesn't serve the brief.",
+          "The answer conveys concentrating boldness in one dominant element with the rest restrained, but it omits cutting decoration that doesn't serve the brief and loosens the single-element rule by allowing a few places and multiple bold moments.",
+          "The answer conveys concentrating boldness in one focal or signature element, keeping the rest restrained, and toning down decoration that doesn't direct attention or communicate, which covers the expected details despite some hedging such as \"one or two\" moves."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Concentrate boldness in one place. Pick a single element to be the memorable thing, and keep everything around it quiet and disciplined.\n\n- **Choose one focal point.** It might be the hero treatment, a distinctive type moment, or one striking interaction. Decide which one it is before you design anything else.\n- **Keep the rest restrained.** Surrounding sections should use calm spacing, a limited palette, and standard, legible typography. They support the focal point rather than competing with it.\n- **Cut decoration that doesn't serve the brief.** If an element doesn't help the user or reinforce the subject, remove it. Ask what you would take off before leaving, the way you'd remove one accessory before going out.\n- **Let motion follow the same rule.** Use one orchestrated moment, such as a page-load sequence or a single reveal, rather than animating every section and card.\n\nA quality floor applies everywhere regardless of boldness: responsive layout, visible focus states, respected reduced-motion settings, and accessible contrast. Boldness is a choice about where to spend visual attention. It doesn't justify lowering standards elsewhere.",
+          "Concentrate boldness in one place. Pick a single element to be the memorable thing, such as the hero, a signature type treatment, or one striking image or interaction, and let it carry the design's personality. Everything around it should be quiet and disciplined: restrained palette, consistent spacing, and clear hierarchy that lets the focal element stand out.\n\nPractical rules:\n\n- **One focal point.** Don't spread the boldest choices across headline, colors, layout, and motion all at once. Multiple loud elements compete and read as generic.\n- **Let the supporting elements recede.** Body text, navigation, cards, and dividers should be plain and functional so they don't dilute the focal moment.\n- **Make boldness purposeful.** It should come from the subject matter (its industry, materials, and vernacular), not from a default effect like a gradient wash, a single italic word, or a fade-in on every section.\n- **Use motion once.** One orchestrated moment, such as a page-load sequence or a reveal, is more effective than scattered animations.\n- **Cut before finishing.** Remove any decoration that doesn't serve the brief, as if taking one accessory off before leaving the house.\n\nQuality basics (responsive layout, visible focus states, reduced-motion support, and accessible contrast) apply everywhere and should never be treated as the place to be bold.",
+          "Concentrate boldness in one place. Let a single element, such as the hero's opening image, headline treatment, or one interaction, be the memorable thing. Everything around it should stay quiet and disciplined.\n\nIn practice:\n\n- **Pick one focal point.** Decide what the viewer should remember and give that element the strongest typography, scale, color, or motion.\n- **Keep the surrounding design restrained.** Use neutral spacing, a limited palette, and standard structure so the focal element stands out. Several bold elements compete and cancel each other out.\n- **Cut decoration that doesn't serve the brief.** If an element doesn't support the focal point or help the user, remove it.\n- **Use motion sparingly.** One orchestrated moment, like a page-load sequence or a single reveal, works better than effects spread across every section. Motion that responds to a user action, such as opening or confirming, is also fine when it shows what changed.\n- **Keep the quality floor everywhere.** Restraint doesn't mean neglect. Responsive layout, visible focus states, reduced-motion support, and accessible contrast apply to the whole page, not only the bold element.\n\nBefore finishing, check the design the way you'd check yourself in the mirror: remove one more element, and confirm the focal point still reads first."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to concentrate boldness in one memorable element, keep everything else quiet, and cut decoration that doesn't serve the brief, matching every detail expected, with compatible extra advice.",
+          "The answer says to concentrate boldness in one memorable element, keep everything else quiet, and cut decoration that doesn't serve the brief, matching every detail expected, and its extra advice is consistent with it.",
+          "The answer says to concentrate boldness in one memorable element, keep everything around it quiet, and cut decoration that doesn't serve the brief, matching every expected detail, and its extra advice does not contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "A UI should meet these baseline standards silently, so users never notice them and never need a feature announcement:\n\n- **Keyboard and focus:** every control is reachable and operable by keyboard, with a visible focus indicator and a logical tab order.\n- **Accessible names and semantics:** buttons, links, and inputs use real HTML elements with labels, and images have alt text.\n- **Contrast:** text and key UI elements meet WCAG AA (4.5:1 for body text, 3:1 for large text and UI components).\n- **Reduced motion and zoom:** animations respect `prefers-reduced-motion`, and the layout still works at 200% zoom and on small screens.\n- **Responsiveness:** input gets feedback within about 100 ms, and anything slower shows a loading state.\n- **Stable layout:** content doesn't jump or shift while loading (low Cumulative Layout Shift).\n- **Clear errors:** forms explain what went wrong and where, and errors are recoverable without losing entered data.\n- **Empty, loading, and offline states:** each has a deliberate design rather than a blank screen or a raw error.\n- **Consistency:** the same action looks and behaves the same everywhere.\n- **Undo or confirmation:** destructive actions can be reversed or require confirmation.\n- **Localization-safe layout:** text can expand (often 30% or more) without breaking the layout.\n- **Sensible defaults:** the most common path works without configuration.\n\nThe test is whether a user would notice the absence. If they would, the floor isn't met, but if they only notice the presence of the feature, it's working as intended.",
+          "A UI should meet a baseline of quality that users never notice because nothing goes wrong. The floor usually includes:\n\n- **Responsiveness:** Visible feedback within about 100 ms of an input, and interactions that feel done within about 200 ms. Animations stay smooth.\n- **Keyboard and focus:** Every control is reachable and operable by keyboard, with a clearly visible focus indicator and a logical tab order.\n- **Accessibility basics:** Text contrast meets WCAG AA (4.5:1 for body text), controls have accessible names, icons that carry meaning have labels, and the UI respects `prefers-reduced-motion` and color-scheme settings.\n- **Layout robustness:** Nothing breaks, overlaps, or truncates important content across common screen sizes (roughly 320 px to desktop), with long strings, empty data, and translated text.\n- **Clear states:** Loading, empty, and error states are all designed, and errors explain what happened and how to recover.\n- **Data safety:** Destructive actions are confirmed or reversible, forms keep user input after a failed submit, and work isn't lost on refresh or a dropped connection.\n- **Network tolerance:** Requests time out gracefully, retries are sensible, and the UI tells the user when it's offline or stale.\n- **Consistency:** Spacing, typography, colors, and components follow one system, so users don't have to relearn patterns.\n- **Performance:** The first meaningful content appears quickly (LCP around 2.5 s or less on typical hardware), and there are no console errors or layout shifts during normal use.\n\nThe principle is that meeting the floor should be invisible. Users notice the UI only when it fails.",
+          "A UI should meet these baseline standards. Users rarely notice when they're met, but they notice immediately when they aren't:\n\n- **Accessibility basics:** Text contrast of at least 4.5:1 (3:1 for large text and UI controls). Every control is reachable and operable by keyboard, with a visible focus indicator. Images and icon buttons have text alternatives. Form fields have real labels, not just placeholders.\n- **Responsive layout:** No horizontal scrolling or overlapping content at common widths (about 320px to 1440px). Text stays readable at 200% zoom.\n- **Feedback on every action:** Clicks and submits respond within about 100ms, and anything slower shows progress. Buttons disable or show a spinner while pending, so users don't double-submit.\n- **Loading, empty, and error states:** Each data view has all three designed, not just the happy path. Error messages say what went wrong and what to do next.\n- **Stable layout:** Content doesn't jump while loading. Images and embeds reserve their space.\n- **Forgiving interactions:** Destructive actions can be undone or require confirmation. Form input survives a failed submit or accidental navigation.\n- **Consistency:** A small, reused set of spacing values, type sizes, colors, and components. Similar things look and behave the same way.\n- **Respect for user settings:** Honors reduced-motion and system dark/light preferences. Doesn't block paste or autofill.\n- **Robustness:** Long names, empty strings, and large numbers don't break the layout. Translated text that runs 30% longer still fits.\n- **No dead ends:** Every link works, every page has a way back, and nothing shows \"undefined\" or a raw stack trace.\n\nThe common thread is that a good UI makes these things invisible. If the user has to think about any of them, the floor has been missed."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers responsiveness on small screens, visible keyboard focus, reduced motion and contrast accessibility, but it omits the requirement for harmonious color palettes.",
+          "The answer covers responsiveness across screen sizes, visible keyboard focus, reduced motion and contrast accessibility, but it omits the requirement for harmonious color palettes.",
+          "The answer covers responsive layout, visible keyboard focus, reduced motion and contrast, but it omits the requirement for harmonious color palettes, mentioning only contrast and a small reused set of colors."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The quality floor, per the frontend-design guidance, is:\n\n- **Responsive** down to mobile widths\n- **Visible keyboard focus** on interactive elements\n- **Reduced motion respected** (honor `prefers-reduced-motion`)\n- **Visually accessible**, with sufficient color contrast\n- **Harmonious color palette**\n\nThese should be built in quietly, not called out as features or highlighted in the design itself.",
+          "Per the frontend-design guidance, a UI should meet these baseline standards without calling attention to them:\n\n- **Responsive:** works from mobile up to large desktop screens.\n- **Visible keyboard focus:** every interactive element shows a clear focus state.\n- **Reduced motion respected:** honor `prefers-reduced-motion` and keep animation to a minimum.\n- **Visually accessible:** sufficient color contrast, readable type sizes, and no meaning conveyed by color alone.\n- **Harmonious color palette:** colors work together and support the hierarchy.",
+          "The quality floor is a baseline that a UI should meet silently, without calling attention to it:\n\n- **Responsive:** works down to mobile widths.\n- **Visible keyboard focus:** every interactive element shows a clear focus state.\n- **Reduced motion respected:** animation is disabled or reduced when the user has `prefers-reduced-motion` set.\n- **Visually accessible:** sufficient text contrast and readable type sizes.\n- **Harmonious color palette:** colors work together and don't clash."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes all expected items: mobile responsiveness, visible keyboard focus, reduced motion, visual accessibility, and a harmonious color palette, with no incorrect additions.",
+          "The answer includes all four expected items (mobile responsiveness, visible keyboard focus, reduced motion, and visually accessible, harmonious color palettes), with only reasonable extra detail.",
+          "The answer includes all four expected items (mobile responsiveness, visible keyboard focus, reduced motion, accessible and harmonious color), with only compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "A designer can check work visually during the build by rendering it and looking at the output, not just reading the code.\n\n1. **Run a local dev server and open it in a browser.** Most frameworks have one, for example `npm run dev` (Vite, Next.js) or `python -m http.server` for static files. Keep the page open and refresh after each change, or use hot reload.\n\n2. **Check multiple viewports.** Use the browser's device toolbar (Chrome/Edge DevTools: Cmd+Shift+M) to test common widths such as 375px, 768px, and 1440px.\n\n3. **Capture screenshots if you can't see the page directly.** With Playwright, you can run something like:\n   ```bash\n   npx playwright screenshot --full-page http://localhost:3000 home-desktop.png\n   npx playwright screenshot --viewport-size=375,812 http://localhost:3000 home-mobile.png\n   ```\n   You can then open the images and compare them against the design.\n\n4. **Use component previews.** Storybook or a similar tool lets you review components in isolation, in each state (hover, disabled, error, empty), without navigating the whole app.\n\n5. **Set up visual regression tests.** Playwright's `toHaveScreenshot()`, Chromatic, or Percy compare new renders against approved baselines and flag unintended changes.\n\n6. **Check the details.** Inspect spacing and alignment with DevTools overlays, verify color contrast (WCAG AA requires 4.5:1 for normal text), confirm fonts load, and test with keyboard navigation and a screen reader for focus states and layout under zoom.\n\n7. **Compare against the source design.** Overlay the browser render on the Figma or mockup at reduced opacity, or use a diff tool such as `pixelmatch` or `odiff`, to spot pixel-level differences.\n\nIf the environment doesn't let you open a browser or run a server, the fallback is to write the markup and styles carefully, then check them against the spec by reading the CSS values (spacing, font sizes, colors) directly.",
+          "Check the design in a real browser as you build, and capture screenshots when you can't look directly.\n\n**1. Run a live dev server and look at it in a browser**\n- Start the project's dev server (e.g., `npm run dev`) and open the local URL, such as `http://localhost:3000`.\n- Enable hot reload so each change shows up immediately.\n- Use browser DevTools (Cmd+Option+I on macOS) to inspect elements, tweak CSS live, and toggle the device toolbar (Cmd+Shift+M) to test responsive breakpoints.\n\n**2. Capture screenshots programmatically (if you can't see the browser)**\n- Playwright:\n  ```bash\n  npx playwright install chromium\n  npx playwright screenshot --viewport-size=1280,800 http://localhost:3000 out/desktop.png\n  npx playwright screenshot --viewport-size=390,844 http://localhost:3000 out/mobile.png\n  ```\n- Or a short script that loops over several widths (e.g., 375, 768, 1280, 1920) and saves a PNG for each, so you can review them side by side.\n- Use `--full-page` to capture the entire scroll height.\n\n**3. Check states, not just the default view**\n- Hover, focus, active, disabled, empty, loading, and error states.\n- Dark mode and reduced motion, if supported.\n- Long text and missing images, to catch overflow and layout breaks.\n\n**4. Catch regressions automatically**\n- Playwright visual tests: `await expect(page).toHaveScreenshot()` stores baselines and flags pixel differences on later runs.\n- Storybook to build components in isolation, with the Storybook visual addon or Chromatic for diffs.\n\n**5. Check accessibility while you're at it**\n- Run axe (`@axe-core/playwright` or the axe DevTools extension) for contrast and ARIA issues.\n- Tab through the page with the keyboard to confirm focus order and visible focus rings.\n\n**Practical loop:** change code \u2192 reload or re-run the screenshot script \u2192 review the PNGs at each breakpoint \u2192 fix \u2192 repeat. Keep the screenshots in a folder outside your source tree so they don't get committed by accident.",
+          "The most reliable approach is to render the output and look at it, rather than relying only on the code.\n\n1. **Run a live dev server** (for example, `npm run dev` for Vite or Next.js) and open it in a browser. Hot reload shows each change immediately.\n2. **Take screenshots with a headless browser.** Playwright is a good choice:\n   ```bash\n   npx playwright screenshot --viewport-size=1280,800 http://localhost:3000 out/desktop.png\n   npx playwright screenshot --viewport-size=390,844 http://localhost:3000 out/mobile.png\n   ```\n   If you can view images in your environment, check the screenshots after each meaningful change.\n3. **Check multiple viewports.** Common widths are 375 or 390 (mobile), 768 (tablet), and 1280 or 1440 (desktop). Use the browser's device toolbar in DevTools (Cmd+Shift+M) for quick checks.\n4. **Isolate components in Storybook** (or Ladle, for a lighter option) to review each state: default, hover, focus, disabled, error, empty, and long-content cases.\n5. **Lock in the look with visual regression tests.** Playwright's `expect(page).toHaveScreenshot()` or Chromatic/Percy will flag unintended pixel changes in later commits.\n6. **Run an accessibility check** with axe DevTools or `@axe-core/playwright` to catch contrast and semantic issues that are easy to miss by eye.\n7. **Compare against the design.** If you have a Figma file, overlay the screenshot on the frame at reduced opacity, or use a diff tool such as pixelmatch to highlight differences.\n\nIf the environment doesn't allow a browser or image viewing, fall back to reviewing the rendered HTML/CSS, checking computed layout with DevTools-style reasoning, and testing at the breakpoints you've defined. Be explicit about what you could not verify visually."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer covers rendering the work and taking screenshots to compare against the design, but frames screenshots mainly as a fallback for when the page can't be seen and never clearly says to critique them as a self-review of design quality.",
+          "The answer covers taking screenshots and reviewing them, but presents screenshots mainly as a fallback when the browser can't be viewed and frames the review as inspection and fixing, only loosely conveying the expected step of taking screenshots and critiquing them.",
+          "The answer says to take screenshots and check them after each meaningful change, including looking for problems against the design, which covers taking and critiquing screenshots, with only extra detail beyond that."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A designer should look at the rendered page, not just the code. If the environment supports it, the loop goes like this:\n\n1. **Run the page locally** with the project's dev server, or open the HTML file directly in a browser.\n2. **Take screenshots** at several widths, typically a phone (about 375px), a tablet (about 768px), and a desktop (about 1440px). Check that the layout holds, nothing overflows, and the hierarchy still reads at each size.\n3. **Check the states that matter**: hover and focus (confirm keyboard focus is visible), empty or error states, long and short copy, and any open or expanded UI.\n4. **Test the motion.** Confirm the single intentional animation plays once and does not repeat distractingly. Turn on the OS \"reduce motion\" setting, or emulate it in DevTools, and confirm the page still works.\n5. **Check accessibility and contrast**, for example with a browser audit tool such as Lighthouse or axe, and check colour contrast on the actual rendered text.\n6. **Compare against the plan.** Hold the screenshots up against the palette, type scale, and layout concept from the design plan. Ask whether anything looks like a generic default, and if so, cut it. Remove one decorative element.\n7. **Keep notes** of what you tried and changed, so the next pass builds on them.\n\nIf the agent has no browser or screenshot tool, say so, and fall back to reasoning through the layout from the CSS: check breakpoints, line lengths, and selector specificity by reading the code.",
+          "A designer should look at what they're building, not just reason about the code. If the environment allows, the usual loop is:\n\n1. **Run the page locally.** Start the dev server (for example `npm run dev` or `python -m http.server`) and open the page in a browser.\n2. **Take screenshots at several widths.** Capture at least a desktop size (about 1440px), a tablet size (about 768px), and a mobile size (about 375px). Headless browsers such as Playwright or Puppeteer can do this from a script, and the screenshots can be reviewed directly if the agent can view images.\n3. **Check the hero first.** It is the first impression, so confirm it reads as specific to the subject and not as a generic template.\n4. **Check the type.** Look at the scale, line lengths (under about 80 characters), line-height (slightly more for serif body text), and whether the headline treatment is intentional.\n5. **Check the palette and contrast.** Confirm the colors are harmonious and that text meets contrast requirements. Tools such as axe or Lighthouse can help.\n6. **Test interaction and motion.** Hover and focus states should be visible when tabbing through the page. Confirm reduced-motion preferences are respected, for example by emulating `prefers-reduced-motion: reduce`.\n7. **Critique and cut.** Look at the screenshots and remove one decorative element that doesn't serve the brief, then re-shoot to confirm the page is still strong.\n8. **Keep notes.** Record what was tried and what changed, so the next pass builds on earlier decisions rather than repeating them.\n\nIf screenshots or a browser aren't available, the designer should say so and check the work by reasoning through the CSS, the responsive breakpoints, and the focus styles instead.",
+          "A designer should check the work in a real browser, not just by reading the code. If the environment allows it:\n\n1. **Run the dev server** and open the page in a browser (or a headless one such as Playwright or Puppeteer).\n2. **Take screenshots at several widths**, typically mobile (~375px), tablet (~768px), and desktop (~1440px), and review each one. Look at the hero first, since it is the first impression.\n3. **Compare the screenshots against the design plan.** Check that the palette, type scale, layout, and alignment match the tokens and the principles written before building.\n4. **Check the states that matter**: hover and focus, empty or error states, and any motion. Confirm that keyboard focus is visible and that reduced motion is respected (for example, by emulating `prefers-reduced-motion: reduce`).\n5. **Inspect the contrast and legibility** of text against its background, and check that line lengths and line-height read well.\n6. **Critique and iterate.** Note what feels generic or unnecessary, remove one element at a time (the \"mirror and remove one accessory\" test), and re-screenshot after each change.\n7. **Keep brief notes** on what was tried and what was rejected, so later passes don't repeat the same choices.\n\nIf the environment cannot run a browser or take screenshots, say so, and rely on careful reading of the CSS and the layout at the breakpoints you can reason about."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to take screenshots and critique them (checking layout and hierarchy, comparing against the design plan, and cutting generic elements), with extra detail that does not contradict the expected answer.",
+          "The answer says to take screenshots (at several widths) and critique them, which covers every detail of the expected answer, with only extra elaboration added.",
+          "The answer says to take screenshots and critique them, which is the whole expected answer, and its extra detail is reasonable and does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "The user's perspective. Interface copy should name things from the user's point of view: their goals, their mental model, and the language they'd use to describe what they're doing. It shouldn't reflect the system's internal architecture, database field names, or engineering jargon. For example, use \"Save to library\" rather than \"Persist to collection,\" and \"Invite teammate\" rather than \"Create membership record.\"",
+          "Interface copy should name things from the **user's perspective**, meaning the language people use to understand their task and what they're trying to accomplish, not the system's internal perspective or developer jargon. Labels should match the user's mental model (e.g., \"Delete account\" rather than \"Purge user record\"), and they should stay consistent across the interface.",
+          "The user's perspective. Interface copy should name things the way the user thinks about them and the task they're trying to accomplish, not the way the system, database, or engineering team internally represents them. For example, say \"Delete project\" rather than \"Purge record,\" and \"Invite teammate\" rather than \"Create membership row.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says copy should name things from the user's perspective, in their own language rather than by the system's architecture or jargon, which matches every detail of the expected answer.",
+          "The answer says to name things from the user's perspective in language they understand, not the system's internal view or developer jargon, which matches every element of the expected answer.",
+          "The answer says to name things from the user's perspective, as they think about them, rather than how the system represents them internally, which matches the expected answer fully."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The end user's perspective. Interface copy should name things by what users will understand in plain language, not by how the system is built. For example, a user manages notifications, not webhook configuration.",
+          "From the end user's perspective. Names should be what users will understand in simple language, not how the system is built. For example, users manage notifications, not webhook config.",
+          "From the end user's perspective. Interface copy should name things by what users will understand in plain language, not by how the system is built. For example, users manage notifications, not \"webhook config.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the end user's perspective, in plain language they understand rather than how the system is built, matching every detail expected.",
+          "The answer states that names should come from the end user's perspective, in plain language they understand, not based on how the system is built, matching every detail of the expected answer.",
+          "The answer states the end user's perspective, in plain language they understand rather than how the system is built, matching every detail of the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "Use the past tense of the button's verb: **\"Published.\"** If the item has a name, include it, for example **\"'Q3 Report' published.\"** For more context, add a short follow-up such as \"View post\" as an action link.",
+          "A good confirmation toast should state the completed action in past tense and name the item:\n\n**\"[Item name] published.\"** For example, \"Your post has been published\" or \"Project 'Q3 Report' published.\"\n\nIf there's a next step, add a link or action, such as \"View live\" or \"View post.\"",
+          "The toast should confirm the action in past tense, matching the button's verb:\n\n**\"Published successfully.\"**\n\nIf you can name the item, make it more specific: **\"[Item name] published.\"** For example, \"Q3 report published.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          false
+        ],
+        "reasons": [
+          "The answer gives \"Published\" as the toast text and explains it uses the past tense of the button's verb, keeping the action's name consistent, with only optional, compatible extras.",
+          "The answer says the toast should use the past tense \"published\", keeping the action's name, with extra detail (item name, optional link) that is consistent with the expected answer.",
+          "The answer keeps the verb in past tense, but its primary recommendation is \"Published successfully.\" or \"[Item name] published.\" rather than the expected plain \"Published\"."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The toast should say **\"Published.\"**\n\nThe skill's guidance is that an action keeps the same name through the whole flow, so the button \"Publish\" should produce a confirmation that uses the same verb in its past tense. Avoid vaguer alternatives like \"Success!\" or \"Your content is now live on the internet,\" which break that naming consistency.",
+          "The toast should repeat the button's verb in past tense, so it reads \"Published.\"\n\nThis keeps the action's name consistent from button to confirmation, so the user can tell exactly what happened. A toast that says \"Success\" or \"Your content is now live\" would break that link.",
+          "It should say **\"Published.\"**\n\nThe skill's copy guidance calls for an action to keep the same name through the whole flow: the button says \"Publish,\" so the toast confirms with the past tense of that same verb. Plain, sentence-case, and no filler. If you want a little more context, \"Published to your site\" or \"Published. View live\" works, but the core confirmation should stay \"Published.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says the toast should read \"Published\" and gives the same rationale that the action keeps its name through the flow.",
+          "The answer gives \"Published\" and correctly explains that the action keeps its name from button to confirmation, matching the expected answer.",
+          "The answer states the toast should say \"Published\" and gives the same rationale that the action keeps its name through the flow; the extra suggestions don't contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a24",
+      "without": {
+        "answers": [
+          "Use **\"Save changes\"**. It tells the user exactly what will happen, unlike the generic \"Submit.\"\n\nOther good options, depending on context:\n- **\"Save\"** for a short, simple form\n- **\"Update settings\"** if you want to name the object being changed\n- **\"Save preferences\"** for user preference screens\n\nPair the primary button with a **\"Cancel\"** or **\"Discard\"** secondary button, and consider disabling the save button until something has changed.",
+          "For a settings form, use a label that names the action: **\"Save changes\"** or **\"Save settings.\"**\n\n\"Submit\" describes the mechanism, not the outcome. \"Save changes\" tells users what will happen and makes clear that their settings will persist.\n\nIf the form does more than save, label the button for the specific action, such as \"Update profile,\" \"Apply changes,\" or \"Save preferences.\"",
+          "For a settings form, **\"Save changes\"** is the usual best choice. It tells users what will happen and fits the context.\n\nOther good options, depending on the section:\n\n- **\"Save preferences\"** for notification or display settings\n- **\"Update profile\"** for account or profile details\n- **\"Save password\"** or **\"Update password\"** for security settings\n\nGood CTA labels name a specific action (verb + object) rather than a generic word like \"Submit\" or \"OK.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer recommends \"Save changes\" and explains that it tells the user exactly what will happen, matching the expected answer, with only reasonable extra detail.",
+          "The answer recommends \"Save changes\" and explains that it tells users what will happen, with the extra alternatives being reasonable additions.",
+          "The answer recommends \"Save changes\" and explains that it tells users what will happen, with extra correct alternatives that don't detract."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A better label is **\"Save changes\"**. It names the action that happens, and it matches the active-voice guidance: the button tells the user exactly what it will do.\n\nOther good options, depending on context:\n- **\"Save settings\"** if the form covers a whole settings area.\n- **\"Update profile\"** or **\"Update password\"** for a specific section.\n- **\"Save preferences\"** for a preferences panel.\n\nAvoid \"Submit,\" which describes the mechanics of the form rather than the result. If the change is permanent or disruptive, make the label more specific, for example \"Delete account\" instead of \"Confirm.\"",
+          "\"Save changes\" is the usual better label. It says exactly what happens, and it is the active verb the design guidance asks for. \"Submit\" describes the form mechanics rather than the outcome.\n\nIf the button applies one setting, use a name that matches that action, such as \"Save preferences\" or \"Update password.\" After saving, show a confirmation that uses the same word, like \"Changes saved.\"",
+          "A better label is **\"Save changes.\"** It says exactly what happens when the user clicks it, which is the active-voice principle the design guidance calls for. \"Submit\" describes the mechanism (sending a form) rather than the outcome.\n\nOther good options, depending on context:\n- **\"Save preferences\"** for a preferences panel\n- **\"Update profile\"** for account or profile settings\n- **\"Apply settings\"** if changes take effect immediately\n\nPair the button with a matching confirmation, such as a toast that reads \"Changes saved,\" so the vocabulary stays consistent from action to feedback."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer recommends \"Save changes\" and explains that it tells the user exactly what happens, and the extra alternatives are correct and don't contradict this.",
+          "The answer gives \"Save changes\" and explains that it says exactly what happens, with extra advice that does not contradict the expected answer.",
+          "The answer gives \"Save changes\" and explains that it says exactly what happens on click, matching the expected answer, with extra detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a25",
+      "without": {
+        "answers": [
+          "Good interface error messages:\n\n1. **Say what happened, in plain language.** Avoid codes and jargon unless the user needs them. \"Couldn't save your changes\" beats \"Error 500.\"\n2. **Say why, if the cause is known and useful.** \"Password must be at least 8 characters\" beats \"Invalid password.\"\n3. **Say what to do next.** Give a specific action: \"Check your connection and try again,\" or \"Choose a file under 10 MB.\"\n4. **Be specific about the problem location.** Put the message next to the field or element that failed, and name the field when it helps.\n5. **Don't blame the user.** Write \"That email address isn't valid\" rather than \"You entered an invalid email.\"\n6. **Be brief and calm.** One or two sentences. No exclamation marks, no \"Oops,\" no apologies stacked on apologies.\n7. **Never expose sensitive details.** Don't reveal stack traces, SQL, file paths, or whether a specific account exists during login.\n8. **Keep a consistent tone and format** across the product, and place errors where users will see them, usually near the cause and announced to screen readers (for example, with `aria-live` or `role=\"alert\"`).\n9. **Preserve user input** after an error so they don't have to retype everything.\n10. **Include a reference code only as a secondary detail** for support, such as \"Error ID: 4F2A,\" when the user may need to contact someone.\n\n**Example**\n\n- Weak: `Error 422: Invalid input.`\n- Strong: `Enter a date in the format MM/DD/YYYY.`",
+          "Good interface error messages should:\n\n1. **Say what happened, in plain language.** \"Couldn't save your changes\" beats \"Error 500\" or \"Exception in thread main.\"\n2. **Say why, if known.** \"File is larger than 10 MB\" is more useful than \"Upload failed.\"\n3. **Say what to do next.** \"Check your internet connection and try again\" gives the user a path forward. Include a retry button or link where possible.\n4. **Avoid blame.** \"Invalid email address\" is better than \"You entered an invalid email.\"\n5. **Be specific about the problem.** Point to the field or item that failed and mark it inline, not just in a generic banner.\n6. **Keep it short.** One or two sentences. Put technical details behind an optional \"Show details\" toggle.\n7. **Don't expose internals.** Hide stack traces, SQL, server names, and codes that mean nothing to users. Log them for developers instead. If a code helps support, include it in small text, e.g., \"Error code: NET-204.\"\n8. **Don't lose user input.** Keep what the user typed so they don't have to re-enter it.\n9. **Use a calm, neutral tone.** Avoid exclamation marks, all caps, and jokes when something has gone wrong.\n10. **Make it accessible.** Use text, not just color or icons. Announce errors to screen readers (e.g., `role=\"alert\"` or `aria-live`), and link inline errors to their fields.\n\n**Examples**\n\n| Weak | Better |\n|---|---|\n| Error! | Couldn't send message. Check your connection and try again. |\n| Invalid input | Password must be at least 8 characters. |\n| 403 Forbidden | You don't have permission to edit this project. Ask an admin for access. |\n| Something went wrong. | We couldn't load your files right now. Try again in a few minutes. |",
+          "Good interface error messages should be:\n\n1. **Clear and plain-language.** Say what happened in words the user understands, not in codes or jargon. Avoid \"Error 0x80070005\" alone.\n\n2. **Specific.** Name the problem: \"Password must be at least 8 characters\" beats \"Invalid input.\"\n\n3. **Actionable.** Tell the user how to fix it or what to do next: \"Email address is missing an @ symbol. Check the format and try again.\"\n\n4. **Polite and blame-free.** Use neutral wording. Say \"We couldn't save your changes\" or \"That email isn't valid,\" not \"You entered an invalid email\" or \"Fatal error.\"\n\n5. **Concise.** One or two sentences is usually enough. Put extra detail behind a \"Learn more\" or \"Details\" option.\n\n6. **Positioned well.** Show the message near the field or action that caused it, and use visual cues like color plus an icon, not color alone.\n\n7. **Accessible.** Announce errors to screen readers (for example, with `aria-live` or `role=\"alert\"`), and link error summaries to the relevant fields.\n\n8. **Consistent.** Use the same terms, tone, and placement across the product.\n\n9. **Free of sensitive data.** Don't expose stack traces, SQL, file paths, or system internals to end users. Log those for developers.\n\n10. **Preserve user input.** Don't clear the form after an error. Let the user correct only what's wrong.\n\n**Examples**\n\n| Weak | Better |\n|---|---|\n| Error 403 | You don't have permission to view this page. Contact your admin for access. |\n| Invalid date | Enter a date in the format DD/MM/YYYY. |\n| Something went wrong | We couldn't upload your photo. Check your connection and try again. |\n| Login failed | The email or password is incorrect. Try again or reset your password. |\n\nFor security-sensitive cases like login, be less specific about which field is wrong, so attackers can't learn valid account names."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers explaining what went wrong, how to fix it, and being specific, but it never clearly says to write in the interface's voice (only consistent tone), and it only discourages stacked apologies and \"Oops\" rather than saying not to apologize.",
+          "The answer covers explaining what went wrong, how to fix it, and being specific, but it never says to write in the interface's voice or explicitly not to apologize.",
+          "The answer covers what went wrong, how to fix it, and avoiding vagueness, but it does not clearly say not to apologize or to write in the interface's voice (it recommends politeness and uses \"We couldn't...\" phrasing without addressing either point)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Interface error messages should:\n\n- **Say what went wrong, in plain language.** Be specific. \"Password must be at least 8 characters\" beats \"Invalid input.\"\n- **Say how to fix it.** Tell the user the next step: \"Check your email for the verification link,\" not just \"Verification failed.\"\n- **Speak in the interface's voice, not an apology.** Skip \"Sorry\" and \"Oops.\" Errors state facts and direction.\n- **Use sentence case, active voice, and plain verbs,** matching the tone of the rest of the product.\n- **Avoid system jargon.** Name things the way users understand them, not by internal codes or technical terms. Show error codes only as secondary detail, if support needs them.\n- **Keep the vocabulary consistent.** If the button says \"Publish,\" the failure should refer to publishing, not \"submission failed.\"\n- **Place the message where the problem is.** Attach field errors to the field, and keep the message visible until the user fixes the issue.\n\nExample: instead of \"Error 422: Unprocessable entity,\" write \"This file is larger than 10 MB. Choose a smaller file.\"",
+          "Interface error messages should:\n\n- **Say what went wrong, in plain language.** \"Couldn't save: the file is larger than 10 MB\" beats \"Error 413.\"\n- **Say how to fix it.** Tell the user the next step: \"Choose a smaller file or compress it first.\"\n- **Speak in the interface's voice, not a person's.** No apologies (\"Sorry!\") and no blame (\"You entered an invalid value\"). State the problem directly.\n- **Be specific, never vague.** Avoid \"Something went wrong.\" Name the field, the limit, or the cause.\n- **Use sentence case, active voice, and plain verbs.** Keep it short and conversational, with no filler or jargon. Hide system internals like \"webhook config\" or raw status codes unless the user needs them.\n- **Keep vocabulary consistent.** If the button says \"Publish,\" the error and success messages should use the same term, not \"Submit\" or \"Push.\"\n- **Treat each message as one job.** Don't pad it with tips, emoji, or extra explanation the user didn't ask for.\n\nExample:\n- Weak: \"Oops! Something went wrong. Error 500.\"\n- Better: \"Couldn't publish the post. The server didn't respond. Check your connection and try again.\"",
+          "Interface error messages should:\n\n- **Say what happened, in plain words.** Avoid vague text like \"Something went wrong.\" Name the problem: \"Couldn't save. The file is larger than 10 MB.\"\n- **Say how to fix it.** Give the next step: \"Choose a file under 10 MB and try again.\"\n- **Speak in the interface's voice, not a person's.** No apologies (\"Sorry, we're unable to\u2026\") and no blame (\"You entered an invalid value\"). State the fact and the fix.\n- **Use plain, specific language.** Describe the problem in terms users understand, not system internals. \"Couldn't connect to your calendar\" beats \"Webhook handshake failed (502).\"\n- **Keep vocabulary consistent.** If the button says \"Publish,\" the error for a failed publish should refer to \"publishing,\" not \"submission.\"\n- **Use sentence case, active voice, and plain verbs,** with no filler.\n- **Be concise.** Let each message do one job. Put technical detail behind an optional \"Details\" toggle if it's needed at all.\n\nExample:\n- Weak: \"Oops! An error occurred while processing your request.\"\n- Strong: \"Couldn't upload photo. Check your connection and try again.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers explaining what went wrong and how to fix it, using the interface's voice, not apologizing, and being specific rather than vague, with compatible extra detail.",
+          "The answer covers explaining what went wrong, how to fix it, using the interface's voice, not apologizing and not being vague, and its extra advice is consistent with these.",
+          "The answer covers explaining what went wrong and how to fix it, using the interface's voice, not apologizing, and avoiding vagueness, with compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a26",
+      "without": {
+        "answers": [
+          "Use **sentence case** for interface copy: capitalize only the first word and proper nouns.\n\n- **Buttons:** \"Save changes\", \"Add to cart\", \"Create account\"\n- **Headings and titles:** \"Account settings\", \"Recent activity\"\n- **Menu items and tabs:** \"Notifications\", \"Billing history\"\n- **Labels and placeholders:** \"Email address\", \"Search projects\"\n\nAvoid Title Case (\"Save Changes\") and ALL CAPS, except for short acronyms like \"API\" or \"PDF.\"\n\nFor **tone**:\n\n- **Be clear and direct.** Say what the action does: \"Delete project\" beats \"Remove\".\n- **Use plain language** and avoid jargon. \"Couldn't connect to the server\" beats \"Network handshake failed.\"\n- **Write in the second person** (\"your files\") and use active voice (\"We saved your changes\").\n- **Be concise.** Cut filler words.\n- **Be warm but not cute.** Avoid exclamation marks, slang, and jokes, especially in errors and destructive confirmations.\n- **Make errors helpful.** Say what happened and what to do next: \"Password must be at least 8 characters.\"\n- **Keep it consistent.** Use the same term for the same thing throughout, such as always \"Delete\" rather than sometimes \"Remove.\"",
+          "Use **sentence case** for interface copy: capitalize only the first word and proper nouns.\n\n- **Buttons, labels, headings, menu items:** \"Save changes\", \"Add to cart\", \"Account settings\"\n- **Avoid title case:** \"Save Changes\", \"Add To Cart\"\n- **Use all caps sparingly,** if at all.\n- **Keep end punctuation out** of buttons, labels, and short messages. Use it for full sentences in body text, error messages, and help text.\n\n**Tone:**\n\n- **Clear and direct.** Say what the user can do or what happened: \"Couldn't save. Check your connection and try again.\"\n- **Concise.** Cut filler words. \"Delete project\" beats \"Click here to delete this project.\"\n- **Friendly but not cute.** Be warm and plain. Skip jokes, slang, and exclamation points, especially in errors.\n- **Second person and active voice.** \"You have 3 unread messages\" beats \"3 messages have been left unread.\"\n- **Plain language.** Use \"Sign in\" over \"Authenticate,\" and avoid internal jargon.\n- **Errors blame the situation, not the user.** Say what went wrong and how to fix it, not \"You entered an invalid value.\"\n- **Consistent terms.** Pick one word for each concept (\"Delete\" or \"Remove,\" not both) and use it everywhere.",
+          "Use **sentence case** for interface copy: capitalize only the first word and proper nouns. Examples: \"Save changes,\" \"Add to cart,\" \"Couldn't connect to the server.\" Title Case (\"Save Changes\") is a reasonable choice only if your platform's guidelines call for it, such as some Apple platform conventions.\n\nFor **tone**, aim for:\n\n- **Clear and plain:** Use everyday words and short sentences.\n- **Direct and action-oriented:** Start buttons with verbs (\"Delete file,\" not \"File deletion\").\n- **Calm and helpful, especially in errors:** Say what happened and what to do next. Avoid blame (\"You entered an invalid value\") and skip exclamation marks.\n- **Friendly but not chatty:** Be warm without jokes or filler, and keep it consistent across the product.\n- **Second person:** Address the user as \"you\" and avoid \"the user.\""
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gets sentence case, plain language and no filler right, but it does not say the tone should be matched to brand and audience, nor explicitly that it should be conversational.",
+          "The answer covers sentence case, plain language, cutting filler and a warm tone, but it omits matching the tone to the brand and audience (and only loosely conveys \"conversational\" and \"plain verbs\").",
+          "The answer gets sentence case, plain verbs, a friendly tone and no filler, but it omits that the tone should be matched to the brand and audience."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Use sentence case for interface copy: capitalize only the first word and proper nouns, in headings, buttons, labels, and messages. Avoid all-caps labels.\n\nThe tone should be conversational and plain: simple verbs, no filler, and no clever wording that gets in the way of understanding. Write from the user's perspective, using active voice and naming actions consistently. For example, a button that says \"Save changes\" should lead to a confirmation that says \"Changes saved.\" Errors should say what went wrong and how to fix it, without apologizing, and empty states should invite the user to act. Match the tone to the brand and audience.",
+          "Use sentence case throughout: capitalize only the first word and proper nouns, and avoid ALL CAPS labels and tracked-out eyebrow text.\n\nTone should be conversational and plain: use simple verbs, no filler, and match the brand and audience. Write from the user's perspective and name things by what they do, not how the system works. Buttons should state the exact action (\"Save changes,\" not \"Submit\"), and the same action should keep the same name through the flow. Errors should explain what happened and how to fix it without apologizing, and empty states should invite action. Be specific and clear rather than clever.",
+          "Use sentence case: capitalize only the first word and proper nouns, in headings, buttons, labels, and messages. Avoid ALL CAPS labels, which the design guidance flags as a generic tell.\n\nTone should be conversational and plain: simple verbs, no filler, and wording matched to the brand and audience. Write from the user's perspective and say what a control does, so a button reads \"Save changes\" rather than \"Submit.\"\n\nErrors should say what went wrong and how to fix it, in the interface's voice, without apologizing or being vague. Empty states should invite action. Keep each piece of copy doing one job."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer includes every expected element (sentence case, conversational tone, plain verbs, no filler, matched to brand and audience), and its extra guidance does not contradict them.",
+          "The answer includes sentence case, a conversational tone, plain verbs, no filler, and matching brand and audience, with only compatible extra guidance.",
+          "The answer includes sentence case, a conversational tone, plain verbs, no filler, and matching to brand and audience, with extra detail that doesn't contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    }
+  ]
+}

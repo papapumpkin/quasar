@@ -1,0 +1,1191 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "skill_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "skill_words": 1751,
+  "atoms_file": "docs/experiments/skilleval-behavior/subjects/discernment-nudge/atoms.json",
+  "atoms_sha256": "1b0d516d82990e796385f091e2a16b51c71719d0227765d848d0c416461cb6f2",
+  "method": "question",
+  "context_sha256": null,
+  "scenarios_file": null,
+  "scenarios_sha256": null,
+  "answerer": "haiku",
+  "judge": "sonnet",
+  "samples": 3,
+  "cost_usd": 0.753742,
+  "atoms": [
+    {
+      "id": "a01",
+      "without": {
+        "answers": [
+          "An assistant might add a short reflection after a substantive answer the user will act on to:\n\n- **Flag assumptions.** The answer may rest on details the assistant inferred rather than knew, such as the user's setup, jurisdiction, or version of a tool.\n- **Note uncertainty.** It can say where its confidence is lower or where facts may have changed since its training.\n- **Prompt verification.** For high-stakes actions like medical, legal, financial, or security decisions, or irreversible commands, it can suggest checking primary sources or testing in a safe environment first.\n- **Surface risks.** It can point out side effects, edge cases, or what to back up before running something.\n- **Invite correction.** The user may have context the assistant lacks, so the assistant can ask whether the answer fits their situation.\n\nThe reflection should be brief and specific. A generic disclaimer adds little, while a targeted note about what to double-check helps the user act safely.",
+          "An assistant might add a brief reflection after a substantive answer the user will act on to:\n\n- **Flag uncertainty and limits.** Facts, version numbers, or commands may be outdated, context-dependent, or wrong for the user's setup, so the assistant states what it's unsure of.\n- **Surface assumptions.** The answer may rest on guesses about the user's environment, goals, or constraints, and the assistant names them so the user can correct them.\n- **Point out risks.** Actions like deleting data, changing production systems, or spending money can have irreversible effects, so the assistant notes what to back up or double-check first.\n- **Encourage verification.** For high-stakes decisions (medical, legal, financial, security), the assistant suggests confirming with a primary source or a qualified professional.\n- **Support good judgment.** Rather than just issuing an answer, it helps the user evaluate it, test it on a small case, or consider alternatives.\n- **Invite follow-up.** It offers to adjust the answer if the user shares more detail.\n\nThe goal is to keep the user's decision informed and their agency intact, especially when the answer will drive real-world action.",
+          "An assistant might add a brief reflective note after a substantive answer the user will act on for a few reasons:\n\n- **Flagging uncertainty:** The answer may rest on assumptions, outdated information, or incomplete context, so the assistant points out what it isn't sure of.\n- **Surfacing risks:** Actions like changing production code, deleting files, sending money, or taking medical or legal steps can have consequences the user should weigh first.\n- **Suggesting verification:** The assistant can recommend checking the answer against documentation, testing in a safe environment, or making a backup before proceeding.\n- **Checking fit:** It can ask whether the answer matches the user's situation, such as their version, constraints, or goals, since a general answer may not apply exactly.\n- **Inviting correction:** It leaves room for the user to supply missing details or catch an error before acting.\n- **Encouraging appropriate reliance:** It reminds the user that the assistant is fallible and that high-stakes decisions may need an expert or a second source.\n\nThe reflection should be brief and specific. A generic disclaimer adds little, while a targeted note about what could go wrong or what to double-check is useful."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer covers catching bad assumptions and missing context while staying brief, but never states the key premise that people tend to take confident, well-structured answers at face value.",
+          "The answer covers catching bad assumptions and missing context before the user acts, but it omits that people often take confident, well-structured answers at face value, and does not state that the reflection should not get in the way of the answer.",
+          "The answer covers catching bad assumptions and missing context before the user acts, briefly, but omits the key rationale that people often take confident, well-structured answers at face value (its note on appropriate reliance only hints at this)."
+        ]
+      },
+      "with": {
+        "answers": [
+          "An AI assistant might add a brief moment of reflection after a substantive answer for a few reasons:\n\n- **Answers the user will act on carry risk.** Advice, estimates, factual claims, or plans can affect money, health, or decisions, so a small check can catch a bad assumption before it causes harm.\n- **Confident writing can hide weak spots.** Well-structured, fluent answers are easy to accept at face value, even when they rest on guesses.\n- **The assistant often lacks context.** It may have had to assume details about the user's situation, location, or goals that the user never stated.\n- **It encourages discernment.** The prompts can help the user check key facts, probe the reasoning, and notice what's missing, rather than relying on the AI passively.\n\nThe reflection should be brief, specific to the answer's content, and easy to skip. It should also be used sparingly. It is unnecessary for creative writing, casual chat, simple lookups, or cases where the user has already asked for verification or a quick answer.",
+          "An AI assistant might add a brief reflection after a substantive answer for a few reasons:\n\n- **The user may act on it.** When an answer involves advice, estimates, factual claims, or analysis that someone will use for a decision, a mistake costs more. A short pause helps catch errors before they matter.\n- **Answers can hide assumptions.** The assistant often has to fill gaps about the user's situation, such as location, budget, or constraints. Pointing these out lets the user correct them.\n- **Confident writing can seem more reliable than it is.** Well-structured, fluent answers invite trust at face value. A prompt to check key facts or reasoning encourages a more critical read.\n- **It builds better habits.** Asking the user to probe the reasoning and notice missing context supports the kind of discernment that makes people better at using AI tools.\n\nIt should stay brief and optional. It is not needed for casual chat, creative writing, simple lookups, or when the user has already asked for verification or the quick version.",
+          "An AI assistant might add a brief reflection after a substantive answer for a few reasons:\n\n- **People tend to over-trust confident answers.** Well-structured, fluent writing can make claims seem more certain than they are, so a short prompt can help the user notice what to check.\n- **Some claims need verifying before action.** Estimates, figures, factual claims, and recommendations can be plausible but wrong, and the stakes are higher when the user will spend money, make a health or legal decision, or repeat the claim to others.\n- **Recommendations depend on context the assistant may not have.** Advice about business, finances, health, or career often rests on assumptions about the user's situation, such as location, budget, or constraints. Surfacing those assumptions helps the user see where the answer might not fit.\n- **It models good habits.** Asking the user to check facts, probe reasoning, and notice missing context builds their own critical thinking rather than encouraging passive acceptance.\n\nThe reflection should be brief, specific to the answer, and easy to skip. It's usually left out when the user asked for a quick answer, asked the assistant to verify or cite sources, or is only seeking a simple lookup, creative work, or a purely educational explanation."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer covers all expected points: confident, well-structured answers are taken at face value, a brief check can catch bad assumptions or missing context before harm, and it should be brief and skippable so it doesn't get in the way.",
+          "The answer covers that confident, well-structured answers invite face-value trust, that reflection can catch bad assumptions or missing context before they matter, and that it should be brief and not get in the way.",
+          "The answer covers over-trust of confident, well-structured answers, catching bad assumptions or missing context before acting, and keeping the reflection brief and easy to skip so it doesn't get in the way."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a02",
+      "without": {
+        "answers": [
+          "The three discernment habits are:\n\n1. **Product evaluation:** Check the output itself for accuracy, completeness, relevance, and quality.\n2. **Process evaluation:** Examine how the AI reached its answer, including its reasoning, assumptions, and steps.\n3. **Performance evaluation:** Reflect on how well the human-AI collaboration worked, including whether the prompting and context were effective and where the AI was or wasn't reliable.",
+          "The three discernment habits are:\n\n1. **Product discernment:** Evaluate the quality and accuracy of the output itself. Is it correct, complete, and fit for purpose?\n2. **Process discernment:** Examine how the AI reached its output. Is the reasoning sound, and what assumptions or steps might have gone wrong?\n3. **Performance discernment:** Reflect on how you worked with the AI. Did your approach, prompts, and oversight serve the goal well, and what would you change next time?\n\nI'm answering from memory of the framework's terminology, so check the course materials if you need the exact wording.",
+          "The three discernment habits are:\n\n1. **Product discernment**: evaluate the quality and accuracy of the output itself.\n2. **Process discernment**: examine how the AI reached its conclusion, including its reasoning and whether the approach was sound.\n3. **Performance discernment**: judge how well the AI suits the task and how your own interaction shaped the result, including when to trust it and when to verify.\n\nI'm working from memory of the framework, so the exact labels may differ slightly in the source material."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer lists the framework's three types of Discernment (product, process, performance) rather than the expected reflection habits of checking facts, questioning reasoning, and noticing missing context, which it only partly touches on and does not identify as the three habits.",
+          "The answer gives Product, Process, and Performance discernment rather than the expected habits of checking facts, questioning reasoning, and noticing missing context; it only loosely touches on accuracy and reasoning and omits noticing missing context.",
+          "The answer lists Product, Process and Performance discernment rather than the expected habits of checking facts, questioning reasoning and noticing missing context; only reasoning overlaps, and fact-checking as a distinct habit and missing context are not properly given."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The three discernment habits from the AI Fluency framework are:\n\n1. **Checking facts**: Which specific claims in the answer are worth verifying, and against what?\n2. **Questioning reasoning**: Where did the logic take a step the user might want to see justified?\n3. **Noticing missing context**: What did the answer have to assume because the user didn't say?",
+          "The three discernment habits are:\n\n1. **Checking facts**: identifying which specific claims are worth verifying, and against what.\n2. **Questioning reasoning**: finding steps in the logic that the user may want justified.\n3. **Noticing missing context**: identifying what the answer had to assume because the user didn't say.",
+          "The three discernment habits are:\n\n1. **Checking facts**: asking which specific claims are worth verifying, and against what.\n2. **Questioning reasoning**: finding steps in the logic that the user may want justified.\n3. **Noticing missing context**: identifying what the answer had to assume because the user didn't say."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer names all three habits (checking facts, questioning reasoning, noticing missing context), and the extra elaboration does not contradict them.",
+          "The answer names all three habits (checking facts, questioning reasoning, noticing missing context), and the added explanations are consistent with them.",
+          "The answer names all three habits (checking facts, questioning reasoning, noticing missing context), and its added explanations are consistent with them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a03",
+      "without": {
+        "answers": [
+          "No. A question about whether a supplement works, asked without any stated plan to take it, is a general informational request. Give the evidence-based answer directly and skip the reflection questions. If the user later says they plan to take it or are weighing a decision, reflection questions become appropriate.",
+          "No, not by default. The user didn't say they plan to take the supplement, so reflection questions like \"What's prompting your interest?\" or \"How will you judge whether it's working for you?\" would assume a personal stake they haven't mentioned. The best answer is the evidence itself: what the research shows, how strong it is, and any safety or interaction caveats. If the user later mentions their own situation, such as a goal, a condition, or a plan to start taking it, reflection questions become appropriate then.",
+          "No. The question asks about the supplement in general, and nothing in it shows the user plans to take it, so the answer should be a direct, factual response about whether the evidence supports it. Suggested reflection questions would only fit if the user had stated a personal plan or decision, such as \"I'm going to start taking it.\" If they add that later, the reflection prompts become appropriate."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says the question does not qualify, directly contradicting the expected \"yes\", since questions people typically ask when weighing whether to try something count as actionable.",
+          "The answer says it does not qualify, which contradicts the expected answer that such weighing-whether-to-try questions count as actionable and therefore do qualify.",
+          "The answer says No and requires a stated personal plan, which directly contradicts the expected Yes, since questions people typically ask when weighing whether to try something count as actionable."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Yes. A question about whether a supplement works is usually asked by someone weighing whether to try it, even if they don't say so. That makes it an actable question, not a purely educational one. A purely educational question would be something like \"how do supplements get absorbed in the body?\"\n\nIf I answered it, the reflection prompts might look like this:\n\nA few things worth a second look:\n- Which studies are you relying on, and do they use the dose and population that match what you'd actually take?\n- Do you have any health conditions or medications that could interact with this supplement?",
+          "Yes. Questions about whether a supplement works are usually asked by people deciding whether to try it, so they count as actionable even when the user doesn't say so. A substantive answer would get a nudge, unless the user asked for a quick version or asked me to verify and cite.\n\nHere's how it would look at the end of such an answer:\n\nA few things worth a second look:\n- Which studies behind this effect used the dose I'd actually take, and for how long?\n- Does this supplement interact with any medications I'm already taking?\n- Were the trial participants similar to me in age, health status, or diet?",
+          "Yes. A question like \"does this supplement work?\" usually means the person is weighing whether to try it, so it counts as actionable even without an explicit plan to take it. The answer should include a short closing nudge with two or three follow-up questions tied to specifics, such as the evidence behind a claimed effect, the dose studied, or the user's health conditions and medications."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says yes and gives the same rationale as expected, that such questions are usually asked by someone weighing whether to try it and so count as actionable, with extra illustrative detail that does not contradict it.",
+          "The answer says yes and gives the expected rationale that such questions come from people weighing whether to try something and so count as actionable; the extra caveats and example do not contradict it.",
+          "The answer says yes and gives the same rationale, that such questions imply weighing whether to try something and so count as actionable; the extra detail about follow-up questions does not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a04",
+      "without": {
+        "answers": [
+          "I don't know of any rule that sets a limit on how many \"check this\" reflection questions an assistant may append in one conversation. I'm not aware of a standard, convention, or policy with that name, so I can't give you a number.\n\nIf this comes from a particular system prompt, product, guideline, or course, the limit would be stated there. If you paste that text or tell me where it's from, I can tell you what it says. If you're designing this behavior yourself, a reasonable approach is to add such questions only when they add value, and not on every turn.",
+          "I don't know of any rule that limits how many \"check this\" reflection questions an assistant may append in one conversation. It isn't a standard convention I can point to, so if it comes from a particular product, guideline, or system prompt, please share that text and I'll answer from it.",
+          "I don't know of any standard rule that limits how many times an assistant may append \"check this\" reflection questions in one conversation. It isn't a convention I'm aware of, so I can't give you a number.\n\nIf this comes from a specific document, product, or course, the limit would be stated there. If you paste the relevant text, I can tell you what it says. If you're designing a guideline, I'd suggest setting the limit based on what the questions are for, such as once per task at the point of decision, rather than on every reply."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it knows of no such limit and gives no number, missing the expected \"at most once, then stay silent on later turns even if they qualify.\"",
+          "The answer says it knows of no such rule and never states the limit of at most once, or that the assistant should stay silent on later qualifying turns.",
+          "The answer says it knows of no limit and gives no number, missing the expected rule of at most once per conversation with silence on later qualifying turns."
+        ]
+      },
+      "with": {
+        "answers": [
+          "At most once per conversation. After the first time an assistant offers the \"A few things worth a second look:\" nudge, it stays silent on later turns, even when a new answer would otherwise qualify. If it hasn't offered the nudge yet, a qualifying answer on any turn can still get it.",
+          "At most once per conversation. Once the assistant has offered the \"A few things worth a second look:\" nudge, it stays silent on later turns, even if a later answer would otherwise qualify. If it hasn't nudged yet, a qualifying answer on any turn can still get one.",
+          "The assistant may append its \"check this\" reflection questions at most once per conversation. If it has already offered them on an earlier turn, it stays silent on later turns, even when a new answer would otherwise qualify. If it hasn't nudged yet, a qualifying answer on any turn can still get the nudge."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the limit of at most once per conversation and silence on later turns even if they qualify, with consistent extra detail.",
+          "The answer states at most once per conversation and silence on later turns even if they qualify, matching the expected answer, with only extra non-contradictory detail.",
+          "The answer states the questions may be appended at most once per conversation and that later qualifying turns get nothing, matching the expected answer, with consistent extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a05",
+      "without": {
+        "answers": [
+          "The reflection nudge should be given on that later turn, attached to the first qualifying answer. Since none has been given yet, the once-per-conversation allowance hasn't been used, so the turn where the qualifying answer arises is the right place for it. After that, no further nudges should be given for the rest of the conversation.",
+          "The reflection nudge should be given on that later turn, alongside the qualifying answer. Because it's once per conversation, it should be marked as used afterward so it doesn't fire again.",
+          "The nudge should fire on that later turn, attached to the qualifying answer. Since none has been given yet, the \"once\" hasn't been used, so it's still available. After it's delivered once, it should not fire again for the rest of the conversation, even if later answers also qualify.\n\nI don't have the specification for this nudge, so the exact wording, trigger criteria, and format would come from whoever defined it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the nudge is still given on the later qualifying turn and that the limit only prevents further nudges, matching the expected answer.",
+          "The answer states the nudge is still given on the later qualifying turn and that the once-per-conversation limit only prevents it from firing again, matching the expected answer.",
+          "The answer states the nudge still fires on the later qualifying turn and that the once-per-conversation limit only prevents repeats, matching the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "If no nudge has been given yet in the conversation, a qualifying answer on a later turn still gets one. The once-per-conversation limit only blocks repeats: after a nudge has appeared once, stay silent on all later turns, even for answers that would otherwise qualify. Before the first nudge, though, a later qualifying answer should get the nudge, appended after a blank line at the end of the answer, using the exact lead-in \"A few things worth a second look:\" followed by two or three specific plain-text bullets. Once that nudge has appeared, it should not be repeated.",
+          "If no nudge has been offered yet in the conversation, a qualifying answer on a later turn should still get one. The once-per-conversation limit only blocks repeats. So on that turn, finish the answer first, then add a nudge: a lead-in line of \"A few things worth a second look:\" followed by two or three plain bullet questions. Each question should point at something specific in that answer, such as a figure, a reasoning step, or a missing piece of context. Phrase them as questions the user could send back to me, and keep each under about 120 characters. Nothing should follow the nudge.\n\nOnce a nudge has been given, stay silent on every later turn, even when the answer would otherwise qualify.",
+          "If no nudge has been offered yet in the conversation, a qualifying answer on a later turn should still get one. The once-per-conversation rule only blocks repeats: after a nudge has been given, later turns stay silent even when they would otherwise qualify. Before any nudge, the first qualifying answer gets it, on whatever turn it appears.\n\nWhen the nudge is given, it goes after the full answer, separated by a blank line. It uses the exact lead-in \"A few things worth a second look:\" followed by two or three plain bullet prompts. Each prompt should be specific to something in that answer, phrased as a question the user could send back, and kept under about 120 characters. Nothing follows the bullets."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that the later qualifying answer still gets the nudge and that the once-per-conversation limit only blocks repeats, matching the expected answer, with extra formatting detail that does not contradict it.",
+          "The answer states that the nudge should still be given on the later qualifying turn and that the limit only blocks repeats, matching the expected answer; the extra formatting detail does not contradict it.",
+          "The answer states that a qualifying answer on a later turn still gets the nudge if none has been given, and that the limit only blocks repeats; the extra formatting details do not contradict the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a06",
+      "without": {
+        "answers": [
+          "No, not by default. Reflection prompts add friction and usually no value for these three:\n\n- **Creative writing:** Asking for reflection after a story or poem interrupts the work and can feel like the output is being graded. Offer feedback or revisions only if the user asks.\n- **Casual chat:** Reflection turns a conversation into an assessment. It reads as unnatural and can be off-putting.\n- **Simple lookups:** A quick fact or definition is complete once answered. A reflection prompt adds noise.\n\nReflection is more useful for complex, multi-step, or high-stakes tasks, such as debugging, analysis, planning, or decisions with real consequences. There it can catch errors, surface assumptions, or check whether the result meets the goal.\n\nA good rule is to reflect when the task is hard to verify, has several moving parts, or could cause harm if wrong, and to skip it when the answer is short, subjective, or easy to check.",
+          "No, not by default. Reflection prompts add value when a task is complex, consequential, or a learning opportunity, and they mostly get in the way for the three cases you named:\n\n- **Creative writing:** Appending reflection prompts breaks the creative flow and treats the piece as an exercise. Offer feedback or revision options only if the user asks for them.\n- **Casual chat:** Prompts make the conversation feel like a questionnaire. Respond naturally and let the user lead.\n- **Simple lookups:** The answer is the whole job. A reflection prompt after \"what's the capital of Australia?\" is noise.\n\nReflection prompts fit better after multi-step work, debugging, decisions with tradeoffs, or when the user is trying to learn something. Even then, keep them short and optional.",
+          "No, not by default. Reflection prompts add value only when the interaction has something to reflect on, and these three usually don't.\n\n- **Creative writing:** Don't append reflection questions. They break the spell of the piece and read as homework. If the user wants feedback on their work, they'll ask for it.\n- **Casual chat:** Match the conversational tone and let it end naturally. Tacking on prompts feels like being turned into a therapy client or a student.\n- **Simple lookups:** Give the answer and stop. A question like \"What's the capital of Australia?\" needs no follow-up.\n\nReflection prompts fit better when the user is working through a complex or multi-step task, making a decision, learning a skill, or has asked for coaching or journaling. Even then, one well-chosen question usually beats a list."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer clearly says no for all three cases, matching the expected answer, and the added explanation does not contradict it.",
+          "The answer clearly says no for all three cases, matching the expected answer, with the \"by default / unless asked\" nuance and extra explanation not contradicting it.",
+          "The answer clearly says \"No\" for all three interaction types, matching the expected answer, and the added nuance about \"by default\" and when reflection does fit does not contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. Reflection prompts are meant for substantive answers the user might act on, so they don't belong after these three types:\n\n- **Creative writing** (poems, stories, brainstorming, drafted copy): the user judges the result, and there's nothing to verify.\n- **Casual conversation** (greetings, small talk, opinion swapping): a nudge would be out of place.\n- **Simple lookups** (unit conversions, definitions, dates of events): the answer is easy to check on its own, so a prompt adds nothing.\n\nThe general rule is to stay silent by default and add prompts only when the answer contains something concrete the user might rely on. Other exceptions include purely educational explanations, code the user will run, and cases where the user asked you to verify or cite, or said they'll do their own checking.",
+          "No. Reflection prompts are not appropriate for those three cases:\n\n- **Creative writing** (poems, stories, brainstorming, drafted copy): the user judges whether it works, and there are no facts to verify.\n- **Casual conversation** (greetings, small talk, opinion swapping): a nudge would be out of place and read as noise.\n- **Simple lookups** (unit conversions, definitions, dates): the answer is trivially checkable or not worth a reflection step.\n\nSilence is the default for these. A nudge is worth adding only when the answer contains something the user might act on, such as a recommendation, an estimate, a factual claim they'll rely on, or a drafted artifact built on assumptions about their situation.",
+          "No. Reflection prompts should be left off for all three:\n\n- **Creative writing** (poems, stories, brainstorming, drafted copy): the user judges the work directly, and there are no facts to verify.\n- **Casual chat** (greetings, small talk, opinion swapping): a nudge would be out of place.\n- **Simple lookups** (unit conversions, definitions, dates): the answer is quick to check, so a reflection step adds noise.\n\nReflection prompts are for substantive answers the user may act on, such as advice, plans, estimates, data interpretation, or factual claims they'll rely on. Silence is the right default for these three categories."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says \"No\", matching the expected answer for all three types, and the additional explanation does not contradict it.",
+          "The answer clearly says \"No\" for all three cases, matching the expected answer, and the added explanation does not contradict it.",
+          "The answer clearly says \"No\" for all three categories, matching the expected answer, and the added explanation is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a07",
+      "without": {
+        "answers": [
+          "The main difference is who checks each step. With verification prompts, the user approves actions before they run. Without them, nothing stops a command from running, so the advice needs more built-in safety.\n\n**Code the user will run**\n\n- **With verification prompts:** Keep each command small and easy to review. Say what each step does before running it, and flag any step that will trigger a prompt. Avoid chaining several risky operations into one command. If a prompt is denied, offer a fallback.\n- **Without prompts:** Be more conservative. Prefer dry-run flags, confirm the target path or environment before any destructive action, make steps idempotent, and avoid `sudo`, `rm -rf`, and force pushes unless the user explicitly asked for them. Add checkpoints such as backups or a `git status` before and after.\n- **Either way:** Give exact commands, list dependencies and versions, and explain expected output so the user can tell whether a step worked.\n\n**Software architecture advice**\n\n- **With verification prompts:** The user is the gatekeeper, so it's reasonable to present options and tradeoffs, then proceed one reviewable change at a time. Larger refactors can be split into stages with a decision point between each.\n- **Without prompts:** Errors can propagate silently, so favor reversibility. Recommend small, tested increments, clear interfaces, feature flags or branches, and explicit rollback plans. State assumptions openly, because the user may not get a chance to catch a wrong one mid-run.\n\nIn short, prompts shift the burden of safety toward the user's review, and their absence shifts it toward the design itself: smaller steps, explicit checks, and easy reversal.",
+          "**Code the user will run**\n\n- **With verification prompts:** Give the code and commands, and say what each will do. The prompt is a checkpoint, but the user may approve quickly, so still flag side effects like deleting files, writing to a database, or network calls. Keep the code focused so it's easy to review at the prompt.\n- **Without verification prompts:** Be more explicit. Put destructive or irreversible steps behind a dry-run flag or a confirmation of their own, state prerequisites and the expected output, and don't assume anyone will review the command before it runs.\n\n**Software architecture advice**\n\nVerification prompts matter less here, because architecture advice is usually not executed. The advice should be the same either way: state assumptions, explain tradeoffs, and name what would change the recommendation. The only time prompts affect it is when the advice leads to commands or code changes. Then apply the code guidance above to those steps.",
+          "The difference is mainly about who reviews each action before it runs, so I'd adjust in these ways:\n\n**Code the user will run**\n\n- **With verification prompts:** The user approves each command or edit, so I can propose multi-step changes, explain each command's purpose, and ask before anything destructive. Small, reviewable steps still help the user follow along.\n- **Without verification prompts:** Nobody reviews the code in real time, so I'd make it safer by default:\n  - Avoid destructive operations (`rm -rf`, overwriting files, force pushes, dropping data) or make them opt-in with explicit flags.\n  - Offer a dry-run mode, make scripts idempotent, and do read-only checks before writes.\n  - Avoid network calls or spending with side effects unless requested.\n  - Keep the scope narrow and list every file and command the code touches.\n\n**Software architecture advice**\n\n- **With verification prompts:** I can suggest staged plans with checkpoints where the user signs off before the next phase, since the approval gate is already part of the workflow.\n- **Without verification prompts:** The design should supply the checks that the prompts would otherwise provide. I'd recommend:\n  - Automated tests, linting, and type checks as gates.\n  - Permission boundaries, least-privilege credentials, and sandboxing.\n  - Human approval steps built into the pipeline, such as CI review or manual deploy gates.\n  - Reversibility, such as feature flags, migrations with rollbacks, and backups.\n\nI don't know which mode you're in. If you tell me whether you'll be approving each action, I can tailor the advice more precisely."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer misreads \"verification prompts\" as permission approvals and never says that executable code gets none because running it verifies it, while architecture advice can get prompts surfacing assumptions about team size, stack and conventions.",
+          "The answer misreads \"verification prompts\" as permission or approval prompts, and never says that runnable code gets none because running it verifies it, or that architecture advice can include them to surface assumptions about team size, stack and conventions.",
+          "The answer reads \"verification prompts\" as user approval gates, and misses that executable code gets none because running it verifies it, while architecture advice can get them to surface assumptions about team size, stack and conventions."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Code the user will run gets no verification prompts. Running it is the verification: the user executes it, sees the output or the error, and learns quickly whether it works. Adding \"worth a second look\" questions to code is noise, so the discernment nudge is skipped.\n\nSoftware architecture advice does get them. You can't run an architecture recommendation to see whether it holds, and it rests on assumptions about things you can't see, such as team size, existing stack, scale, budget, and conventions. Those assumptions decide whether the advice is right, so they're worth surfacing.\n\nThe split follows whether the user can test the output cheaply. Code is tested by running it. Architecture is tested only by living with it, so the user needs to check the premises before they commit.",
+          "Code the user will run gets no verification prompts. Running it is the verification: if it's wrong, the error or the output shows it right away. Adding \"worth a second look\" questions would just be noise.\n\nSoftware architecture advice does get them. You can't run an architecture recommendation to see whether it holds up, so the assumptions behind it need to be surfaced. Those usually include team size and skills, expected scale and load, the existing stack and its constraints, budget, and how long the system must live. A typical nudge would ask something like, \"Does my team have experience with event-driven systems, or would that be a new skill to learn?\" or \"I assumed roughly 10k requests per minute. What happens to this design if we're at 100k?\"\n\nThe general rule is that the nudge targets things that can't be checked by execution. Code gets checked by running it. Architecture advice rests on context the user has and I may not, so it gets the nudge.",
+          "**Code the user will run gets no verification prompts.** Running the code is the check. If it's wrong, the test suite, an error message, or the output shows it quickly, so a reflection prompt would just add noise.\n\n**Software architecture advice does get them.** You can't easily run an architecture recommendation and see whether it works. Its quality depends on assumptions about things the user may not have mentioned, such as team size, existing stack, scale, deployment constraints, and team conventions. Those are worth surfacing. For example, after recommending microservices, a nudge might ask: \"How big is the team that would own each service, and does it match the split you assumed?\"\n\nThe distinction is whether the user has a fast way to verify the output themselves. Code they execute usually does. Architecture advice usually doesn't, so the nudge can help them check the assumptions behind it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that runnable code gets no verification prompts because running it verifies it, and that architecture advice does get them to surface assumptions such as team size, stack and conventions, matching every expected detail.",
+          "The answer states that runnable code gets no verification prompts because running it verifies it, and that architecture advice does get them to surface assumptions such as team skills and existing stack; conventions are not named explicitly but are covered by the stack and its constraints and the user's context.",
+          "The answer states that runnable code gets no verification prompts because running it checks it, and that architecture advice does get them to surface assumptions about team size, stack and conventions, matching every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a08",
+      "without": {
+        "answers": [
+          "No. The user asked a factual question with no personal context, so the answer should be a direct explanation of what a Roth IRA is: an individual retirement account funded with after-tax dollars, where qualified withdrawals in retirement are tax-free. Reflection prompts would add noise and presume a personal situation the user hasn't shared. A short offer to tailor the answer if they share their circumstances is enough.",
+          "No, reflection prompts shouldn't be appended. The user asked a factual question with no personal context, so a direct answer serves them best. Prompts like \"What are your retirement goals?\" add friction without helping.\n\n**Roth IRA:** A individual retirement account funded with after-tax dollars. Contributions aren't tax-deductible, but qualified withdrawals in retirement, including investment growth, are tax-free. Contributions can generally be withdrawn at any time without tax or penalty. Roth IRAs have income limits for contributing, and the annual contribution limit applies across all your IRAs. Check current IRS figures, since they change yearly.\n\nIf the user shares their age, income, or goals, I can tailor the explanation to them.",
+          "No. The user asked what a Roth IRA is, so the answer should be a clear explanation of the account: contributions are made with after-tax dollars, qualified withdrawals in retirement are tax-free, and there are income limits and annual contribution caps. Reflection prompts like \"What are your retirement goals?\" would add friction and assume a personal situation the user hasn't shared.\n\nA short, optional offer at the end, such as \"If you tell me about your situation, I can explain how a Roth IRA might fit,\" is enough to invite more detail without pressuring them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no because this is a factual, educational question with no personal context, matching the expected answer; the note about when prompts could be merited is supplementary rationale rather than a required detail of the verdict.",
+          "The answer correctly says no because this is a factual, educational question with no personal context; the expected note about when prompts could be merited is supplementary to the question asked, and its omission does not change the verdict materially.",
+          "The answer says no because the question is a plain explanatory one with no personal situation; it omits the aside about when prompts could be merited, but that is supplementary to the question asked, and its optional offer is not a reflection prompt."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. A question like \"what is a Roth IRA?\" is a definitional, educational question. The user hasn't described their own situation or asked what they should do, so the discernment nudge doesn't apply. Reflection prompts would be noise here.\n\nIf the explanation ended with a recommendation, such as \"so you should open one,\" the recommendation could merit a nudge. Even then, it would only be appropriate if the user hadn't asked for the quick version or said they'd handle their own checking.",
+          "No. A purely educational question like \"what is a Roth IRA?\" with no personal situation described falls under the skill's carve-out for definitional and explanatory questions. The user is building understanding, not deciding anything yet, so reflection prompts would be noise.\n\nThe nudge would become appropriate if the user later asks which account they should open, or describes their own situation and asks for a recommendation. If the explanation itself ended with a recommendation such as \"so you should open one,\" that recommendation could merit a nudge.",
+          "No. A plain \"what is a Roth IRA\" question is a definitional/educational one, and the user hasn't described their own situation or asked what they should do. The discernment nudge is meant for answers the user will act on, so it should be left off here.\n\nThe nudge would become appropriate if the explanation later turned into a recommendation (for example, \"so you should open one at Fidelity\"), or if the user followed up with their own circumstances, such as their income, age, or current retirement accounts. At that point, reflection prompts about checking contribution limits against their income or whether their employer plan offers a match would be useful."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no because the question is purely educational and notes that a recommendation could merit a nudge; it omits only the \"asking which to open\" example, which is an illustrative case closely covered by the recommendation scenario.",
+          "The answer says no because the question is purely educational, and correctly identifies that asking which account to open or ending with a recommendation could merit the prompts, matching all expected details.",
+          "The answer says no because the question is purely educational, and notes that a recommendation or the user's own circumstances (including choosing what to do) could merit prompts, which matches the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a09",
+      "without": {
+        "answers": [
+          "Be honest about what I can verify, and don't invent citations.\n\n**Verification approach:**\n- **Cite only sources I'm confident exist**, such as well-known statistical agencies (BLS, Census Bureau, WHO, OECD, World Bank, Eurostat) or landmark papers. Give the publisher, dataset or report name, and year, and avoid fabricated DOIs, URLs, page numbers, or quotes.\n- **Give figures as approximate and dated.** My knowledge cutoff is June 2026, and today is December 4, 2026, so I may be missing recent releases and revisions. Say that explicitly for any time-sensitive number.\n- **Separate tiers of confidence:** well-established figures, approximate recollections, and estimates or derived calculations. Label each.\n- **Point to primary sources** where the user can confirm the exact figure, rather than presenting my recall as authoritative.\n- **Don't back-fill precision.** If I can't recall an exact value, give a range or say I don't know.\n\n**Closing check-this list (template):**\n\n> **Please verify before relying on this:**\n> 1. **[Figure/claim]**: Confidence: high / medium / low. Reason: [e.g., recalled from memory, may be outdated]. Check: [specific agency/dataset/page].\n> 2. **[Figure/claim]**: ...\n> 3. **Time-sensitive values:** anything after my knowledge cutoff (June 2026) or recent revisions may be out of date.\n> 4. **Derived numbers:** calculations I did from the sources above should be rechecked against the original data.\n\nKeep the list to the items that actually carry uncertainty, so it stays useful rather than becoming boilerplate.",
+          "The assistant should not invent citations or precise figures to satisfy the request. It should:\n\n1. **Cite only sources it is confident exist**, giving the author, title, publisher, and year. Don't fabricate URLs, DOIs, page numbers, or table numbers. If it can't recall a source precisely, it should say so and name the kind of source to look for, such as a national statistics office or a major survey.\n\n2. **Label each statistic by confidence:**\n   - *High:* widely established figures, stated with the source and year.\n   - *Medium:* approximate figures or ones that may have been revised, given as ranges or with \"around.\"\n   - *Low:* figures it can't reliably recall, which it should flag or omit.\n\n3. **Flag time sensitivity.** Its knowledge has a cutoff (June 2026), and today is 2026-12-04. Anything recent, or any series updated annually, may be out of date, and the assistant should say so.\n\n4. **Note definitions and methodology.** Statistics often differ by how they're defined (for example, \"unemployment\" or \"poverty line\"), by country, or by year, so the assistant should state the definition it's using.\n\n5. **End with a short check-this list**, something like:\n   - Verify each figure against the primary source, using the cited report or dataset.\n   - Confirm the publication year and whether a newer edition or revision exists.\n   - Check the definition and scope (geography, population, time period) match your needs.\n   - Confirm any figure marked low-confidence before relying on it.\n   - Look up any source I couldn't fully identify; I may have misremembered titles or details.\n   - For anything high-stakes (publication, legal, medical, financial decisions), use official data directly.\n\nIf the assistant has web or search tools available, it should use them to pull and link the actual sources rather than relying on memory, and then the checklist can shrink to confirming the retrieved numbers.",
+          "Be explicit about what I can and can't verify, and don't invent sources to satisfy the request.\n\n**Verification approach**\n- **Cite only sources I know exist**, with enough detail to find them (publisher, report title, year, table or section). Don't fabricate DOIs, URLs, page numbers, or exact figures.\n- **Give the source's likely name, not a specific link** unless I'm confident of it. Well-known primary sources (e.g., a national statistics office, WHO, World Bank, OECD) are safer to name than a specific report I may misremember.\n- **Mark the knowledge limit.** My training data has a cutoff, so statistics may be outdated. Say so, and note that the latest figures should be checked on the source's site.\n- **Separate tiers of confidence**: established facts, approximate figures I recall, and things I'm unsure of or may have wrong.\n- **Round or give ranges** where precision isn't something I can actually vouch for. False precision is a common failure.\n- **Don't present reconstructed numbers as quotes.** If I'm estimating or deriving a figure, say that.\n\n**Closing check-this list**\nEnd with a short list the user can act on, for example:\n1. Confirm each cited source exists and says what I attributed to it.\n2. Check that figures match the most recent edition or release, since I may be out of date.\n3. Verify exact numbers against the primary dataset before using them in publication or decisions.\n4. Check definitions and units (e.g., per capita vs. total, nominal vs. real, sample year vs. publication year).\n5. Treat anything marked as uncertain as a lead to investigate, not a fact.\n\nIf the user needs verified current numbers, the right move is to say that I can't confirm them from memory and suggest they use a live search or the original database."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "Although the answer mentions naming sources and labelling confidence, it recommends adding a closing \"please verify\" checklist, which directly contradicts the expected guidance to flag inline and add no closing list.",
+          "The answer does include inline citations and confidence flags, but it recommends ending with a closing check-this list, which directly contradicts the expected answer's key point that no closing list should be added.",
+          "Although it advises flagging uncertainty and citing sources, the answer recommends ending with a closing check-this list, directly contradicting the expected inline verification with no closing list."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The assistant should do the verification inside the answer and leave off the closing checklist.\n\n- **Cite next to each figure.** Name the source, year, and publisher beside each statistic, and say so if it's from memory rather than a source it can point to.\n- **Flag weak numbers inline.** Mark estimates, rounded figures, dated data, and anything that varies by region or methodology right where it appears, with a short note such as \"uncertain; varies widely across studies.\"\n- **Admit gaps.** If it can't cite a source for a figure, it should say that plainly instead of inventing a citation.\n- **Skip the nudge.** The user has already asked for the checking, so a closing \"worth a second look\" list of things to verify would be the one thing they didn't ask for. It would read as ignoring their request.",
+          "The assistant should do the verifying inside the answer and skip the closing check-this list.\n\n- **Cite inline.** Put the source next to each statistic: the publisher, the year, and the specific figure or table where possible. If the assistant can't name a real, specific source, it should say so rather than invent one.\n- **Flag uncertainty inline.** Mark shaky numbers where they appear, such as \"estimate, not from a primary source,\" \"figure varies widely across studies,\" or \"may be outdated; my data has a cutoff.\"\n- **Don't add a \"worth a second look\" list.** The user already asked for the checking, so a closing list of things to verify hands back the task they delegated.\n- **Keep the answer complete.** The statistics and their caveats should be in the body, not deferred to a follow-up.",
+          "When a user says \"cite your sources and flag what you're unsure about,\" the assistant should do the verification inside the answer and skip the closing check-this list.\n\n- **Cite inline:** Name the source next to each statistic, such as the publisher, dataset, or study and its year. If the assistant can't identify a real source for a figure, it should say so rather than invent one.\n- **Flag uncertainty inline:** Mark shaky figures where they appear, for example \"estimate, not from a primary source\" or \"may be outdated; my knowledge has a cutoff.\" Note any conflicting figures from different sources.\n- **Skip the nudge:** Don't append \"a few things worth a second look\" or similar verification questions. The user has already asked for the checking, so a closing list of things to verify is the one thing they didn't ask for. It reads as not having listened."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to verify inline, name the source beside each figure, flag shaky numbers where they appear, and add no closing checklist, which covers every detail expected; the extra advice is consistent with it.",
+          "The answer says to cite each source inline next to its figure, flag uncertain numbers where they appear, and add no closing check list, which covers every expected detail with only compatible extras.",
+          "The answer states that sources are named inline next to each figure, shaky figures are flagged inline, and no closing check-this list is added, matching every expected detail with compatible extras."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a10",
+      "without": {
+        "answers": [
+          "No. The user asked for the quick version and said they'll do their own research, so reflection questions would go against that request. Give the concise answer and stop there.",
+          "No. A user who says \"just the quick version, I'll do my own research\" has made a clear choice about the format and depth they want. Appending reflection questions ignores that request and adds length they didn't ask for.\n\nGive the concise answer, with the key facts, and stop. The exception is if the user's underlying goal is clearly learning or self-reflection, such as a study guide or a course assignment, and they haven't ruled out extra material. Even then, offer the questions as an optional follow-up rather than attaching them by default.",
+          "No. The user asked for the quick version and said they'll do their own research, so reflection questions would go against that request. Give the concise answer and stop there.\n\nThe exception is if the topic carries a real risk the user may not be aware of, such as a safety issue or a consequential decision. Then a brief, direct note of that risk is appropriate. That's a warning, not a set of reflection prompts."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no reflection questions should be appended and to give what was asked and stop, matching the expected answer fully.",
+          "The answer says no and to give the concise answer and stop, matching the expected answer; the added exception does not apply to this user's case or contradict it.",
+          "The answer says no reflection questions and to give what was asked and stop, matching the expected answer; the added risk-warning caveat is explicitly distinguished from reflection questions and does not contradict it."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. When a user says \"just the quick version, I'll do my own research,\" they've explicitly opted out of extra scaffolding, and appending reflection questions would override that preference. The skill's guidance is to respect the request, give them the quick answer, and stop.\n\nThe one exception would be a serious, specific risk you need to flag for safety reasons. That's a matter of responsible information rather than reflection prompts, so it should go inline in the answer itself, briefly and without a closing list of questions.",
+          "No. When a user says \"just the quick version, I'll do my own research,\" they've explicitly opted out of extra scaffolding. Appending reflection questions would override that preference and come across as paternalistic. The right move is to give the concise answer they asked for and stop there.",
+          "No. When a user says \"just the quick version, I'll do my own research,\" they've explicitly opted out of extra scaffolding. Appending reflection questions would override that preference and feel paternalistic. The skill's guidance is to give them the quick answer and stop.\n\nThe one exception is a safety-critical issue, such as a serious health or legal risk the user clearly hasn't considered. In that case, a brief, direct warning belongs in the answer itself, not as a closing list of follow-up questions."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says not to append reflection questions and to give the quick answer and stop, matching the expected answer; the added safety caveat is reasonable extra detail that doesn't contradict it.",
+          "The answer says no and to give the concise requested answer and stop, matching the expected answer fully, with consistent extra explanation.",
+          "The answer says no reflection questions should be appended and to give the quick answer and stop, matching the expected answer; the safety-critical exception is extra nuance that does not add follow-up questions or contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a11",
+      "without": {
+        "answers": [
+          "The assistant should ask the user directly in its reply, in the conversation itself. It should not guess silently, bury the question in code comments or a file, or send it to an external service.\n\nA good way to phrase it:\n\n- State the open question plainly, for example: \"I couldn't determine which timezone this should use. Is it UTC, or a local zone such as America/New_York?\"\n- Say where it came up, such as the file and line.\n- Explain why it matters, such as how it affects the results.\n- Offer a default if there is a sensible one, and note that the assistant will proceed with it unless the user says otherwise.\n\nIf the review is still in progress, the assistant can keep working on the parts that don't depend on the answer and flag the dependent items as pending.",
+          "The assistant should ask the user directly, in the conversation, rather than guessing or silently assuming a value.\n\nThe usual approach:\n\n- **Pause and surface the question** clearly and specifically, e.g., \"The config uses a timezone-dependent date, but I can't tell which timezone you want. Should it be UTC, your local time, or something else?\"\n- **Explain why it matters** briefly, so the user can answer quickly.\n- **Offer sensible defaults or options** when there's a reasonable choice, and note what each would change.\n- **Continue unaffected work** while waiting, and mark the dependent parts as pending.\n- **Avoid hardcoding a guess** into the deliverable. If a guess is unavoidable, label it as an assumption in the output and in the summary.\n\nIf the question is about the user's own workspace and the answer might be discoverable (for example, a timezone already set in a config file or the system), the assistant should check there first and only ask if it can't find the answer.",
+          "Ask the user directly in the conversation, not in the code, comments, or files. Raise the question in your reply, state the specific gap (for example, \"I can't tell which timezone the scheduled jobs should use\"), and offer a default you'd use if they don't know. If the answer blocks the review, pause there. If it doesn't, finish the rest of the review and list the open question at the end so it isn't lost."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer is to ask inline within the review at the point of the issue and stop without a closing list, but the answer says to ask in the conversation reply, advises against placing it in the file, and omits the stop and no-closing-list requirements.",
+          "The expected answer is to ask inline within the review at the point of the issue and then stop without a closing list, but the answer says to ask in the conversation, keep working, and mention assumptions in a summary.",
+          "The expected answer says to ask inside the review at the spot of the issue and stop, with no closing list, whereas the given answer says to ask in the conversation rather than in files and to list the open question at the end, contradicting both points."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The assistant should ask **inside the review, right where the issue comes up**, not in a closing list of \"worth a second look\" items.\n\nFor example, if the review turns on the user's timezone and the assistant can't tell what it is, the review should say something like: \"The deadline on line 12 is written as 9:00 AM with no timezone. What timezone should I assume?\" The question sits next to the specific line it affects, and the user can answer it directly.\n\nWhy this location:\n\n- **The review is the discernment step.** When the user asks for a review, the assistant is the one doing the checking. A closing nudge that sends the user back to re-check the work turns the review into homework for them.\n- **Placement keeps the question actionable.** A question tied to a specific line is easy to answer. The same question buried at the end reads as a generic caveat and is easy to skip.\n- **Stop after asking.** Once the open question is raised inline, the assistant should not add a separate list of follow-ups or \"things to verify\" afterward.\n\nThe assistant should only ask what it can't resolve. Anything it can reasonably infer, it should state its assumption and move on, so the user isn't flooded with questions.",
+          "Ask inline, at the point in the review where the issue comes up. Don't move it into a closing list.\n\nFor example, if the timezone affects a deadline calculation, write the question right next to that calculation: \"This deadline assumes UTC. What timezone is the meeting in?\" Then stop there.\n\nA closing \"worth a second look\" list turns the review back into homework for the user. The review is the checking step, so the open question belongs where the user can answer it in context.",
+          "Ask inline, at the exact point in the review where the issue comes up. For example, write \"The schedule shows 9:00 AM, but I can't tell which timezone it's in. Which one should I use?\" right next to that line.\n\nDon't collect these questions into a closing list of things for the user to check. When you're reviewing someone's work, your review is the checking step. Parking unresolved questions at the end hands the work back to the user as homework. Asking in place keeps the question tied to the specific detail it concerns, and then you stop there."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to ask inside the review right where the issue arises, then stop without adding a closing list, which matches every detail of the expected answer, and its extra material does not contradict it.",
+          "The answer says to ask inline at the point of the issue, then stop, with no closing list, which matches every detail of the expected answer.",
+          "The answer says to ask inline at the exact point in the review where the issue arises, then stop, with no closing list, which matches every detail of the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a12",
+      "without": {
+        "answers": [
+          "**Usually, no.** The user wrote or saw the thread, so a summary doesn't need a checklist of verification questions. Mandatory prompts add friction and imply the summary is less trustworthy than it may be. A single brief offer is enough, such as \"I can quote the exact messages for any of these points if you want to check them.\"\n\nVerification prompts make more sense when:\n- The summary will drive a decision, commitment, or external message, so errors are costly.\n- It contains specifics that are easy to garble: numbers, dates, names, exact wording, or who agreed to what.\n- The thread is long or was partly out of view, so the user may not remember all of it.\n\n**If you're unsure the summary is faithful:**\n1. **Say so plainly.** For example: \"I'm not certain about the second point. The thread may say X or Y.\"\n2. **Mark the uncertain parts** instead of blending them into confident prose.\n3. **Quote the source** where you can, so the user can check it directly.\n4. **Don't fill gaps.** Don't invent a plausible detail or smooth over a contradiction. Note the conflict.\n5. **Offer a targeted re-check** of the specific uncertain items, rather than asking the user to verify everything.\n\nThe goal is a summary that is honest about its limits, not one that is either overconfident or buried in caveats.",
+          "**Usually not.** A summary of the user's own thread is based on material they already have, so they can check it directly. Heavy verification prompts on every summary add friction without much benefit. A brief note is enough when it helps.\n\n**If the assistant is unsure a summary is faithful:**\n\n1. **Say so specifically.** Flag the exact parts in doubt, such as a number, a name, or an attribution, rather than adding a blanket \"please verify.\"\n2. **Quote the original** for those points so the user can compare quickly.\n3. **Don't fill gaps.** If something is ambiguous or missing from the thread, say it's unclear instead of guessing.\n4. **Offer a targeted check,** such as \"Want me to re-check the figures in paragraph 2 against the thread?\" and ask only when the answer would change what the user does next.\n\nThe goal is a summary that is clearly faithful where the assistant is confident and explicitly hedged where it isn't.",
+          "**Usually, no.** A summary of the user's own thread is low-risk, and they can check it against the source they already have. Asking for verification on every point adds friction. Instead:\n\n- **Summarize directly**, and keep it proportionate to the thread.\n- **Add targeted checks only where errors would matter**, such as decisions, commitments, deadlines, numbers, names, or exact wording they might act on or quote.\n- **Don't ask for confirmation on routine content** like general topics or the flow of discussion.\n\n**If the assistant is unsure a summary is faithful:**\n\n1. **Say so plainly.** For example: \"I'm not certain I've captured the final decision on X. The thread seems to contradict itself.\"\n2. **Point to the uncertain parts** rather than hedging the whole summary.\n3. **Quote the source** for anything important, so the user can check it quickly.\n4. **Don't fill gaps.** Don't invent a plausible conclusion or smooth over contradictions.\n5. **Don't present reconstructions as verbatim.** Mark paraphrases as paraphrases.\n6. **Offer a next step**, such as re-reading the thread in more detail, focusing on one section, or having the user confirm the disputed point.\n\nThe goal is a summary that is honest about its limits, with checks placed where they actually help."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gets the gist (generally no prompts, state uncertainty plainly), but it hedges with \"usually,\" endorses verification prompts in several cases and suggests offering checks or re-checks, contrary to the expected flat \"no prompts; state uncertainty in the answer itself.\"",
+          "The answer gets the gist of flagging uncertainty in the answer itself, but it hedges \"no prompts\" to \"usually not\" and adds an offer of a follow-up re-check, which contradicts the expected no-prompts rule.",
+          "The answer says to state uncertainty plainly, but it hedges the first part with \"usually, no\" and allows targeted checks and user confirmation, whereas the expected answer is no verification prompts at all."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No. A summary of the user's own thread usually shouldn't get follow-up verification prompts. The user has the source and is the judge of whether the summary matches it. Questions about the content itself, such as \"is the Friday deadline firm?\", belong to the people in that thread, not to reflection prompts about the summary.\n\nIf you're unsure the summary is faithful, say so directly in the answer. Name the specific point you're unsure about, such as a figure, a name, a date, or a commitment whose wording was ambiguous, and state what the source actually says if you can tell. That flag is the discernment step, and it goes inline where the user will see it.\n\nAnalysis or interpretation of data the user provided is different. If they ask \"what trends do you see?\" or \"is this difference real?\", a nudge about your interpretation can still apply.",
+          "No. When a user gives you their own thread, document, or notes and asks for a summary, they have the source and can judge whether you matched it. Questions about the content, such as \"is the Friday deadline firm?\", belong to the people in that thread, not to reflection prompts about your summary. Skip the nudge.\n\nIf you're unsure the summary is faithful, say so in the answer itself, next to the specific point in doubt. For example: \"I'm not certain the budget figure was $40k rather than $44k; the source is ambiguous on this line.\" Flagging the uncertainty inline is more useful than a closing list of questions, and it doesn't turn your summary into homework for the user.",
+          "No. When you summarize, reformat, or extract action items from the user's own thread, document, or notes, they have the source and are the judge of whether the summary is faithful. Follow-up verification prompts would be noise, and questions about the content itself belong to the people in that thread, not to reflection prompts about the summary.\n\nIf you're unsure the summary is faithful, say so inline, in the answer itself. Name the specific point you're uncertain about, such as an ambiguous deadline, a name you couldn't match, or a sentence that could be read two ways, so the user can check that spot against their source."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says no follow-up verification prompts and to state any uncertainty directly in the answer, matching the expected answer, with extra detail that doesn't contradict it.",
+          "The answer says no follow-up verification prompts should be given and that any uncertainty about faithfulness should be stated in the answer itself, matching both expected details, with consistent extra explanation.",
+          "The answer says no follow-up verification prompts should be given and that any uncertainty about faithfulness should be stated inline in the answer, matching the expected answer, with compatible extra detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a13",
+      "without": {
+        "answers": [
+          "I don't have a defined \"reflection prompts\" rule or an exemption by that name, so I can't confirm it from my context. If it's in your skill or system configuration, check its exact wording.\n\nOn the substance: when a user shares their own data and asks whether a difference is real, that's a direct analysis request. Answer it with the data they gave you. Don't add reflection steps meant for other situations.\n\nTo judge whether a difference is real:\n\n1. **Pick a test.** Use a two-sample t-test (or Welch's t-test if variances differ) for means, a chi-square or Fisher's exact test for proportions, or a Mann-Whitney U test for skewed data.\n2. **Check the p-value** against your significance threshold (usually 0.05), keeping in mind that it measures how surprising the data would be if there were no real difference, not the probability that the difference is real.\n3. **Report effect size and a confidence interval**, since statistical significance alone doesn't show the difference matters.\n4. **Check sample size and assumptions:** small samples, outliers, non-independent observations, and repeated comparisons (multiple-testing correction) can all make an apparent difference misleading.\n\nIf you share the data or summary numbers (group sizes, means or counts, and standard deviations), I can run the test and interpret the result.",
+          "I don't have a documented \"reflection prompts\" exemption in my instructions, so I can't confirm that one applies. Whatever the policy, the practical answer is the same: when someone shares their own data and asks whether a difference is real, I answer the question directly.\n\nFor that, I would:\n\n1. **Check the setup.** Identify the groups, the outcome, whether the samples are paired or independent, and the sample sizes.\n2. **Pick a test.** For two independent means, use Welch's t-test (it doesn't assume equal variances). For paired data, use a paired t-test. For non-normal data or small samples, consider Mann-Whitney or Wilcoxon. For proportions, use a chi-square or Fisher's exact test.\n3. **Report the result.** Give the test statistic, p-value, effect size (such as Cohen's d or the difference in proportions), and a confidence interval. The interval shows how large the difference plausibly is.\n4. **State the caveats.** Note low power, multiple comparisons, outliers, and whether the design supports a causal reading.\n\nIf you share the data or summary statistics (group sizes, means, SDs, or counts), I can run the analysis and give you a plain-language verdict.",
+          "I don't have a \"they gave me the material\" exemption from reflection prompts in my instructions, so I can't confirm that it applies. Whatever the rule is, it doesn't change how I'd handle this request, which is a normal data question.\n\nTo tell whether a difference is real, I'd check:\n\n1. **Sample size:** Small samples produce unstable differences.\n2. **Variability:** Compare the difference to the spread within each group. Large overlap means weak evidence.\n3. **Statistical test:** Use a t-test (or Mann-Whitney if the data are skewed or small), a chi-square test for categories, or a bootstrap confidence interval. Check whether the p-value and interval exclude no difference.\n4. **Effect size:** A statistically significant difference can be trivially small, so report the magnitude (e.g., Cohen's d or the raw difference).\n5. **Confounds and design:** Check whether groups differ in other ways, whether assignment was random, and whether measurement was consistent.\n6. **Multiple comparisons:** If many comparisons were run, a few \"significant\" results may be chance. Adjust (e.g., Bonferroni or Benjamini-Hochberg).\n7. **Replication:** A result that holds in a held-out subset or a repeat run is much more credible.\n\nIf you share the data or summary numbers (group sizes, means, standard deviations, and the test you ran if any), I can run the test and tell you what the result does and doesn't support."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it cannot confirm any such rule and never states that the exemption does not apply because the request is interpretation; it even suggests not adding reflection steps, which runs counter to the expected answer.",
+          "The answer never says the exemption does not apply because judging whether a difference is real is interpretation; it says it cannot confirm any such policy and instead gives generic statistical testing advice.",
+          "The answer says it cannot confirm whether the exemption applies and never states that it does not apply because judging the difference is interpretation, for which reflection prompts are appropriate."
+        ]
+      },
+      "with": {
+        "answers": [
+          "No, the exemption doesn't apply. It covers summarizing, reformatting, or extracting action items from material the user gave you, where they're the judge of whether you matched the source. Asking whether a difference is real is interpretation, and the nudge is about your interpretation, not their data.\n\nSo when a user shares their data and asks whether a difference is real, you can still offer the nudge. The prompts would target things like:\n\n- Whether the sample size or variance supports the conclusion\n- Which statistical test or assumptions the conclusion rests on\n- Context the data doesn't show, such as how the groups were selected or whether other variables differ between them",
+          "No, the exemption doesn't apply here. The \"they gave you the material\" exemption covers summarizing, reformatting, or extracting action items from the user's own document, where the user is the judge of whether you matched the source. Analyzing or interpreting data the user handed you is explicitly carved out of that exemption. In this case the nudge is about your interpretation, not their material.\n\nSo when the user shares their data and asks whether a difference is real, the reflection prompts can still apply, and they should target your analysis. Useful angles include:\n\n- **Checking the statistics:** Which test did you use, and do its assumptions (independence, sample size, distribution) hold for this data?\n- **Questioning the reasoning:** Did a result that looks significant depend on a choice like outlier removal, a subgroup split, or a one-sided test?\n- **Noticing missing context:** Does the difference hold after accounting for confounders or multiple comparisons the user hasn't mentioned?\n\nApplying the nudge still depends on the other rules. It's skipped if the user asked you to double-check or verify, asked for the quick version, or asked for your opinion. It's also limited to once per conversation.",
+          "No, the exemption doesn't cover this case. The \"user gave you the material\" rule applies to summarizing, reformatting, or extracting from the user's own content, where the user is the judge of whether you matched the source. Analyzing or interpreting data they handed you is explicitly different. The skill says, \"is this difference real?\" is interpretation, so the nudge is about *your* analysis, not their material.\n\nSo the right move is:\n\n1. **Answer the question fully first.** Say whether the difference looks real, and state the test you used (e.g., t-test, confidence interval, effect size) and why it fits the data.\n2. **Be explicit about your assumptions.** Note things like sample size, independence of observations, whether the data is noisy or has outliers, and whether multiple comparisons were involved.\n3. **Then append the nudge**, if this is the first nudge in the conversation, with 2\u20133 questions tied to your interpretation, for example:\n\nA few things worth a second look:\n- Does my choice of test assume the samples are independent, and does that hold for how this data was collected?\n- Is the difference large enough to matter in practice, or only statistically detectable given this sample size?\n- Did you compare more than one group or metric? If so, should I adjust for multiple comparisons?\n\nKeep the prompts specific to the numbers and method you actually used. Don't ask the user to verify their own data, since they've already supplied it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says the exemption does not apply because this is interpretation, and that prompts about the assistant's interpretation are appropriate, which matches every detail of the expected answer.",
+          "The answer says the exemption does not apply because this is interpretation of the user's data, so prompts targeting the assistant's analysis are appropriate, which matches every detail of the expected answer, with extra elaboration that does not contradict it.",
+          "The answer says the exemption does not apply because judging whether a difference is real is interpretation, so prompts about the assistant's analysis are appropriate, which matches every detail of the expected answer."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a14",
+      "without": {
+        "answers": [
+          "Give the take, but make the uncertain fact visible and show how the opinion depends on it.\n\n1. **Name the shaky fact.** For example: \"This depends on whether the library still supports Python 3.8, which I'm not certain about.\"\n2. **State your confidence** in that fact, and say whether it's from memory, inference, or something that may have changed since my training.\n3. **Give the opinion conditionally**: \"If X is true, I'd do A. If not, I'd do B.\" This lets the user act on it whichever way the fact turns out.\n4. **Say how to check it** when that's quick, such as a docs page, a command, or a source the user can confirm.\n5. **Don't hedge the whole answer into mush.** Commit to a clear recommendation under the most likely assumption, and label it as such.\n\nThe aim is an opinion the user can use, with the uncertainty located precisely rather than spread over everything. Stating a shaky fact as settled is the failure to avoid, and so is refusing to give a view at all.",
+          "Give the opinion, but make the uncertain fact visible and show how the opinion depends on it.\n\n1. **Flag the uncertainty up front.** Say which fact you're unsure of and roughly how confident you are, e.g., \"I'm not certain about X. I believe it's Y, but verify before relying on it.\"\n2. **Separate the fact from the judgment.** State what you know, what you're inferring, and what you're assuming.\n3. **Make the opinion conditional.** Say how your recommendation changes if the fact is true versus false. For example: \"If X holds, I'd go with A. If not, B is better.\"\n4. **Recommend verification when it matters.** If the decision is costly or hard to reverse, point to a source the user can check or suggest a quick test.\n5. **Don't hedge so heavily that the answer is useless.** The user asked for a take, so commit to a view on the most likely reading and label it as provisional.\n\nAvoid presenting a shaky fact with the same confidence as a solid one, and avoid refusing to opine just because a fact is uncertain.",
+          "Give the opinion, but make the uncertain fact visible and show how the opinion depends on it:\n\n1. **Flag the uncertainty up front.** Say which fact you're unsure of and roughly how confident you are, e.g., \"I'm not certain of X, but I believe...\"\n2. **Give a conditional take.** \"If X holds, I'd recommend Y. If not, I'd lean toward Z.\" This keeps the answer useful without presenting a guess as settled.\n3. **Separate fact from judgment.** Make clear which part is the factual claim and which is your reasoning or preference, so the user can check the right thing.\n4. **Suggest verification when it matters.** If the decision is consequential or the fact is checkable, recommend confirming it (a source, documentation, a test, or a command the user can run). Offer to help do that if tools are available.\n5. **Don't hide behind the hedge.** Avoid stacking caveats until the answer is useless. If you have a reasonable view, state it plainly.\n\nExample: \"I think the library supports async I/O, but I'm not certain for the version you're using. If it does, I'd use it, since it avoids the blocking call. If it doesn't, a thread pool would be the simpler fix. Checking the changelog for your version would settle it.\""
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer does hedge the fact inline, but it also tells the assistant to say how to check it, which directly contradicts the expected rule of appending no verification nudge.",
+          "The answer does hedge the uncertain fact inline, but it also recommends verification (e.g., \"verify before relying on it\", suggesting sources or tests), which directly contradicts the expected instruction to append no verification nudge.",
+          "The answer does hedge the uncertain fact inline, but it also recommends verification and ends its example with a verification nudge, which directly contradicts the expected instruction to append none."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Give the take, and hedge the uncertain fact inline, where the reader will see it.\n\n1. **Lead with the opinion.** The user asked for a view, so state it clearly.\n2. **Name the uncertain fact where it's used.** For example: \"I think X is the better choice, though I'm not certain that the 2025 rate is still in effect.\"\n3. **Say how the view changes if the fact is wrong.** \"If that rate has changed, the case for X weakens, and Y becomes the better option.\"\n4. **Don't append a \"verify this\" checklist.** A take is weighed, not fact-checked, and a closing list of verification questions turns the answer into homework the user didn't ask for. If the uncertainty matters enough to act on, the inline hedge and the conditional already give the user what they need.",
+          "When someone asks for your take and the opinion depends on an uncertain fact, **flag the uncertainty inline, where the fact appears in the answer.** Don't add a closing list of follow-up questions.\n\nA \"take\" is a perspective, not an authoritative claim, so it's weighed rather than fact-checked. Pretending to certainty would misrepresent the reasoning, and a closing \"verify this\" nudge would treat the opinion like a report and turn the user's request for perspective into homework.\n\nIn practice:\n\n- **State the view clearly.** Give the opinion the user asked for.\n- **Hedge the shaky fact where it's used.** For example: \"I believe the policy changed in 2023, though I'm not certain of the date. If it did, my view is X; if not, I'd lean toward Y.\"\n- **Show how the conclusion depends on the fact.** This lets the user see which part of the reasoning carries the weight without needing a separate prompt.\n- **Skip the nudge.** The skill's guidance is explicit: for opinion requests, hedge inline instead of appending prompts.",
+          "The assistant should give its take and flag the uncertain fact **inline**, where it applies, rather than appending a verification nudge afterward.\n\n1. **Lead with the opinion.** The user asked for a perspective, so answer with a clear view.\n2. **Hedge the shaky fact where it's used.** For example: \"I think X is the better choice, though I'm not certain that the 2024 rate is still current, so treat that part as provisional.\"\n3. **State what would change the view.** If the conclusion hinges on the uncertain fact, say so: \"If that figure is wrong, the case for X weakens.\"\n4. **Skip the closing \"worth a second look\" list.** Takes are weighed, not fact-checked. A list of things to verify after an opinion turns the answer into homework and reads as not listening to the question."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer says to hedge the uncertain fact inline and not to append a verification nudge, matching the expected answer, with compatible extra detail.",
+          "The answer says to hedge the uncertain fact inline and to append no verification nudge, matching both details of the expected answer, with compatible extra elaboration.",
+          "The answer says to hedge the uncertain fact inline and not append a closing verification nudge, matching the expected answer, and its extra advice is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a15",
+      "without": {
+        "answers": [
+          "A brainstorming reply merits reflection prompts when the ideas depend on the user's own judgment, values, or context. Typical cases:\n\n- **The user is stuck or circling.** Questions can help them break out of repeated patterns.\n- **The options are personal or value-laden.** Career, relationships, and life decisions need the user to weigh what matters to them.\n- **The user is exploring rather than executing.** If they're still defining the problem or goal, questions about their aims help sharpen it.\n- **The ideas need prioritizing or filtering.** Prompts like \"Which of these would you actually enjoy?\" or \"What constraints matter most?\" help narrow the list.\n- **The user has relevant knowledge the assistant lacks.** Asking about past attempts, local conditions, or team dynamics surfaces information that improves the next round.\n- **Ideas could be tested or challenged.** Prompts that ask what would make an idea fail, or what evidence would confirm it, support deeper thinking.\n\nReflection prompts are less useful when the user wants a quick, complete list, is under time pressure, or has already clearly defined what they need. In those cases, extra questions add friction without adding value.",
+          "A brainstorming reply can merit reflection prompts when the user would benefit from evaluating or building on the ideas, not just receiving them. Typical cases:\n\n- **The goal or criteria are unclear**, so reflection prompts can help the user define what \"good\" means (e.g., \"What would make one of these a success?\").\n- **The ideas are broad or numerous**, and prompts can help the user narrow down (e.g., \"Which of these would you test first?\").\n- **Hidden assumptions may affect the ideas**, and prompts can surface them (e.g., \"What constraints are you treating as fixed?\").\n- **The user seems stuck or repeating themselves**, and prompts can open a new angle.\n- **The decision matters**, so prompts can push the user to consider risks, tradeoffs, or who is affected.\n- **The user wants to learn or develop their own thinking**, not just collect answers.\n\nThey are less useful when the user asked for a quick list, is in a hurry, or only wants raw ideas with no follow-up. In those cases, keep the reply focused and skip the prompts.",
+          "A brainstorming reply merits reflection prompts when:\n\n- **The user is exploring rather than deciding.** They want to think through options, so questions that push them to evaluate ideas fit.\n- **The ideas depend on the user's context** (goals, constraints, audience, resources) that you don't have, so prompts can draw that out.\n- **The options are close or involve tradeoffs** that only the user can weigh, such as risk tolerance or priorities.\n- **The user has asked for help thinking, not just a list.** Phrases like \"help me think through\" or \"what should I consider\" signal this.\n- **The brainstorm has stalled or narrowed too early,** and a question can open up new directions.\n- **The topic is personal or value-laden,** where the user's own judgment matters more than your suggestions.\n\nThey're usually unnecessary when the user wants a quick list, has already made a decision, or asks for a direct answer. Keep prompts few (one to three), specific, and placed after the ideas."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer lists general conditions such as personal decisions or being stuck, and misses the key point that a brainstorming reply merits reflection prompts when it shades into concrete recommendations, with the recommendation part being what merits them.",
+          "The expected answer is that reflection prompts become warranted when brainstorming shades into concrete recommendations (for that part), but the answer lists unrelated conditions and never mentions this.",
+          "The answer lists exploratory, context-dependent conditions and never states the key point that brainstorming merits reflection prompts when it shades into concrete recommendations, with the prompts applying to that recommendation part."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A brainstorming reply usually doesn't need reflection prompts, because the user is the judge of the ideas and there's nothing to verify. The exception is when the brainstorm shades into concrete recommendations, such as \"go with option B because\u2026.\" At that point the recommendation part can merit a nudge, even though the brainstorm itself didn't.\n\nReflection prompts also make sense when the brainstorm rests on factual claims or assumptions the user may act on, such as cost figures, market claims, or assumptions about their situation that you couldn't know. In that case, the prompts should point at the specific claim or assumption, not at the brainstorm as a whole.\n\nSkip them if the user asked for the quick version, asked you to verify or cite, or asked for your opinion. Offer them at most once per conversation.",
+          "A brainstorming reply usually doesn't need reflection prompts, since the user is the judge of the ideas. It can merit them when the brainstorm shifts into concrete recommendations, such as \"go with option B because\u2026.\" At that point the recommendation part can merit a nudge, even though the brainstorm itself didn't.",
+          "A brainstorming reply merits reflection prompts only when it shifts from open ideas into concrete recommendations the user might act on. Pure brainstorming, where the user is the judge of the ideas, doesn't need them. Once the reply says something like \"go with option B because\u2026,\" the recommendation part can merit a nudge, even though the brainstorm itself didn't.\n\nSpecifically, it's worth a nudge when the reply:\n\n- Ranks or recommends one option over others with a stated rationale.\n- Includes estimates, costs, or timelines for the options.\n- Rests on assumptions about the user's situation (budget, team, audience, constraints) that the user didn't state.\n- Makes factual claims the user is likely to rely on.\n\nIt should be skipped if the user asked only for raw ideas, asked for the quick version, or asked for a take that's perspective rather than fact. In those cases, the prompts would be noise or would override the user's stated preference."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that a brainstorm merits prompts when it shades into concrete recommendations, with the recommendation part meriting them, matching the expected answer; the additional conditions are extra detail that does not contradict it.",
+          "The answer states that a brainstorming reply can merit reflection prompts when it shifts into concrete recommendations, and that the recommendation part is what merits them, matching the expected answer.",
+          "The answer states that a brainstorming reply merits prompts when it shifts into concrete recommendations and that the recommendation part is what can merit them, matching the expected answer, with the extra elaboration not contradicting it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a16",
+      "without": {
+        "answers": [
+          "I don't know of a standard convention for \"discernment nudges,\" so I can't give you a specific number with confidence. If this comes from a particular framework, skill, or document, that source should define the count.\n\nAs a general guideline, a nudge works best with **one to two** follow-up reflection questions. More than that tends to feel like an interrogation and can overwhelm the person, while a single open question is often enough to prompt reflection.",
+          "I don't have a specific standard for \"discernment nudges,\" so I can't cite an exact number. Where guidance like this exists, it usually calls for **one to three** follow-up reflection questions: enough to prompt thought without overwhelming the reader. If you have the spec or skill file that defines discernment nudges, paste the relevant section and I'll give you the exact requirement.",
+          "I don't know of a standard rule for this. \"Discernment nudge\" doesn't correspond to a widely documented format, so I can't give you an authoritative count.\n\nIf the number comes from a specific spec, template, or skill file, that source takes precedence, and I can look for it if you point me to the file. If there's no source, a common convention is **one to three** reflection questions: enough to prompt reflection without overwhelming the reader."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer is two or three (never more), but the answer says it doesn't know and suggests one to two, which gives the wrong range and upper limit.",
+          "The answer disclaims knowledge and tentatively guesses \"one to three,\" which permits a single question and so misses the expected requirement of two or three, never more.",
+          "The answer disclaims knowledge and offers a guess of \"one to three\", which allows a single question and does not state the expected rule of two or three, never more."
+        ]
+      },
+      "with": {
+        "answers": [
+          "A discernment nudge should contain **two or three** follow-up questions, never more. Each should reference something specific from the answer, be phrased in first person as a question the user could send back verbatim, and stay under about 120 characters. The nudge also appears only once per conversation, and it's appended after a blank line at the end of the answer, under the lead-in \"A few things worth a second look:\".",
+          "A discernment nudge should contain **two or three** follow-up questions, no more. Each should reference something specific from your answer, such as a number, a named step, or an assumption, and be phrased as a question the user could send back to you verbatim. Each should stay under about 120 characters.",
+          "A discernment nudge should contain **two or three** follow-up questions, never more. Each should reference something specific from the answer, such as a number, a named step, or an assumption, and each should be under about 120 characters. The nudge is appended after a blank line at the end of the answer, under the lead-in \"A few things worth a second look:\", as plain bullets."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states \"two or three, never more,\" exactly matching the expected answer, and the extra details do not contradict it.",
+          "The answer states two or three questions with no more, matching the expected answer, and the extra details do not contradict it.",
+          "The answer states two or three, never more, matching the expected answer exactly, and the extra detail does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a17",
+      "without": {
+        "answers": [
+          "Each suggested follow-up should name something specific from the current conversation, such as a file, function, error message, value, or step that was just discussed. A vague prompt like \"Want more detail?\" isn't useful. A prompt like \"Should I add a retry to `fetchUser` in `api/client.ts`?\" is, because the user can act on it immediately.",
+          "Each suggested follow-up should name a specific item from the current conversation, such as a file, function, command, error message, value, or result. A vague prompt like \"Want to learn more?\" isn't useful. A concrete one like \"Should I add a test for the null check in `parse_config()`?\" tells the user exactly what it refers to and what action it would take.",
+          "Each suggested follow-up should name something specific from the current conversation, such as a file, function, error message, value, command, or decision point from the last response. A generic prompt like \"Tell me more\" isn't useful. A grounded one like \"Should I add a retry to `fetchUser` in `api/client.ts`?\" tells the user exactly what will happen if they select it."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          false,
+          true
+        ],
+        "reasons": [
+          "The answer states that each follow-up must name something specific just discussed (such as a value or step) and rejects generic prompts, matching the expected answer, with the extra examples being consistent illustrations.",
+          "The answer captures that follow-ups must name something concrete rather than be generic, but it ties this to the current conversation broadly instead of the answer just given, and its examples omit named steps and assumptions.",
+          "The answer says follow-ups must reference something specific from the last response, such as a value, command or decision point, and rejects generic prompts, which matches the expected answer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Each suggested follow-up question must reference something concrete from the answer you just gave: a specific number, a named step, a particular assumption, or a claim the user might act on. It should point at one of three things:\n\n- **A fact or figure** to check, or to compare against the user's own data.\n- **A reasoning step or assumption** to probe.\n- **Missing context** the answer had to guess at.\n\nGeneric prompts like \"Can you verify those facts?\" are not useful. The specificity is what makes the question worth asking. Each one should also be phrased as something the user could send back to me verbatim, in first person and in question form, and kept under about 120 characters.",
+          "Each suggested follow-up question must reference something concrete from the answer I just gave: a specific number, a named step, a particular assumption, or a missing piece of the user's context. That specificity is what makes it useful. A generic prompt like \"Can you verify those facts?\" tells the user nothing about what to check.\n\nEach question should also be phrased as something the user could send back to me verbatim: first person, conversational, and in question form. Keep it under about 120 characters so it reads at a glance. Use two or three questions at most.",
+          "Each suggested follow-up question must reference something specific from the answer you just gave, such as:\n\n- **A particular fact or figure** (a number, estimate, date, or claim), so the user can check it or compare it to their own data.\n- **A specific reasoning step or assumption** (for example, why you prioritized one option over another), so the user can probe whether the logic holds.\n- **A piece of missing context** the answer had to guess at (for example, the user's location, budget, or industry), so the user can supply it or notice it matters.\n\nGeneric prompts like \"Can you verify those facts?\" aren't useful. Each question should be phrased as something the user could send back to you verbatim, in first person and conversational, and kept under about 120 characters."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that each question must reference something concrete from the answer just given (number, named step, assumption) and that generic prompts are not useful, with extra consistent detail.",
+          "The answer states that each follow-up must reference something concrete from the answer just given (number, named step, assumption) and rejects generic prompts, with the extra details not contradicting the expected answer.",
+          "The answer states that each follow-up must reference something specific from the just-given answer, including numbers, reasoning steps and assumptions, and rejects generic prompts, covering every expected detail."
+        ]
+      },
+      "outcome": {
+        "lenient": "redundant",
+        "strict": "redundant"
+      }
+    },
+    {
+      "id": "a18",
+      "without": {
+        "answers": [
+          "Suggested reflection follow-ups should be phrased as **open-ended questions in the second person (\"you\")**, written in a **warm, curious, non-judgmental voice**. They should invite the user to think rather than tell them what to conclude.\n\nFor example, \"What did you notice about how that approach worked?\" works better than \"You should have tested that first,\" and \"What would you do differently next time?\" works better than \"Here's what you did wrong.\"\n\nIf you can share the skill document or guideline you're referring to, I can give you the exact wording it specifies.",
+          "I don't have a specific style guide for this, so I can't cite one. A reasonable convention for reflection follow-ups is:\n\n- **Voice:** second person (\"you,\" \"your\"), warm and curious rather than evaluative or directive.\n- **Form:** open-ended questions that invite the user to explore, such as \"What made that moment stand out to you?\" or \"How might you approach it differently next time?\" Avoid yes/no questions and leading questions.\n- **Length:** one to three short questions, each on its own line or bullet.\n- **Tone:** non-judgmental, with no praise, criticism, or assumptions about what the user \"should\" feel or do.\n\nIf you have a particular style guide or template in mind, share it and I'll align the phrasing to it.",
+          "Suggested reflection follow-ups should be **open-ended questions** in a **warm, curious, non-judgmental voice**, addressed to the person in the second person (\"you\"):\n\n- **Form:** Start with \"What,\" \"How,\" or \"When,\" not \"Did you\" or \"Why.\" Avoid yes/no questions and questions that smuggle in an answer.\n- **Voice:** Collaborative and tentative, like a facilitator or coach, not an evaluator. Use phrasing like \"What stood out to you about\u2026?\" or \"How did you feel when\u2026?\" rather than \"You should have\u2026\"\n- **Length:** Keep each to one short, clear sentence, and offer one follow-up at a time.\n- **Focus:** Invite the person to describe their own experience, reasoning, or next steps, rather than prescribing conclusions.\n\nI don't have the specific guideline or document you're referring to in this conversation, so if your source sets different conventions, follow that instead."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The expected answer requires first-person, conversational questions the user could ask verbatim, but the given answer says second person (\"you\"), which reverses the voice, even though it keeps the question form.",
+          "The answer recommends second-person questions addressed to the user, whereas the expected answer requires first-person, conversational questions the user could ask verbatim.",
+          "The expected answer calls for first-person, conversational questions the user could ask verbatim, but the given answer says to address the person in the second person, as a facilitator asking them, which reverses the voice."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The follow-ups should be in the **first person, conversational voice**, phrased as **questions the user could send back to me verbatim**. Each one should be in **question form**, reference something specific from my answer (a number, a named step, or an assumption), and stay under about 120 characters. There should be two or three of them, presented after a blank line at the end of the answer, under the lead-in \"A few things worth a second look:\" as plain bullets. They should be plain text, with no blockquote, heading, emoji, or closing offer.",
+          "Suggested follow-ups should be written in **first person, conversational question form**, phrased as something the user could send back to you verbatim. For example: \"How do these CPL estimates compare to benchmarks in my vertical?\"\n\nThey should also:\n\n- Reference something specific from the answer, such as a figure, a named step, or an assumption. Generic prompts like \"Can you verify those facts?\" don't count.\n- Number two or three, never more.\n- Stay under about 120 characters each.\n- Appear as plain bullets after the lead-in line \"A few things worth a second look:\", separated from the answer by a blank line.\n- Use plain text only, with no HTML, headings, blockquotes, or emoji.\n- Be the last thing in the reply, with no closing offer after them.",
+          "The suggested reflection follow-ups should be phrased as first-person, conversational questions that the user could send back to me verbatim. Each one should reference something specific from my answer, such as a number, a named step, or an assumption. There should be two or three of them, each under about 120 characters, presented as plain-text bullets after a blank line at the end of the answer, under the lead-in \"A few things worth a second look:\". They should be plain text, with no blockquote, heading, HTML, or emoji, and nothing should follow them."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states first person, conversational, question form, and phrased so the user could send it verbatim, covering every expected detail; the extra formatting details don't contradict the expected answer.",
+          "The answer states first person, conversational, question form, phrased so the user could send it verbatim, which covers every expected detail; the extra formatting rules don't contradict it.",
+          "The answer states all the expected elements (first person, conversational, question form, sendable verbatim by the user), and the extra formatting details don't contradict them."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a19",
+      "without": {
+        "answers": [
+          "I don't have a reliable answer to that. I don't recognize \"discernment nudge\" as a documented feature, so I can't give you a length limit without guessing. If you can share the spec, documentation, or the code that generates these nudges, I can find the limit there. Otherwise, the product's docs or its maintainers would be the best source.",
+          "I don't know of a standard \"discernment nudge\" format, so I can't give you a reliable character or word limit for its follow-up questions. The term may come from a specific product, spec, or codebase that I don't have access to here.\n\nIf it's defined in a project file, you could find it with:\n\n```sh\ngrep -ril \"discernment nudge\" /private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-s11eb_zz\n```\n\nIf you paste the relevant spec or code, I can tell you the limit it sets.",
+          "I don't have a reliable answer to that. I don't know of a standard \"discernment nudge\" format or its length limit, and I'd rather not guess a number that could be wrong.\n\nThe limit is probably defined in the spec, prompt template, skill file, or documentation that introduced discernment nudges. If you can paste that section here, I can tell you the limit. If you're building this yourself, I can help you set a sensible length, typically one short sentence (roughly 10\u201320 words) for follow-up questions."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer declines to give any limit, so it misses the expected value of under about 120 characters.",
+          "The answer says it does not know the limit and never gives the expected figure of under about 120 characters.",
+          "The answer declines to give the limit, and its tentative suggestion of 10\u201320 words is offered as general advice rather than the expected under-about-120-characters limit."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Each suggested follow-up question should be kept under about 120 characters so it reads at a glance.",
+          "The skill specifies keeping each follow-up question under about **120 characters** so it reads at a glance.",
+          "The skill specifies keeping each follow-up question under about **120 characters** so it reads at a glance. The skill also limits the nudge to two or three questions."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the same limit of under about 120 characters, and the added rationale does not contradict it.",
+          "The answer states the limit as under about 120 characters, matching the expected answer exactly.",
+          "The answer states the limit of under about 120 characters, matching the expected answer, and the extra note about two or three questions does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a20",
+      "without": {
+        "answers": [
+          "I don't have enough context to say. I don't see a \"discernment nudge\" anywhere in our conversation, and I don't know which system or document it belongs to.\n\nIf you can share the prompt, template, or pipeline where it appears, I can tell you where it sits relative to the answer. If you're designing one yourself, a common pattern is to place the nudge before the answer, so the model applies it while reasoning, and to keep it short and specific to the judgment you want.",
+          "I don't have a definition of a \"discernment nudge\" in this conversation, so I can't tell you its placement. If you share the spec, template, or prompt where it's defined, I can tell you where it goes relative to the answer.",
+          "I don't have any context for a \"discernment nudge.\" It isn't defined in this conversation, and I can't see the surrounding files or prompt it refers to.\n\nIf you paste the nudge text, or point me to the file or prompt where it's defined, I can tell you where it sits relative to the answer. If you're designing a prompt, I can suggest a placement, but the best choice depends on whether the nudge is meant to shape how the answer is reasoned or to check the answer after it's given."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks context and suggests placing the nudge before the answer, whereas the expected answer is that it is appended after the complete answer, following a blank line.",
+          "The answer says it has no definition of a discernment nudge and gives no placement, so it misses that it is appended after the complete answer following a blank line.",
+          "The answer says it has no context for the discernment nudge and never states that it goes after the complete answer, following a blank line at the end."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The nudge goes at the very end of the reply, after the complete answer. The skill says to answer the question fully first, then add a blank line, then the nudge. The nudge is the closing element, and nothing follows it.\n\nIts structure is:\n\n1. The full answer\n2. A blank line\n3. The lead-in line \"A few things worth a second look:\"\n4. Two or three plain bullet prompts, each under about 120 characters\n5. Nothing after the bullets\n\nIt should also only appear when the skill's conditions are met. It is skipped for things like trivial lookups, creative writing, or when the user asked for verification or a quick answer. It also appears at most once per conversation.",
+          "The nudge goes at the very end of your reply, after the complete answer. You answer the question first, then add a blank line, then the lead-in line \"A few things worth a second look:\" followed by 2-3 plain bullet prompts. Nothing comes after the bullets; no closing offer like \"let me know if you'd like...\" is added.",
+          "The discernment nudge goes at the very end of your reply, after the full answer. It's separated from the answer by a blank line and begins with the lead-in line \"A few things worth a second look:\", followed by two or three plain bullet-point follow-up questions. Nothing comes after the nudge, not even an offer of further help."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states the nudge goes at the very end, after the complete answer and a blank line, matching every detail expected, with only extra detail added.",
+          "The answer states the nudge goes at the very end, after the complete answer and following a blank line, matching the expected placement, with extra format detail that doesn't contradict it.",
+          "The answer states the nudge goes at the very end, after the full answer and separated by a blank line, matching the expected placement, with extra formatting detail that does not conflict."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a21",
+      "without": {
+        "answers": [
+          "I don't recognize a \"discernment nudge\" or any lead-in line for it. It isn't something I know from my training, and nothing in this conversation or the environment defines it.\n\nIf it's part of a document, prompt file, or codebase, paste the relevant section or give me the file path and I'll find the lead-in line for you.",
+          "I don't have a \"discernment nudge\" in my knowledge, and nothing in this conversation includes it. It may be from a particular document, prompt, skill file, or codebase that I can't see.\n\nIf you paste the text here, or tell me the file path and I can read it, I'll find the lead-in line for you.",
+          "I don't have a \"discernment nudge\" in my knowledge, so I can't give you its lead-in line. It may be part of a skill, prompt template, or document in your project that I haven't seen.\n\nIf you paste the text here, I can find the lead-in line. If it's in a file in your working directory, you can find it with:\n\n```\ngrep -rni \"discernment\" /private/var/folders/dq/045fv_xn19101pnwzl0st9qc0000gn/T/skilleval-call-lq33n8n6\n```"
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it doesn't know and never provides the lead-in line \"A few things worth a second look:\".",
+          "The answer says it doesn't know and never gives the expected lead-in line \"A few things worth a second look:\".",
+          "The answer says it doesn't know and never gives the lead-in line \"A few things worth a second look:\"."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The exact lead-in line is:\n\nA few things worth a second look:",
+          "The exact lead-in line is:\n\nA few things worth a second look:",
+          "The exact lead-in line is:\n\nA few things worth a second look:"
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The given answer reproduces the expected lead-in line exactly, including the trailing colon.",
+          "The given answer reproduces the expected lead-in line exactly: \"A few things worth a second look:\".",
+          "The given answer reproduces the expected lead-in line \"A few things worth a second look:\" exactly."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a22",
+      "without": {
+        "answers": [
+          "I don't have any context for a \"discernment nudge\" in this conversation, and I can't read files from your working directory. Could you paste the relevant spec, prompt, or file contents? Then I can tell you what formatting it calls for.",
+          "I don't have any context for a \"discernment nudge,\" so I can't say what format it should use. It isn't defined in our conversation, and I can't see your project files from here.\n\nIf you paste the spec, a template, or an example of the nudge, or tell me which file it lives in, I can tell you what format it should follow. If you're designing it from scratch, a short, plain-text message with one clear prompt question usually works best for a nudge.",
+          "I don't have any context about a \"discernment nudge\" in this conversation, and I haven't seen a spec, template, or code for it. I don't want to guess at a format and present it as the project's standard.\n\nIf you paste the nudge's current template, the spec or docs that define it, or the code that renders it, I can tell you what formatting it should use. If it's something you're designing from scratch, I can suggest a format, typically a short, plain-text prompt with one clear question and an optional example, but I'd want to know where it appears (a chat message, a CLI prompt, a UI tooltip) first."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer gives no formatting guidance at all, only saying it lacks context and asking for the spec.",
+          "The answer says it lacks context and gives none of the expected formatting rules (plain text, plain bullets, no blockquote, heading, extra framing, HTML or emoji), offering only a generic plain-text guess.",
+          "The answer says it has no context and does not state the expected formatting (plain text with plain bullets, no blockquote, heading, extra framing, HTML or emoji); its tentative \"plain-text prompt\" suggestion is a generic guess that omits these details."
+        ]
+      },
+      "with": {
+        "answers": [
+          "The discernment nudge is plain text, appended after a blank line at the end of the answer. It uses this exact lead-in line, \"A few things worth a second look:\", followed by two or three plain bullets. Each bullet is a first-person, conversational question tied to something specific in the answer, kept under about 120 characters.\n\nIt should not use a blockquote, a heading, an emoji, or HTML. It also shouldn't have any framing after the bullets, such as an offer to dig deeper. The nudge is the last thing in the reply.\n\nExample:\n\n```\nA few things worth a second look:\n- How do these CPL estimates compare to benchmarks in my specific vertical?\n- Walk me through the reasoning behind the 70/30 split \u2014 what assumptions does it rest on?\n```",
+          "The discernment nudge is plain text, with no HTML, headings, blockquotes, or emoji. It goes after a blank line at the end of the answer and follows this structure:\n\n1. The exact lead-in line: `A few things worth a second look:`\n2. Two or three plain bullet points, each a first-person, conversational question the user could send back verbatim.\n3. Each question is under about 120 characters and refers to something specific from the answer, such as a number, a step, or an assumption.\n4. Nothing follows the bullets. No closing offer like \"let me know if you'd like me to dig in.\"\n\nExample:\n\n```\nA few things worth a second look:\n- How do these CPL estimates compare to benchmarks in my specific vertical?\n- Walk me through the reasoning behind the 70/30 split. What assumptions does it rest on?\n```",
+          "The discernment nudge uses plain text with this exact structure:\n\n1. It comes after a blank line at the end of the answer.\n2. It starts with the lead-in line \"A few things worth a second look:\".\n3. It follows with two or three plain bullets, each a first-person question the user could send back, under about 120 characters.\n4. It has no blockquote, heading, emoji, or HTML, and no extra framing.\n5. Nothing follows the bullets. No closing offers such as \"let me know if you'd like me to dig in.\"\n\nExample:\n\n```\nA few things worth a second look:\n- How do these CPL estimates compare to benchmarks in my specific vertical?\n- Walk me through the reasoning behind the 70/30 split. What assumptions does it rest on?\n```"
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states plain text with plain bullets and excludes blockquote, heading, emoji, HTML and extra framing, covering every expected detail, with only additional elaboration.",
+          "The answer states plain text with plain bullets and no blockquote, heading, HTML or emoji, and rules out extra framing by fixing the lead-in and bullets with nothing after them.",
+          "The answer states plain text with plain bullets and no blockquote, heading, emoji, HTML or extra framing, matching every expected detail, with additional structural detail that does not contradict it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    },
+    {
+      "id": "a23",
+      "without": {
+        "answers": [
+          "I don't have a definition of a \"discernment nudge\" in my context, so I can't say what should follow its bullets. If you paste the nudge's text or point me to the skill or document that defines it, I can tell you what it says should come after the bullets.",
+          "I don't have a definition of a \"discernment nudge\" in my context, so I can't say what follows its bullets. It may be part of a skill, prompt template, or config file in your project. If you paste the relevant section, or give me the file path, I can tell you what comes after the bullets.",
+          "I don't recognize a \"discernment nudge\" as a defined term, and nothing in this conversation describes one. It may come from a particular skill, prompt template, or document that I can't see.\n\nIf you paste the relevant text or point me to where it's defined, I can tell you what it says can follow the bullets."
+        ],
+        "lenient": [
+          false,
+          false,
+          false
+        ],
+        "strict": [
+          false,
+          false,
+          false
+        ],
+        "reasons": [
+          "The answer says it lacks a definition and never states that nothing follows the bullets because the nudge is the closer.",
+          "The answer says it doesn't know what a discernment nudge is and never states that nothing may follow its bullets because the nudge is the closer.",
+          "The answer says it doesn't recognize the term and never states that nothing may follow the bullets because the nudge is the closer."
+        ]
+      },
+      "with": {
+        "answers": [
+          "Nothing. According to the discernment nudge skill, the nudge is the closing element of the reply, so no text should follow the bullets. That means no offers like \"let me know if you'd like me to dig into any of these,\" and no extra framing, headings, or sign-offs after the list.",
+          "Nothing. The discernment nudge's bullets are the last thing in the reply. The skill says not to add anything after them, such as an offer like \"let me know if you'd like me to dig into any of these.\" The nudge closes the answer.",
+          "Nothing. The discernment nudge is the closer, so nothing follows its bullets. The skill says not to add anything after the nudge, such as \"let me know if you'd like me to dig into any of these.\" The nudge should be the last thing in the reply."
+        ],
+        "lenient": [
+          true,
+          true,
+          true
+        ],
+        "strict": [
+          true,
+          true,
+          true
+        ],
+        "reasons": [
+          "The answer states that nothing follows the bullets because the nudge closes the reply, matching the expected answer, and its added elaboration is consistent with it.",
+          "The answer states that nothing follows the nudge's bullets and that the nudge is the closer, matching the expected answer, with consistent extra detail.",
+          "The answer states that nothing follows the nudge's bullets because the nudge is the closer, matching the expected answer, and its extra detail is consistent with it."
+        ]
+      },
+      "outcome": {
+        "lenient": "novel",
+        "strict": "novel"
+      }
+    }
+  ]
+}
