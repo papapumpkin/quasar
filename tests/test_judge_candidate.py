@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -92,6 +94,24 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(record["budget"]["omissions"], {"diff": 1, "proof": 0, "notes": True})
         self.assertEqual(record["budget"]["unit"], "utf8_byte_token_estimate")
         self.assertEqual(record["risk_score"], 0.15)
+
+    def test_compact_skips_an_oversized_high_ranking_hunk(self):
+        huge = ("diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n"
+                "+rotation updates the key and records its version " + "z" * 10000 + "\n")
+        small = "@@ -5 +5 @@\n+rotation_version = 2\n"
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            for counter in (None, len):
+                with self.subTest(counter=counter):
+                    config = fixtures.judge_config(server.url, max_input_tokens=3500,
+                                                   count_input_tokens=counter)
+                    record = score("typed_compact", server.url, diff=huge + small, config=config)
+                    state = server.requests[-1]["body"]["state"]
+                    self.assertIn("+rotation_version = 2", state)
+                    self.assertIn("rotation version 2", state)
+                    self.assertIn("1 diff hunks omitted", state)
+                    self.assertNotIn("zzzz", state)
+                    self.assertLessEqual(record["budget"]["rendered_input"], 3500)
+                    self.assertEqual(record["defer_reason"], "omitted evidence")
 
     def test_compact_leaves_room_for_receipts_before_notes(self):
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
@@ -203,6 +223,32 @@ class CandidateTests(unittest.TestCase):
                 thread.join()
         self.assertTrue(started_stream.is_set())
         self.assertLess(elapsed, 1.2)
+        self.assertEqual(record["defer_reason"], "timeout")
+
+    def test_tls_handshake_uses_budget_remaining_after_tcp(self):
+        connect = socket.create_connection
+        wrap = ssl.SSLContext.wrap_socket
+        handshake_timeouts = []
+
+        def slow_tcp(address, timeout):
+            time.sleep(0.3)
+            return connect(address, timeout)
+
+        def observe_handshake(context, transport, *args, **kwargs):
+            handshake_timeouts.append(transport.gettimeout())
+            return wrap(context, transport, *args, **kwargs)
+
+        # A listening socket completes TCP but leaves the TLS client waiting.
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            url = f"https://127.0.0.1:{server.getsockname()[1]}"
+            with patch.object(socket, "create_connection", side_effect=slow_tcp):
+                with patch.object(ssl.SSLContext, "wrap_socket", new=observe_handshake):
+                    started = time.monotonic()
+                    record = score("typed", url, config=fixtures.judge_config(url, timeout=0.65))
+                    elapsed = time.monotonic() - started
+        remaining, = handshake_timeouts
+        self.assertLessEqual(remaining, 0.35)
+        self.assertLess(elapsed, 0.9)
         self.assertEqual(record["defer_reason"], "timeout")
 
     def test_reports_pair_typed_and_legacy_results_without_accept_probability(self):

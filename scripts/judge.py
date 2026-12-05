@@ -294,10 +294,19 @@ def _connect_loopback(address, deadline):
         if remaining <= 0:
             raise TimeoutError
         try:
-            return socket.create_connection((target, port), remaining)
+            transport = socket.create_connection((target, port), remaining)
         except OSError:
             if index == len(hosts) - 1:
                 raise
+            continue
+
+        # HTTPSConnection uses this timeout for its TLS handshake.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            transport.close()
+            raise TimeoutError
+        transport.settimeout(remaining)
+        return transport
 
 
 @contextmanager
@@ -966,47 +975,65 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
     blocks, ranked = _ranked_receipts(proof, diff, items)
     originals = (("proof", _proof_receipt(proof)), ("diff", _diff_receipt(diff)))
 
-    def render(keep, report):
-        kept = set(ranked[:keep])
-        receipts = []
-        for kind, original in originals:
-            if isinstance(original, _Fixed):
-                receipts.append(original)
-                continue
-            omitted = sum(i not in kept and block[0] == kind for i, block in enumerate(blocks))
-            unit = "proof commands" if kind == "proof" else "diff hunks"
-            marker = f"[{omitted} {unit} omitted]\n" if omitted else ""
-            receipts.append(_Fixed("".join(text for i, (name, text, _) in enumerate(blocks)
-                                           if i in kept and name == kind) + marker))
+    omitted_counts = {
+        kind: sum(block[0] == kind for block in blocks) for kind, _ in originals
+    }
+
+    def marker(kind, count):
+        if not count:
+            return ""
+        unit = "proof commands" if kind == "proof" else "diff hunks"
+        return f"[{count} {unit} omitted]\n"
+
+    def render(kept, counts, report):
+        receipts = [
+            original if isinstance(original, _Fixed) else
+            _Fixed("".join(text for i, (name, text, _) in enumerate(blocks)
+                           if i in kept and name == kind) + marker(kind, counts[kind]))
+            for kind, original in originals
+        ]
         state, _ = build_state(spec, facts, proof, diff, report, sha, 0, receipts=receipts)
         rendered = _render_input(state, questions)
         size = counter(rendered) if counter is not None else len(rendered.encode("utf-8"))
         return state, size
 
-    budget.update(limit=config.max_input_tokens,
-                  unit="tokenizer" if counter is not None else "utf8_byte_token_estimate")
-    low, high = 0, len(blocks)
-    state, size = render(high, notes)
-    notes_omitted = size > budget["limit"] and bool((notes or "").strip())
+    def text_bytes(text):
+        # JSON escaping is additive inside the state string. Exclude its quotes.
+        return len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2
+
+    limit = config.max_input_tokens
+    budget.update(limit=limit, unit="tokenizer" if counter is not None else "utf8_byte_token_estimate")
+    kept = set(ranked)
+    no_omissions = dict.fromkeys(omitted_counts, 0)
+    state, size = render(kept, no_omissions, notes)
+    notes_omitted = size > limit and bool((notes or "").strip())
     if notes_omitted:
         notes = "[Coder report omitted to preserve receipt evidence.]"
-        state, size = render(high, notes)
-    if size <= budget["limit"]:
-        low = high
-    else:
-        while low < high:
-            middle = (low + high + 1) // 2
-            _, size = render(middle, notes)
-            if size <= budget["limit"]:
-                low = middle
+        state, size = render(kept, no_omissions, notes)
+    if size > limit:
+        kept.clear()
+        _, used = render(kept, omitted_counts, notes)
+        for i in ranked:
+            kind, text, _ = blocks[i]
+            count = omitted_counts[kind]
+            kept.add(i)
+            omitted_counts[kind] -= 1
+            if counter is None:
+                candidate = used + text_bytes(text) + text_bytes(marker(kind, count - 1))
+                candidate -= text_bytes(marker(kind, count))
             else:
-                high = middle - 1
-        state, size = render(low, notes)
+                _, candidate = render(kept, omitted_counts, notes)
+            if candidate <= limit:
+                used = candidate
+            else:
+                kept.remove(i)
+                omitted_counts[kind] = count
+        state, size = render(kept, omitted_counts, notes)
+    else:
+        omitted_counts = no_omissions
     budget["rendered_input"] = size
-    omitted = [blocks[i] for i in ranked[low:]]
-    budget["omissions"] = {kind: sum(block[0] == kind for block in omitted)
-                           for kind in ("proof", "diff")}
-    budget["omissions"]["notes"] = notes_omitted
+    omitted = [block for i, block in enumerate(blocks) if i not in kept]
+    budget["omissions"] = {**omitted_counts, "notes": notes_omitted}
     # For a criterion with no lexical match, omitted blocks cannot be ruled out.
     budget["affected_criteria"] = [
         q.id for i, q in enumerate(questions)
