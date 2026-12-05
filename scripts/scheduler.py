@@ -92,10 +92,7 @@ def checked_commit_can_land(events: list[dict]) -> bool:
     if any(e.get("coder_runtime") == "sbx" for e in events if e["event"] == "start"):
         prior = next((e for e in reversed(events[:-1])
                       if e["event"] in ("review", "start")), {})
-        return (prior.get("verdict") == "pass"
-                and prior.get("sha") == events[-1].get("sha")
-                and prior.get("verification") == events[-1].get("verification")
-                and bool(prior.get("verification")))
+        return prior.get("verdict") == "pass" and prior.get("sha") == events[-1].get("sha")
     last_verdict = {}
     attempt = None
     for index in range(len(events) - 1, -1, -1):

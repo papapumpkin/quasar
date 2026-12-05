@@ -1,4 +1,4 @@
-"""Print fixed scenario rows only after all isolated regression cases pass."""
+"""Emit only fixed scenario labels after the pilot regressions pass."""
 import io
 import unittest
 

@@ -33,12 +33,10 @@ def validate_path(path):
 
 
 class Git:
-    def __init__(self, repo, remote, target):
+    def __init__(self, repo):
         self.repo = Path(repo)
-        self.remote = remote
-        self.target = target
 
-    def call(self, *commands, directory=None, index=None, data=None, limit=TREE_LIMIT, push=False):
+    def call(self, *commands, directory=None, index=None, data=None, limit=TREE_LIMIT):
         env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "TMPDIR", "USER")}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
                    GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
@@ -51,7 +49,7 @@ class Git:
              "-c", "core.attributesFile=/dev/null", "-c", "core.protectNTFS=true",
              "-c", "core.protectHFS=true", "-c", "protocol.ext.allow=never",
              "-c", "protocol.file.allow=never", "-c", "http.followRedirects=false", *commands],
-            cwd=directory or self.repo, env=env, data=data, limit=limit, timeout=90 if push else 25)
+            cwd=directory or self.repo, env=env, data=data, limit=limit, timeout=25)
         require(code == 0, "isolated Git operation failed")
         return output
 
@@ -118,5 +116,8 @@ class Git:
         return self.call("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                          "--name-status", "-z", base, sha, "--", limit=32768).decode("utf-8", "replace")
 
-    def publish(self, sha):
-        self.call("push", "--porcelain", "--", self.remote, f"{sha}:{self.target}", push=True)
+
+    def publish(self, sha, remote, ref):
+        resolved = self.call("ls-remote", "--get-url", "--", remote).decode().strip()
+        require(resolved == remote, "Git rewrites the approved publication remote")
+        self.call("push", "--porcelain", "--", remote, f"{sha}:{ref}")

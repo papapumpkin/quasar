@@ -17,9 +17,9 @@ every command. Shell commands you run see neither `PLUGIN_ROOT` nor
 
 ## Isolated coder pilot
 
-For an isolated run, use the dedicated scheduler session and broker in the
-[local pilot guide](../docs/sbx-pilot.md). The existing interactive Codex
-session can serve as the operator interface.
+For an isolated run, use the normal host scheduler with the guest-only coder
+harness in the [local pilot guide](../docs/sbx-pilot.md). Both use the same
+macOS account and the coder harness reuses the existing Codex sign-in.
 
 ## One-time setup: the agent types
 

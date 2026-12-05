@@ -40,9 +40,20 @@ check that cannot run on this machine).
 
 ## Isolated Codex pilot
 
-For `QUASAR_CODER_RUNTIME=sbx`, follow the [local pilot guide](../../docs/sbx-pilot.md).
-Use the dedicated scheduler session for phase actions and the independent
-reviewer account for verdicts. Use these host scheduler steps for trusted runs.
+For `QUASAR_CODER_RUNTIME=sbx`, configure the [local pilot](../../docs/sbx-pilot.md).
+Keep the host scheduler and the normal `next`, `start`, `check`, `review` and
+`land` commands. Instead of spawning a host coder, run
+`quasar coder <name> <phase>`. For fixes and rebases, use that command again
+with `--guidance` and ask the worker to resubmit. Never create or run a host
+checkout of isolated candidate code. Give reviewers `quasar candidate` output
+and run any executable verification through `quasar check`.
+
+For publication, follow the final reviewer gate using
+`quasar candidate <name> -`. Record the passing final review with
+`quasar review <name> - <sha> pass --report <file>` and use
+`quasar publish <name> <sha> <approved-remote> <approved-ref>` for the single
+integration push. Use the regular pull request step after the reviewed push.
+The existing host coder and push steps below apply to trusted runs.
 
 ## 1. Prepare
 

@@ -14,8 +14,11 @@ import tempfile
 import time
 import uuid
 
+from quasar import QuasarError
+
 
 VERSION = "0.55.0"
+CODEX_VERSION = b"codex-cli 0.173.0"
 DIGEST = "sha256:3e9ed180c84cd199bc7c80d0351a27cc9ef4d249fee63bb017c21fba7ababf1a"
 KIT = f"docker.io/sbx/shell@{DIGEST}"
 BOUND = 1024 * 1024
@@ -33,7 +36,7 @@ SHA = re.compile(r"[a-f0-9]{40}")
 MODEL_HOSTS = ("chatgpt.com", "openai.com", "docker.internal", "localhost")
 
 
-class BoundaryError(Exception):
+class BoundaryError(QuasarError):
     """An isolation prerequisite failed or a restricted action was denied."""
 
 
@@ -167,7 +170,7 @@ class Runtime:
                 "guest is missing or its effective configuration changed")
         return info["id"]
 
-    def policy(self, name, lease=None):
+    def policy(self, name):
         rules = self.obj("policy", "ls", name).get("rules")
         require(type(rules) is list and all(type(rule) is dict for rule in rules),
                 "malformed effective policy")
@@ -176,7 +179,6 @@ class Runtime:
                 "default network deny is missing")
         expected = {host + ":443" for host in self.profile["https"]}
         allowed = set()
-        leased = False
         for rule in network:
             if rule.get("decision") == "deny":
                 continue
@@ -184,17 +186,13 @@ class Runtime:
                     and type(rule.get("resources")) is list
                     and all(type(resource) is str for resource in rule["resources"]),
                     "unexpected effective network grant")
-            if lease and rule["resources"] == [lease["host"] + ":443"]:
-                require(rule.get("methods") == [lease["method"]]
-                        and rule.get("http_targets") == [{"host": lease["host"] + ":443", "path": lease["path"]}],
-                        "effective HTTP exception exceeds its scope")
-                require(not leased, "duplicate effective grant")
-                leased = True
-                continue
-            require(not rule.get("methods") and set(rule["resources"]) <= expected,
+            targets = rule.get("http_targets") or []
+            require(not rule.get("methods") and set(rule["resources"]) <= expected
+                    and type(targets) is list and all(type(target) is dict and target.get("host") in expected
+                                                      for target in targets),
                     "effective policy grants an unapproved destination")
             allowed.update(rule["resources"])
-        require(allowed == expected and leased == bool(lease), "approved destinations are missing")
+        require(allowed == expected, "approved destinations are missing")
         fields = ("resource_type", "decision", "resources", "actions", "methods",
                   "http_targets", "protocol", "source")
         normalized = [{key: rule[key] for key in fields if key in rule} for rule in network]
@@ -215,21 +213,21 @@ class Runtime:
             self.destroy(name)
             raise
 
-    def validate(self, guest, lease=None):
+    def validate(self, guest):
         self.qualify()
         name = guest["name"]
         require(self.identity(name) == guest["id"], "guest identity changed")
-        policy = self.policy(name, lease)
-        require(lease is not None or policy == guest["policy"], "guest policy changed")
+        policy = self.policy(name)
+        require(policy == guest["policy"], "guest policy changed")
         return policy
 
-    def execute(self, guest, argv, timeout, lease=None):
-        self.validate(guest, lease)
+    def execute(self, guest, argv, timeout):
+        self.validate(guest)
         try:
             result = self.raw("exec", "--no-progress", guest["name"], "timeout",
                               "--kill-after=2", str(timeout), *argv, timeout=timeout + 8)
             require(0 <= result[0] < 124, "guest command timed out or transport failed")
-            self.validate(guest, lease)
+            self.validate(guest)
             return result
         except BoundaryError:
             self.stop(guest["name"])
@@ -243,95 +241,16 @@ class Runtime:
     def denial(self, guest):
         self.validate(guest)
         log = self.obj("policy", "log", guest["name"], "--limit", "20")
-        raw = self.checked("policy", "approval", "ls", "--json")
-        approvals = object_json(b'{"approvals":' + raw.strip() + b'}').get("approvals")
         rows = log.get("blocked")
-        require(type(approvals) is list and all(type(entry) is dict for entry in approvals)
-                and type(rows) is list and all(type(row) is dict for row in rows),
+        require(type(rows) is list and all(type(row) is dict for row in rows),
                 "malformed observed denial")
-        observed = {row["host"] for row in rows if row.get("sandbox_id") == guest["name"]
-                    and type(row.get("host")) is str}
-        return [entry for entry in approvals if entry.get("sandbox_name") == guest["name"]
-                and entry.get("title") in observed]
-
-    def confirm_denial(self, guest, scope):
-        url = "https://" + scope["host"] + scope["path"]
-        code, output, _ = self.raw("policy", "check", "http", "--sandbox", guest["name"],
-                                   "--method", scope["method"], "--json", url)
-        result = object_json(output)
-        require(code == 1 and result.get("allowed") is False
-                and result.get("context") == f'sandbox:{guest["name"]}',
-                "runtime did not confirm the scoped denial")
-
-    def grant(self, guest, scope, deadline):
-        self.validate(guest)
-        require(time.monotonic() + 6 < deadline, "grant expired before policy update")
-        try:
-            self.checked("policy", "allow", "network", "--sandbox", guest["name"],
-                         scope["host"] + ":443", "--method", scope["method"],
-                         "--path", scope["path"], timeout=5)
-            self.validate(guest, scope)
-        except BoundaryError:
-            self.stop(guest["name"])
-            raise
-
-    def revoke(self, guest, scope):
-        name = guest["name"]
-        try:
-            rules = self.obj("policy", "ls", name)["rules"]
-            for rule in rules:
-                if rule.get("scope") == f"sandbox:{name}" and rule.get("resources") == [scope["host"] + ":443"]:
-                    self.checked("policy", "rm", "network", "--force", "--sandbox", name, "--id", rule["id"])
-            self.validate(guest)
-        except (BoundaryError, KeyError, TypeError):
-            self.stop(name)
-            raise BoundaryError("grant revocation could not be confirmed")
+        hosts = {row["host"] for row in rows if row.get("sandbox_id") == guest["name"]
+                 and isinstance(row.get("host"), str)
+                 and re.fullmatch(r"[a-zA-Z0-9.-]{1,253}:[0-9]{1,5}", row["host"])}
+        return sorted(hosts)[:20]
 
     def stop(self, name):
         self.checked("stop", name, timeout=10)
 
     def destroy(self, name):
         self.checked("rm", name, "--force")
-
-    def retry_read(self, guest, scope, seconds):
-        """Apply a narrow lease for a fixed in-guest read. A separate process revokes it."""
-        completion, signal_done = os.pipe()
-        deadline = time.monotonic() + seconds
-        child = os.fork()
-        if child == 0:
-            os.close(signal_done)
-            with selectors.DefaultSelector() as wait:
-                wait.register(completion, selectors.EVENT_READ)
-                timely = wait.select(max(0, deadline - time.monotonic()))
-                if timely and os.read(completion, 1) != b"1":
-                    # EOF means the driver died. A management subprocess could
-                    # still be applying the grant, so wait for its absolute expiry.
-                    wait.unregister(completion)
-                    wait.select(max(0, deadline - time.monotonic()))
-            os.close(completion)
-            try:
-                self.revoke(guest, scope)
-            except BoundaryError:
-                os._exit(1)
-            os._exit(0)
-        os.close(completion)
-        try:
-            self.grant(guest, scope, deadline)
-            remain = int(deadline - time.monotonic()) - 2
-            require(remain > 0, "grant expired before retry")
-            url = "https://" + scope["host"] + scope["path"]
-            code, _, _ = self.execute(guest, [
-                "curl", "--silent", "--fail", "--max-time", str(remain),
-                "--max-filesize", "4194304", "--request", scope["method"],
-                "--output", "/tmp/quasar-access-response", "--", url
-            ], remain, scope)
-        finally:
-            try:
-                os.write(signal_done, b"1")
-            except BrokenPipeError:
-                pass
-            finally:
-                os.close(signal_done)
-                _, status = os.waitpid(child, 0)
-            require(status == 0, "grant could not be revoked")
-        return {"retry": "passed" if code == 0 else "failed"}

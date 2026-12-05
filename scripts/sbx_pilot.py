@@ -1,0 +1,192 @@
+"""Trusted host-side coordinator for Quasar's single-account sbx pilot."""
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+from urllib.parse import urlsplit
+
+import quasar
+from sbx_git import Git, WORKSPACE, TREE_LIMIT
+from sbx_runtime import CODEX_VERSION, HOST, SHA, BoundaryError, Runtime, bounded, digest, require, trusted_json
+
+
+PROFILE_KEYS = {"https", "private_snapshots", "publish_remote", "publish_ref"}
+QUALIFIED_POLICY = "8aa6576740f0550f0d13b33281ce884fb0bcd721f84661d09d984062e17d6246"
+SHELL_PREFIX = ["sh", "-c", 'cd "$1"; exec sh -c "$2"', "quasar", WORKSPACE]
+
+
+def open_runtime(state):
+    owner = os.geteuid()
+    source = os.environ.get("QUASAR_SBX_PROFILE")
+    evidence = os.environ.get("QUASAR_SBX_EVIDENCE")
+    sbx = shutil.which("sbx")
+    codex = shutil.which("codex")
+    require(source and evidence and sbx and codex, "configure the operator sbx profile, evidence and runtime")
+    code, version, _ = bounded([codex, "--version"])
+    require(code == 0 and version.strip() == CODEX_VERSION, "Codex version was not qualified")
+    profile = trusted_json(Path(source), owner)
+    require(set(profile) == PROFILE_KEYS and type(profile["https"]) is list
+            and len(profile["https"]) <= 24 and type(profile["private_snapshots"]) is list
+            and len(profile["private_snapshots"]) <= 4, "invalid fixed sbx profile")
+    for host in profile["https"]:
+        require(type(host) is str and HOST.fullmatch(host) and not re.fullmatch(r"[\d.]+", host)
+                and not host.endswith((".local", ".internal", ".localhost"))
+                and not any(host == d or host.endswith("." + d) for d in ("openai.com", "chatgpt.com")),
+                "unapproved HTTPS host in profile")
+    for snapshot in profile["private_snapshots"]:
+        require(type(snapshot) is dict and set(snapshot) == {"archive", "commit", "sha256"}
+                and isinstance(snapshot["archive"], str) and Path(snapshot["archive"]).is_absolute()
+                and SHA.fullmatch(snapshot["commit"]) and re.fullmatch(r"[a-f0-9]{64}", snapshot["sha256"]),
+                "invalid pinned private snapshot")
+    require(isinstance(profile["publish_remote"], str) and isinstance(profile["publish_ref"], str),
+            "invalid isolated publication destination")
+    remote = urlsplit(profile["publish_remote"])
+    require(remote.scheme == "https" and remote.netloc == remote.hostname
+            and remote.hostname and HOST.fullmatch(remote.hostname) and not (remote.query or remote.fragment)
+            and re.fullmatch(r"/[a-zA-Z0-9._/-]+", remote.path)
+            and re.fullmatch(r"refs/heads/[a-zA-Z0-9._/-]+", profile["publish_ref"]),
+            "isolated publication requires an exact HTTPS remote and branch ref")
+    profile["qualification_policy"] = QUALIFIED_POLICY
+    require(state.get("sbx_profile", digest(profile)) == digest(profile),
+            "fixed sbx profile changed; start a new run")
+    result = Runtime(str(Path(sbx).resolve()), Path(evidence), profile)
+    result.qualify()
+    return result
+
+
+def seed(runtime, guest, store, sha):
+    with tempfile.TemporaryDirectory(prefix="quasar-sbx-input-") as directory:
+        root = Path(directory)
+        bundle = root / "candidate.tar"
+        store.snapshot(sha, bundle)
+        runtime.copy_in(guest, bundle, "/tmp/quasar-candidate.tar")
+        for index, snapshot in enumerate(runtime.profile["private_snapshots"]):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(snapshot["archive"], flags), "rb") as stream:
+                data = stream.read(TREE_LIMIT + 1)
+            require(len(data) <= TREE_LIMIT and hashlib.sha256(data).hexdigest() == snapshot["sha256"],
+                    "private snapshot exceeds the limit or changed")
+            staged = root / f"private-{index}.tar"
+            staged.write_bytes(data)
+            runtime.copy_in(guest, staged, f"/tmp/quasar-private-{index}.tar")
+    code, _, _ = runtime.execute(guest, [*SHELL_PREFIX,
+        'set -e; test -z "$(ls -A)"; tar -xf /tmp/quasar-candidate.tar; rm /tmp/quasar-candidate.tar; '
+        'git init -q --template=; git add -A; '
+        'git -c user.name=Quasar -c user.email=quasar@localhost commit -q --allow-empty -m baseline'
+    ], 30)
+    require(code == 0, "guest could not initialize the pinned candidate")
+
+
+def start_guest(nebula, state, phase, tip, new_refs):
+    runtime = open_runtime(state)
+    store = Git(nebula.repo)
+    guest = phase.get("sbx_guest")
+    if guest:
+        runtime.validate(guest)
+        return
+    guest = runtime.create()
+    try:
+        seed(runtime, guest, store, tip)
+        store.update_many([(ref, sha, "0" * 40) for ref, sha in new_refs.items()])
+    except (BoundaryError, OSError, quasar.QuasarError):
+        runtime.destroy(guest["name"])
+        raise
+    phase.update(sbx_guest=guest, sbx_base=tip, sbx_candidate=tip, sbx_parent=tip)
+    state["sbx_profile"] = digest(runtime.profile)
+
+
+def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
+    runtime = open_runtime(state)
+    runtime.validate(phase["sbx_guest"])
+    require(phase["sbx_candidate"] == head, "isolated candidate ref changed outside the transport")
+    guest = runtime.create()
+    steps = [("setup", c) for c in setup] + checks + [("proof", c) for c in proof_commands]
+    outcomes = []
+    failed = []
+    try:
+        require(guest["id"] != phase["sbx_guest"]["id"]
+                and guest["id"] != phase.get("sbx_verification", {}).get("guest")
+                and guest["policy"] == phase["sbx_guest"]["policy"], "verifier identity or policy changed")
+        seed(runtime, guest, Git(nebula.repo), head)
+        for kind, command in steps:
+            code, _, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
+            outcomes.append(code)
+            if code:
+                denied = runtime.denial(guest)
+                for host in denied:
+                    print(f"blocked HTTPS: {host}")
+                failed.append({"scope": kind, "command": command})
+                break
+        if not failed:
+            code, output, _ = runtime.execute(guest, [
+                *SHELL_PREFIX, 'git status --porcelain --untracked-files=no'
+            ], 30)
+            if code or output:
+                failed.append({"scope": "proof", "command": "(changed tracked files)"})
+    finally:
+        runtime.destroy(guest["name"])
+    if failed:
+        return None, failed, None
+    sections = ["# Proof: Isolated candidate", "", f"Commit: `{head}`", ""]
+    for index, (kind, _) in enumerate(steps, 1):
+        sections.extend([f"## `{kind} {index}`", "", "exit 0", "", "````text",
+                         "completed in verifier", "````", ""])
+    evidence = {"sha": head, "guest": guest["id"], "policy": guest["policy"], "profile": state["sbx_profile"],
+                "plan": digest([phase["nebula_hash"], phase["spec_hash"]]), "outcomes": outcomes}
+    return "\n".join(sections), failed, evidence
+
+
+def validate_evidence(nebula, state, phase, sha):
+    result = phase.get("sbx_verification", {})
+    require(sha == phase.get("sbx_candidate") == result.get("sha")
+            and result.get("profile") == state.get("sbx_profile")
+            and result.get("policy") == phase.get("sbx_guest", {}).get("policy")
+            and result.get("plan") == digest([nebula.nebula_hash(), phase["spec_hash"]])
+            and result.get("proof") == phase.get("proof_hash")
+            and result.get("guest") and result["guest"] != phase["sbx_guest"]["id"]
+            and result.get("outcomes") and all(code == 0 for code in result["outcomes"]),
+            "missing or stale isolated verification evidence")
+
+
+def worker_operation(nebula, pid, operation, command=None):
+    with nebula.lock():
+        _, _, state, phase = quasar._running_phase(nebula, pid)
+        require(quasar.run_runtime(state) == "sbx", "phase does not use the isolated coder")
+        runtime = open_runtime(state)
+        guest = phase["sbx_guest"]
+        store = Git(nebula.repo)
+        if operation == "guest_command":
+            require(isinstance(command, str) and 0 < len(command) <= 16384 and "\0" not in command,
+                    "invalid isolated command")
+            code, output, errors = runtime.execute(guest, [*SHELL_PREFIX, command], 90)
+            return {"exit": code, "output": (output + errors)[:32768].decode("utf-8", "replace"),
+                    "denied_https": runtime.denial(guest) if code else []}
+        require(operation == "submit_candidate", "unsupported coder tool")
+        code, patch, _ = runtime.execute(guest, [
+            *SHELL_PREFIX, 'git -c core.hooksPath=/dev/null add -A && '
+                           'git diff --cached --binary --no-renames --no-ext-diff --no-textconv HEAD --'
+        ], 30)
+        require(code == 0, "guest could not export candidate patch")
+        base = store.sha(quasar.branch_ref(nebula.branch))
+        candidate = store.import_patch(base, patch)
+        old = phase["sbx_candidate"]
+        if base == phase["sbx_parent"] and store.diff(base, old) == store.diff(base, candidate):
+            return {"candidate": old}
+        store.update(quasar.branch_ref(phase["branch"]), candidate, old)
+        phase.update(sbx_candidate=candidate, sbx_parent=base)
+        for key in ("checked_sha", "proof_hash", "approved_sha", "sbx_verification"):
+            phase.pop(key, None)
+        nebula.save_state(state)
+        return {"candidate": candidate}
+
+
+
+def publish(nebula, state, sha, remote, ref):
+    runtime = open_runtime(state)
+    require(remote == runtime.profile["publish_remote"] and ref == runtime.profile["publish_ref"],
+            "publication destination differs from the fixed operator profile")
+    Git(nebula.repo).publish(sha, remote, ref)
