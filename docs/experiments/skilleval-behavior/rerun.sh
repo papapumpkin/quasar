@@ -20,6 +20,7 @@ set -eu
 E=docs/experiments/skilleval-behavior
 SE="python3 scripts/skilleval.py"
 SUBJECTS="run coder frontend-design discernment-nudge"
+JOBS="${JOBS:-8}"   # model calls in parallel; changes speed only, not results or cache keys
 
 skill_of() {
     case "$1" in
@@ -64,19 +65,19 @@ stage_task_mutants() {
 
 stage_probes() {
     for s in $SUBJECTS; do
-        $SE probe "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --samples 3 \
+        $SE probe --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --samples 3 \
             --out "$E/probe/$s-question.json"
-        $SE probe "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --samples 3 \
+        $SE probe --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --samples 3 \
             --scenarios "$E/subjects/$s/scenarios.json" --out "$E/probe/$s-scenario.json"
     done
 }
 
 stage_mutation() {
     for s in $SUBJECTS; do
-        $SE mutation-test "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
+        $SE mutation-test --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
             --kinds delete,bury,contradict --count 6 --samples 3 --seed 1 --filler "$E/filler-$s.md" \
             --out "$E/mutation/$s-question.json"
-        $SE mutation-test "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
+        $SE mutation-test --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
             --kinds delete,bury,contradict --count 6 --samples 3 --seed 1 --filler "$E/filler-$s.md" \
             --scenarios "$E/subjects/$s/scenarios.json" --out "$E/mutation/$s-scenario.json"
     done
@@ -84,7 +85,7 @@ stage_mutation() {
 
 stage_judge() {
     for m in question scenario; do
-        $SE judge-sample "$E/probe/run-$m.json" --count 30 --seed 1 --labeler opus \
+        $SE judge-sample --jobs "$JOBS" "$E/probe/run-$m.json" --count 30 --seed 1 --labeler opus \
             --out "$E/labels/run-$m.labels.json"
         $SE judge-agreement --json "$E/labels/run-$m.labels.json" > "$E/labels/run-$m.agreement.json"
     done
@@ -94,9 +95,9 @@ stage_transcripts() {
     repo="$1" out="$2"
     mkdir -p "$out"
     for s in run coder; do
-        $SE transcripts "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --repo "$repo" \
+        $SE transcripts --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" --repo "$repo" \
             --max-sessions 20 --chunks-out "$out/$s.chunks.json" --out "$out/$s.transcripts.json"
-        $SE judge-sample "$out/$s.transcripts.json" --chunks "$out/$s.chunks.json" --count 30 --seed 1 \
+        $SE judge-sample --jobs "$JOBS" "$out/$s.transcripts.json" --chunks "$out/$s.chunks.json" --count 30 --seed 1 \
             --labeler opus --out "$out/$s.labels.json"
         $SE judge-agreement --json "$out/$s.labels.json" > "$out/$s.agreement.json"
     done
@@ -119,7 +120,7 @@ PY
 
 stage_context() {
     for s in $SUBJECTS; do
-        $SE mutation-test "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
+        $SE mutation-test --jobs "$JOBS" "$(skill_of "$s")" --atoms "$E/subjects/$s/atoms.json" \
             --kinds bury --count 6 --samples 3 --seed 1 --filler "$E/filler-$s.md" \
             --scenarios "$E/subjects/$s/scenarios.json" --context "$E/filler-$s.md" \
             --out "$E/mutation/$s-scenario-context.json"
