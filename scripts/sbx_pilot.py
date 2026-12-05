@@ -101,6 +101,10 @@ def start_guest(nebula, state, phase, tip, new_refs):
     state["sbx_profile"] = digest(runtime.profile)
 
 
+def new_denials(previous, current):
+    return sorted(host for host, fingerprint in current.items() if previous.get(host) != fingerprint)
+
+
 def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *, proof_labels):
     runtime = open_runtime(state)
     runtime.validate(phase["sbx_guest"])
@@ -118,17 +122,19 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
                 and guest["policy"] == phase["sbx_guest"]["policy"], "verifier identity or policy changed")
         seed(runtime, guest, store, head)
         proof_rows = {}
+        denied = runtime.denial(guest)
         for kind, command in steps:
             code, output, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
             outcomes.append(code)
+            current = runtime.denial(guest)
+            for host in new_denials(denied, current):
+                print(f"blocked HTTPS: {host}")
+            denied = current
             if kind == "proof" and code == 0:
                 rows = [line.decode("ascii") for line in output.splitlines() if line in allowed_rows]
                 require(len(rows) <= quasar.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
                 proof_rows[len(outcomes)] = rows
             if code:
-                denied = runtime.denial(guest)
-                for host in denied:
-                    print(f"blocked HTTPS: {host}")
                 failed.append({"scope": kind, "command": command})
                 break
         if not failed:
@@ -175,17 +181,20 @@ def worker_operation(nebula, pid, operation, command=None):
         if operation == "guest_command":
             require(isinstance(command, str) and 0 < len(command) <= 16384 and "\0" not in command,
                     "invalid isolated command")
+            denied = runtime.denial(guest)
             code, output, errors = runtime.execute(guest, [*SHELL_PREFIX, command], 90)
             return {"exit": code, "output": (output + errors)[:32768].decode("utf-8", "replace"),
-                    "denied_https": runtime.denial(guest) if code else []}
+                    "denied_https": new_denials(denied, runtime.denial(guest))}
         require(operation == "submit_candidate", "unsupported coder tool")
         code, patch, _ = runtime.execute(guest, [
-            *SHELL_PREFIX, 'git -c core.hooksPath=/dev/null add -A && '
+            *SHELL_PREFIX, 'test -z "$(git ls-files -u)" && git -c core.hooksPath=/dev/null add -A && '
                            'git diff --cached --binary --no-renames --no-ext-diff --no-textconv '
                            + phase["sbx_base"] + ' --'
         ], 30)
         require(code == 0, "guest could not export candidate patch")
         base = store.sha(quasar.branch_ref(nebula.branch))
+        require(base == phase["sbx_base"],
+                "integration advanced; resume quasar coder to prepare the new base")
         candidate = store.import_patch(base, patch)
         old = phase["sbx_candidate"]
         if base == phase["sbx_parent"] and store.diff(base, old) == store.diff(base, candidate):
@@ -197,6 +206,41 @@ def worker_operation(nebula, pid, operation, command=None):
         nebula.save_state(state)
         quasar._ledger().record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": candidate})
         return {"candidate": candidate}
+
+
+
+def prepare_rebase(nebula, state, phase, runtime):
+    """Move a live worker to the current integration while retaining its edits."""
+    store = Git(nebula.repo)
+    previous = phase["sbx_base"]
+    base = store.sha(quasar.branch_ref(nebula.branch))
+    if base == previous:
+        return ""
+    guest = phase["sbx_guest"]
+    destination = f"/tmp/quasar-rebase-{base}.pack"
+    with tempfile.TemporaryDirectory(prefix="quasar-sbx-rebase-") as staging:
+        pack = Path(staging) / "integration.pack"
+        store.snapshot(base, pack)
+        pack.chmod(0o644)
+        runtime.copy_in(guest, pack, destination)
+    script = (
+        'set -e; test -z "$(git ls-files -u)"; git add -A; '
+        f'git diff --cached --binary --no-ext-diff --no-textconv {previous} -- > .git/quasar-rebase.patch; '
+        f'git unpack-objects -q < {destination}; '
+        f"printf '%s\\n' {base} >> .git/shallow; git reset --hard -q {base}; "
+        'if test -s .git/quasar-rebase.patch; then '
+        'if ! git apply --3way --index .git/quasar-rebase.patch; then '
+        'printf "%s\\n" "Resolve the conflict or recover edits from .git/quasar-rebase.patch"; fi; fi; '
+        'git status --short'
+    )
+    code, output, errors = runtime.execute(guest, [*SHELL_PREFIX, script], 90)
+    require(code == 0, "could not prepare the current integration in the guest; inspect the recorded worker")
+    phase["sbx_base"] = base
+    nebula.save_state(state)
+    status = (output + errors)[:8192].decode("utf-8", "replace")
+    return (f"Updated the guest checkout from {previous} to integration commit {base}. "
+            "Resolve conflicts in the guest and stage resolved paths before submission. "
+            "The saved patch is .git/quasar-rebase.patch. Bounded Git diagnostics:\n" + status)
 
 
 

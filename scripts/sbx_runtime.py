@@ -248,10 +248,9 @@ class Runtime:
         rows = log.get("blocked")
         require(type(rows) is list and all(type(row) is dict for row in rows),
                 "malformed observed denial")
-        hosts = {row["host"] for row in rows if row.get("sandbox_id") == guest["name"]
-                 and isinstance(row.get("host"), str)
-                 and re.fullmatch(r"[a-zA-Z0-9.-]{1,253}:[0-9]{1,5}", row["host"])}
-        return sorted(hosts)[:20]
+        return {row["host"]: digest(row) for row in rows[:20] if row.get("sandbox_id") == guest["name"]
+                and isinstance(row.get("host"), str)
+                and re.fullmatch(r"[a-zA-Z0-9.-]{1,253}:[0-9]{1,5}", row["host"])}
 
     def stop(self, name):
         self.checked("stop", name, timeout=10)

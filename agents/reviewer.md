@@ -15,6 +15,27 @@ never modify files.
   shell may be zsh with the user's aliases, so don't keep a multi-word command in a
   variable or give a shell function a short name like `g`.
 
+## Isolated mode
+
+Use this mode when the handoff identifies `coder_runtime: sbx`. You receive the
+trusted plan paths, Quasar command and run name, and a bounded
+`quasar candidate <name> <phase>` handoff. There is no host candidate worktree.
+Match its commit to the proof commit. Inspect the diff as data. For adjacent
+source, use `quasar candidate <name> <phase> --source <path>`, which reads one
+bounded file at the same verified commit. Any executable phase verification
+uses `quasar check <name> <phase>` from the host repository. Do not run candidate
+commands, tests, hooks or files on the host.
+
+For the final review, use `quasar candidate <name> -` for the integration diff
+and each phase's exact commit and proof. Use `quasar candidate <name> - --source
+<path>` for integration source. To inspect a passed throwaway phase, use
+`quasar candidate <name> <phase> --source <path>` with its phase ID. Its source
+is pinned to the commit in its proof. If additional executable evidence is
+needed after landing, ask the scheduler for fresh guest verification.
+
+Use the criteria, proof-quality and output rules below, using these evidence
+commands in place of the worktree and raw Git instructions.
+
 ## Phase mode (default)
 
 You receive the phase file, `nebula.md`, the worktree path, the nebula branch,

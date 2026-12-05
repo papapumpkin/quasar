@@ -51,12 +51,15 @@ quasar land RUN PHASE EXACT_SHA
 ```
 
 Use `quasar coder RUN PHASE --guidance '…'` again to resume for fixes. If the
-integration advances, the worker resubmits its patch against the updated base.
-A conflict fails submission and retains the worker guest for repair. Host import
+integration advances, Quasar transfers the exact current base into the worker
+guest and reapplies the worker's saved patch with Git's three-way merge. The
+coder receives the conflict diagnostics and stages resolved paths before
+submission. Host import
 bounds the patch, uses an alternate Git index and rejects unsafe paths,
 symlinks and gitlinks. Candidate code has no host phase worktree. Review the
 bounded output of `quasar candidate` and use `quasar check` for any executable
-verification. Each check uses a fresh guest, and every SHA change requires
+phase verification. Use `quasar candidate RUN PHASE --source PATH` to read a
+file from the checked commit, including source from a passed throwaway phase. Each check uses a fresh guest, and every SHA change requires
 fresh verification and review. The fresh verifier receives the exact commit as
 a shallow Git checkout. Declare any printable scenario names in the trusted
 phase's optional `proof_labels` list. Proof captures only the matching bounded

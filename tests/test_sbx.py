@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,7 @@ class FakeTransport:
         self.next = 0
         self.patch = PATCH
         self.heads = {}
+        self.denial_counts = {}
         self.policy = "qualified"
 
     def create(self):
@@ -73,12 +75,16 @@ class FakeTransport:
         if "diff --cached" in argv[-1]:
             return 0, self.patch, b""
         if argv[-1] in ("check-candidate", "blocked-request"):
+            if argv[-1] == "blocked-request" or self.result[0]:
+                name = guest["name"]
+                self.denial_counts[name] = self.denial_counts.get(name, 0) + 1
             return self.result
         return 0, b"", b""
 
     def denial(self, guest):
         self.validate(guest)
-        return ["blocked.example.org:443"]
+        count = self.denial_counts.get(guest["name"])
+        return {"blocked.example.org:443": str(count)} if count else {}
 
     def destroy(self, name):
         self.history.append(("destroy", name))
@@ -244,6 +250,8 @@ Run only in the guest.
         store.update("refs/heads/quasar/demo", advanced, base)
         self.assertEqual(self.cli("land", PHASE, old)[0], quasar.EXIT_BEHIND)
         self.assertIn("quasar coder demo pilot", self.cli("next")[1])
+        with mock.patch.object(sbx_session, "turn", return_value="rebased"):
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
         head = self.submit()
         self.assertIn("quasar check demo pilot", self.cli("next")[1])
         self.assertNotEqual(head, old)
@@ -357,3 +365,99 @@ for raw in sys.stdin:
                 sbx_session.subprocess, "Popen", side_effect=process
             ):
                 self.assertEqual(self.cli("coder", PHASE)[0], expected)
+
+
+    def test_reports_new_denial_even_when_command_handles_it(self):
+        self.start(PHASE)
+        for command, expected in (("blocked-request", ["blocked.example.org:443"]),
+                                  ("ordinary-command", []),
+                                  ("blocked-request", ["blocked.example.org:443"])):
+            outcome = sbx_session.model_request(self.neb, PHASE, "guest_command", {"command": command})
+            self.assertEqual(outcome["exit"], 0)
+            self.assertEqual(outcome["denied_https"], expected)
+
+    def test_worktree_free_reviewer_handoff_includes_throwaway_source(self):
+        plan = self.directory / "phases" / "01-pilot.md"
+        plan.write_text(phase(PHASE, proof=("proof-candidate",), lands="false"))
+        start = self.start(PHASE)
+        self.assertIsNone(start["worktree"])
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        code, handoff = self.cli("candidate", "-")
+        self.assertEqual(code, 0, handoff)
+        data = json.loads(handoff)
+        self.assertEqual(data["coder_runtime"], "sbx")
+        self.assertEqual(data["phases"][0]["commit"], sha)
+        self.assertFalse(data["phases"][0]["landed"])
+        self.assertIn(sha, data["phases"][0]["proof"])
+        code, source = self.cli("candidate", PHASE, "--source", "candidate")
+        self.assertEqual(code, 0, source)
+        self.assertEqual(json.loads(source)["source"], "verified\n")
+        self.assertEqual(self.cli("candidate", "-", "--source", "candidate")[0], 1)
+        role = (Path(quasar.__file__).resolve().parent.parent / "agents" / "reviewer.md").read_text()
+        isolated = role.split("## Isolated mode", 1)[1].split("## Phase mode", 1)[0]
+        for requirement in ("coder_runtime: sbx", "quasar candidate <name> -",
+                            "quasar candidate <name> <phase> --source", "quasar check"):
+            self.assertIn(requirement, isolated)
+        self.assertNotIn("git show", isolated)
+
+    def test_overlapping_rebase_transfers_both_changes_for_guest_resolution(self):
+        root = Path(self.tmp.name) / "simulated-guests"
+        root.mkdir()
+
+        class LocalGit(FakeTransport):
+            def create(self):
+                guest = super().create()
+                (root / guest["name"] / "work").mkdir(parents=True)
+                return guest
+
+            def copy_in(self, guest, source, destination):
+                super().copy_in(guest, source, destination)
+                shutil.copyfile(source, root / guest["name"] / Path(destination).name)
+
+            def execute(self, guest, argv, timeout):
+                self.validate(guest)
+                self.history.append(("execute", guest["name"], argv[-1]))
+                directory = root / guest["name"]
+                command = argv[-1].replace("/tmp/quasar-", str(directory) + "/quasar-")
+                process = subprocess.run([*argv[:-2], str(directory / "work"), command],
+                                         capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+                return process.returncode, process.stdout, process.stderr
+
+        self.runtime = LocalGit()
+        self.provision.return_value = self.runtime
+        (self.directory / "nebula.md").write_text("---\ntitle: test\n---\n## Goal\nMerge fixture.\n")
+        phases = self.directory / "phases"
+        (phases / "01-pilot.md").write_text(phase(PHASE, proof=("test -s README.md",)))
+        (phases / "02-peer.md").write_text(phase("peer", proof=("test -s README.md",)))
+        self.start("peer")
+        self.start(PHASE)
+        (root / "guest-1" / "work" / "README.md").write_text("first change\n")
+        (root / "guest-2" / "work" / "README.md").write_text("second change\n")
+        peer = sbx_session.model_request(self.neb, "peer", "submit_candidate", {})["candidate"]
+        old = self.submit()
+        self.assertEqual(self.cli("check", "peer")[0], 0)
+        self.assertEqual(self.cli("review", "peer", peer, "pass")[0], 0)
+        self.assertEqual(self.cli("land", "peer", peer)[0], 0)
+        self.assertEqual(self.cli("land", PHASE, old)[0], quasar.EXIT_BEHIND)
+
+        def resolve(nebula, pid, prompt):
+            work = root / "guest-2" / "work"
+            conflicted = (work / "README.md").read_text()
+            self.assertIn("first change", conflicted)
+            self.assertIn("second change", conflicted)
+            self.assertIn("<<<<<<<", conflicted)
+            self.assertIn(peer, prompt)
+            self.assertIn("quasar-rebase.patch", prompt)
+            (work / "README.md").write_text("both changes\n")
+            subprocess.run(["git", "add", "README.md"], cwd=work, check=True, timeout=10)
+            return "resolved"
+
+        with mock.patch.object(sbx_session, "turn", side_effect=resolve):
+            self.assertEqual(self.cli("coder", PHASE)[0], 0)
+        sha = self.submit()
+        self.assertNotEqual(sha, old)
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(Git(self.repo).source(sha, "README.md"), "both changes\n")

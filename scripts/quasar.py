@@ -2429,7 +2429,10 @@ def cmd_coder(args):
         _, phases, state, ph = _running_phase(neb, args.phase)
         if run_runtime(state) != "sbx":
             raise QuasarError("coder is for isolated runs")
-        _sbx().open_runtime(state).validate(ph["sbx_guest"])
+        pilot = _sbx()
+        runtime = pilot.open_runtime(state)
+        runtime.validate(ph["sbx_guest"])
+        rebase = pilot.prepare_rebase(neb, state, ph, runtime)
         plan = phases[args.phase]["body"]
         notes = {dep: state["phases"][dep].get("note") for dep in phases[args.phase]["depends_on"]}
     if len(args.guidance) > 16384:
@@ -2437,29 +2440,52 @@ def cmd_coder(args):
     prompt = ("Implement this Quasar phase using guest_command for reads, edits and commands. "
               "Use submit_candidate to export your changes when ready. Keep edits uncommitted in "
               "the guest so the scheduler can collect them.\n" + plan[:65536]
-              + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + args.guidance)
+              + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + rebase + "\n" + args.guidance)
     print(_sbx().coder_turn(neb, args.phase, prompt))
     return 0
 
 
+@locked
 def cmd_candidate(args):
     neb = Nebula(args.nebula)
-    if args.phase == "-":
-        _, phases, state = neb.require_valid()
-        if run_runtime(state) != "sbx":
-            raise QuasarError("candidate is for isolated runs")
-        sha = publication_tip(neb, state, phases)
-        store = _sbx().Git(neb.repo)
-        print(json.dumps({"commit": sha, "diff": store.diff(state["base_sha"], sha)}))
-        return 0
-    _, _, state, ph = _running_phase(neb, args.phase)
+    _, phases, state = neb.require_valid()
     if run_runtime(state) != "sbx":
         raise QuasarError("candidate is for isolated runs")
-    sha = ph["sbx_candidate"]
-    _sbx().validate_evidence(neb, state, ph, sha)
-    proof = verified_proof(neb, args.phase, ph, sha)
     store = _sbx().Git(neb.repo)
-    print(json.dumps({"commit": sha, "proof": proof, "diff": store.diff(ph["sbx_parent"], sha)}))
+    data = {"coder_runtime": "sbx", "phase": args.phase}
+    if args.phase == "-":
+        sha = publication_tip(neb, state, phases)
+        base = state["base_sha"]
+        if args.source is None:
+            data["phases"] = [
+                {"phase": pid, "commit": ph["commit"], "landed": ph["landed"],
+                 "proof": verified_proof(neb, pid, ph, ph["commit"])}
+                for pid, ph in state["phases"].items() if pid in phases
+            ]
+    else:
+        if args.phase not in phases:
+            raise QuasarError(f"unknown phase {args.phase!r}")
+        ph = state["phases"][args.phase]
+        if ph["status"] == "running":
+            _, _, state, ph = _running_phase(neb, args.phase)
+            sha = ph["sbx_candidate"]
+        elif ph["status"] == "passed" and ph.get("spec_hash") == phases[args.phase]["hash"]:
+            sha = ph["commit"]
+        else:
+            raise QuasarError("phase has no current review evidence")
+        _sbx().validate_evidence(neb, state, ph, sha)
+        base = ph["sbx_parent"]
+        if args.source is None:
+            data["proof"] = verified_proof(neb, args.phase, ph, sha)
+    data["commit"] = sha
+    if args.source is None:
+        data["diff"] = store.diff(base, sha)
+    else:
+        data.update(path=args.source, source=store.source(sha, args.source))
+    result = json.dumps(data)
+    if len(result.encode()) > 512 * 1024:
+        raise QuasarError("isolated reviewer handoff exceeds its size limit")
+    print(result)
     return 0
 
 
@@ -2717,6 +2743,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("coder", cmd_coder, "launch or resume an isolated coder", phase=True)
     sp.add_argument("--guidance", default="")
     sp = add("candidate", cmd_candidate, "print bounded isolated review data", phase=True)
+    sp.add_argument("--source", help="print one bounded file from the verified commit")
     sp = add("publish", cmd_publish, "push the exact approved isolated commit to its configured ref")
     sp.add_argument("sha")
     sp.add_argument("remote")

@@ -43,7 +43,7 @@ class Git:
         if index:
             env["GIT_INDEX_FILE"] = str(index)
         code, output, _ = bounded(
-            [GIT, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+            [GIT, "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
              "-c", "core.attributesFile=/dev/null", "-c", "core.protectNTFS=true",
              "-c", "core.protectHFS=true", "-c", "protocol.ext.allow=never",
              "-c", "protocol.file.allow=never", "-c", "http.followRedirects=false", *commands],
@@ -111,6 +111,12 @@ class Git:
     def diff(self, base, sha):
         return self.call("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                          "--no-color", base, sha, "--", limit=256 * 1024).decode("utf-8", "replace")
+
+    def source(self, sha, path):
+        require(validate_path(path.encode("utf-8")) == path, "invalid isolated source path")
+        files = self.tree(sha, path)
+        require(len(files) == 1 and files[0][0] == path, "source path is absent from the pinned commit")
+        return self.call("cat-file", "blob", files[0][2], limit=128 * 1024).decode("utf-8", "replace")
 
     def changes(self, base, sha):
         return self.call("diff", "--no-ext-diff", "--no-textconv", "--no-renames",

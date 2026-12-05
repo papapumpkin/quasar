@@ -45,8 +45,12 @@ Keep the host scheduler and the normal `next`, `start`, `check`, `review` and
 `land` commands. Instead of spawning a host coder, run
 `quasar coder <name> <phase>`. For fixes and rebases, use that command again
 with `--guidance` and ask the worker to resubmit. Never create or run a host
-checkout of isolated candidate code. Give reviewers `quasar candidate` output
-and run any executable verification through `quasar check`.
+checkout of isolated candidate code. Spawn the usual reviewer in its isolated
+mode. Give it the run name, Quasar command, trusted plan paths and the bounded
+`quasar candidate` handoff with `coder_runtime: sbx`. It can request one pinned
+file with `--source <path>` and run executable phase verification through
+`quasar check`. Use the same mode for the final reviewer, including passed
+throwaway phases.
 
 For publication, follow the final reviewer gate using
 `quasar candidate <name> -`. Record the passing final review with
