@@ -26,6 +26,7 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
     "blocked": (None, "Waits for its dependencies to pass: {deps}."),
     "wait": (None, "The coder is working; a resumed session that has lost it runs "
                    "`quasar start {name} {phase}` again and spawns a fresh coder."),
+    "check": ("quasar check {name} {phase}", None),
     "review": ("quasar review {name} {phase} {sha} pass|fail --report <file>",
                "Spawn a new reviewer agent with fresh context for {sha10}, record it with "
                "`quasar agent {name} {phase} reviewer <agent-id>`, then record its verdict."),
@@ -54,15 +55,29 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
 
 # The status state.json should hold for each action kind.
 STATUS_OF = {"done": "passed", "fix-spec": "spec-defect", "start": "pending", "blocked": "pending",
-             **{k: "running" for k in ("wait", "review", "land", "fix", "review-cap", "rebase")}}
+             **{k: "running" for k in ("wait", "check", "review", "land", "fix", "review-cap", "rebase")}}
 
-PHASE_EVENTS = ("start", "check", "review", "land", "set")
+PHASE_EVENTS = ("start", "check", "review", "land", "set", "candidate-submitted")
+
+
+ISOLATED_ACTIONS = {
+    "start": (ACTIONS["start"][0], "After start, launch `quasar coder {name} {phase}`."),
+    "wait": ("quasar coder {name} {phase}", "Resume the isolated coder in its recorded guest if needed."),
+    "review": ("quasar candidate {name} {phase}",
+               "Give the bounded candidate data to a fresh reviewer. Use `quasar check {name} {phase}` "
+               "for executable verification. Record the verdict using `quasar review {name} {phase} {sha} pass|fail --report <file>`."),
+    "fix": ('quasar coder {name} {phase} --guidance "<blocking findings>"', None),
+    "rebase": ('quasar coder {name} {phase} --guidance "Resubmit against the current integration base."', None),
+    "final-review": ("quasar candidate {name} -",
+                     "Give the bounded final diff from `quasar candidate {name} -` to a fresh reviewer. "
+                     "Record its verdict using `quasar review {name} - <sha> pass|fail --report <file>`."),
+}
 
 
 def action(kind: str, phase: str, sha: str | None = None, name: str = "<name>",
-           **fields) -> dict:
+           *, isolated: bool = False, **fields) -> dict:
     """One action of `kind`, its command and say filled in from ACTIONS."""
-    command, say = ACTIONS[kind]
+    command, say = ISOLATED_ACTIONS.get(kind, ACTIONS[kind]) if isolated else ACTIONS[kind]
     values = {"name": name, "phase": phase, "sha": sha, "sha10": (sha or "")[:10],
               "cap": quasar.REVIEW_CAP, **fields}
     return {"action": kind, "phase": phase, "sha": sha,
@@ -89,6 +104,10 @@ def specs_of(phases: dict[str, dict]) -> list[dict]:
 
 def checked_commit_can_land(events: list[dict]) -> bool:
     """Whether a successful check can reuse a prior review approval."""
+    if any(e.get("coder_runtime") == "sbx" for e in events if e["event"] == "start"):
+        prior = next((e for e in reversed(events[:-1])
+                      if e["event"] in ("review", "start", "candidate-submitted")), {})
+        return prior.get("verdict") == "pass" and prior.get("sha") == events[-1].get("sha")
     last_verdict = {}
     attempt = None
     for index in range(len(events) - 1, -1, -1):
@@ -140,6 +159,8 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
         if status == "spec-defect":
             return action("fix-spec", pid, name=name)
         return action("wait", pid, name=name)
+    if kind == "candidate-submitted":
+        return action("check", pid, sha, name)
     if kind == "check":
         if last.get("ok") is not True:
             return action("wait", pid, name=name)
@@ -161,7 +182,7 @@ def _phase_action(pid: str, events: list[dict], name: str) -> dict:
 
 
 def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
-                 *, retry_phases: set[str] | None = None) -> list[dict]:
+                 *, retry_phases: set[str] | None = None, isolated: bool = False) -> list[dict]:
     """The scheduler's actions now: one per phase, in phase order, then one
     `final-review` action (phase "-") when every phase is done. `name` is the
     nebula name written into the commands. Retained checkout failures in
@@ -184,6 +205,10 @@ def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
         out.append(a)
     if out and len(done) == len(out):
         out.append(action("final-review", FINAL, name=name))
+    if isolated or any(event.get("coder_runtime") == "sbx" for event in events):
+        for index, item in enumerate(out):
+            if item["action"] in ISOLATED_ACTIONS:
+                out[index] = action(item["action"], item["phase"], item["sha"], name, isolated=True)
     return out
 
 
@@ -212,5 +237,7 @@ def text(actions: list[dict]) -> str:
             continue
         sha = f" {a['sha'][:10]}" if a["sha"] else ""
         instruction = a["say"] if a["action"] == "final-review" else a["command"] or a["say"]
+        if a["action"] == "review" and a["command"].startswith("quasar candidate "):
+            instruction = f"{instruction}. {a['say']}"
         lines.append(f"{a['action']} {a['phase']}{sha}: {instruction}")
     return "".join(line + "\n" for line in lines)

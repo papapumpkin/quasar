@@ -38,8 +38,42 @@ page, but never check or wait for that. Keep going until the pull request is
 open or something truly outside your control stops you (no git remote, a
 check that cannot run on this machine).
 
+## Isolated Codex pilot
+
+For `QUASAR_CODER_RUNTIME=sbx`, configure the [local pilot](../../docs/sbx-pilot.md).
+Keep the host scheduler and the normal `next`, `start`, `check`, `review` and
+`land` commands. Instead of spawning a host coder, run
+`quasar coder <name> <phase>`. For fixes and rebases, use that command again
+with `--guidance` and ask the worker to resubmit. Never create or run a host
+checkout of isolated candidate code. Spawn the usual reviewer in its isolated
+mode. Give it the run name, Quasar command, trusted plan paths and the bounded
+`quasar candidate` handoff with `coder_runtime: sbx`. It can request one pinned
+file with `--source <path>` and run executable phase verification through
+`quasar check`. Use the same mode for the final reviewer, including passed
+throwaway phases.
+
+For publication, follow the final reviewer gate using
+`quasar candidate <name> -` and record the passing final review with
+`quasar review <name> - <sha> pass --report <file>`. For `pr: none`, or if
+nothing landed, stop before publication. For the isolated pilot's single
+integration pull request:
+
+1. Run `quasar summary <name> > <scratch>/pr.md` before pushing. Read the
+   summary and its proof. If it fails or exposes secrets or personal data,
+   stop before publishing.
+2. Run `quasar publish <name> <sha> <approved-remote> <approved-ref>`.
+3. Open the pull request in the approved remote repository. Use
+   `gh pr create --repo <approved-host/owner/repo> --base <base> --head <approved-branch> --title "<nebula title>" --body-file <scratch>/pr.md`.
+   Derive the repository from the approved HTTPS remote and the head branch
+   by removing `refs/heads/` from the approved ref. If the pull request cannot
+   be opened, report that approved branch and the validated body.
+
+The host coder and publication steps below apply to trusted runs.
+
 ## 1. Prepare
 
+- Run `quasar dependency-preflight` in the scheduler environment before starting
+  or resuming a run. Resolve any required-tool failure before continuing.
 - If no nebula name was given, run `quasar list` and pick the only unfinished
   one, or ask which.
 - `quasar validate <name>` must pass. Then `quasar status <name>`.
@@ -74,6 +108,8 @@ didn't happen. Any other exit code is an outcome the command recorded: run
 `quasar next`.
 
 What each action needs beyond its command:
+
+- **`check`**: Verify the submitted isolated commit using the command shown.
 
 - **`start`**: run the command, then spawn a `coder` agent in the
   background with fresh context (after a spec fix, see section 4). Give it
