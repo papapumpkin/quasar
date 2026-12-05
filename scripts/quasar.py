@@ -912,9 +912,15 @@ def cmd_check(args) -> int:
     with neb.lock():
         meta, phases, state, started = _running_phase(neb, args.phase)
         mode = run_runtime(state)
+        if mode == "sbx":
+            phase_state = state["phases"][args.phase]
+            started = dict(phase_state)
+            for key in ("sbx_verification", "checked_sha", "proof_hash"):
+                phase_state.pop(key, None)
+            neb.save_state(state)
     phase = phases[args.phase]
     if mode == "sbx":
-        head = git("rev-parse", branch_ref(started["branch"]), cwd=neb.repo)
+        head = started["sbx_candidate"]
     else:
         wt = Path(started["worktree"])
         dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
@@ -931,8 +937,12 @@ def cmd_check(args) -> int:
     # The lock is not held here: commands can be slow, and other phases keep moving.
     evidence = None
     if mode == "sbx":
-        proof, failed, evidence = _sbx().verify(
-            neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout)
+        try:
+            proof, failed, evidence = _sbx().verify(
+                neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout)
+        except (QuasarError, OSError) as error:
+            print(f"fail: isolated verification boundary: {error}")
+            failed = [{"scope": "isolation", "command": "(verify candidate)"}]
     else:
         with clean_checkout(neb, args.phase, head) as checkout:
             for c in as_list(meta.get("setup")):
@@ -2492,7 +2502,7 @@ def cmd_next(args) -> int:
     retry_phases = {pid for pid, ph in state["phases"].items()
                     if ph["status"] == "pending" and ph.get("restart_pending")}
     actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
-                                     neb.name, retry_phases=retry_phases)
+                                     neb.name, retry_phases=retry_phases, isolated=run_runtime(state, new=True) == "sbx")
     actions = scheduler.with_state(actions, statuses, neb.name)
     if args.json:
         print(json.dumps(actions, indent=2))

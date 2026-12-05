@@ -175,8 +175,11 @@ class Runtime:
         require(type(rules) is list and all(type(rule) is dict for rule in rules),
                 "malformed effective policy")
         network = [r for r in rules if r.get("resource_type") in ("http", "network")]
-        require(any(r.get("id") == "default-deny-all" and r.get("decision") == "deny" for r in network),
-                "default network deny is missing")
+        require(any(r.get("id") == "default-deny-all" and r.get("decision") == "deny"
+                    and r.get("resource_type") == "network" and r.get("resources") == ["**"]
+                    and sorted(r.get("actions") or []) == ["net:connect:tcp", "net:connect:udp"]
+                    and not any(r.get(key) for key in ("protocol", "methods", "http_targets"))
+                    for r in network), "default network deny does not cover all TCP and UDP")
         expected = {host + ":443" for host in self.profile["https"]}
         allowed = set()
         for rule in network:
@@ -186,11 +189,12 @@ class Runtime:
                     and type(rule.get("resources")) is list
                     and all(type(resource) is str for resource in rule["resources"]),
                     "unexpected effective network grant")
-            targets = rule.get("http_targets") or []
-            require(not rule.get("methods") and set(rule["resources"]) <= expected
-                    and type(targets) is list and all(type(target) is dict and target.get("host") in expected
-                                                      for target in targets),
-                    "effective policy grants an unapproved destination")
+            require(rule.get("resource_type") == "network"
+                    and rule.get("actions") == ["net:connect:tcp"]
+                    and rule.get("protocol") in (None, "", "tcp")
+                    and not any(rule.get(key) for key in ("methods", "http_targets"))
+                    and set(rule["resources"]) <= expected,
+                    "effective policy grants more than the approved TCP destinations")
             allowed.update(rule["resources"])
         require(allowed == expected, "approved destinations are missing")
         fields = ("resource_type", "decision", "resources", "actions", "methods",

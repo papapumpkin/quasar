@@ -61,10 +61,10 @@ def open_runtime(state):
 def seed(runtime, guest, store, sha):
     with tempfile.TemporaryDirectory(prefix="quasar-sbx-input-") as directory:
         root = Path(directory)
-        bundle = root / "candidate.tar"
+        bundle = root / "candidate.pack"
         store.snapshot(sha, bundle)
         bundle.chmod(0o644)
-        runtime.copy_in(guest, bundle, "/tmp/quasar-candidate.tar")
+        runtime.copy_in(guest, bundle, "/tmp/quasar-candidate.pack")
         for index, snapshot in enumerate(runtime.profile["private_snapshots"]):
             flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
             with os.fdopen(os.open(snapshot["archive"], flags), "rb") as stream:
@@ -76,14 +76,11 @@ def seed(runtime, guest, store, sha):
             staged.chmod(0o644)
             runtime.copy_in(guest, staged, f"/tmp/quasar-private-{index}.tar")
     code, output, _ = runtime.execute(guest, [*SHELL_PREFIX,
-        'set -e; test -z "$(ls -A)"; tar -xf /tmp/quasar-candidate.tar; '
-        'git init -q --template=; git add -A; '
-        'git -c user.name=Quasar -c user.email=quasar@localhost commit -q --allow-empty -m baseline; '
-        'git rev-parse HEAD'
+        'set -e; test -z "$(ls -A)"; git init -q --template=; '
+        'git unpack-objects -q < /tmp/quasar-candidate.pack; '
+        f"printf '%s\\n' {sha} > .git/shallow; git reset --hard -q {sha}; git rev-parse HEAD"
     ], 30)
-    head = output.decode("ascii", "replace").strip()
-    require(code == 0 and SHA.fullmatch(head), "guest could not initialize the pinned candidate")
-    return head
+    require(code == 0 and output.strip() == sha.encode(), "guest did not check out the pinned candidate")
 
 
 def start_guest(nebula, state, phase, tip, new_refs):
@@ -107,7 +104,9 @@ def start_guest(nebula, state, phase, tip, new_refs):
 def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
     runtime = open_runtime(state)
     runtime.validate(phase["sbx_guest"])
-    require(phase["sbx_candidate"] == head, "isolated candidate ref changed outside the transport")
+    store = Git(nebula.repo)
+    require(phase["sbx_candidate"] == store.sha(quasar.branch_ref(phase["branch"])) == head,
+            "isolated candidate ref changed outside the transport")
     guest = runtime.create()
     steps = [("setup", c) for c in setup] + checks + [("proof", c) for c in proof_commands]
     outcomes = []
@@ -116,10 +115,16 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
         require(guest["id"] != phase["sbx_guest"]["id"]
                 and guest["id"] != phase.get("sbx_verification", {}).get("guest")
                 and guest["policy"] == phase["sbx_guest"]["policy"], "verifier identity or policy changed")
-        checkout_head = seed(runtime, guest, Git(nebula.repo), head)
+        seed(runtime, guest, store, head)
+        proof_rows = {}
         for kind, command in steps:
-            code, _, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
+            code, output, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
             outcomes.append(code)
+            if kind == "proof" and code == 0:
+                rows = [line.decode("ascii") for line in output.splitlines()
+                        if re.fullmatch(rb"[a-z][a-z0-9-]{0,79} pass", line)]
+                require(len(rows) <= quasar.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
+                proof_rows[len(outcomes)] = rows
             if code:
                 denied = runtime.denial(guest)
                 for host in denied:
@@ -130,7 +135,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
             code, output, _ = runtime.execute(guest, [
                 *SHELL_PREFIX, 'git rev-parse HEAD && git status --porcelain --untracked-files=no'
             ], 30)
-            if code or output.strip() != checkout_head.encode():
+            if code or output.strip() != head.encode():
                 failed.append({"scope": "proof", "command": "(changed tracked files)"})
     finally:
         runtime.destroy(guest["name"])
@@ -139,13 +144,14 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout):
     sections = ["# Proof: Isolated candidate", "", f"Commit: `{head}`", ""]
     for index, (kind, _) in enumerate(steps, 1):
         sections.extend([f"## `{kind} {index}`", "", "exit 0", "", "````text",
-                         "completed in verifier", "````", ""])
+                         *proof_rows.get(index, []), "````", ""])
     evidence = {"sha": head, "guest": guest["id"], "policy": guest["policy"], "profile": state["sbx_profile"],
                 "plan": digest([phase["nebula_hash"], phase["spec_hash"]]), "outcomes": outcomes}
     return "\n".join(sections), failed, evidence
 
 
 def validate_evidence(nebula, state, phase, sha):
+    open_runtime(state).validate(phase["sbx_guest"])
     result = phase.get("sbx_verification", {})
     require(sha == phase.get("sbx_candidate") == result.get("sha")
             and result.get("profile") == state.get("sbx_profile")
@@ -173,7 +179,8 @@ def worker_operation(nebula, pid, operation, command=None):
         require(operation == "submit_candidate", "unsupported coder tool")
         code, patch, _ = runtime.execute(guest, [
             *SHELL_PREFIX, 'git -c core.hooksPath=/dev/null add -A && '
-                           'git diff --cached --binary --no-renames --no-ext-diff --no-textconv HEAD --'
+                           'git diff --cached --binary --no-renames --no-ext-diff --no-textconv '
+                           + phase["sbx_base"] + ' --'
         ], 30)
         require(code == 0, "guest could not export candidate patch")
         base = store.sha(quasar.branch_ref(nebula.branch))
@@ -186,6 +193,7 @@ def worker_operation(nebula, pid, operation, command=None):
         for key in ("checked_sha", "proof_hash", "approved_sha", "sbx_verification"):
             phase.pop(key, None)
         nebula.save_state(state)
+        quasar._ledger().record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": candidate})
         return {"candidate": candidate}
 
 

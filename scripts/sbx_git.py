@@ -1,11 +1,9 @@
 """Data-only Git transfer for isolated phases."""
 from __future__ import annotations
 
-import io
 import os
 from pathlib import Path
 import re
-import tarfile
 import tempfile
 import unicodedata
 
@@ -60,14 +58,17 @@ class Git:
 
     def tree(self, ref, path=None):
         args = [] if path is None else ["--", path]
-        data = self.call("ls-tree", "-r", "-z", "--full-tree", ref, *args)
+        data = self.call("ls-tree", "-r", "-l", "-z", "--full-tree", ref, *args)
         entries = []
         folded = {}
+        total_size = 0
         for record in data.split(b"\0")[:-1]:
             info, path = record.split(b"\t", 1)
-            mode, kind, blob = info.decode().split(" ")
-            require(kind == "blob" and mode in ("100644", "100755") and SHA.fullmatch(blob),
+            mode, kind, blob, size = info.decode().split()
+            require(kind == "blob" and mode in ("100644", "100755") and SHA.fullmatch(blob) and size.isdecimal(),
                     "isolated candidate contains a symlink or unsupported Git entry")
+            total_size += int(size)
+            require(total_size <= TREE_LIMIT, "candidate tree exceeds the expanded size limit")
             name = validate_path(path)
             components = name.split("/")
             for length in range(1, len(components) + 1):
@@ -78,16 +79,15 @@ class Git:
         return entries
 
     def snapshot(self, sha, output):
-        size = 0
-        with tarfile.open(output, "w", format=tarfile.PAX_FORMAT) as archive:
-            for name, mode, blob in self.tree(sha):
-                data = self.call("cat-file", "blob", blob, limit=TREE_LIMIT)
-                size += len(data)
-                require(size <= TREE_LIMIT, "candidate snapshot exceeds its size limit")
-                info = tarfile.TarInfo(name)
-                info.mode = int(mode[-3:], 8)
-                info.size = len(data)
-                archive.addfile(info, io.BytesIO(data))
+        require(SHA.fullmatch(sha), "expected a pinned source commit")
+        files = self.tree(sha)
+        trees = self.call("ls-tree", "-r", "-t", "-d", "-z", sha)
+        objects = [sha, self.call("rev-parse", sha + "^{tree}").decode().strip()]
+        objects += [record.split(b"\t", 1)[0].decode().split()[2]
+                    for record in trees.split(b"\0") if record]
+        objects += [blob for _, _, blob in files]
+        pack = self.call("pack-objects", "--stdout", data=("\n".join(objects) + "\n").encode())
+        output.write_bytes(pack)
 
     def import_patch(self, base, patch):
         require(type(patch) is bytes and len(patch) <= TREE_LIMIT, "candidate patch exceeds its size limit")

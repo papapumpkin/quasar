@@ -94,6 +94,8 @@ didn't happen. Any other exit code is an outcome the command recorded: run
 
 What each action needs beyond its command:
 
+- **`check`**: Verify the submitted isolated commit using the command shown.
+
 - **`start`**: run the command, then spawn a `coder` agent in the
   background with fresh context (after a spec fix, see section 4). Give it
   only: the nebula name, the phase id, the JSON `start` printed, the full path to `quasar.py`, and the
