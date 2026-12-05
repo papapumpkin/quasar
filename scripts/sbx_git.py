@@ -124,9 +124,15 @@ class Git:
 
 
     def publish(self, sha, remote, ref):
-        keys = self.call("config", "--list", "--name-only").decode("utf-8", "replace").splitlines()
-        require(not any(key.lower().startswith("url.") and key.lower().endswith((".insteadof", ".pushinsteadof"))
+        entries = self.call("config", "--null", "--list", "--name-only", "--show-scope")
+        fields = entries.decode("utf-8", "replace").split("\0")[:-1]
+        keys = [key.lower() for scope, key in zip(fields[::2], fields[1::2]) if scope != "command"]
+        remote_section = f"remote.{remote.lower()}."
+        require(not any(key.startswith("url.") and key.endswith((".insteadof", ".pushinsteadof"))
                         for key in keys), "Git URL rewriting is outside the isolated publication profile")
+        require(not any(key.startswith(("http.", remote_section)) or key == "push.pushoption" for key in keys),
+                "Git configuration could redirect or broaden isolated publication")
         resolved = self.call("ls-remote", "--get-url", "--", remote).decode().strip()
         require(resolved == remote, "Git rewrites the approved publication remote")
-        self.call("push", "--porcelain", "--", remote, f"{sha}:{ref}")
+        self.call("push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+                  "--", remote, f"{sha}:{ref}")

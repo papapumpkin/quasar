@@ -70,7 +70,9 @@ For a single integration push, obtain the bounded final diff using
 with `quasar review RUN - EXACT_SHA pass --report FINAL_REVIEW`. Then run
 `quasar publish RUN EXACT_SHA APPROVED_HTTPS_REMOTE APPROVED_REF`. Quasar
 validates the final approval, current refs and phase verification evidence
-before pushing the explicit SHA-to-ref refspec.
+before pushing the explicit SHA-to-ref refspec. The push disables tag following
+and submodule pushes and rejects URL aliases, repo-local HTTP overrides and
+extra push options. Repo-local credential helpers remain available.
 
 The pilot leaves coder guests available for resume. After a run, look up its
 recorded guest names in `quasar status RUN --json` and remove only those

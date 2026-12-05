@@ -163,7 +163,9 @@ Run only in the guest.
         self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
         self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 0)
         self.assertEqual(self.push.call_count, 1)
-        self.assertEqual(self.push.call_args.args[0][-5:], ["push", "--porcelain", "--", REMOTE, f"{sha}:{REF}"])
+        self.assertEqual(self.push.call_args.args[0][-7:], [
+            "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--", REMOTE, f"{sha}:{REF}",
+        ])
         commands = {event[2]: event[1] for event in self.runtime.history if event[0] == "execute"}
         self.assertEqual(commands["edit"], "guest-1")
         self.assertTrue(all(commands[c] == "guest-2" for c in
@@ -563,3 +565,52 @@ for raw in sys.stdin:
         self.assertEqual(Git(self.repo).sha(sha + "^"), peer)
         self.assertEqual(Git(self.repo).source(sha, "draft.txt"), "new draft\n")
         self.assertEqual(Git(self.repo).source(sha, "README.md"), "pending edits\n")
+
+
+    def test_disposable_remote_receives_only_the_approved_ref_with_follow_tags_enabled(self):
+        self.start(PHASE)
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
+        remote_repo = Path(self.tmp.name) / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote_repo)], check=True, timeout=10)
+        store = Git(self.repo)
+        store.call("config", "--local", "push.followTags", "true")
+        store.call("config", "--local", "credential.helper", "cache")
+        store.call("tag", "-a", "-m", "reachable fixture tag", "reachable", sha)
+        local_git = sbx_pilot.bounded
+
+        def disposable_push(argv, **kwargs):
+            push = argv.index("push")
+            self.assertEqual(argv[-2], REMOTE)
+            self.assertEqual(argv[-1], f"{sha}:{REF}")
+            exact_args = [*argv[:push], "-c", "protocol.file.allow=always",
+                          *argv[push:-2], str(remote_repo), argv[-1]]
+            return local_git(exact_args, **kwargs)
+
+        self.push.side_effect = disposable_push
+        code, output = self.cli("publish", sha, REMOTE, REF)
+        self.assertEqual(code, 0, output)
+        self.push.assert_called_once()
+        refs = store.call("for-each-ref", "--format=%(refname) %(objectname)", directory=remote_repo)
+        self.assertEqual(refs.decode().splitlines(), [f"{REF} {sha}"])
+
+    def test_publish_rejects_configured_redirects_and_extra_push_options(self):
+        self.start(PHASE)
+        sha = self.submit()
+        self.review(sha)
+        self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
+        self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
+        store = Git(self.repo)
+        for key, value in (
+            (f"remote.{REMOTE}.pushurl", "https://wrong.example/repo"),
+            (f"http.{REMOTE}.followRedirects", "true"),
+            ("url.https://wrong.example/.pushInsteadOf", REMOTE),
+            ("push.pushOption", "unexpected"),
+        ):
+            with self.subTest(key=key):
+                store.call("config", "--local", key, value)
+                self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 1)
+                store.call("config", "--local", "--unset", key)
+        self.push.assert_not_called()
