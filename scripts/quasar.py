@@ -2227,17 +2227,27 @@ def cmd_judge(args) -> int:
     # The lock is not held here: the model takes seconds, and other phases keep moving.
     phase = phases[args.phase]
     diff, changes = phase_diff(neb, sha)
-    proof_path = neb.proofs_dir / f"{args.phase}.md"
+    profile = args.profile or "baseline"
+    typed = profile in judge.TYPED_PROFILES
     proof = None
-    if "archive_proof" not in ph and proof_path.exists():
-        proof = proof_path.read_text(errors="replace")
+    if "archive_proof" not in ph:
+        if typed:
+            try:
+                proof = verified_proof(neb, args.phase, ph, sha)
+            except (QuasarError, OSError, UnicodeError):
+                # The typed scorer handles unavailable evidence in its advisory record.
+                pass
+        else:
+            proof_path = neb.proofs_dir / f"{args.phase}.md"
+            if proof_path.exists():
+                proof = proof_path.read_text(errors="replace")
     facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
-    if args.profile in judge.TYPED_PROFILES and facts["is_checked_sha"]:
+    if typed and facts["is_checked_sha"]:
         checks = as_list(meta.get("checks")) + phase["checks"]
         if checks:
             facts["check_results"] = {"sha": sha, "commands": dict.fromkeys(checks, "0")}
     record = judge.score_review(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha,
-                                profile=args.profile or "baseline")
+                                profile=profile)
     with neb.lock():
         try:
             _running_phase(neb, args.phase)

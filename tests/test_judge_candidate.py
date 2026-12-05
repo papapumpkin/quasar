@@ -393,6 +393,55 @@ class CandidateEntryPointTests(fixtures.Fixture):
                 self.assertEqual(code, 0, out)
                 self.assertIn("defer (missing required evidence)", out)
 
+    def test_typed_cli_excludes_modified_proof_and_its_facts_at_the_checked_sha(self):
+        command = "echo rotation-receipt"
+        nebula = self.write_nebula([fixtures.phase("a", done=f"- `{command}` passes.",
+                                                 proof=[command])])
+        code, out = self.run_cli("start", "demo", "a")
+        self.assertEqual(code, 0, out)
+        worktree = Path(json.loads(out)["worktree"])
+        sha = self.commit_in(worktree, "feature.py", "FEATURE = 1\n")
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 0, out)
+        proof_path = nebula / "proofs" / "a.md"
+        verified = proof_path.read_text()
+        self.assertIn(f"Commit: `{sha}`", verified)
+        sentinel = "PRIVATE_EDITED_PROOF_113"
+        tampered = verified.replace("\nrotation-receipt\n", f"\n{sentinel}\n")
+        self.assertNotEqual(verified, tampered)
+        self.assertIn(f"Commit: `{sha}`", tampered)
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            with patch.dict(os.environ, {"QUASAR_JUDGE_URL": server.url}):
+                for profile in judge.TYPED_PROFILES:
+                    with self.subTest(profile=profile):
+                        proof_path.write_text(verified)
+                        code, out = self.run_cli("judge", "demo", "a", sha, "--profile", profile)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn(f"{profile} risk=0.00", out)
+                        state = server.requests[-1]["body"]["state"]
+                        self.assertIn("\nrotation-receipt\n", state)
+                        self.assertIn("a proof was captured by `quasar.py check`: yes", state)
+
+                        proof_path.write_text(tampered)
+                        code, out = self.run_cli("judge", "demo", "a", sha, "--profile", profile)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn("defer (missing required evidence)", out)
+                        state = server.requests[-1]["body"]["state"]
+                        self.assertNotIn(sentinel, state)
+                        self.assertIn("a proof was captured by `quasar.py check`: no", state)
+                        self.assertIn("commit the proof was captured at: none", state)
+                        self.assertIn("commands in the proof: 0", state)
+                        record = json.loads((nebula / "judgements" / "a.jsonl").read_text().splitlines()[-1])
+                        self.assertEqual(record["objective_criteria"], {})
+                        self.assertEqual(record["missing_criteria"], ["done_1"])
+                        self.assertEqual(record["criteria"]["done_1"], SATISFIED)
+                        self.assertIsNone(record["risk_score"])
+                        facts = record["facts"]
+                        self.assertTrue(facts["is_checked_sha"])
+                        self.assertFalse(facts["proof_captured"])
+                        self.assertIsNone(facts["proof_sha"])
+                        self.assertEqual(facts["proof_commands"], 0)
+
     def test_run_skill_command_opt_in(self):
         skill = (fixtures.ROOT / "skills" / "run" / "SKILL.md").read_text()
         command, = re.findall(r"`(quasar judge <name> <phase> <sha> [^`]+)`", skill)
