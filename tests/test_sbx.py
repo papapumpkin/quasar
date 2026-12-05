@@ -103,6 +103,9 @@ class SimulatedSbx:
 
     DENY = {"id": "default-deny-all", "decision": "deny", "resource_type": "network",
             "resources": ["**"], "actions": ["net:connect:tcp", "net:connect:udp"]}
+    VERSION = f"sbx version v{sbx_runtime.VERSION} 3f2a9c1 (build 0.55.0.1)\n".encode()
+    KIT = {"schemaVersion": "3", "kind": "sandbox",
+           "sandbox": {"image": sbx_runtime.KIT, "entrypoint": ["/bin/sh"], "command": ["-l"]}}
 
     def __init__(self, idle=False):
         self.guests = {}
@@ -113,12 +116,33 @@ class SimulatedSbx:
         self.after_command = None
         self.restart = lambda guest: guest.update(state="running")
         self.heads = {}
+        self.kit_code = 0
+        self.kit_inspects = 0
 
-    def runtime(self):
-        runtime = Runtime("/does-not-exist", Path("/"), dict(FakeTransport.profile))
+    def runtime(self, evidence=None):
+        """Build a Runtime; with an evidence directory it runs the real qualify()."""
+        profile = {**FakeTransport.profile, "qualification_policy": sbx_pilot.QUALIFIED_POLICY}
+        runtime = Runtime("/does-not-exist", evidence or Path("/"), profile)
         runtime.raw = self.raw
-        runtime.qualify = lambda: None
+        if evidence is None:
+            runtime.qualify = lambda: None
         return runtime
+
+    def preflight(self, evidence, kit_identity=None):
+        """Write a qualifying operator preflight receipt into evidence."""
+        receipt = {
+            "schema_version": 2, "sbx_version": sbx_runtime.VERSION, "workload_digest": sbx_runtime.DIGEST,
+            "mixin_digests": [], "transport": "sbx exec and cp", "mount_mode": "mountless",
+            "policy_mode": "deny-by-default with sandbox-scoped HTTP exception",
+            "codex_auth": "existing host Codex sign-in", "guest_credentials": [],
+            "tool_evidence": "authenticated app-server registry and client-local trace",
+            "scenarios": dict.fromkeys(sbx_runtime.SCENARIOS, "pass"), "tested_commit": "a" * 40,
+            "policy_identity": sbx_pilot.QUALIFIED_POLICY,
+            "resolved_kit_identity": kit_identity or sbx_runtime.digest(self.KIT),
+        }
+        path = evidence / "preflight.json"
+        path.write_text(json.dumps(receipt))
+        path.chmod(0o600)
 
     def info(self, name):
         guest = self.guests[name]
@@ -152,6 +176,13 @@ class SimulatedSbx:
 
     def raw(self, *args, timeout=20):
         self.calls.append(args)
+        if args == ("version",):
+            return 0, self.VERSION, b""
+        if args == ("kit", "inspect", sbx_runtime.KIT, "--resolved", "--json"):
+            self.kit_inspects += 1
+            if self.kit_code:
+                return self.kit_code, b"", b"429 toomanyrequests\n"
+            return 0, json.dumps(self.KIT).encode(), b""
         if args[0] == "create":
             name = args[args.index("--name") + 1]
             self.guests[name] = {"id": "id-" + name, "state": "running", "mounts": [], "rules": []}
@@ -214,6 +245,8 @@ Run only in the guest.
 """)
         self.neb = quasar.Nebula("demo")
         self.runtime = FakeTransport()
+        sbx_runtime.QUALIFIED_KITS.clear()
+        self.addCleanup(sbx_runtime.QUALIFIED_KITS.clear)
         self.host_git_config = Path(self.tmp.name) / "fixture-global.gitconfig"
         self.host_git_config.touch()
         isolated = mock.patch.dict(os.environ, {
@@ -223,6 +256,7 @@ Run only in the guest.
         })
         isolated.start()
         self.addCleanup(isolated.stop)
+        self.open_runtime = sbx_pilot.open_runtime
         provision = mock.patch.object(sbx_pilot, "open_runtime", return_value=self.runtime)
         self.provision = provision.start()
         self.addCleanup(provision.stop)
@@ -240,6 +274,12 @@ Run only in the guest.
         push = mock.patch.object(sbx_git, "bounded", side_effect=git_process)
         push.start()
         self.addCleanup(push.stop)
+
+    def evidence(self, sbx):
+        evidence = Path(self.tmp.name) / "evidence"
+        evidence.mkdir(mode=0o700)
+        sbx.preflight(evidence)
+        return evidence
 
     def cli(self, operation, *args):
         return self.run_cli(operation, "demo", *args)
@@ -997,3 +1037,93 @@ for raw in sys.stdin:
                    "url.https://wrong.example/.pushInsteadOf", REMOTE)
         self.assertEqual(self.cli("publish", sha, REMOTE, REF)[0], 1)
         self.push.assert_called_once()
+
+    def test_runtimes_in_one_process_resolve_the_pinned_kit_once(self):
+        sbx = SimulatedSbx()
+        evidence = self.evidence(sbx)
+        guest = sbx.runtime(evidence).create()
+        for _ in range(3):
+            runtime = sbx.runtime(evidence)
+            sbx.stop_all()
+            self.assertEqual(runtime.validate(guest), guest["policy"])
+            self.assertEqual(runtime.execute(guest, ["edit"], 30), (0, b"", b"stderr"))
+            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
+        self.assertEqual(sbx.kit_inspects, 1)
+        self.assertEqual(sbx.resumes(guest["name"]), 3)
+        qualified = 1 + 3 * 5
+        self.assertEqual(sbx.calls.count(("version",)), qualified)
+        self.assertEqual(sbx.calls.count(("inspect", guest["name"], "--json")), qualified + 3)
+        self.assertEqual(sbx.calls.count(("policy", "ls", guest["name"], "--json")), qualified)
+        self.assertEqual(sbx.commands(guest["name"]), ["edit"] * 3)
+
+    def test_coder_turn_with_fresh_runtimes_resolves_the_pinned_kit_once(self):
+        sbx = SimulatedSbx(idle=True)
+        evidence = self.evidence(sbx)
+        profile = Path(self.tmp.name) / "profile.json"
+        profile.write_text(json.dumps(FakeTransport.profile))
+        profile.chmod(0o600)
+        qualified = []
+        qualify = Runtime.qualify
+
+        def counted(runtime):
+            qualified.append(runtime)
+            return qualify(runtime)
+
+        self.provision.side_effect = self.open_runtime
+        with mock.patch.dict(os.environ, {"QUASAR_SBX_PROFILE": str(profile),
+                                          "QUASAR_SBX_EVIDENCE": str(evidence)}), \
+                mock.patch.object(sbx_pilot.shutil, "which", return_value="/usr/bin/true"), \
+                mock.patch.object(sbx_pilot, "bounded", return_value=(0, sbx_runtime.CODEX_VERSION + b"\n", b"")), \
+                mock.patch.object(Runtime, "raw", lambda runtime, *args, timeout=20: sbx.raw(*args, timeout=timeout)), \
+                mock.patch.object(Runtime, "qualify", counted):
+            self.start(PHASE)
+            self.assertEqual(sbx.kit_inspects, 1)
+            for command in ("edit", "test-candidate", "edit-again"):
+                outcome = sbx_session.model_request(self.neb, PHASE, "guest_command", {"command": command})
+                self.assertEqual(outcome["exit"], 0)
+            self.submit()
+            self.assertEqual(self.provision.call_count, 5)
+            self.assertEqual(sbx.kit_inspects, 1)
+            code, output = self.cli("check", PHASE)
+            self.assertEqual(code, 0, output)
+        runtimes = {id(runtime) for runtime in qualified}
+        self.assertEqual(len(runtimes), self.provision.call_count)
+        self.assertGreater(len(runtimes), 5)
+        self.assertEqual(sbx.kit_inspects, 1)
+        self.assertEqual(sbx.calls.count(("version",)), len(qualified))
+        self.assertEqual(len([call for call in sbx.calls if call[0] == "create"]), 2)
+        self.shell.assert_not_called()
+
+    def test_failed_or_other_identity_kit_check_is_not_cached(self):
+        sbx = SimulatedSbx()
+        evidence = self.evidence(sbx)
+        runtime = sbx.runtime(evidence)
+        sbx.kit_code = 1
+        for attempt in (1, 2):
+            with self.assertRaisesRegex(BoundaryError, "management command failed"):
+                runtime.qualify()
+            self.assertEqual(sbx.kit_inspects, attempt)
+        sbx.kit_code = 0
+        sbx.KIT = {**SimulatedSbx.KIT, "extends": "docker.io/sbx/other"}
+        with self.assertRaisesRegex(BoundaryError, "kit was not qualified"):
+            runtime.qualify()
+        self.assertEqual(sbx.kit_inspects, 3)
+        del sbx.KIT
+        runtime.qualify()
+        sbx.runtime(evidence).qualify()
+        self.assertEqual(sbx.kit_inspects, 4)
+        sbx.preflight(evidence, kit_identity="0" * 64)
+        with self.assertRaisesRegex(BoundaryError, "kit was not qualified"):
+            runtime.qualify()
+        self.assertEqual(sbx.kit_inspects, 5)
+        sbx.preflight(evidence)
+        (evidence / "preflight.json").chmod(0o620)
+        with self.assertRaisesRegex(BoundaryError, "untrusted operator file"):
+            runtime.qualify()
+        (evidence / "preflight.json").chmod(0o600)
+        sbx.VERSION = b"sbx version v0.56.0 3f2a9c1 (build 0.56.0.1)\n"
+        with self.assertRaisesRegex(BoundaryError, "version was not qualified"):
+            runtime.qualify()
+        del sbx.VERSION
+        runtime.qualify()
+        self.assertEqual(sbx.kit_inspects, 5)

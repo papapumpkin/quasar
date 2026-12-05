@@ -43,6 +43,9 @@ without a command; the broker starts it again with one no-op command only while
 its id and configuration still match, and checks its policy before use. A
 transport failure or drift removes the guest, so it is never resumed. A command
 that reaches its own time limit inside the guest is reported as exit 124 or 137.
+Each Quasar process resolves the digest-pinned kit from the registry at most
+once and checks it against the preflight receipt; the receipt, sbx version,
+guest identity and policy are checked on every use.
 
 Use ordinary Quasar commands from the host:
 

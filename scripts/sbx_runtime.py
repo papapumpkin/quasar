@@ -36,6 +36,7 @@ SHA = re.compile(r"[a-f0-9]{40}")
 EXIT_WRAPPER = ('marker=$1; limit=$2; shift 2; timeout --kill-after=2 "$limit" "$@"; '
                 'printf "\\n%s %d\\n" "$marker" "$?" >&2')
 MODEL_HOSTS = ("chatgpt.com", "openai.com", "docker.internal", "localhost")
+QUALIFIED_KITS = set()
 
 
 class BoundaryError(QuasarError):
@@ -136,6 +137,9 @@ class Runtime:
         return object_json(self.checked(*args, "--json"))
 
     def qualify(self):
+        """Check the receipt and sbx version on every call, and the digest-pinned
+        kit, a registry fetch, once per process for each executable, evidence
+        directory and receipt kit identity."""
         receipt = trusted_json(self.evidence / "preflight.json", self.owner)
         known = {
             "schema_version": 2, "sbx_version": VERSION, "workload_digest": DIGEST,
@@ -152,11 +156,15 @@ class Runtime:
         version = self.checked("version").decode("ascii", "replace")
         require(re.fullmatch(rf"sbx version v{re.escape(VERSION)} [0-9a-f]+ \(build [\d.]+\)\s*", version),
                 "Docker Sandboxes runtime version was not qualified")
+        key = (self.executable, str(self.evidence), KIT, receipt.get("resolved_kit_identity"))
+        if key in QUALIFIED_KITS:
+            return
         kit = self.obj("kit", "inspect", KIT, "--resolved")
         require(digest(kit) == receipt.get("resolved_kit_identity")
                 and kit.get("schemaVersion") == "3" and kit.get("kind") == "sandbox"
                 and set(kit.get("sandbox", {})) == {"image", "entrypoint", "command"}
                 and kit["sandbox"]["image"] == KIT, "resolved shell kit was not qualified")
+        QUALIFIED_KITS.add(key)
 
     def identity(self, name, states=("running",)):
         """Return the guest's id and state after checking its fixed configuration."""
