@@ -150,9 +150,8 @@ class SimulatedSbx:
             return PATCH
         return b""
 
-    def raw(self, *args, timeout):
+    def raw(self, *args, timeout=20):
         self.calls.append(args)
-        found = lambda: (1, b"", b"error: sandbox not found")
         if args[0] == "create":
             name = args[args.index("--name") + 1]
             self.guests[name] = {"id": "id-" + name, "state": "running", "mounts": [], "rules": []}
@@ -169,7 +168,7 @@ class SimulatedSbx:
         if args[0] == "cp":
             name = args[2].split(":")[0]
         if name not in self.guests:
-            return found()
+            return 1, b"", f"error: sandbox '{name}' not found\n  try: sbx ls\n".encode()
         guest = self.guests[name]
         if args[0] == "inspect":
             return 0, json.dumps(self.info(name)).encode(), b""
@@ -484,10 +483,12 @@ Run only in the guest.
         self.assertEqual(sbx.resumes(guest["name"]), 0)
         del sbx.guests[guest["name"]]
         created = len([call for call in sbx.calls if call[0] == "create"])
-        with self.assertRaises(BoundaryError):
+        with self.assertRaisesRegex(BoundaryError, "guest is missing"):
             runtime.validate(guest)
-        with self.assertRaises(BoundaryError):
+        with self.assertRaisesRegex(BoundaryError, "guest is missing"):
             runtime.execute(guest, ["edit"], 30)
+        with self.assertRaisesRegex(BoundaryError, "guest is missing"):
+            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
         self.assertEqual(len([call for call in sbx.calls if call[0] == "create"]), created)
         self.assertEqual(sbx.guests, {})
         self.assertEqual(sbx.commands(), [])
@@ -531,7 +532,7 @@ Run only in the guest.
             guest = runtime.create()
             real = sbx.raw
 
-            def raw(*args, timeout):
+            def raw(*args, timeout=20):
                 if args[0] == "exec" and "quasar" in args:
                     if raises:
                         raise BoundaryError("isolated process timed out")
@@ -557,6 +558,24 @@ Run only in the guest.
             runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
         self.assertNotIn(guest["name"], sbx.guests)
         self.assertFalse(hasattr(Runtime, "stop"))
+        with mock.patch.object(runtime, "raw", return_value=(1, b"", b"error: daemon unavailable\n")):
+            with self.assertRaisesRegex(BoundaryError, "management command failed"):
+                runtime.destroy(guest["name"])
+
+    def test_check_reports_the_boundary_failure_that_removed_the_verifier(self):
+        sbx = SimulatedSbx()
+        self.provision.return_value = sbx.runtime()
+        self.start(PHASE)
+        self.submit()
+        sbx.code = 1
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 1)
+        self.assertIn("guest transport failed", output)
+        self.assertNotIn("management command failed", output)
+        verifier = [call[2] for call in sbx.calls if call[0] == "create"][-1]
+        self.assertNotIn(verifier, sbx.guests)
+        self.assertEqual(sbx.calls.count(("rm", verifier, "--force")), 2)
+        self.shell.assert_not_called()
 
     def test_resumed_coder_guest_record_drives_candidate_review_and_land(self):
         resumed = []

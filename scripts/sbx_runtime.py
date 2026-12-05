@@ -160,7 +160,9 @@ class Runtime:
 
     def identity(self, name, states=("running",)):
         """Return the guest's id and state after checking its fixed configuration."""
-        info = self.obj("inspect", name)
+        code, output, _ = self.raw("inspect", name, "--json")
+        require(code == 0, "guest is missing or its effective configuration changed")
+        info = object_json(output)
         require(info.get("name") == name and info.get("state") in states
                 and info.get("agent") == "shell" and info.get("kits") == [KIT]
                 and info.get("image_digest") == DIGEST
@@ -282,4 +284,7 @@ class Runtime:
                 and re.fullmatch(r"[a-zA-Z0-9.-]{1,253}:[0-9]{1,5}", row["host"])}
 
     def destroy(self, name):
-        self.checked("rm", name, "--force")
+        """Remove the guest; one that sbx reports as not found is already removed."""
+        code, _, errors = self.raw("rm", name, "--force")
+        require(code == 0 or errors.startswith(f"error: sandbox '{name}' not found".encode()),
+                "Docker Sandboxes management command failed")
