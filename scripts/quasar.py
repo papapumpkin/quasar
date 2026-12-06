@@ -55,6 +55,11 @@ class QuasarError(Exception):
     pass
 
 
+def error_text(error):
+    """The error's message followed by any notes added to it, such as a failed guest removal."""
+    return "; ".join([str(error), *getattr(error, "__notes__", [])])
+
+
 # --------------------------------------------------------------------------
 # Frontmatter (a small YAML subset: scalars, inline lists, block lists)
 # --------------------------------------------------------------------------
@@ -967,7 +972,7 @@ def cmd_check(args) -> int:
                 neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout,
                 proof_labels=phase["proof_labels"])
         except (QuasarError, OSError) as error:
-            print(f"fail: isolated verification boundary: {error}")
+            print(f"fail: isolated verification boundary: {error_text(error)}")
             failed = [{"scope": "isolation", "command": "(verify candidate)"}]
     else:
         with clean_checkout(neb, args.phase, head) as checkout:
@@ -2987,7 +2992,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except (QuasarError, OSError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {error_text(e)}", file=sys.stderr)
         return EXIT_FAIL
 
 
