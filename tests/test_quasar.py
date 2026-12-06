@@ -5015,13 +5015,9 @@ class JudgePageDocsTests(unittest.TestCase):
         self.assertIn(f"`QUASAR_JUDGE_SETUP_WAIT` (default `{judge_setup.SERVER_WAIT_SECONDS}`", self.section)
         self.assertIn("Ollama " + ".".join(map(str, judge_setup.MIN_VERSION)) + " or later", self.section)
         code = "\n".join(p.read_text() for p in (ROOT / "scripts").glob("*.py"))
-        run_skill = (ROOT / "skills" / "run" / "SKILL.md").read_text()
         for var in set(re.findall(r"QUASAR_JUDGE_[A-Z_]+", self.section)):
             with self.subTest(var):
-                if var == "QUASAR_JUDGE_PROFILE":
-                    self.assertIn("${QUASAR_JUDGE_PROFILE:-baseline}", run_skill)
-                else:
-                    self.assertIn(f'"{var}"', code)
+                self.assertIn(f'"{var}"', code)
 
     def test_every_question_id(self):
         ids = [q.id for q in judge.BASE_QUESTIONS] + ["done_1", judge.TESTS_RUN_IN_PROOF.id,

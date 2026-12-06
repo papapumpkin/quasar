@@ -304,9 +304,9 @@ class RunPromptTests(unittest.TestCase):
 
     def test_audit_run_prompts_no_fixed_tmp_paths(self):
         fixed = sorted(set(re.findall(r"/tmp/quasar-[^\s`]*", self.run_skill)))
-        self.assertEqual(fixed, ["/tmp/quasar-judge-setup.log"], (
+        self.assertEqual(fixed, [], (
             "the run skill writes notes, reviews, defect reports and PR bodies under "
-            "the nebula's <scratch> directory; only the judge-setup log stays in /tmp"))
+            "the nebula's <scratch> directory, never a fixed /tmp path"))
 
     def test_audit_run_prompts_scratch_files_are_deleted(self):
         for name in ("<phase>-notes.md", "<phase>-review.md", "<phase>-defect.md",
