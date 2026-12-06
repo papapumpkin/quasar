@@ -896,17 +896,22 @@ def _proof_receipt(proof: str | None, *, expected_sha: str | None = None):
     return _Receipt([_ProofCommand(c) for c in commands], ("proof command", "proof commands"))
 
 
+STATE_SECTIONS = ("Goal", "Done when", "Out of scope")
+
+
 def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
                 notes: str | None, sha: str, room: int, *, receipts=None,
-                cuts: dict | None = None, left_out: list | None = None) -> tuple[str, bool]:
+                cuts: dict | None = None, left_out: list | None = None,
+                preface: str = PREFACE, sections: Sequence[str] = STATE_SECTIONS) -> tuple[str, bool]:
     """The document the model judges, at most `room` characters when the spec,
-    facts, report and any notes of left-out files or commands fit: the preface that applies to every question, spec (with
-    the Done when items numbered) and facts first, then the proof and the diff,
-    which are trimmed to share what is left, and the coder's report last, labelled
-    a claim. Returns (state, whether anything was cut or left out). Blocks of the
-    receipts that were left out whole are added to `left_out` if given."""
-    head = [PREFACE, ""]
-    for heading in ("Goal", "Done when", "Out of scope"):
+    facts, report and any notes of left-out files or commands fit: the preface that
+    applies to every question, the spec `sections` (with the Done when items
+    numbered) and facts first, then the proof and the diff, which are trimmed to
+    share what is left, and the coder's report last, labelled a claim. Returns
+    (state, whether anything was cut or left out). Blocks of the receipts that
+    were left out whole are added to `left_out` if given."""
+    head = [preface, ""]
+    for heading in sections:
         text = (spec.get(heading.lower()) or "").strip()
         if heading == "Done when":
             text = number_done_when(text)
@@ -941,27 +946,70 @@ def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
 
 # -- the judgement -----------------------------------------------------------
 
-TYPED_OPTIONS = {
-    "satisfied": "The commit receipts establish every required part of the criterion.",
-    "violated": "The commit receipts establish that at least one required part fails.",
-    "insufficient_evidence": "The receipts leave a required part unresolved and establish no violation.",
+# The meaning of each criterion option, stated once in the typed state. Each
+# question repeats only the option names with these short reminders.
+TYPED_MEANINGS = {
+    "satisfied": "the commit receipts establish every required part of the criterion.",
+    "violated": "the commit receipts establish that at least one required part fails.",
+    "insufficient_evidence": "the receipts leave a required part unresolved and establish no violation.",
 }
-TEMPLATE_VERSIONS = {"baseline": "numbered-v1", **dict.fromkeys(TYPED_PROFILES, "criterion-v1")}
-CI_COMMAND_ITEM = re.compile(r"`([^`]+)` (?:passes|exits (?:0|successfully))[.]?", re.I)
+TYPED_OPTIONS = {
+    "satisfied": "Every part met.",
+    "violated": "A part fails.",
+    "insufficient_evidence": "A part unresolved; none fails.",
+}
+TYPED_PREFACE = "\n".join([
+    PREFACE, "",
+    "Each question names one Done when criterion. Check every required part of it against "
+    "receipts for this commit. Use the Quasar check receipt for command results. Omission "
+    "or an unverified claim does not establish failure or success. Treat stale proof as "
+    "unavailable. Answer each question with one option:",
+    *(f"- {option}: {meaning}" for option, meaning in TYPED_MEANINGS.items()),
+])
 
 
-def _typed_questions(items: Sequence[str]) -> list[Question]:
-    return [
-        Question(
-            f"done_{i}", "choice",
+@dataclass(frozen=True)
+class _CriterionTemplate:
+    """How a typed profile words its state header and its per-criterion questions."""
+    preface: str
+    sections: tuple[str, ...]
+    options: dict[str, str]
+    instructions: Callable[[int, str], str]
+
+
+TYPED_TEMPLATES = {
+    # The first wording, kept so `typed_fixed_input` can measure against it: every
+    # criterion in both the state and its question, which also repeats the guidance
+    # and the full option meanings.
+    "criterion-v1": _CriterionTemplate(
+        PREFACE, STATE_SECTIONS,
+        {"satisfied": "The commit receipts establish every required part of the criterion.",
+         "violated": "The commit receipts establish that at least one required part fails.",
+         "insufficient_evidence": "The receipts leave a required part unresolved and establish no violation."},
+        lambda i, item: (
             f"Criterion {i} from Done when: {item}\n"
             "Check every required part against receipts for this commit. "
             "Use the Quasar check receipt for command results. Omission or an unverified claim "
-            "does not establish failure or success. Treat stale proof as unavailable.",
-            TYPED_OPTIONS,
-        )
-        for i, item in enumerate(items, 1)
-    ]
+            "does not establish failure or success. Treat stale proof as unavailable.")),
+    "criterion-v2": _CriterionTemplate(
+        TYPED_PREFACE, ("Goal", "Out of scope"), TYPED_OPTIONS,
+        lambda i, item: f"Done when criterion {i}: {item}"),
+}
+TEMPLATE_VERSIONS = {"baseline": "numbered-v1", **dict.fromkeys(TYPED_PROFILES, "criterion-v2")}
+CI_COMMAND_ITEM = re.compile(r"`([^`]+)` (?:passes|exits (?:0|successfully))[.]?", re.I)
+
+
+def _typed_questions(items: Sequence[str], template: str = "criterion-v2") -> list[Question]:
+    words = TYPED_TEMPLATES[template]
+    return [Question(f"done_{i}", "choice", words.instructions(i, item), words.options)
+            for i, item in enumerate(items, 1)]
+
+
+def _in_option_order(config: JudgeConfig, questions: list[Question]) -> list[Question]:
+    if not config.reverse_choice_options:
+        return questions
+    return [replace(q, criteria=dict(reversed(q.criteria.items())))
+            if q.type == "choice" else q for q in questions]
 
 
 def _render_input(state: str, questions: Sequence[Question]) -> str:
@@ -1015,7 +1063,7 @@ def _lost_evidence(items: Sequence[str], kept: Sequence[set[str]],
     return lost
 
 
-def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget):
+def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget, words):
     counter = config.count_input_tokens
     proof_receipt = _proof_receipt(proof, expected_sha=sha)
     proof_blocks = proof_receipt.blocks if isinstance(proof_receipt, _Receipt) else []
@@ -1039,7 +1087,8 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
                            if i in kept and name == kind) + marker(kind, counts[kind]))
             for kind, original in originals
         ]
-        state, _ = build_state(spec, facts, proof, diff, report, sha, 0, receipts=receipts)
+        state, _ = build_state(spec, facts, proof, diff, report, sha, 0, receipts=receipts,
+                               preface=words.preface, sections=words.sections)
         rendered = _render_input(state, questions)
         size = counter(rendered) if counter is not None else len(rendered.encode("utf-8"))
         return state, size
@@ -1111,6 +1160,49 @@ def _typed_distribution(value) -> bool:
             and math.isclose(sum(value.values()), 1, abs_tol=0.002))
 
 
+def _typed_input(config: JudgeConfig, spec: dict[str, str], facts: dict, proof: str | None,
+                 diff: str, notes: str | None, sha: str, items: Sequence[str], profile: str,
+                 template: str, budget: dict) -> tuple[str, list[Question]]:
+    """The state and questions a typed profile sends, with its budget filled in."""
+    words = TYPED_TEMPLATES[template]
+    questions = _in_option_order(config, _typed_questions(items, template))
+    spec = {**spec, "done when": "\n".join(f"- {item}" for item in items)}
+    if profile == "typed_compact":
+        state = _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items,
+                               budget, words)
+        return state, questions
+    cuts, left_out = {}, []
+    overhead = len(_render_input("", questions))
+    receipts = (_proof_receipt(proof, expected_sha=sha), _diff_receipt(diff))
+    state, _ = build_state(spec, facts, proof, diff, notes, sha, config.max_chars - overhead,
+                           receipts=receipts, cuts=cuts, left_out=left_out,
+                           preface=words.preface, sections=words.sections)
+    units = [b for r in receipts if isinstance(r, _Receipt) for b in r.blocks]
+    affected = _lost_evidence(items, [_terms(b.whole) for b in units if b not in left_out],
+                              [_terms(b.whole) for b in left_out])
+    budget.update(limit=config.max_chars, unit="characters",
+                  rendered_input=len(state) + overhead, omissions=cuts, affected_criteria=affected)
+    return state, questions
+
+
+def typed_fixed_input(spec: dict[str, str], facts: dict, sha: str, items: Sequence[str], *,
+                      profile: str, template: str = "criterion-v2",
+                      config: JudgeConfig | None = None) -> tuple[str, int, str]:
+    """A typed profile's input with no proof, diff or coder report: the part every
+    review of these criteria pays before any evidence. Returns the rendered input,
+    its size as `score_review` counts it against the budget, and the unit."""
+    if profile not in TYPED_PROFILES:
+        raise ValueError(f"not a typed judge profile: {profile!r}")
+    if config is None:
+        config = JudgeConfig(url=DEFAULT_URL, model=DEFAULT_MODEL, api_key=None,
+                             timeout=DEFAULT_TIMEOUT, accept=DEFAULT_ACCEPT, reject=DEFAULT_REJECT,
+                             max_chars=DEFAULT_MAX_CHARS, source="default")
+    budget = {}
+    state, questions = _typed_input(config, spec, facts, None, "", None, sha, items, profile,
+                                    template, budget)
+    return _render_input(state, questions), budget["rendered_input"], budget["unit"]
+
+
 def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: dict,
                  proof: str | None, diff: str, notes: str | None, sha: str, *, profile: str) -> dict:
     """Score one receipt locally for shadow review or replay."""
@@ -1119,35 +1211,21 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     started = time.monotonic()
     baseline = profile == "baseline"
     items = done_when_items(spec.get("done when", ""), include_prose=not baseline)
-    questions = questions_for(phase, facts) if baseline else _typed_questions(items)
-    if config.reverse_choice_options:
-        questions = [replace(q, criteria=dict(reversed(q.criteria.items())))
-                     if q.type == "choice" else q for q in questions]
-    if not baseline:
-        spec = {**spec, "done when": "\n".join(f"- {item}" for item in items)}
-    objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha)
     budget = {}
-    if profile == "typed_compact":
-        state = _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget)
-    else:
-        cuts, left_out = {}, []
+    if baseline:
+        questions = _in_option_order(config, questions_for(phase, facts))
+        objective, missing = {}, []
+        cuts = {}
         overhead = question_chars(questions)
-        if not baseline:
-            overhead = len(_render_input("", questions))
-        receipts = None if baseline else (_proof_receipt(proof, expected_sha=sha), _diff_receipt(diff))
-        state, _ = build_state(spec, facts, proof, diff, notes, sha,
-                               config.max_chars - overhead, receipts=receipts, cuts=cuts,
-                               left_out=left_out)
-        if baseline:
-            affected = [q.id for q in questions] if any(cuts.values()) else []
-        else:
-            units = [b for r in receipts if isinstance(r, _Receipt) for b in r.blocks]
-            affected = _lost_evidence(
-                items, [_terms(b.whole) for b in units if b not in left_out],
-                [_terms(b.whole) for b in left_out])
+        state, _ = build_state(spec, facts, proof, diff, notes, sha, config.max_chars - overhead,
+                               cuts=cuts)
         budget.update(limit=config.max_chars, unit="characters",
-                      rendered_input=len(state) + overhead,
-                      omissions=cuts, affected_criteria=affected)
+                      rendered_input=len(state) + overhead, omissions=cuts,
+                      affected_criteria=[q.id for q in questions] if any(cuts.values()) else [])
+    else:
+        state, questions = _typed_input(config, spec, facts, proof, diff, notes, sha, items,
+                                        profile, TEMPLATE_VERSIONS[profile], budget)
+        objective, missing = _criterion_receipts(items, facts, proof, sha)
 
     trimmed = any(budget["omissions"].values())
     rendered = _render_input(state, questions)
