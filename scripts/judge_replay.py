@@ -237,8 +237,6 @@ def build_cases(repo, exclude, diff_for, verdict_line):
     cases, skipped, conflicts = [], Counter(), set()
     root = quasar.quasar_home() / quasar.repo_key(repo)
     for folder in quasar.nebula_dirs(root):
-        if folder.name in exclude:
-            continue
         neb = quasar.Nebula(folder.name, cwd=repo)
         try:
             with neb.lock():
@@ -246,21 +244,39 @@ def build_cases(repo, exclude, diff_for, verdict_line):
         except (OSError, ValueError, KeyError, TypeError, quasar.QuasarError):
             skipped["replay_unreadable_history"] += 1
         else:
-            cases.extend(found)
-            skipped.update(counts)
             conflicts.update(blocked)
+            if folder.name not in exclude:
+                cases.extend(found)
+                skipped.update(counts)
     return cases, skipped, conflicts
 
 
 def read_nebula(repo, neb, diff_for, verdict_line):
+    events = strict_events(neb.dir / ledger.LEDGER_FILE)
+    reviews = [(i, e) for i, e in enumerate(events) if e["event"] == "review"]
+    verdicts = defaultdict(set)
+    for _, event in reviews:
+        phase, sha = event.get("phase"), event.get("sha")
+        if matches(quasar.NAME_RE, phase) and matches(SHA, sha):
+            verdict = event.get("verdict")
+            if verdict in ("pass", "fail"):
+                verdicts[phase, sha].add(verdict)
+    conflicts = {key for key, labels in verdicts.items() if labels == {"pass", "fail"}}
+    try:
+        cases, skipped = join_nebula(repo, neb, events, reviews, conflicts, diff_for, verdict_line)
+    except (OSError, ValueError, KeyError, TypeError, quasar.QuasarError):
+        cases, skipped = [], Counter(replay_unreadable_history=1)
+    return cases, skipped, {(neb.dir.name, pid, sha) for pid, sha in conflicts}
+
+
+def join_nebula(repo, neb, events, reviews, conflicts, diff_for, verdict_line):
     cases, skipped = [], Counter()
     state = json.loads(neb.state_path.read_text())
-    events = strict_events(neb.dir / ledger.LEDGER_FILE)
     if not complete_history(events, state):
-        return [], Counter(replay_incomplete_ledger=1), set()
+        return [], Counter(replay_incomplete_ledger=1)
     meta, phases, errors, _ = neb.load_spec()
     if errors:
-        return [], Counter(replay_invalid_spec=1), set()
+        return [], Counter(replay_invalid_spec=1)
     rounds, hashes = {}, {}
     for pid in state["phases"]:
         for path in quasar.round_files(neb.reviews_dir / pid):
@@ -269,15 +285,10 @@ def read_nebula(repo, neb, diff_for, verdict_line):
             key = pid, int(path.stem)
             rounds[key] = match.groups() if match else None
             hashes[key] = digest(raw)
-    reviews = [(i, e) for i, e in enumerate(events) if e["event"] == "review"]
     keys = Counter((e.get("phase"), e.get("round")) for _, e in reviews)
     if set(rounds) - set(keys) or any(
             e.get("round") is not None and (e.get("phase"), e["round"]) not in rounds for _, e in reviews):
-        return [], Counter(replay_incomplete_ledger=1), set()
-    verdicts = defaultdict(set)
-    for _, e in reviews:
-        verdicts[e.get("phase"), e.get("sha")].add(e.get("verdict"))
-    conflicts = {key for key, labels in verdicts.items() if {"pass", "fail"} <= labels}
+        return [], Counter(replay_incomplete_ledger=1)
     eligible = {}
     for i, e in reviews:
         pid, sha, verdict = e.get("phase"), e.get("sha"), e.get("verdict")
@@ -294,7 +305,7 @@ def read_nebula(repo, neb, diff_for, verdict_line):
         elif verdict == "pass" or (pid, sha) not in eligible:
             eligible[pid, sha] = case
     cases.extend(eligible.values())
-    return cases, skipped, {(neb.dir.name, pid, sha) for pid, sha in conflicts}
+    return cases, skipped
 
 
 def validate_experiment(exp):

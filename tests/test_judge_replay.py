@@ -181,6 +181,11 @@ class ReplayTests(unittest.TestCase):
             found, _, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
             self.assertFalse(found)
             self.assertEqual(conflicts, {(root.name, "display", sha)})
+            neb.load_spec.return_value = ({}, {}, ["missing phase spec"], [])
+            found, skipped, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            self.assertFalse(found)
+            self.assertEqual(skipped["replay_invalid_spec"], 1)
+            self.assertEqual(conflicts, {(root.name, "display", sha)})
 
     def test_rebuild_preserves_imports_and_publishes_conflicting_commits(self):
         archive = archive_fixture("history", 1, "pass")
