@@ -83,11 +83,11 @@ def demo():
               mock.patch.dict(experiment.ARMS, {replay.KIND: fake_arm})):
             assert experiment.run(str(DEFINITION), None) == exp["name"]
             assert experiment.run(str(DEFINITION), None) == exp["name"]
-            report = experiment.report(exp["name"])
+            experiment.report(exp["name"])
         assert replay.frozen_snapshot(run_dir)["split"] == replay.split_cases(cases)
         rows = experiment.read_results(run_dir / "results.jsonl")
         assert len(rows) == 2 * len(cases) * 3 * 4
-        result = json.loads(report.split("\n\n", 1)[1])
+        result = json.loads((run_dir / "report.json").read_text())
         assert result["status"] == "inconclusive"
         for arm in result["arms"].values():
             assert arm["synthetic"]["n"] == 4 and arm["synthetic"]["unattempted"] == 0
@@ -119,9 +119,151 @@ def veto_demo():
     return rows[vetoed]["output"]["risk_score"], rows[higher]["output"]["risk_score"]
 
 
+SENTINEL = "sentinel-nebula"
+
+
+def summary_journal_row(case, arm, variant, risk=None, *, reason=None, error=None, latency=120, tokens=900):
+    output = None if error else {"risk_score": risk, "vetoed_by": [], "criteria": {},
+                                 "defer_reason": reason, "budget": {"unit": "fixture"}}
+    return {"case": case["id"], "arm": arm, "variant": variant, "output": output,
+            "latency_ms": latency, "input_tokens": None if error else tokens, "cost_usd": None,
+            "error": error}
+
+
+def summary_fixture():
+    """A hand-built manifest and journal with real fit, real test and synthetic cases,
+    two deferral reasons and one error. Case IDs and groups carry SENTINEL."""
+    fit = [fixture(f"{SENTINEL}-fit-{g}", step, label, real=True)
+           for g, step, label in (("a", 1, "pass"), ("a", 2, "fail"), ("b", 3, "pass"), ("b", 4, "fail"))]
+    test = [fixture(f"{SENTINEL}-test-{g}", step, label, real=True)
+            for g, step, label in (("a", 5, "pass"), ("a", 6, "fail"), ("b", 7, "pass"), ("b", 8, "fail"))]
+    synthetic = [fixture(f"{SENTINEL}-synthetic", 9, "pass"), fixture(f"{SENTINEL}-synthetic", 10, "fail")]
+    cases = fit + test + synthetic
+    exp = definition()
+    special = {
+        ("typed", test[0]["id"]): {"reason": "oversize"},
+        ("typed-compact", fit[0]["id"]): {"reason": "insufficient evidence"},
+        ("typed-compact", test[1]["id"]): {"error": "deadline exceeded"},
+        ("typed-compact", synthetic[0]["id"]): {"reason": "oversize"},
+    }
+    rows = []
+    for arm in (a["name"] for a in exp["arms"]):
+        for i, c in enumerate(cases):
+            score = .8 if c["label"] == "fail" else .2
+            extra = special.get((arm, c["id"]), {})
+            if arm == "baseline" and c is test[0]:
+                rows.append(summary_journal_row(c, arm, "original", error="interrupted"))
+            rows.append(summary_journal_row(c, arm, "original", None if extra else score,
+                                            latency=100 + 10 * i, tokens=800 + 50 * i, **extra))
+            if c in synthetic:
+                rows.append(summary_journal_row(c, arm, "flip-fact", 1 - score))
+            if c in test:
+                rows.append(summary_journal_row(c, arm, "paraphrase", score))
+    manifest = {"experiment": exp, "cases": cases,
+                "split": {"fit": [c["id"] for c in fit + synthetic], "test": [c["id"] for c in test]},
+                "input_hashes": {c["id"]: replay.content_hash(c) for c in cases},
+                "exclusions": {"replay_proof_mismatch": 2}}
+    result = experiment.SCORERS[replay.KIND](manifest, rows, exp)
+    return result, rows, manifest
+
+
+def table_rows(lines, header):
+    """The cells of each row of the Markdown table whose header row starts with `header`."""
+    start = next(i for i, line in enumerate(lines) if line.startswith(header))
+    out = []
+    for line in lines[start + 2:]:
+        if not line.startswith("|"):
+            break
+        out.append([cell.strip() for cell in line.strip("|").split(" | ")])
+    return out
+
+
 class ReplayTests(unittest.TestCase):
     def test_demo(self):
         demo()
+
+    def test_summary_numbers_trace_to_result_and_journal(self):
+        result, rows, manifest = summary_fixture()
+        lines = replay.summary(result, rows, manifest)
+        self.assertLessEqual(len(lines), 80)
+        self.assertIn(f"- Status: {result['status']}", lines)
+        self.assertIn(f"- Reasons: {'; '.join(result['reasons'])}", lines)
+        self.assertIn(f"- Selected on fit: {result['selected_on_fit'] or 'none'}", lines)
+        self.assertIn("- Real fit support: pass 2 cases in 2 groups; fail 2 cases in 2 groups", lines)
+        self.assertIn("- Real test support: pass 2 cases in 2 groups; fail 2 cases in 2 groups", lines)
+        common = result["ranking_only"]["support"]
+        self.assertIn(f"- Ranking-only support: pass {common['pass']['cases']} cases in "
+                      f"{common['pass']['groups']} groups; fail {common['fail']['cases']} cases in "
+                      f"{common['fail']['groups']} groups; {result['ranking_only']['excluded']} excluded, "
+                      f"{result['ranking_only']['slots_per_arm']} slots per arm", lines)
+        self.assertTrue(any("defer count includes errors" in line for line in lines))
+        table = {(r[0], r[1]): r[2:] for r in table_rows(lines, "| arm | cohort | cases |")}
+        self.assertEqual(len(table), 9)
+        expected = {   # (arm, cohort): (scored, errors, deferrals by reason) from the journal
+            ("baseline", "real fit"): ("4", "0", "none"),
+            ("baseline", "real test"): ("4", "0", "none"),   # the interrupted row is superseded
+            ("baseline", "synthetic"): ("2", "0", "none"),
+            ("typed", "real fit"): ("4", "0", "none"),
+            ("typed", "real test"): ("3", "0", "oversize 1"),
+            ("typed", "synthetic"): ("2", "0", "none"),
+            ("typed-compact", "real fit"): ("3", "0", "insufficient evidence 1"),
+            ("typed-compact", "real test"): ("3", "1", "none"),
+            ("typed-compact", "synthetic"): ("1", "0", "oversize 1"),
+        }
+        keys = dict(replay.COHORTS)
+        for (arm, cohort), cells in table.items():
+            counts = result["arms"][arm][keys[cohort]]
+            res = result["arms"][arm][f"{keys[cohort]}_resources"]
+            self.assertEqual(cells[:5], [str(counts[k]) for k in ("n", "flag", "clear", "defer", "unfitted")])
+            self.assertEqual(tuple(cells[5:8]), expected[arm, cohort])
+            self.assertEqual(cells[8], f"{res['latency_ms']['p50']}/{res['latency_ms']['p95']}")
+            self.assertEqual(cells[9], f"{res['input_tokens']['p50']}/{res['input_tokens']['p95']}")
+        self.assertEqual(table["typed-compact", "real test"][3], "1")   # the error is a deferral
+        calibration = table_rows(lines, "| arm | scored | Brier |")
+        self.assertEqual(len(calibration), 3)
+        for arm, scored, brier, log_loss, temperature, scaled_brier, scaled_log_loss in calibration:
+            cal = result["arms"][arm]["real_test_calibration"]
+            self.assertEqual((scored, brier, log_loss), (str(cal["raw"]["n"]), replay._num(cal["raw"]["brier"]),
+                                                         replay._num(cal["raw"]["log_loss"])))
+            self.assertEqual((temperature, scaled_brier, scaled_log_loss),
+                             tuple(replay._num(cal["temperature"][k]) for k in ("fit", "brier", "log_loss")))
+        flips = table_rows(lines, "| arm | cohort | variant |")
+        self.assertEqual(len(flips), 6)
+        for arm, cohort, variant, pairs, probability, actions in flips:
+            m = result["arms"][arm][f"{keys[cohort]}_variants"][variant]
+            self.assertEqual((pairs, probability, actions),
+                             (str(m["pairs"]), str(m["probability_flips"]), str(m["action_flips"])))
+        self.assertIn("| typed-compact | synthetic | flip-fact | 2 | 1 |",
+                      "\n".join(lines))
+
+    def test_summary_names_no_cases_nebulas_or_paths(self):
+        result, rows, manifest = summary_fixture()
+        text = "\n".join(replay.summary(result, rows, manifest))
+        self.assertNotIn(SENTINEL, text)
+        for case in manifest["cases"]:
+            self.assertNotIn(case["id"], text)
+            self.assertNotIn(case["data"]["sha"], text)
+        self.assertNotRegex(text, r"[0-9a-f]{40}")
+        self.assertNotIn(str(Path.home()), text)
+        self.assertNotIn("deadline exceeded", text)
+        self.assertNotIn("Proof", text)
+
+    def test_replay_report_writes_summary_and_round_tripping_json(self):
+        result, rows, manifest = summary_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_dir = experiment.runs_dir(root) / "summary-fixture"
+            for c in manifest["cases"]:
+                audit.write_json(experiment.cases_dir(root) / f"{c['id']}.json", c)
+            replay.freeze(run_dir, manifest)
+            audit.write_json(run_dir / "experiment.json", manifest["experiment"])
+            (run_dir / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            with (mock.patch.object(quasar, "repo_root", return_value=root),
+                  mock.patch.object(experiment, "experiments_dir", return_value=root)):
+                printed = experiment.report("summary-fixture")
+            self.assertEqual(json.loads((run_dir / "report.json").read_text()), result)
+            self.assertEqual(printed, (run_dir / "report.md").read_text())
+            self.assertEqual(printed, "\n".join(replay.summary(result, rows, manifest)) + "\n")
 
     def test_group_split_and_units(self):
         cases = [fixture("older", 1, "fail", real=True), fixture("older", 2, "fail", real=True),
@@ -436,12 +578,14 @@ class ReplayTests(unittest.TestCase):
                 journal = run_dir / "results.jsonl"
                 with journal.open("a") as out:
                     out.write('{"case": "torn')
-                first = json.loads(experiment.report(None).split("\n\n", 1)[1])
+                experiment.report(None)
+                first = json.loads((run_dir / "report.json").read_text())
                 self.assertEqual(first["arms"]["typed"]["synthetic"]["unattempted"], 1)
                 self.assertEqual(first["arms"]["baseline"]["synthetic"]["errors"], 1)
                 with mock.patch.dict(experiment.ARMS, {replay.KIND: fake_arm}):
                     experiment.run(str(DEFINITION), None)
-                final = json.loads(experiment.report(exp["name"]).split("\n\n", 1)[1])
+                experiment.report(exp["name"])
+                final = json.loads((run_dir / "report.json").read_text())
             rows = experiment.read_results(journal)
             attempts = {(r["case"], r["arm"], r["variant"]) for r in rows}
             self.assertEqual(len(attempts), len(cases) * 3 * 4)
@@ -520,5 +664,9 @@ if __name__ == "__main__":
         vetoed, unvetoed = veto_demo()
         print(f"Baseline veto priority: vetoed case (risk {vetoed:.2f}) flagged ahead of "
               f"unvetoed case (risk {unvetoed:.2f})")
+        print()
+        print("Report summary of a separate synthetic fixture with deferrals and an error:")
+        print()
+        print("\n".join(replay.summary(*summary_fixture())))
     else:
         unittest.main()

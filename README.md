@@ -800,6 +800,7 @@ skipped.json               each case kind's skip counts from its last build, as 
 runs/<name>/experiment.json  a copy of the experiment file
 runs/<name>/results.jsonl  one result per case and arm, appended as they run
 runs/<name>/report.md      the report, written by `run` and `quasar.py experiment report`
+runs/<name>/report.json    a judge-replay run's full scored result; its report.md is the summary
 ```
 
 The fast judge keeps its config and server state at the top of `QUASAR_HOME`:

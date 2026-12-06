@@ -3,13 +3,14 @@ report that scores the arms and says whether the experiment's hypothesis holds.
 
 An experiment lives under QUASAR_HOME in `<repo key>/experiments/`, beside the
 repository's nebulas: `cases/<case-id>.json` and `runs/<run-id>/` with
-`experiment.json`, `results.jsonl` and `report.md`. Case kinds, arm kinds and
-scorers are registries, so a new idea needs a new entry, not a new tool. Built in:
-the `review` case kind (cases from the repository's past reviews, plus scripted
-defects), the `next` case kind (the scheduler's decision points replayed from past
-ledgers, plus scripted rare paths), the `claude` arm kind (asks a model a case's
-prompt), the `next` arm kind (answers with `quasar next`), the `fake` arm kind (for
-tests) and the `gate` and `accuracy` scorers.
+`experiment.json`, `results.jsonl`, `report.md` and, for scorers with a summary,
+`report.json`. Case kinds, arm kinds and scorers are registries, so a new idea
+needs a new entry, not a new tool. Built in: the `review` case kind (cases from the
+repository's past reviews, plus scripted defects), the `next` case kind (the
+scheduler's decision points replayed from past ledgers, plus scripted rare paths),
+the `claude` arm kind (asks a model a case's prompt), the `next` arm kind (answers
+with `quasar next`), the `fake` arm kind (for tests) and the `gate` and `accuracy`
+scorers.
 The replay preserves exact artifact bytes in local cases and emits aggregate reports.
 Other case kinds replace local paths before storage.
 """
@@ -54,6 +55,7 @@ CASE_BUILDERS: dict[str, Callable] = {}
 CASE_LABELS: dict[str, tuple[str, ...]] = {}
 ARMS: dict[str, Callable] = {}
 SCORERS: dict[str, Callable] = {}
+SUMMARIES: dict[str, Callable] = {}
 
 
 def register_case_kind(kind: str, check, build=None, labels=None) -> None:
@@ -74,11 +76,18 @@ def register_arm(kind: str, fn) -> None:
     ARMS[kind] = fn
 
 
-def register_scorer(name: str, fn) -> None:
-    """Add a scorer. `fn(cases, results, experiment)` gets the cases in scope, the
-    latest result per arm and case id (None: not run, an error) and the experiment,
-    and returns {"arms": {arm: metrics}, "winner": arm or None, "lines": [...]}."""
+def register_scorer(name: str, fn, summary=None) -> None:
+    """Add a scorer. Without `summary`, `fn(cases, results, experiment)` gets the
+    cases in scope, the latest result per arm and case id (None: not run, an error)
+    and the experiment, and returns {"arms": {arm: metrics}, "winner": arm or None,
+    "lines": [...]} for the report's scorer section. With `summary`, the scorer
+    scores a run frozen in a snapshot: `fn(manifest, journal_rows, experiment)`
+    returns a JSON result, which goes to `report.json`, and
+    `summary(result, journal_rows, manifest)` returns the Markdown lines of
+    `report.md`."""
     SCORERS[name] = fn
+    if summary is not None:
+        SUMMARIES[name] = summary
 
 
 # --------------------------------------------------------------------------
@@ -1454,15 +1463,17 @@ def report_lines(exp: dict, cases: list[dict], lines: list[dict]) -> list[str]:
 
 def write_report(root: Path, run_dir: Path) -> str:
     exp = json.loads((run_dir / "experiment.json").read_text())
-    if exp["case_kind"] == judge_replay.KIND:
-        frozen = judge_replay.frozen_snapshot(run_dir)
-        check_frozen_cases(root, frozen)
-        result = SCORERS[judge_replay.KIND](frozen, judge_replay.read_journal(run_dir / "results.jsonl")[0], exp)
-        text = "# Paired shadow-judge replay\n\n" + json.dumps(result, indent=2) + "\n"
-        (run_dir / "report.md").write_text(text)
-        return text
-    lines = report_lines(exp, load_cases(root, exp["case_kind"]),
-                         read_results(run_dir / "results.jsonl"))
+    summarize = SUMMARIES.get(exp["scorer"])
+    if summarize is None:
+        lines = report_lines(exp, load_cases(root, exp["case_kind"]),
+                             read_results(run_dir / "results.jsonl"))
+    else:
+        manifest = judge_replay.frozen_snapshot(run_dir)
+        check_frozen_cases(root, manifest)
+        rows = judge_replay.read_journal(run_dir / "results.jsonl")[0]
+        result = SCORERS[exp["scorer"]](manifest, rows, exp)
+        audit.write_json(run_dir / "report.json", result)
+        lines = summarize(result, rows, manifest)
     text = "\n".join(lines) + "\n"
     (run_dir / "report.md").write_text(text)
     return text
@@ -1502,4 +1513,4 @@ def replay_scorer(manifest, results, exp):
 register_case_kind(judge_replay.KIND, judge_replay.check_case, replay_case_builder,
                    labels=("pass", "fail"))
 register_arm(judge_replay.KIND, judge_replay.run_arm)
-register_scorer(judge_replay.KIND, replay_scorer)
+register_scorer(judge_replay.KIND, replay_scorer, judge_replay.summary)

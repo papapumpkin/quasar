@@ -30,7 +30,7 @@ python3 scripts/quasar.py experiment run /tmp/quasar-fast-judge-local.json
 python3 scripts/quasar.py experiment report fast-judge-evidence
 ```
 
-Use the value of `name` in the report command. Run the same command to resume. The local run directory contains a snapshot of case contents, input hashes, implementation hashes, limits, arm configuration, and fit/test IDs. `run` and its resume refuse any change in the definition, implementation, case set, or exclusion counts; that requires a new run name. A report of a finished run checks only that the cases its snapshot sampled are still stored unchanged, so building new cases later doesn't break it. The report emits aggregate counts and metrics. Keep the definition used for the live run, histories, snapshots, and result logs local.
+Use the value of `name` in the report command. Run the same command to resume. The local run directory contains a snapshot of case contents, input hashes, implementation hashes, limits, arm configuration, and fit/test IDs. `run` and its resume refuse any change in the definition, implementation, case set, or exclusion counts; that requires a new run name. A report of a finished run checks only that the cases its snapshot sampled are still stored unchanged, so building new cases later doesn't break it. The report emits aggregate counts and metrics. `report.md` is a short Markdown summary, and `report.json` beside it in the run directory holds the full result. Keep the definition used for the live run, histories, snapshots, and result logs local.
 
 ## Import independent archives
 

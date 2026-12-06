@@ -321,6 +321,7 @@ class ExperimentRunnerRunTests(ExperimentFixture):
         self.assertIn("| base | baseline | 12 | 0 | 7 | n/a | $0.00 |", report)
         self.assertIn("| sharp | candidate | 12 | 0 | 0 | n/a | $0.12 |", report)
         self.assertEqual(report, (self.root / "runs" / "exp" / "report.md").read_text())
+        self.assertFalse((self.root / "runs" / "exp" / "report.json").exists())
 
     def test_experiment_runner_refuses_malformed_experiments(self):
         self.add_review_cases(1)
