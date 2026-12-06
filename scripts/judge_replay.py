@@ -472,8 +472,8 @@ def run_arm(options, case):
     error = result["error"]
     if result["model"] != settings["model"]:
         error = "model mismatch"
-    output = {k: result[k] for k in ("criteria", "risk_score", "defer_reason", "budget",
-                                      "profile", "template_version")}
+    output = {k: result[k] for k in ("criteria", "risk_score", "vetoed_by", "defer_reason",
+                                      "budget", "profile", "template_version")}
     return {"output": output, "latency_ms": result["latency_ms"],
             "input_tokens": result["input_tokens"], "cost_usd": None, "error": error}
 
@@ -556,24 +556,35 @@ def risk(row):
     return None
 
 
+def vetoed(row):
+    """A scored row that the current judge fails by veto. Rows without `vetoed_by` have none."""
+    return risk(row) is not None and bool(row["output"].get("vetoed_by"))
+
+
 def percentile(values, p):
     values = sorted(values)
     return values[max(0, math.ceil(len(values) * p) - 1)] if values else None
 
 
 def rank_flags(cases, rows):
-    ranked = sorted(cases, key=lambda c: (-risk(rows[c["id"]]), c["id"]))
+    def key(c):
+        row = rows[c["id"]]
+        return not vetoed(row), -risk(row), c["id"]
+
+    ranked = sorted(cases, key=key)
     return {c["id"] for c in ranked[:len(cases) // 4]}
 
 
 def fit_policy(cases, rows):
-    scores = [risk(rows.get(c["id"])) for c in cases]
-    forced = scores.count(None)
+    scored = [rows.get(c["id"]) for c in cases]
+    forced = sum(risk(row) is None for row in scored)
+    vetoes = sum(map(vetoed, scored))
+    scores = [risk(row) for row in scored if not vetoed(row)]
     budget = len(cases) // 4
-    if len({c["label"] for c in cases}) < 2 or forced > budget:
+    if len({c["label"] for c in cases}) < 2 or forced + vetoes > budget:
         return None
     # Whole score ties get one decision. Take the broadest feasible threshold.
-    remaining = budget - forced
+    remaining = budget - forced - vetoes
     cutoff = math.inf
     for score, count in sorted(Counter(x for x in scores if x is not None).items(), reverse=True):
         if count > remaining:
@@ -589,7 +600,7 @@ def action(row, cutoff):
         return "defer"
     if cutoff is None:
         return "unfitted"
-    return "flag" if score >= cutoff else "clear"
+    return "flag" if vetoed(row) or score >= cutoff else "clear"
 
 
 def failed(case):
@@ -842,7 +853,7 @@ def analyze(manifest, results, fit_temperature, scaled):
     for name in names:
         cutoff = cuts[name]
         report["arms"][name] = {
-            "fit_cutoff": "defer only" if cutoff == math.inf else cutoff,
+            "fit_cutoff": "deferrals and vetoes only" if cutoff == math.inf else cutoff,
             "real_fit": fits[name], "real_test": deploy[name],
             "real_fit_resources": fit_times[name], "real_test_resources": test_times[name],
             "real_test_calibration": calibrate(fit, test, rows[name], fit_temperature, scaled),

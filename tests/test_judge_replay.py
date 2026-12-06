@@ -96,6 +96,29 @@ def demo():
         return result
 
 
+def veto_cases():
+    """Eight real cases; the baseline vetoes the risk 0.3 pass and the risk 0.3 fail."""
+    cases = [fixture(f"g{i}", i + 1, "fail" if i % 2 else "pass", real=True) for i in range(8)]
+    risks = [.3, .3, .6, .2, .1, .1, .1, .1]
+    rows = {c["id"]: {"error": None, "output": {"risk_score": r, "vetoed_by": []}}
+            for c, r in zip(cases, risks)}
+    for c in cases[:2]:
+        rows[c["id"]]["output"]["vetoed_by"] = ["claims_backed"]
+    return cases, rows
+
+
+def veto_demo():
+    cases, rows = veto_cases()
+    flags = replay.rank_flags(cases, rows)
+    vetoed, higher = cases[1]["id"], cases[2]["id"]
+    assert flags == {cases[0]["id"], vetoed} and higher not in flags
+    cutoff = replay.fit_policy(cases, rows)
+    assert cutoff == float("inf")
+    assert replay.action(rows[vetoed], cutoff) == "flag"
+    assert replay.action(rows[higher], cutoff) == "clear"
+    return rows[vetoed]["output"]["risk_score"], rows[higher]["output"]["risk_score"]
+
+
 class ReplayTests(unittest.TestCase):
     def test_demo(self):
         demo()
@@ -247,6 +270,74 @@ class ReplayTests(unittest.TestCase):
         self.assertIsNone(replay.fit_policy(cases, rows))
         self.assertEqual(replay.criterion_metrics(cases, rows), {"expected": 8, "paired": 0})
 
+    def test_baseline_vetoes_rank_first_and_use_review_slots(self):
+        cases, rows = veto_cases()
+        self.assertEqual(veto_demo(), (.3, .6))
+        # Two vetoes fill both slots; a third pushes the arm past its budget.
+        self.assertEqual(replay.fit_policy(cases, rows), float("inf"))
+        rows[cases[3]["id"]]["output"]["vetoed_by"] = ["done_1"]
+        self.assertIsNone(replay.fit_policy(cases, rows))
+        rows[cases[3]["id"]]["output"]["vetoed_by"] = []
+        rows[cases[3]["id"]]["output"]["risk_score"] = None
+        self.assertIsNone(replay.fit_policy(cases, rows))
+        # One veto leaves one slot for the unvetoed scores.
+        cases, rows = veto_cases()
+        rows[cases[0]["id"]]["output"]["vetoed_by"] = []
+        self.assertEqual(replay.fit_policy(cases, rows), .6)
+        self.assertEqual(replay.action(rows[cases[1]["id"]], .6), "flag")
+        self.assertEqual(replay.action(rows[cases[0]["id"]], .6), "clear")
+        for cutoff in (0, .5, 1, float("inf")):
+            self.assertEqual(replay.action(rows[cases[1]["id"]], cutoff), "flag")
+        self.assertEqual(replay.action(rows[cases[1]["id"]], None), "unfitted")
+        deferred = {"error": None, "output": {"risk_score": None, "vetoed_by": ["done_1"]}}
+        self.assertEqual(replay.action(deferred, float("inf")), "defer")
+        self.assertFalse(replay.vetoed(deferred))
+
+    def test_rows_without_vetoes_rank_and_fit_as_before(self):
+        cases, rows = veto_cases()
+        typed = {cid: {"error": None, "output": {"risk_score": row["output"]["risk_score"],
+                                                  "vetoed_by": []}}
+                 for cid, row in rows.items()}
+        legacy = {cid: {"error": None, "output": {"risk_score": row["output"]["risk_score"]}}
+                  for cid, row in rows.items()}
+        for table in (typed, legacy):
+            self.assertFalse(any(map(replay.vetoed, table.values())))
+            self.assertEqual(replay.rank_flags(cases, table), {cases[2]["id"], cases[0]["id"]})
+            self.assertEqual(replay.fit_policy(cases, table), .6)
+            self.assertEqual([replay.action(table[c["id"]], .6) for c in cases],
+                             ["clear", "clear", "flag"] + ["clear"] * 5)
+        report = replay.analyze(*self.veto_report(cases, rows, legacy))
+        self.assertEqual(report["arms"]["baseline"]["fit_cutoff"], "deferrals and vetoes only")
+        self.assertEqual(report["arms"]["typed"]["fit_cutoff"], .6)
+
+    @staticmethod
+    def veto_report(cases, baseline, other):
+        exp = definition()
+        manifest = {"experiment": exp, "cases": cases, "exclusions": {},
+                    "split": {"fit": [c["id"] for c in cases], "test": []}}
+        results = []
+        for arm in exp["arms"]:
+            table = baseline if arm["name"] == "baseline" else other
+            results += [{"error": None, "output": {**table[c["id"]]["output"], "budget": {}},
+                         "case": c["id"], "arm": arm["name"], "variant": "original",
+                         "latency_ms": 1, "input_tokens": 1} for c in cases]
+        return manifest, results, experiment.fit_temperature, experiment.scaled
+
+    def test_baseline_replay_output_carries_vetoes(self):
+        exp = definition()
+        c = fixture("fixture", 1, "fail")
+
+        def ask(config, state, questions):
+            values = {q.id: {"accept": .9, "redo": .05, "stop": .05} if q.type == "choice"
+                      else (.05 if q.id == questions[0].id else .95) for q in questions}
+            return judge.Answers(values, 10, config.model)
+
+        options = {"settings": exp["replay"], "variant": "original"}
+        with mock.patch.object(judge, "ask", side_effect=ask):
+            baseline = replay.run_arm({**options, "profile": "baseline"}, c)
+        self.assertEqual(len(baseline["output"]["vetoed_by"]), 1)
+        self.assertTrue(replay.vetoed(baseline))
+
     def test_frozen_inputs_and_denominators(self):
         exp = definition()
         exp["replay"]["max_requests"] = 1
@@ -311,7 +402,7 @@ class ReplayTests(unittest.TestCase):
         def score(config, phase, spec, facts, *rest, profile):
             seen.append(facts.get("check_results"))
             return {"error": None, "model": config.model, "criteria": {}, "risk_score": .5,
-                    "defer_reason": None, "budget": {}, "profile": profile,
+                    "vetoed_by": [], "defer_reason": None, "budget": {}, "profile": profile,
                     "template_version": 1, "latency_ms": 1, "input_tokens": 1}
 
         options = {"settings": exp["replay"], "variant": "flip-fact", "profile": "typed"}
@@ -369,5 +460,8 @@ if __name__ == "__main__":
             flips = metrics["synthetic_variants"]["flip-fact"]["probability_flips"]
             print(f"{name}: {n} scored fixture cases, {flips} paired fact-flip probability changes")
         print("Decision: inconclusive because real held-out support is inadequate")
+        vetoed, unvetoed = veto_demo()
+        print(f"Baseline veto priority: vetoed case (risk {vetoed:.2f}) flagged ahead of "
+              f"unvetoed case (risk {unvetoed:.2f})")
     else:
         unittest.main()

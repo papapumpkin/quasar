@@ -769,7 +769,7 @@ class _Fixed:
     def __init__(self, text: str):
         self.text = text
 
-    def fit(self, room):
+    def fit(self, room, left_out=None):
         return self.text, False
 
 
@@ -851,7 +851,8 @@ class _Receipt:
         self.headers = sum(_least(b) for b in blocks)
         self.least = min(self.headers, len(_left_out(len(blocks), what)))
 
-    def fit(self, room: int) -> tuple[str, bool]:
+    def fit(self, room: int, left_out: list | None = None) -> tuple[str, bool]:
+        """Fit into `room`; blocks left out whole are added to `left_out` if given."""
         kept, note = self.blocks, ""
         if self.headers > room:
             used, count = len(_left_out(len(self.blocks), self.what)), 0
@@ -860,6 +861,8 @@ class _Receipt:
                     break
                 used, count = used + _least(b), count + 1
             kept, note = self.blocks[:count], _left_out(len(self.blocks) - count, self.what)
+        if left_out is not None:
+            left_out.extend(self.blocks[len(kept):])
         sizes = _share(room - len(note), [(len(b.whole), b.least) for b in kept])
         parts = [b.fit(size) for b, size in zip(kept, sizes)]
         return "".join(text for text, _ in parts) + note, bool(note) or any(cut for _, cut in parts)
@@ -895,12 +898,13 @@ def _proof_receipt(proof: str | None, *, expected_sha: str | None = None):
 
 def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
                 notes: str | None, sha: str, room: int, *, receipts=None,
-                cuts: dict | None = None) -> tuple[str, bool]:
+                cuts: dict | None = None, left_out: list | None = None) -> tuple[str, bool]:
     """The document the model judges, at most `room` characters when the spec,
     facts, report and any notes of left-out files or commands fit: the preface that applies to every question, spec (with
     the Done when items numbered) and facts first, then the proof and the diff,
     which are trimmed to share what is left, and the coder's report last, labelled
-    a claim. Returns (state, whether anything was cut or left out)."""
+    a claim. Returns (state, whether anything was cut or left out). Blocks of the
+    receipts that were left out whole are added to `left_out` if given."""
     head = [PREFACE, ""]
     for heading in ("Goal", "Done when", "Out of scope"):
         text = (spec.get(heading.lower()) or "").strip()
@@ -927,7 +931,8 @@ def build_state(spec: dict[str, str], facts: dict, proof: str | None, diff: str,
     fixed = [r.text for r in receipts if isinstance(r, _Fixed)]
     left = room - len(head) - len(proof_heading) - len(diff_heading) - len(report) - len("".join(fixed))
     sizes = _share(left, [(0, 0) if isinstance(r, _Fixed) else (r.whole, r.least) for r in receipts])
-    (proof_text, proof_cut), (diff_text, diff_cut) = (r.fit(size) for r, size in zip(receipts, sizes))
+    (proof_text, proof_cut), (diff_text, diff_cut) = (
+        r.fit(size, left_out) for r, size in zip(receipts, sizes))
     state = head + proof_heading + proof_text + diff_heading + diff_text + report
     if cuts is not None:
         cuts.update(proof=proof_cut, diff=diff_cut)
@@ -996,8 +1001,18 @@ def _ranked_receipts(proof_blocks: Sequence[_ProofCommand], diff: str, items: Se
         for text, searchable in receipts:
             searchable_terms = _terms(searchable)
             hits = sum(len(words & searchable_terms) for words in terms)
-            blocks.append((kind, text, hits))
+            blocks.append((kind, text, hits, searchable_terms))
     return blocks, sorted(range(len(blocks)), key=lambda i: -blocks[i][2])
+
+
+def _lost_evidence(items: Sequence[str], kept: Sequence[set[str]],
+                   omitted: Sequence[set[str]]) -> list[str]:
+    """Criteria that share a term with an omitted receipt and with no kept receipt."""
+    lost = []
+    for i, words in enumerate(map(_terms, items), 1):
+        if any(words & terms for terms in omitted) and not any(words & terms for terms in kept):
+            lost.append(f"done_{i}")
+    return lost
 
 
 def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget):
@@ -1020,7 +1035,7 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
     def render(kept, counts, report):
         receipts = [
             original if isinstance(original, _Fixed) else
-            _Fixed("".join(text for i, (name, text, _) in enumerate(blocks)
+            _Fixed("".join(text for i, (name, text, *_) in enumerate(blocks)
                            if i in kept and name == kind) + marker(kind, counts[kind]))
             for kind, original in originals
         ]
@@ -1046,7 +1061,7 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
         kept.clear()
         _, used = render(kept, omitted_counts, notes)
         for i in ranked:
-            kind, text, _ = blocks[i]
+            kind, text = blocks[i][:2]
             count = omitted_counts[kind]
             kept.add(i)
             omitted_counts[kind] -= 1
@@ -1065,9 +1080,9 @@ def _compact_state(config, spec, facts, proof, diff, notes, sha, questions, item
         omitted_counts = no_omissions
     budget["rendered_input"] = size
     budget["omissions"] = {**omitted_counts, "notes": notes_omitted}
-    # Ranking decides which evidence to show. Omitted receipts may bear on any
-    # criterion that needs model judgment, even without shared vocabulary.
-    budget["affected_criteria"] = [q.id for q in questions] if any(omitted_counts.values()) else []
+    budget["affected_criteria"] = _lost_evidence(
+        items, [blocks[i][3] for i in kept],
+        [block[3] for i, block in enumerate(blocks) if i not in kept])
     return state
 
 
@@ -1115,17 +1130,24 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     if profile == "typed_compact":
         state = _compact_state(config, spec, facts, proof, diff, notes, sha, questions, items, budget)
     else:
-        cuts = {}
+        cuts, left_out = {}, []
         overhead = question_chars(questions)
         if not baseline:
             overhead = len(_render_input("", questions))
         receipts = None if baseline else (_proof_receipt(proof, expected_sha=sha), _diff_receipt(diff))
         state, _ = build_state(spec, facts, proof, diff, notes, sha,
-                               config.max_chars - overhead, receipts=receipts, cuts=cuts)
+                               config.max_chars - overhead, receipts=receipts, cuts=cuts,
+                               left_out=left_out)
+        if baseline:
+            affected = [q.id for q in questions] if any(cuts.values()) else []
+        else:
+            units = [b for r in receipts if isinstance(r, _Receipt) for b in r.blocks]
+            affected = _lost_evidence(
+                items, [_terms(b.whole) for b in units if b not in left_out],
+                [_terms(b.whole) for b in left_out])
         budget.update(limit=config.max_chars, unit="characters",
                       rendered_input=len(state) + overhead,
-                      omissions=cuts,
-                      affected_criteria=[q.id for q in questions] if any(cuts.values()) else [])
+                      omissions=cuts, affected_criteria=affected)
 
     trimmed = any(budget["omissions"].values())
     rendered = _render_input(state, questions)

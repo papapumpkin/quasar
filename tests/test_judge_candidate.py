@@ -26,6 +26,16 @@ PROOF = fixtures.proof_text(("verify", 0, ["rotation version 2"]), sha=SHA)
 SATISFIED = {"satisfied": 0.8, "violated": 0.15, "insufficient_evidence": 0.05}
 VIOLATED = {"satisfied": 0.15, "violated": 0.8, "insufficient_evidence": 0.05}
 INSUFFICIENT = {"satisfied": 0.15, "violated": 0.05, "insufficient_evidence": 0.8}
+# A proof and diff receipts that share no term with SPEC's criterion, and one that does.
+LINT = fixtures.proof_text(("lint", 0, ["clean"]), sha=SHA)
+UNRELATED_HUNK = "diff --git a/notes.txt b/notes.txt\n@@ -1 +1 @@\n+" + "z" * 10000 + "\n"
+RELEVANT_HUNK = ("diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n"
+                 "+rotation_version = 2  # records the version " + "z" * 10000 + "\n")
+
+
+def unrelated_files(count):
+    return "".join(f"diff --git a/notes_{i}.txt b/notes_{i}.txt\n@@ -1 +1 @@\n+zzz\n"
+                   for i in range(count))
 
 
 def score(profile, url, *, spec=SPEC, proof=PROOF, diff=DIFF, config=None,
@@ -137,19 +147,73 @@ class CandidateTests(unittest.TestCase):
                     self.assertIn("3. Rotation does not interrupt existing jobs.", body["state"])
                     self.assertEqual(record["risk_score"], 0.8)
 
-    def test_compact_prioritizes_relevant_hunks_and_preserves_proof(self):
-        large = ("diff --git a/unrelated.py b/unrelated.py\n@@ -1 +1 @@\n+" + "z" * 10000
-                 + "\n" + DIFF)
+    def test_compact_prioritizes_relevant_hunks_and_scores_after_an_unrelated_omission(self):
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
-            record = score("typed_compact", server.url, diff=large)
+            record = score("typed_compact", server.url, diff=UNRELATED_HUNK + DIFF)
         state = server.requests[0]["body"]["state"]
         self.assertIn("1 diff hunks omitted", state)
         self.assertIn("+rotation_version = 2", state)
         self.assertIn("rotation version 2", state)
+        self.assertNotIn("zzzz", state)
         self.assertEqual(record["budget"]["omissions"], {"diff": 1, "proof": 0, "notes": True})
         self.assertEqual(record["budget"]["unit"], "utf8_byte_token_estimate")
-        self.assertIsNone(record["risk_score"])
+        self.assertEqual(record["budget"]["affected_criteria"], [])
+        self.assertIsNone(record["defer_reason"])
+        self.assertEqual(record["risk_score"], 0.15)
+
+    def test_compact_defers_when_the_only_relevant_hunk_is_omitted(self):
+        diff = RELEVANT_HUNK + "diff --git a/notes.txt b/notes.txt\n@@ -1 +1 @@\n+zzz\n"
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed_compact", server.url, proof=LINT, diff=diff)
+        state = server.requests[0]["body"]["state"]
+        self.assertIn("1 diff hunks omitted", state)
+        self.assertNotIn("rotation_version", state)
+        self.assertIn("+zzz", state)
+        self.assertEqual(record["budget"]["omissions"]["diff"], 1)
+        self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
         self.assertEqual(record["defer_reason"], "omitted evidence")
+        self.assertIsNone(record["risk_score"])
+
+    def test_typed_scores_after_an_unrelated_diff_file_is_left_out_whole(self):
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed", server.url, proof=LINT, diff=DIFF + unrelated_files(200),
+                           config=fixtures.judge_config(server.url, max_chars=4000))
+        state = server.requests[0]["body"]["state"]
+        self.assertRegex(state, r"\[\d+ files of the diff left out: no room\]")
+        self.assertIn("+rotation_version = 2", state)
+        self.assertEqual(record["budget"]["omissions"], {"proof": False, "diff": True})
+        self.assertTrue(record["trimmed"])
+        self.assertEqual(record["budget"]["affected_criteria"], [])
+        self.assertIsNone(record["defer_reason"])
+        self.assertEqual(record["risk_score"], 0.15)
+
+    def test_typed_defers_when_the_only_relevant_diff_file_is_left_out(self):
+        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+            record = score("typed", server.url, proof=LINT, diff=unrelated_files(200) + DIFF,
+                           config=fixtures.judge_config(server.url, max_chars=4000))
+        state = server.requests[0]["body"]["state"]
+        self.assertRegex(state, r"\[\d+ files of the diff left out: no room\]")
+        self.assertNotIn("rotation", state.split("## Diff", 1)[1])
+        self.assertEqual(record["budget"]["omissions"], {"proof": False, "diff": True})
+        self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
+        self.assertEqual(record["defer_reason"], "omitted evidence")
+        self.assertIsNone(record["risk_score"])
+
+    def test_baseline_state_and_affected_criteria_are_unchanged_by_cuts(self):
+        diff = DIFF + unrelated_files(200)
+        with FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
+                       defaults={"noul": noul(0.9)}) as server:
+            config = fixtures.judge_config(server.url, max_chars=4000)
+            record = score("baseline", server.url, proof=LINT, diff=diff, config=config)
+        phase = fixtures.spec_phase(SPEC["done when"])
+        facts = judge.phase_facts("M\0rotation.py\0", LINT, SHA, SHA, phase)
+        questions = judge.questions_for(phase, facts)
+        expected, trimmed = judge.build_state(SPEC, facts, LINT, diff, "private coder notes", SHA,
+                                              config.max_chars - judge.question_chars(questions))
+        self.assertTrue(trimmed)
+        self.assertEqual(server.requests[0]["body"]["state"], expected)
+        self.assertEqual(record["budget"]["affected_criteria"], [q.id for q in questions])
+        self.assertEqual(record["budget"]["omissions"], {"proof": False, "diff": True})
 
     def test_compact_skips_an_oversized_high_ranking_hunk(self):
         huge = ("diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n"
@@ -167,20 +231,20 @@ class CandidateTests(unittest.TestCase):
                     self.assertIn("1 diff hunks omitted", state)
                     self.assertNotIn("zzzz", state)
                     self.assertLessEqual(record["budget"]["rendered_input"], 3500)
-                    self.assertEqual(record["defer_reason"], "omitted evidence")
+                    self.assertEqual(record["budget"]["affected_criteria"], [])
+                    self.assertEqual(record["risk_score"], 0.15)
 
-    def test_compact_defers_if_an_omitted_hunk_uses_different_terminology(self):
+    def test_compact_leaves_a_differently_worded_omission_to_the_model(self):
         spec = {**SPEC, "done when": "- Rotation updates the key and rejects retired credentials."}
         omitted = ("diff --git a/verify.py b/verify.py\n@@ -1 +1 @@\n+accept_previous = True\n"
                    "+" + "z" * 10000 + "\n")
-        with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
+        with FakeJudge(answers={"done_1": choice(INSUFFICIENT)}) as server:
             record = score("typed_compact", server.url, spec=spec, diff=DIFF + omitted)
             state = server.requests[0]["body"]["state"]
         self.assertIn("+rotation_version = 2", state)
         self.assertNotIn("accept_previous", state)
-        self.assertEqual(record["criteria"]["done_1"], SATISFIED)
-        self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
-        self.assertEqual(record["defer_reason"], "omitted evidence")
+        self.assertEqual(record["budget"]["affected_criteria"], [])
+        self.assertEqual(record["defer_reason"], "insufficient evidence")
         self.assertIsNone(record["risk_score"])
 
     def test_compact_uses_affirmative_ci_evidence_despite_omitted_code(self):
@@ -201,7 +265,7 @@ class CandidateTests(unittest.TestCase):
         self.assertIn("+rotation_version", state)
         self.assertEqual(record["risk_score"], 0.15)
 
-    def test_omitted_relevant_evidence_defers(self):
+    def test_cut_relevant_evidence_is_not_lost_while_some_is_kept(self):
         large = DIFF + "@@ -5 +5 @@\n+rotation_version = " + "z" * 10000
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
             for profile in judge.TYPED_PROFILES:
@@ -209,8 +273,9 @@ class CandidateTests(unittest.TestCase):
                     limits = {"max_chars": 3500, "max_input_tokens": 3500}
                     record = score(profile, server.url, diff=large,
                                    config=fixtures.judge_config(server.url, **limits))
-                    self.assertEqual(record["defer_reason"], "omitted evidence")
-                    self.assertEqual(record["budget"]["affected_criteria"], ["done_1"])
+                    self.assertTrue(record["trimmed"])
+                    self.assertEqual(record["budget"]["affected_criteria"], [])
+                    self.assertEqual(record["risk_score"], 0.15)
 
     def test_compact_budget_accounts_for_entire_schema(self):
         with FakeJudge(answers={"done_1": choice(SATISFIED)}) as server:
@@ -541,6 +606,7 @@ def proof():
                             "verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
                    defaults={"noul": noul(0.9)}) as server:
         typed = score("typed_compact", server.url)
+        unrelated = score("typed_compact", server.url, diff=UNRELATED_HUNK + DIFF)
         missing = score("typed", server.url, proof=None,
                         spec={**SPEC, "done when": "- Proof shows the key rotation."})
         del server.answers["done_1"]
@@ -548,8 +614,12 @@ def proof():
     assert typed["risk_score"] == 0.15 and typed["defer_reason"] is None
     assert missing["defer_reason"] == "missing required evidence" and missing["risk_score"] is None
     assert baseline["decision"] == "pass" and baseline["verdict"]["accept"] == 0.8
-    assert len(server.requests) == 3
+    assert unrelated["budget"]["omissions"]["diff"] == 1
+    assert unrelated["budget"]["affected_criteria"] == []
+    assert unrelated["risk_score"] == 0.15 and unrelated["defer_reason"] is None
+    assert len(server.requests) == 4
     print("typed risk=0.15")
+    print("typed_compact unrelated hunk omitted: affected=[] risk=0.15")
     print("typed defer=missing required evidence")
     print("baseline pass p(accept)=0.80")
 
