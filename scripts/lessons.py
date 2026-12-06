@@ -2,8 +2,9 @@
 `quasar.py lessons`.
 
 The file lives under QUASAR_HOME, beside the repository's nebula folders, and holds
-two short lists: `## Lessons` (each seen in at least two nebulas) and `## Watching`
-(observations seen in one so far). The checks here are the rule against
+three short lists: `## Lessons` (each seen in at least two nebulas), `## Watching`
+(observations seen in one so far) and `## Ideas` (the dreamer's ideas worth testing,
+each naming the nebula whose dream produced it). The checks here are the rule against
 over-remembering; nothing in this module writes the file.
 """
 
@@ -15,12 +16,19 @@ from pathlib import Path
 import quasar
 
 MAX_ENTRIES = 15
+MAX_IDEAS = 10
 MAX_WORDS = 60
+COMPARE = " | compare: "
 
-SECTIONS = {"Lessons": ("lessons", "L", 2), "Watching": ("watching", "W", 1)}
-HEADING_OF = {key: f"## {title}" for title, (key, _, _) in SECTIONS.items()}
+# title: (key, id prefix, nebulas the seen list must name, most entries)
+SECTIONS = {"Lessons": ("lessons", "L", 2, MAX_ENTRIES), "Watching": ("watching", "W", 1, MAX_ENTRIES),
+            "Ideas": ("ideas", "I", 1, MAX_IDEAS)}
+TITLE_OF = {key: title for title, (key, *_) in SECTIONS.items()}
+TITLE_OF_PREFIX = {prefix: title for title, (_, prefix, *_) in SECTIONS.items()}
+HEADING_OF = {key: f"## {title}" for key, title in TITLE_OF.items()}
+ALLOWED = ", ".join(f"'## {t}'" for t in list(SECTIONS)[:-1]) + f" and '## {list(SECTIONS)[-1]}'"
 ENTRY_RE = re.compile(r"- \[([^\]\s]+)\] (.*)")
-ID_RE = re.compile(r"([LW])(\d+)")
+ID_RE = re.compile(r"([A-Z])(\d+)")
 SEEN_RE = re.compile(r"\(seen:([^()]*)\)\s*$")
 
 
@@ -49,8 +57,8 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
             current = None
             title = line[2:].strip()
             if title not in SECTIONS:
-                errors.append((n, "-", f"unknown heading '{line.strip()}': only '## Lessons' and "
-                                       "'## Watching' are allowed; move its entries under one of them"))
+                errors.append((n, "-", f"unknown heading '{line.strip()}': only {ALLOWED} are allowed; "
+                                       "move its entries under one of them"))
                 section = ""
                 continue
             if title in seen_headings:
@@ -69,7 +77,7 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
                        "raw": [line], "ok": bool(m), "body": m.group(2) if m else ""}
             entries.append(current)
             if not m:
-                prefix = "L" if section == "lessons" else "W"
+                prefix = SECTIONS[TITLE_OF[section]][1]
                 errors.append((n, "-", f"malformed entry: start it with '- [{prefix}<number>] ' "
                                        "followed by its text"))
             continue
@@ -81,25 +89,25 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
                                "between), or remove it"))
 
     ids: dict[str, int] = {}
-    counts = {"lessons": 0, "watching": 0}
+    counts = dict.fromkeys(TITLE_OF, 0)
     for e in entries:
         key = e["section"]
         counts[key] += 1
-        title = "Lessons" if key == "lessons" else "Watching"
-        _, prefix, need = SECTIONS[title]
+        title = TITLE_OF[key]
+        _, prefix, need, cap = SECTIONS[title]
         n, eid = e["line"], e["id"]
-        if counts[key] == MAX_ENTRIES + 1:
-            errors.append((n, eid, f"more than {MAX_ENTRIES} entries under '## {title}': remove or "
-                                   f"merge entries until at most {MAX_ENTRIES} remain"))
+        if counts[key] == cap + 1:
+            errors.append((n, eid, f"more than {cap} entries under '## {title}': remove or "
+                                   f"merge entries until at most {cap} remain"))
         e["text"], e["seen"] = "", []
         if not e["ok"]:
             continue
         joined = " ".join(part.strip() for part in [e["body"], *e["raw"][1:]]).strip()
         m = ID_RE.fullmatch(eid)
         if not m or m.group(1) != prefix:
-            other = "Watching" if prefix == "L" else "Lessons"
-            errors.append((n, eid, f"id '{eid}' is under '## {title}': use {prefix}<number> here, "
-                                   f"or move the entry to '## {other}'"))
+            other = TITLE_OF_PREFIX.get(m.group(1)) if m else None
+            move = f", or move the entry to '## {other}'" if other else ""
+            errors.append((n, eid, f"id '{eid}' is under '## {title}': use {prefix}<number> here{move}"))
         if eid in ids:
             errors.append((n, eid, f"duplicate id '{eid}' (first on line {ids[eid]}): give this "
                                    "entry an id no other entry uses"))
@@ -121,6 +129,10 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
                                            "nebula, or move it to '## Watching' as a W entry"))
                 else:
                     errors.append((n, eid, "the seen list is empty: name the nebula where it was seen"))
+        if key == "ideas" and e["text"] and COMPARE not in e["text"]:
+            errors.append((n, eid, f"an idea has the shape '<hypothesis>{COMPARE}<variants>': add "
+                                   f"'{COMPARE.strip()} ' after the hypothesis, followed by what an "
+                                   "experiment would compare"))
         words = len(e["text"].split())
         if words > MAX_WORDS:
             errors.append((n, eid, f"the text is {words} words, over the {MAX_WORDS}-word limit: "
@@ -153,15 +165,14 @@ def check(path: str | Path, nebula_names: set[str]) -> list[str]:
 def summary(path: Path) -> str:
     """The ok line for a valid file."""
     entries, _ = parse(path.read_text())
-    lessons = sum(e["section"] == "lessons" for e in entries)
-    return f"ok: {lessons} lessons, {len(entries) - lessons} watching"
+    return "ok: " + ", ".join(f"{sum(e['section'] == key for e in entries)} {key}" for key in TITLE_OF)
 
 
-def show(path: Path, watching: bool = False) -> str:
-    """The Lessons entries (and with `watching`, the Watching entries) as they are in a
-    valid file, for an agent to read."""
+def show(path: Path, every: bool = False) -> str:
+    """The Lessons entries (and with `every`, the Watching and Ideas entries too) as they
+    are in a valid file, for an agent to read."""
     entries, _ = _read(path.read_text())
-    keys = ["lessons", "watching"] if watching else ["lessons"]
+    keys = list(TITLE_OF) if every else ["lessons"]
     blocks = []
     for key in keys:
         lines = [HEADING_OF[key]]

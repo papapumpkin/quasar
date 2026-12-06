@@ -2467,7 +2467,7 @@ def cmd_lessons(args) -> int:
         print(e)
     if errors:
         return EXIT_FAIL
-    print(lessons.summary(path) if args.check is not None else lessons.show(path, watching=args.all))
+    print(lessons.summary(path) if args.check is not None else lessons.show(path, every=args.all))
     return 0
 
 
@@ -2879,14 +2879,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_signals)
     sp = sub.add_parser("lessons", help="print the repository's lessons for an agent, or check the file")
     sp.description = ("Print the ## Lessons entries of the repository's lessons file (with --all, the "
-                      "## Watching entries too). --check [FILE] checks the file's format, evidence rule "
+                      "## Watching and ## Ideas entries too). --check [FILE] checks the file's format, evidence rule "
                       "and caps; --path prints where the file lives. Exit 1 when the file is invalid, "
                       "or missing under --check. Changes nothing.")
     mode = sp.add_mutually_exclusive_group()
     mode.add_argument("--check", nargs="?", const=True, metavar="FILE",
                       help="check FILE (default: the repository's lessons file) and print every error")
     mode.add_argument("--path", action="store_true", help="print the lessons file's path")
-    mode.add_argument("--all", action="store_true", help="also print the ## Watching entries")
+    mode.add_argument("--all", action="store_true", help="also print the ## Watching and ## Ideas entries")
     sp.set_defaults(func=cmd_lessons)
     sp = sub.add_parser("codex-agents", help="write quasar's agents as Codex custom agents")
     sp.description = ("Write each of the plugin's agents/<file>.md as DIR/quasar-<role>.toml, a Codex "

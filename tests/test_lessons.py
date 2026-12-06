@@ -30,6 +30,23 @@ Short paragraph before the sections.
 """
 
 
+VALID_IDEAS = """\
+# Lessons
+
+## Lessons
+- [L1] Twice. (seen: alpha, beta)
+
+## Watching
+- [W1] Once. (seen: beta)
+
+## Ideas
+- [I1] Naming the test command in Context saves a check run | compare: with vs without
+  the command (seen: gamma)
+- [I4] Smaller phases get fewer review rounds | compare: one phase per file vs one
+  phase per feature (seen: alpha)
+"""
+
+
 def words(n: int) -> str:
     return " ".join(f"w{i}" for i in range(n))
 
@@ -64,6 +81,7 @@ class LessonsTests(Fixture):
     def test_path_and_constants(self):
         self.assertEqual(lessons.lessons_path(self.repo), self.path)
         self.assertEqual((lessons.MAX_ENTRIES, lessons.MAX_WORDS), (15, 60))
+        self.assertEqual(lessons.MAX_IDEAS, 10)
         self.assertEqual(lessons.nebula_names(self.repo), {"alpha", "beta", "gamma"})
 
     def test_parse_valid_file_with_wrapped_entries(self):
@@ -90,8 +108,10 @@ class LessonsTests(Fixture):
     # -- each rule alone -------------------------------------------------
 
     def test_unknown_heading(self):
-        self.assert_one_error("## Lessons\n- [L1] A. (seen: alpha, beta)\n\n## Ideas\n- anything\n",
-                              4, "-", "unknown heading '## Ideas'")
+        self.assert_one_error("## Lessons\n- [L1] A. (seen: alpha, beta)\n\n## Other\n- anything\n",
+                              4, "-", "unknown heading '## Other'")
+        errs = self.errors("## Other\n")
+        self.assertIn("only '## Lessons', '## Watching' and '## Ideas' are allowed", errs[0])
 
     def test_heading_twice(self):
         self.assert_one_error("## Watching\n- [W1] A. (seen: alpha)\n## Watching\n- [W2] B. (seen: beta)\n",
@@ -139,7 +159,7 @@ class LessonsTests(Fixture):
         self.write(filled)
         self.assertEqual(self.run_cli("lessons"), (0, filled.split("## Watching")[0]))
         code, out = self.run_cli("lessons", "--check")
-        self.assertEqual((code, out), (0, "ok: 1 lessons, 1 watching\n"))
+        self.assertEqual((code, out), (0, "ok: 1 lessons, 1 watching, 0 ideas\n"))
         print(out, end="")
 
     def test_unknown_nebula(self):
@@ -163,6 +183,71 @@ class LessonsTests(Fixture):
         self.assertEqual(self.errors(f"## Watching\n- [W1] {words(60)} (seen: alpha)\n"), [])
         self.assert_one_error(f"## Watching\n- [W1] {words(30)}\n  {words(31)}\n  (seen: alpha)\n",
                               2, "W1", "61 words, over the 60-word limit")
+
+    # -- ideas -----------------------------------------------------------
+
+    def test_valid_ideas_section(self):
+        entries, errs = lessons.parse(VALID_IDEAS)
+        self.assertEqual(errs, [])
+        self.assertEqual([(e["id"], e["section"], e["seen"]) for e in entries], [
+            ("L1", "lessons", ["alpha", "beta"]), ("W1", "watching", ["beta"]),
+            ("I1", "ideas", ["gamma"]), ("I4", "ideas", ["alpha"])])
+        self.assertEqual(entries[3]["text"], "Smaller phases get fewer review rounds | compare: "
+                                             "one phase per file vs one phase per feature")
+        self.assertEqual(self.errors(VALID_IDEAS), [])
+        self.assertEqual(self.errors("## Ideas\n- [I1] A | compare: b vs c (seen: alpha)\n"), [])
+
+    def test_idea_id_prefix_across_sections(self):
+        self.assert_one_error("## Watching\n- [I1] A | compare: b (seen: alpha)\n", 2, "I1",
+                              "id 'I1' is under '## Watching': use W<number> here, or move the entry "
+                              "to '## Ideas'")
+        self.assert_one_error("## Ideas\n- [W1] A | compare: b (seen: alpha)\n", 2, "W1",
+                              "id 'W1' is under '## Ideas': use I<number> here, or move the entry "
+                              "to '## Watching'")
+        self.assert_one_error("## Ideas\n- [L1] A | compare: b (seen: alpha)\n", 2, "L1",
+                              "use I<number> here, or move the entry to '## Lessons'")
+        errs = self.errors("## Ideas\n- [X1] A | compare: b (seen: alpha)\n")
+        self.assertEqual([e.split(": ", 2)[2] for e in errs], ["id 'X1' is under '## Ideas': use I<number> here"])
+        self.assert_one_error("## Ideas\n- I1 no brackets | compare: b (seen: alpha)\n", 2, "-",
+                              "start it with '- [I<number>] '")
+        self.assert_one_error("## Ideas\n- [I1] A | compare: b (seen: alpha)\n- [I1] B | compare: c "
+                              "(seen: beta)\n", 3, "I1", "duplicate id 'I1' (first on line 2)")
+
+    def test_idea_needs_a_seen_list_naming_a_nebula(self):
+        self.assert_one_error("## Ideas\n- [I1] A | compare: b\n", 2, "I1", "no seen list")
+        self.assert_one_error("## Ideas\n- [I1] A | compare: b (seen: )\n", 2, "I1", "the seen list is empty")
+        self.assert_one_error("## Ideas\n- [I1] A | compare: b (seen: zeta)\n", 2, "I1",
+                              "'zeta' in the seen list is not a nebula")
+
+    def test_idea_cap_is_ten(self):
+        ok = "## Ideas\n" + "".join(f"- [I{i}] A | compare: b (seen: alpha)\n" for i in range(1, 11))
+        self.assertEqual(self.errors(ok), [])
+        self.assert_one_error(ok + "- [I11] A | compare: b (seen: alpha)\n", 12, "I11",
+                              "more than 10 entries under '## Ideas': remove or merge entries until "
+                              "at most 10 remain")
+
+    def test_idea_word_limit(self):
+        self.assertEqual(self.errors(f"## Ideas\n- [I1] {words(56)} | compare: a b (seen: alpha)\n"), [])
+        self.assert_one_error(f"## Ideas\n- [I1] {words(30)}\n  {words(27)} | compare: a b\n  (seen: alpha)\n",
+                              2, "I1", "61 words, over the 60-word limit")
+
+    def test_idea_without_compare(self):
+        self.assert_one_error("## Ideas\n- [I1] Smaller phases pass faster. (seen: alpha)\n", 2, "I1",
+                              "an idea has the shape '<hypothesis> | compare: <variants>': add "
+                              "'| compare: ' after the hypothesis, followed by what an experiment "
+                              "would compare")
+        self.assertEqual(self.errors("## Watching\n- [W1] No compare needed here. (seen: alpha)\n"), [])
+
+    def test_ideas_shown_by_all_and_counted_in_summary(self):
+        self.write(VALID_IDEAS)
+        self.assertEqual(self.run_cli("lessons", "--check"), (0, "ok: 1 lessons, 1 watching, 2 ideas\n"))
+        self.assertEqual(lessons.summary(self.path), "ok: 1 lessons, 1 watching, 2 ideas")
+        code, out = self.run_cli("lessons")
+        self.assertEqual((code, out), (0, "## Lessons\n- [L1] Twice. (seen: alpha, beta)\n"))
+        code, out = self.run_cli("lessons", "--all")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, VALID_IDEAS.split("\n", 2)[2])
+        print(out, end="")
 
     # -- all together ----------------------------------------------------
 
@@ -192,7 +277,7 @@ class LessonsTests(Fixture):
     def test_lessons_prints_entries_with_ids(self):
         self.write(VALID)
         code, out = self.run_cli("lessons", "--check")
-        self.assertEqual((code, out), (0, "ok: 2 lessons, 1 watching\n"))
+        self.assertEqual((code, out), (0, "ok: 2 lessons, 1 watching, 0 ideas\n"))
         lessons_part = ("## Lessons\n"
                         "- [L1] Split a phase that touches the parser and the page. (seen: alpha, beta)\n"
                         "- [L3] A longer entry may wrap onto continuation lines\n"
@@ -200,13 +285,14 @@ class LessonsTests(Fixture):
                         "  beta)\n")
         self.assertEqual(self.run_cli("lessons"), (0, lessons_part))
         self.assertEqual(self.run_cli("lessons", "--all"),
-                         (0, lessons_part + "\n## Watching\n- [W1] Seen once so far. (seen: beta, beta)\n"))
+                         (0, lessons_part + "\n## Watching\n- [W1] Seen once so far. (seen: beta, beta)\n"
+                                              "\n## Ideas\n(none)\n"))
 
     def test_lessons_with_empty_sections(self):
         self.write("# Lessons\n")
         self.assertEqual(self.run_cli("lessons"), (0, "## Lessons\n(none)\n"))
-        self.assertEqual(self.run_cli("lessons", "--all"), (0, "## Lessons\n(none)\n\n## Watching\n(none)\n"))
-        self.assertEqual(self.run_cli("lessons", "--check"), (0, "ok: 0 lessons, 0 watching\n"))
+        self.assertEqual(self.run_cli("lessons", "--all"), (0, "## Lessons\n(none)\n\n## Watching\n(none)\n\n## Ideas\n(none)\n"))
+        self.assertEqual(self.run_cli("lessons", "--check"), (0, "ok: 0 lessons, 0 watching, 0 ideas\n"))
 
     def test_missing_file(self):
         self.assertEqual(self.run_cli("lessons"), (0, "no lessons yet\n"))

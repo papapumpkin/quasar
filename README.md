@@ -210,7 +210,7 @@ quasar.py render <name>                     # the whole nebula as plain Markdown
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction
 quasar.py land <name> <phase> <sha> [--note TEXT] [--friction TEXT]   # pass a reviewed phase, keeping the coder's handoff and friction
-quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
+quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list and ideas too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run] [--enable] [--home DIR] # install, start and configure the fast judge's local model (opt-in)
 quasar.py judge-stop [--home DIR]           # unload it, and stop its server if judge-setup started it
@@ -841,7 +841,9 @@ The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md)
 Each repository also has one **lessons file**, `lessons.md`, beside its nebula
 folders. It is short on purpose. `## Lessons` holds what the planner should act
 on; each lesson needs evidence from two different nebulas. `## Watching` holds
-observations seen in one nebula so far, waiting for a second. Each entry is one
+observations seen in one nebula so far, waiting for a second. `## Ideas` holds
+the dreamer's ideas worth testing, each in the shape `<hypothesis> | compare:
+<variants>` and naming the nebula whose dream produced it. Each entry is one
 line, or a few indented continuation lines, and ends with the nebulas that showed
 it:
 
@@ -851,14 +853,19 @@ it:
 
 ## Watching
 - [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
+
+## Ideas
+- [I1] Naming the test command in Context saves a check run | compare: with vs
+  without it (seen: nebula-c)
 ```
 
-Ids are `L<number>` under Lessons and `W<number>` under Watching, unique in the
-file. Each list holds at most 15 entries of at most 60 words, and every name in a
+Ids are `L<number>` under Lessons, `W<number>` under Watching and `I<number>`
+under Ideas, unique in the file. Lessons and Watching hold at most 15 entries
+each and Ideas at most 10, each entry of at most 60 words, and every name in a
 seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
 all of this and names the line, the entry and the fix for every error.
 `quasar.py lessons` prints the Lessons entries with their ids for an agent to
-read, and refuses an invalid file.
+read (`--all` adds Watching and Ideas), and refuses an invalid file.
 
 ## Safety
 

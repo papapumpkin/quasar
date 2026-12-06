@@ -339,6 +339,32 @@ class NebulaTests(SignalsFixture):
         self.assertIn("2 human comments", md.splitlines()[-1])
         self.assertTrue(hard.is_dir())
 
+    def test_request_sources_in_json_and_markdown(self):
+        d = self.write_nebula([phase("a")])
+        (d / "nebula.md").write_text(NEBULA_MD.replace("## Goal", """## Request
+> (2026-12-01, the user) Make it faster,
+> (not a source: a continuation line) and smaller.
+> (2026-12-02, also not a source) still the first quote.
+
+> (2026-12-03,  idea I3 ) Try the cheap variant.
+
+> A quote with no date.
+
+> (2026-12-04, dreamer Harden item) Catch it with a check.
+
+## Goal""").replace("- Start small.", "- Start small.\n\n> (2026-12-05, after the Request) ignored."))
+        self.write_nebula([phase("b")], name="plain")
+        data = self.signals()
+        self.assertEqual(self.nebula(data)["request_sources"], ["the user", "idea I3", "dreamer Harden item"])
+        self.assertEqual(self.nebula(data, "plain")["request_sources"], [])
+        md = self.ok("signals").splitlines()
+        heading = md.index("## demo: Demo nebula")
+        self.assertEqual(md[heading + 1], "Request from: the user; idea I3; dreamer Harden item")
+        self.assertEqual([x for x in md if x.startswith("Request from:")],
+                         ["Request from: the user; idea I3; dreamer Harden item"])
+        self.assertTrue(md[md.index("## plain: Demo nebula") + 1].startswith("Approval: "))
+        self.assertNotIn("faster", "\n".join(md))
+
     def test_a_broken_nebula_is_reported_not_fatal(self):
         d = self.write_nebula([phase("a")], name="broken")
         (d / "nebula.md").write_text("---\nbase: trunk\n---\nNo goal here.\n")
