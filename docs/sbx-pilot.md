@@ -46,6 +46,10 @@ removal on an error path goes through `Runtime.discard(name, error)`, which is
 given the error being handled. A failed removal is attached as a note to that
 error and never reported in its place; Quasar prints the note after the error, so
 you learn the guest may still exist.
+When an `sbx` command fails, Quasar prints sbx's own error after its reason, as
+`<reason> (sbx: <sbx error>)`. A Docker Hub pull rate limit is reported as
+"Docker Hub pull rate limit reached; wait and retry": wait for the limit to
+reset before starting or checking the phase again.
 A command that reaches its own time limit inside the guest is reported as exit
 124 or 137.
 Each Quasar process resolves the digest-pinned kit from the registry at most
