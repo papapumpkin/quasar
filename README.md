@@ -71,8 +71,32 @@ claude plugin marketplace add papapumpkin/quasar
 claude plugin install quasar@quasar
 ```
 
-Requires macOS or Linux, `git` and `python3` (standard library only). The GitHub CLI (`gh`) is
-used to open the pull request when it's available.
+### Host dependencies
+
+Quasar requires macOS or Linux, Git, Python 3 (standard library only), and the
+agent host you use to run the plugin. Use your system packages, a package manager
+such as Homebrew, or the tools' official distributions. Reuse working
+installations on your `PATH`. GitHub CLI (`gh`) is optional and enables automatic
+pull request creation.
+
+- `QUASAR_CODER_RUNTIME=trusted` is the default. It uses the existing host
+  workflow and needs no Docker Sandboxes installation.
+- `QUASAR_CODER_RUNTIME=sbx` selects the isolated Codex pilot on Apple silicon.
+  Install the supported Docker Sandboxes CLI (`sbx`) and run `sbx login` once on
+  the host to authenticate with Docker. Docker provides package-manager and
+  manual installation options. [Install Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/)
+
+From the scheduler's shell, run the dependency check from the installed plugin.
+Set `QUASAR_CODER_RUNTIME=sbx` in that environment to check the isolated setup.
+
+```bash
+python3 <plugin-root>/scripts/quasar.py dependency-preflight
+```
+
+This checks whether required tools respond to their version commands and reports
+optional GitHub CLI availability. It does not install packages or start a sandbox. For actual versions, run
+`python3 --version`, `git --version`, your host CLI's version command, and,
+where installed, `gh --version` and `sbx version`.
 
 ### Codex
 
@@ -197,7 +221,8 @@ quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its 
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 quasar.py ready <name>                      # the phases whose dependencies have all passed
 quasar.py codex-agents [--out DIR] [--check]   # write the agents as Codex custom agents (--check: are they up to date?)
-quasar.py codex-preflight                     # check agent files and repository state access
+quasar.py dependency-preflight                # check host tools for the selected coder runtime
+quasar.py codex-preflight                     # check host tools, agent files and state access
 ```
 
 `quasar.py codex-agents` is for running quasar under OpenAI Codex, which does
