@@ -1,6 +1,7 @@
 """Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
 
 import contextlib
+import hashlib
 import html
 import io
 import json
@@ -639,7 +640,7 @@ class FlowTests(Fixture):
                     self.assertIn("git update-ref", cli("start", outcome, "build", expected=1))
                     self.assertEqual((d / "state.json").read_bytes(), before)
                     self.assertEqual(proof_path.read_bytes(), proof)
-                    self.assertFalse((proof_path.parent / "build").exists())
+                    self.assertEqual(quasar.round_files(proof_path.parent / "build"), [])
                     self.out("git", "branch", "-D", obstruction)
                     evidence.append("Failed ref creation left the saved state and active proof intact")
 
@@ -1252,6 +1253,80 @@ class FlowTests(Fixture):
         self.assertIn("hello from a", proof)
         self.assertIn("green", proof)
         self.assertNotIn("\x1b", proof)
+
+    def archived_proof_rounds(self, d, pid):
+        folder = d / "proofs" / pid
+        return {f.relative_to(folder).as_posix(): f.read_bytes()
+                for f in folder.rglob("*") if f.is_file()} if folder.is_dir() else {}
+
+    def test_proof_round_archives_every_successful_check_and_keeps_it(self):
+        d = self.write_nebula([phase("a", proof=["cat a.txt"])])
+        proof_path = d / "proofs" / "a.md"
+        wt = self.start("a")["worktree"]
+
+        def check(content, expected=0):
+            sha = self.commit_in(wt, "a.txt", content)
+            code, out = self.run_cli("check", "demo", "a")
+            self.assertEqual(code, expected, out)
+            return sha
+
+        def kept(before):
+            after = self.archived_proof_rounds(d, "a")
+            self.assertLessEqual(before.items(), after.items())
+            return after
+
+        sha_a = check("A\n")
+        proof_a = proof_path.read_bytes()
+        self.assertEqual(self.archived_proof_rounds(d, "a"), {"checks/001.md": proof_a})
+        self.assertEqual(self.run_cli("review", "demo", "a", sha_a, "fail")[0], 0)
+        sha_b = check("B\n")
+        proof_b = proof_path.read_bytes()
+        self.assertIn(f"Commit: `{sha_b}`", proof_b.decode())
+        archive = self.archived_proof_rounds(d, "a")
+        self.assertEqual(archive, {"checks/001.md": proof_a, "checks/002.md": proof_b})
+        self.assertEqual(self.phase_state(d, "a")["proof_hash"], hashlib.sha256(proof_b).hexdigest())
+
+        sh("git", "rm", "-q", "a.txt", cwd=wt)
+        sh("git", "commit", "-qm", "drop a.txt", cwd=wt)
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
+        self.assertEqual(self.archived_proof_rounds(d, "a"), archive)
+
+        for restart in range(2):
+            # Each restart archives the previous attempt's proof under its restart index,
+            # beside the per-check archive and never over it.
+            self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+            archive = kept(archive)
+            wt = self.start("a")["worktree"]
+            self.assertEqual(self.phase_state(d, "a")["archive_proof"], restart)
+            previous = proof_path.read_bytes()
+            sha = check(f"restart {restart}\n")
+            archive = kept(archive)
+            self.assertEqual(archive[f"{restart:03d}.md"], previous)
+            self.assertEqual(archive[f"checks/{restart + 3:03d}.md"], proof_path.read_bytes())
+        self.assertEqual(len(archive), 6)
+
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
+        self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+        self.assertEqual(self.archived_proof_rounds(d, "a"), archive)
+
+    def test_proof_round_does_not_collide_with_restart_archives_written_before(self):
+        d = self.write_nebula([phase("a", proof=["cat a.txt"])])
+        wt = self.start("a")["worktree"]
+        # A folder from before per-check archives: restart archives only, 000.md among them.
+        old = {"000.md": b"restart 0\n", "001.md": b"restart 1\n"}
+        for name, data in old.items():
+            (d / "proofs" / "a").mkdir(parents=True, exist_ok=True)
+            (d / "proofs" / "a" / name).write_bytes(data)
+        (d / "proofs" / "a.md").write_bytes(b"previous attempt\n")
+        state = json.loads((d / "state.json").read_text())
+        state["phases"]["a"]["archive_proof"] = 1
+        (d / "state.json").write_text(json.dumps(state))
+        self.commit_in(wt, "a.txt", "A\n")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.archived_proof_rounds(d, "a"),
+                         {**old, "checks/001.md": (d / "proofs" / "a.md").read_bytes()})
+        self.assertNotIn("archive_proof", self.phase_state(d, "a"))
 
     def test_failing_proof_fails_check(self):
         self.write_nebula([phase("a", proof=["cat missing.txt"])])
@@ -4959,8 +5034,8 @@ class JudgePageDocsTests(unittest.TestCase):
         parser = quasar.build_parser()
         subparsers = next(a for a in parser._actions if isinstance(a, quasar.argparse._SubParsersAction))
         text = (ROOT / "README.md").read_text()
-        for command, options in (("judge-setup", ["--dry-run"]), ("judge-stop", []), ("judge-probe", []),
-                                 ("judge", ["--notes"]), ("judge-report", ["--all", "--json"])):
+        for command, options in (("judge-setup", ["--dry-run", "--home"]), ("judge-stop", ["--home"]),
+                                 ("judge-probe", []), ("judge", ["--notes"]),("judge-report", ["--all", "--json"])):
             with self.subTest(command):
                 self.assertRegex(text, rf"quasar\.py {command}(?![\w-])")
                 known = {o for a in subparsers.choices[command]._actions for o in a.option_strings}
@@ -5467,6 +5542,57 @@ class JudgeSetupStopTests(JudgeSetupCase):
         self.assertNotIn("/v1/systemone", [r["path"] for r in self.server.requests])
         self.assertFalse(is_running(pid))
         self.assertIsNone(self.state(m))
+
+    def test_judge_home_setup_and_stop_use_only_the_given_home(self):
+        m = self.machine(ollama="0.40.19", models=NIMBLE)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        scratch = Path(tmp.name) / "judge-home"
+        env = self.env(m)
+        code, out = self.quasar(env, "judge-setup", "--enable", "--home", str(scratch))
+        self.assertEqual(code, 0, out)
+        self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:done", "model:ok", "probe:ok"])
+        self.assertEqual(list(m.home.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in scratch.iterdir()),
+                         ["judge-server.json", "judge.json", "ollama.log"])
+        self.assertEqual(json.loads((scratch / "judge.json").read_text())["url"], self.server.url)
+        pid = json.loads((scratch / "judge-server.json").read_text())["pid"]
+        self.assertEqual(pid, m.serve_pid())
+
+        code, out = self.quasar(env, "judge-stop", "--home", str(scratch))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"stop: server: done: stopped ollama serve (pid {pid})", out)
+        self.assertFalse(is_running(pid))
+        self.assertEqual(list(m.home.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in scratch.iterdir()),
+                         ["judge-stop.marker", "judge.json", "ollama.log"])
+
+    def test_judge_home_stop_leaves_the_users_own_server_up(self):
+        m = self.machine(ollama="0.40.19", models=NIMBLE)
+        users = subprocess.Popen([str(m.dir / "libexec" / "ollama"), "60"], stdin=subprocess.DEVNULL,
+                                 start_new_session=True)
+        self.addCleanup(users.wait)
+        self.addCleanup(lambda: users.poll() is None and users.kill())
+        env = self.env(m)
+        own = {"judge.json": json.dumps({"url": self.server.url}),
+               "judge-server.json": json.dumps({"started_by": "quasar", "method": "serve",
+                                                "pid": users.pid, "at": "2026-12-02T10:00:00Z"})}
+        for name, text in own.items():
+            (m.home / name).write_text(text)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        scratch = Path(tmp.name)
+        code, out = self.quasar(env, "judge-setup", "--enable", "--home", str(scratch))
+        self.assertEqual(code, 0, out)
+        pid = json.loads((scratch / "judge-server.json").read_text())["pid"]
+        self.assertNotEqual(pid, users.pid)
+
+        code, out = self.quasar(env, "judge-stop", "--home", str(scratch))
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"stop: server: done: stopped ollama serve (pid {pid})", out)
+        self.assertFalse(is_running(pid))
+        self.assertIsNone(users.poll())
+        self.assertEqual({p.name: p.read_text() for p in m.home.iterdir()}, own)
 
     def test_marker_before_setup_starts_is_ignored(self):
         m = self.machine(ollama="0.40.19", server="0.40.19", models=NIMBLE)

@@ -7,20 +7,21 @@ The replay compares the existing judge, typed criteria with a comparable charact
 Use the current checkout's script from the repository that owns the review history. Build cases again when historical inputs change. Use the offline demonstration below to verify the workflow without an endpoint.
 
 ```sh
-python3 scripts/quasar.py experiment cases
+python3 scripts/quasar.py experiment cases --kind judge-replay
 cp evals/fast-judge-evidence.json /tmp/quasar-fast-judge-local.json
 ```
 
-Use the form without `--rebuild`. `experiment cases --rebuild` deletes the shared built cases of earlier experiments before building, and the plain form adds the judge-replay cases beside them.
+`--kind judge-replay` builds only the replay cases and leaves the other kinds' cases and skip counts alone. Add `--rebuild` to replace the built replay cases from the current histories. A rebuild keeps every case an existing run uses, so earlier runs still report. The printed `kept_referenced` counts those kept cases.
 
-Probe the endpoint before starting anything. If no server answers, set one up under a scratch Quasar home. `quasar judge-setup` always writes `judge.json` into `QUASAR_HOME`, so running it against the default home would switch on the user's own judge. Stop the server under the same home after the run. `judge-stop` stops only a server that this setup started.
+Probe the endpoint before starting anything. If no server answers, set one up in a scratch judge home. `--home` keeps `judge.json` and the server's files there, so the setup never switches on the user's own judge. Only `judge-setup` and `judge-stop` take the scratch home. Building cases, running and reporting use the normal Quasar home and reach the server through the definition's `endpoint`. Stop the server with the same `--home` after the run. `judge-stop` stops only a server that this setup started.
 
 ```sh
-export QUASAR_HOME=/tmp/quasar-judge-scratch QUASAR_JUDGE_URL=http://127.0.0.1:11434
-python3 scripts/quasar.py judge-setup --enable
+python3 scripts/quasar.py judge-setup --enable --home /tmp/quasar-judge-scratch
 # run and report the experiment
-python3 scripts/quasar.py judge-stop
+python3 scripts/quasar.py judge-stop --home /tmp/quasar-judge-scratch
 ```
+
+Setup writes the default local Ollama URL, `http://127.0.0.1:11434`, into the scratch `judge.json`; set the definition's `endpoint` to it. `QUASAR_JUDGE_URL` isn't needed. If it is set, it applies only to the `judge-setup --home` command, and the definition's `endpoint` must name the same server.
 
 Edit the temporary definition before running. Set a unique `name`, the loopback endpoint, the model identifier the server reports, and a `runtime` identifier containing the serving build and model checkpoint digests. Keep that server and checkpoint in place across the run and any resume. The local serving protocol returns a model identifier. The operator supplies the server and checkpoint pin. Set `max_cases`, `max_requests`, `wall_seconds`, and `timeout` for the available budget. The case limit samples whole nebula groups in a deterministic hash order. The wall clock starts with the first reserved attempt and includes pauses across invocations. The runner reserves one request per attempt before calling the worker, so interruption consumes a slot. The definition and snapshot are stored before the first request, so an interrupted first run can be reported. A record torn by interruption is discarded on resume or report. It resumes with the remaining attempts and reports unfinished cases as deferrals.
 
@@ -29,7 +30,7 @@ python3 scripts/quasar.py experiment run /tmp/quasar-fast-judge-local.json
 python3 scripts/quasar.py experiment report fast-judge-evidence
 ```
 
-Use the value of `name` in the report command. Run the same command to resume. The local run directory contains a snapshot of case contents, input hashes, implementation hashes, limits, arm configuration, and fit/test IDs. A changed definition, implementation, case set, or exclusion count requires a new run name. The report emits aggregate counts and metrics. Keep the definition used for the live run, histories, snapshots, and result logs local.
+Use the value of `name` in the report command. Run the same command to resume. The local run directory contains a snapshot of case contents, input hashes, implementation hashes, limits, arm configuration, and fit/test IDs. `run` and its resume refuse any change in the definition, implementation, case set, or exclusion counts; that requires a new run name. A report of a finished run checks only that the cases its snapshot sampled are still stored unchanged, so building new cases later doesn't break it. The report emits aggregate counts and metrics. `report.md` is a short Markdown summary, and `report.json` beside it in the run directory holds the full result. Keep the definition used for the live run, histories, snapshots, and result logs local.
 
 ## Import independent archives
 

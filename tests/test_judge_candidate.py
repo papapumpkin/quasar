@@ -38,6 +38,21 @@ def unrelated_files(count):
                    for i in range(count))
 
 
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "judge_templates.json").read_text())
+FIXED = FIXTURE["input"]
+FIXED_ITEMS = judge.done_when_items(FIXED["spec"]["done when"], include_prose=True)
+GUIDANCE = "Check every required part"
+
+
+def fixed_input(profile, template="criterion-v2", **kwargs):
+    return judge.typed_fixed_input(FIXED["spec"], FIXED["facts"], FIXED["sha"], FIXED_ITEMS,
+                                   profile=profile, template=template, **kwargs)
+
+
+def digest(text):
+    return judge.hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def score(profile, url, *, spec=SPEC, proof=PROOF, diff=DIFF, config=None,
           notes="private coder notes", check_results=None):
     phase = fixtures.spec_phase(spec["done when"])
@@ -144,7 +159,9 @@ class CandidateTests(unittest.TestCase):
                     self.assertEqual(list(body["questions"]), ["done_1", "done_2", "done_3"])
                     self.assertIn("The old key is rejected. The rejection is logged.",
                                   body["questions"]["done_2"]["instructions"])
-                    self.assertIn("3. Rotation does not interrupt existing jobs.", body["state"])
+                    self.assertIn("Rotation does not interrupt existing jobs.",
+                                  body["questions"]["done_3"]["instructions"])
+                    self.assertNotIn("Rotation does not interrupt", body["state"])
                     self.assertEqual(record["risk_score"], 0.8)
 
     def test_compact_prioritizes_relevant_hunks_and_scores_after_an_unrelated_omission(self):
@@ -464,6 +481,101 @@ class CandidateTests(unittest.TestCase):
                                  [("typed", 0.15), ("typed_compact", 0.15)])
 
 
+class TemplateTests(unittest.TestCase):
+    def test_typed_profiles_use_criterion_v2(self):
+        self.assertEqual(judge.TEMPLATE_VERSIONS["typed"], "criterion-v2")
+        self.assertEqual(judge.TEMPLATE_VERSIONS["typed_compact"], "criterion-v2")
+        questions = judge._typed_questions(FIXED_ITEMS)
+        self.assertEqual([q.id for q in questions], [f"done_{i}" for i in range(1, 9)])
+        for q in questions:
+            self.assertEqual(q.type, "choice")
+            self.assertEqual(list(q.criteria), ["satisfied", "violated", "insufficient_evidence"])
+
+    def test_each_criterion_appears_exactly_once(self):
+        self.assertEqual(len(set(FIXED_ITEMS)), 8)
+        for profile in judge.TYPED_PROFILES:
+            rendered, _, _ = fixed_input(profile)
+            body = json.loads(rendered)
+            for n, item in enumerate(FIXED_ITEMS, 1):
+                with self.subTest(profile=profile, criterion=n):
+                    self.assertEqual(rendered.count(item), 1)
+                    self.assertEqual(rendered.count(f"SENTINEL_{n:02d}"), 1)
+                    self.assertIn(item, body["questions"][f"done_{n}"]["instructions"])
+
+    def test_fixed_input_size_and_unit_match_score_review(self):
+        url = "http://judge.example:11434"   # nonlocal: scored without a request
+        configs = {"defaults": None,
+                   "configured": fixtures.judge_config(url, max_chars=9000, max_input_tokens=7000,
+                                                       count_input_tokens=len)}
+        expected_units = {"typed": "characters", "typed_compact": "utf8_byte_token_estimate"}
+        for name, config in configs.items():
+            for profile in judge.TYPED_PROFILES:
+                with self.subTest(config=name, profile=profile):
+                    rendered, size, unit = fixed_input(profile, config=config)
+                    record = judge.score_review(
+                        config or fixtures.judge_config(url),
+                        fixtures.spec_phase(FIXED["spec"]["done when"]), FIXED["spec"], FIXED["facts"],
+                        None, "", None, FIXED["sha"], profile=profile)
+                    self.assertEqual((size, unit), (record["budget"]["rendered_input"],
+                                                    record["budget"]["unit"]))
+                    self.assertEqual(digest(rendered), record["evidence_digest"])
+                    if config is None:
+                        self.assertEqual(unit, expected_units[profile])
+                    elif profile == "typed_compact":
+                        self.assertEqual((size, unit), (len(rendered), "tokenizer"))
+
+    def test_guidance_and_option_meanings_are_stated_once(self):
+        for profile in judge.TYPED_PROFILES:
+            rendered, _, _ = fixed_input(profile)
+            body = json.loads(rendered)
+            with self.subTest(profile=profile):
+                self.assertEqual(rendered.count(GUIDANCE), 1)
+                self.assertIn(GUIDANCE, body["state"])
+                for option, meaning in judge.TYPED_MEANINGS.items():
+                    self.assertEqual(body["state"].count(f"- {option}: {meaning}"), 1)
+                for q in body["questions"].values():
+                    self.assertNotIn(GUIDANCE, q["instructions"])
+                    self.assertEqual(list(q["criteria"]), list(judge.TYPED_MEANINGS))
+                    self.assertLessEqual(sum(map(len, q["criteria"].values())), 120)
+        for q in judge._typed_questions(FIXED_ITEMS):
+            self.assertLessEqual(sum(len(v) for v in q.criteria.values()), 120)
+        v1, _, _ = fixed_input("typed", "criterion-v1")
+        self.assertEqual(v1.count(GUIDANCE), len(FIXED_ITEMS))
+
+    def test_criterion_v2_fixed_input_is_at_least_40_percent_smaller(self):
+        self.assertTrue(all(280 <= len(item) <= 360 for item in FIXED_ITEMS))
+        self.assertAlmostEqual(len(FIXED["spec"]["goal"]), 600, delta=60)
+        self.assertAlmostEqual(len(FIXED["spec"]["out of scope"]), 300, delta=30)
+        self.assertNotIn("check_results", FIXED["facts"])
+        for profile in judge.TYPED_PROFILES:
+            with self.subTest(profile=profile):
+                _, old, _ = fixed_input(profile, "criterion-v1")
+                _, new, _ = fixed_input(profile)
+                self.assertLessEqual(new, old * 0.6)
+
+    def test_criterion_v1_reproduces_the_base_branch_render(self):
+        for profile in judge.TYPED_PROFILES:
+            with self.subTest(profile=profile):
+                expected = FIXTURE["criterion_v1"][profile]
+                rendered, size, unit = fixed_input(profile, "criterion-v1")
+                self.assertEqual(digest(rendered), expected["evidence_digest"])
+                self.assertEqual((size, unit), (expected["rendered_input"], expected["unit"]))
+
+
+class BaselineFixtureTests(unittest.TestCase):
+    """Runs unchanged against the base branch, where the fixture was generated."""
+
+    def test_baseline_record_matches_the_base_branch(self):
+        with FakeJudge(**FIXTURE["fake_judge"]) as server:
+            config = judge.JudgeConfig(url=server.url, **FIXTURE["config"])
+            record = judge.score_review(config, FIXED["phase"], FIXED["spec"], FIXED["facts"],
+                                        FIXED["proof"], FIXED["diff"], FIXED["notes"], FIXED["sha"],
+                                        profile="baseline")
+        for key in ("at", "latency_ms"):
+            del record[key]
+        self.assertEqual(record, FIXTURE["baseline"]["record"])
+
+
 class CandidateEntryPointTests(fixtures.Fixture):
     def test_cli_explicit_selection_and_default(self):
         self.write_nebula([fixtures.phase("a")])
@@ -622,6 +734,29 @@ def proof():
     print("typed_compact unrelated hunk omitted: affected=[] risk=0.15")
     print("typed defer=missing required evidence")
     print("baseline pass p(accept)=0.80")
+
+    with FakeJudge(**FIXTURE["fake_judge"]) as server:
+        record = judge.score_review(judge.JudgeConfig(url=server.url, **FIXTURE["config"]),
+                                    FIXED["phase"], FIXED["spec"], FIXED["facts"], FIXED["proof"],
+                                    FIXED["diff"], FIXED["notes"], FIXED["sha"], profile="baseline")
+    assert {k: v for k, v in record.items() if k not in ("at", "latency_ms")} == FIXTURE["baseline"]["record"]
+    print("baseline record matches the base branch fixture")
+
+    print(f"synthetic fixture: {len(FIXED_ITEMS)} criteria, no proof, diff or report")
+    for profile in judge.TYPED_PROFILES:
+        old_text, old, unit = fixed_input(profile, "criterion-v1")
+        new_text, new, new_unit = fixed_input(profile)
+        expected = FIXTURE["criterion_v1"][profile]
+        assert unit == new_unit == expected["unit"]
+        assert (digest(old_text), old) == (expected["evidence_digest"], expected["rendered_input"])
+        assert all(new_text.count(item) == 1 for item in FIXED_ITEMS)
+        assert new_text.count(GUIDANCE) == 1
+        assert new <= old * 0.6
+        print(f"{profile} fixed input ({unit}): criterion-v1 {old} "
+              f"(matches base branch), criterion-v2 {new}, {1 - new / old:.0%} smaller")
+    options = max(sum(map(len, q.criteria.values())) for q in judge._typed_questions(FIXED_ITEMS))
+    assert options <= 120
+    print(f"criterion-v2: each criterion once, guidance once, option definitions {options} characters per question")
 
 
 if __name__ == "__main__":

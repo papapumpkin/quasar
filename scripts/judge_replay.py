@@ -148,7 +148,8 @@ def strict_events(path):
 
 
 def capture_proof(neb, pid, sha, current, check):
-    files = [neb.proofs_dir / f"{pid}.md", *quasar.round_files(neb.proofs_dir / pid)]
+    files = [neb.proofs_dir / f"{pid}.md", *quasar.round_files(neb.proofs_dir / pid),
+             *quasar.round_files(neb.proofs_dir / pid / quasar.CHECK_PROOFS)]
     captured = check.get("proof_hash")
     if captured is None and current.get("checked_sha") == sha:
         captured = current.get("proof_hash")
@@ -414,9 +415,8 @@ def snapshot(exp, cases, exclusions, limit, ledger_conflicts=()):
             "exclusions": dict(Counter(exclusions) + skipped), "cases": sample}
 
 
-def current_snapshot(root, exp, cases, limit):
-    path = root / "skipped.json"
-    skipped = json.loads(path.read_text()) if path.is_file() else {}
+def current_snapshot(root, exp, cases, limit, skipped):
+    """The snapshot a run would freeze now; `skipped` is every kind's skip counts."""
     path = root / CONFLICTS_FILE
     blocked = [tuple(key) for key in json.loads(path.read_text())] if path.is_file() else []
     return snapshot(exp, cases, {k: v for k, v in skipped.items() if k.startswith("replay_")},
@@ -865,6 +865,90 @@ def analyze(manifest, results, fit_temperature, scaled):
             "synthetic_variants": variant_metrics(synthetic, rows[name], variants[name], cutoff),
         }
     return report
+
+
+COHORTS = (("real fit", "real_fit"), ("real test", "real_test"), ("synthetic", "synthetic"))
+
+
+def _num(value):
+    if value is None:
+        return "n/a"
+    if isinstance(value, float) and not value.is_integer():
+        return f"{value:.4g}"
+    return str(int(value)) if isinstance(value, float) else str(value)
+
+
+def _support(counts):
+    return "; ".join(f"{label} {v['cases']} cases in {v['groups']} groups" for label, v in counts.items())
+
+
+def cohorts(manifest):
+    """Case IDs per summary cohort, formed as `analyze` forms them."""
+    real = {c["id"] for c in manifest["cases"] if c["source"] == "real"}
+    return {"real fit": {cid for cid in manifest["split"]["fit"] if cid in real},
+            "real test": {cid for cid in manifest["split"]["test"] if cid in real},
+            "synthetic": {c["id"] for c in manifest["cases"] if c["source"] != "real"}}
+
+
+def latest_originals(rows):
+    """The last original-variant row per arm and case: the row `analyze` scores."""
+    return {(r["arm"], r["case"]): r for r in rows if r["variant"] == "original"}
+
+
+def summary(result, rows, manifest):
+    """The Markdown lines summarising an `analyze` result. They hold aggregate counts
+    only: no case IDs, nebula names or outputs."""
+    members = cohorts(manifest)
+    originals = latest_originals(rows)
+    ranking = result["ranking_only"]
+    out = ["# Paired shadow-judge replay", "",
+           f"- Status: {result['status']}",
+           f"- Reasons: {'; '.join(result['reasons']) or 'none'}",
+           f"- Selected on fit: {result['selected_on_fit'] or 'none'}",
+           f"- Sample: {result['sample']['fit']} fit, {result['sample']['test']} test",
+           f"- Real fit support: {_support(result['real_fit'])}",
+           f"- Real test support: {_support(result['real_test'])}",
+           f"- Ranking-only support: {_support(ranking['support'])}; {ranking['excluded']} excluded, "
+           f"{ranking['slots_per_arm']} slots per arm",
+           "", "## Arms", "",
+           "| arm | cohort | cases | flag | clear | defer | unfitted | scored | errors "
+           "| deferrals by reason | latency ms p50/p95 | input tokens p50/p95, summed over questions |",
+           "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for name, arm in result["arms"].items():
+        for cohort, key in COHORTS:
+            done = [r for (a, cid), r in originals.items() if a == name and cid in members[cohort]]
+            reasons = Counter((r["output"] or {}).get("defer_reason") for r in done if not r["error"])
+            reasons.pop(None, None)
+            by_reason = ", ".join(f"{quasar._cell(k)} {v}" for k, v in sorted(reasons.items())) or "none"
+            counts = arm[key]
+            lat, tok = arm[f"{key}_resources"]["latency_ms"], arm[f"{key}_resources"]["input_tokens"]
+            out.append(f"| {quasar._cell(name)} | {cohort} | {counts['n']} | {counts['flag']} | "
+                       f"{counts['clear']} | {counts['defer']} | {counts['unfitted']} | "
+                       f"{sum(risk(r) is not None for r in done)} | {sum(bool(r['error']) for r in done)} | "
+                       f"{by_reason} | {_num(lat['p50'])}/{_num(lat['p95'])} | "
+                       f"{_num(tok['p50'])}/{_num(tok['p95'])} |")
+    out += ["", "The defer count includes errors and unattempted cases. Input tokens are summed over "
+            "the questions in one /v1/systemone request.",
+            "", "## Real test calibration", "",
+            "| arm | scored | Brier | log loss | temperature | scaled Brier | scaled log loss |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
+    for name, arm in result["arms"].items():
+        cal = arm["real_test_calibration"]
+        raw, scaled = cal["raw"], cal.get("temperature", {})
+        out.append(f"| {quasar._cell(name)} | {raw['n']} | {_num(raw.get('brier'))} | "
+                   f"{_num(raw.get('log_loss'))} | {_num(scaled.get('fit'))} | "
+                   f"{_num(scaled.get('brier'))} | {_num(scaled.get('log_loss'))} |")
+    flips = [(name, cohort, variant, m) for name, arm in result["arms"].items()
+             for cohort, key in (("real test", "real_test_variants"), ("synthetic", "synthetic_variants"))
+             for variant, m in arm[key].items()]
+    out += ["", "## Variant flips", ""]
+    if not flips:
+        return out + ["No variant pairs were run."]
+    out += ["| arm | cohort | variant | pairs | probability flips | action flips |",
+            "| --- | --- | --- | --- | --- | --- |"]
+    return out + [f"| {quasar._cell(name)} | {cohort} | {variant} | {m['pairs']} | "
+                  f"{m.get('probability_flips', 0)} | {m['action_flips']} |"
+                  for name, cohort, variant, m in flips]
 
 
 if __name__ == "__main__":
