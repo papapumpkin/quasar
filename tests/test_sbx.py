@@ -94,7 +94,7 @@ class FakeTransport:
         count = self.denial_counts.get(guest["name"])
         return {"blocked.example.org:443": str(count)} if count else {}
 
-    def discard(self, name):
+    def discard(self, name, cause=None):
         self.history.append(("destroy", name))
         self.guests.pop(name, None)
 
@@ -251,7 +251,7 @@ def fault(matches, result):
         if not matches(args):
             return None
         if isinstance(result, Exception):
-            raise result
+            raise type(result)(*result.args)  # fresh each time, so notes never carry between rows
         return result
     return lambda sbx, name: setattr(sbx, "fault", answer)
 
@@ -285,7 +285,7 @@ def direct_cleanup(source):
     def visit(node, function, cleanup):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             function, cleanup = node.name, False
-        if isinstance(node, (ast.Try, ast.TryStar)):
+        if isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try))):
             for child in node.body + node.orelse:
                 visit(child, function, cleanup)
             for child in node.handlers + node.finalbody:
@@ -764,7 +764,11 @@ Run only in the guest.
                     guest = [call[2] for call in sbx.calls if call[0] == "create"][-1]
                     self.assertEqual(code, 1, output)
                     self.assertIn(cause, output, f"{label}: the cause was replaced")
-                    self.assertNotIn(management, output, f"{label}: a removal error was reported")
+                    if removal_fails:
+                        self.assertIn(f"{cause}; {REMOVAL_NOTE}", output,
+                                      f"{label}: the removal failure was not reported after the cause")
+                    else:
+                        self.assertNotIn(management, output, f"{label}: a removal error was reported")
                     self.assertIn(("rm", guest, "--force"), sbx.calls, f"{label}: guest removal not attempted")
                     if not removal_fails:
                         self.assertNotIn(guest, sbx.guests)
@@ -776,6 +780,13 @@ Run only in the guest.
         sbx.rm_code = 1
         with self.assertRaisesRegex(BoundaryError, management):
             runtime.discard(guest["name"])
+        unrelated = ValueError("handled further up the stack")
+        try:
+            raise unrelated
+        except ValueError:
+            with self.assertRaisesRegex(BoundaryError, management):
+                runtime.discard(guest["name"])
+        self.assertFalse(hasattr(unrelated, "__notes__"), "a removal failure was attached to an unrelated error")
 
     def test_every_guest_exit_status_is_an_outcome(self):
         sbx = SimulatedSbx()

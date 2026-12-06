@@ -27,11 +27,16 @@ VARIANTS = [
     ("status 124 or higher treated as transport failure", "test_every_guest_exit_status_is_an_outcome",
      lambda: variant(sbx_runtime.Runtime, sbx_runtime.Runtime.execute,
                      "and int(status) <= 255,", "and int(status) <= 255 and int(status) < 124,")),
-    ("verifier removed by direct rm in finally", "test_error_paths_report_the_injected_cause",
+    ("verifier removed by direct rm on its error path", "test_error_paths_report_the_injected_cause",
      lambda: variant(sbx_pilot, sbx_pilot.verify,
-                     'finally:\n        runtime.discard(guest["name"])',
-                     'finally:\n        code, _, _ = runtime.raw("rm", guest["name"], "--force")\n'
+                     'runtime.discard(guest["name"], error)',
+                     'code, _, _ = runtime.raw("rm", guest["name"], "--force")\n'
                      '        require(code == 0, "Docker Sandboxes management command failed")')),
+    ("cleanup reads the error in flight from the interpreter", "test_error_paths_report_the_injected_cause",
+     lambda: variant(sbx_runtime.Runtime, sbx_runtime.Runtime.discard,
+                     "    try:\n        self.destroy(name)",
+                     "    cause = cause or __import__('sys').exc_info()[1]\n"
+                     "    try:\n        self.destroy(name)")),
 ]
 
 
