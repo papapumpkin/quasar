@@ -50,5 +50,7 @@ with the file's path from `quasar lessons --path`. Spawn nothing. If it reports 
      what an experiment would compare. The lessons file keeps them, so the user
      can pick one by id now or later. Offer to plan any the user picks, as an
      experiment or as a nebula with the `quasar:nebula` skill, quoting it in
-     `## Request` with the source `idea I<n>`; never plan or start one yourself;
+     `## Request` with the source `idea I<n>`. Any of them can also be taken as
+     a moonshot ("Moonshot nebulas" in the nebula skill); never plan or
+     start one yourself;
    - the dreamer's Notes, when not "none".

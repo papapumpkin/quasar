@@ -1,6 +1,6 @@
 {
   "name": "quasar",
-  "version": "2.21.0",
+  "version": "2.22.0",
   "description": "Plan work as a nebula of phases with verifiable success criteria, then run quasar loops (a coder plus a fresh reviewer each round) in dependency order until every phase passes and a pull request is open.",
   "author": { "name": "papapumpkin", "url": "https://github.com/papapumpkin" },
   "homepage": "https://github.com/papapumpkin/quasar",

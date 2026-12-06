@@ -142,7 +142,10 @@ user, a ticket or thread, or the dreamer's `Harden:` items for a hardening
 nebula. Each is a Markdown blockquote, quoted exactly as written, never
 paraphrased or corrected, and labelled with its date and source:
 `(2026-12-02, the user)`, `(2026-12-02, ticket ABC-12)`,
-`(2026-12-02, dreamer Harden item)`. Add later messages that change the request
+`(2026-12-02, dreamer Harden item)`, or `(2026-12-02, idea I3)` for a nebula
+planned from a stored idea in the lessons file's `## Ideas`; the dreamer reads
+the `idea I<n>` source to retire that idea once the nebula has every phase
+passed. Add later messages that change the request
 during planning the same way. The only edit allowed is removing a credential or
 secret, marked in place as `[removed: <what>]`.
 
