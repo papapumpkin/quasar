@@ -20,6 +20,7 @@ import ledger
 import quasar
 
 KIND = "judge-replay"
+CONFLICTS_FILE = "replay-conflicts.json"
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 VARIANTS = ("original", "paraphrase", "reverse-options", "flip-fact")
@@ -233,7 +234,7 @@ def joined_review(repo, neb, state, meta, phases, events, index, event, round_ha
 
 
 def build_cases(repo, exclude, diff_for, verdict_line):
-    cases, skipped = [], Counter()
+    cases, skipped, conflicts = [], Counter(), set()
     root = quasar.quasar_home() / quasar.repo_key(repo)
     for folder in quasar.nebula_dirs(root):
         if folder.name in exclude:
@@ -241,13 +242,14 @@ def build_cases(repo, exclude, diff_for, verdict_line):
         neb = quasar.Nebula(folder.name, cwd=repo)
         try:
             with neb.lock():
-                found, counts = read_nebula(repo, neb, diff_for, verdict_line)
+                found, counts, blocked = read_nebula(repo, neb, diff_for, verdict_line)
         except (OSError, ValueError, KeyError, TypeError, quasar.QuasarError):
             skipped["replay_unreadable_history"] += 1
         else:
             cases.extend(found)
             skipped.update(counts)
-    return cases, skipped
+            conflicts.update(blocked)
+    return cases, skipped, conflicts
 
 
 def read_nebula(repo, neb, diff_for, verdict_line):
@@ -255,10 +257,10 @@ def read_nebula(repo, neb, diff_for, verdict_line):
     state = json.loads(neb.state_path.read_text())
     events = strict_events(neb.dir / ledger.LEDGER_FILE)
     if not complete_history(events, state):
-        return [], Counter(replay_incomplete_ledger=1)
+        return [], Counter(replay_incomplete_ledger=1), set()
     meta, phases, errors, _ = neb.load_spec()
     if errors:
-        return [], Counter(replay_invalid_spec=1)
+        return [], Counter(replay_invalid_spec=1), set()
     rounds, hashes = {}, {}
     for pid in state["phases"]:
         for path in quasar.round_files(neb.reviews_dir / pid):
@@ -271,12 +273,11 @@ def read_nebula(repo, neb, diff_for, verdict_line):
     keys = Counter((e.get("phase"), e.get("round")) for _, e in reviews)
     if set(rounds) - set(keys) or any(
             e.get("round") is not None and (e.get("phase"), e["round"]) not in rounds for _, e in reviews):
-        return [], Counter(replay_incomplete_ledger=1)
+        return [], Counter(replay_incomplete_ledger=1), set()
     verdicts = defaultdict(set)
     for _, e in reviews:
         verdicts[e.get("phase"), e.get("sha")].add(e.get("verdict"))
     conflicts = {key for key, labels in verdicts.items() if {"pass", "fail"} <= labels}
-    skipped["replay_conflicting_sha"] += len(conflicts)
     eligible = {}
     for i, e in reviews:
         pid, sha, verdict = e.get("phase"), e.get("sha"), e.get("verdict")
@@ -293,7 +294,7 @@ def read_nebula(repo, neb, diff_for, verdict_line):
         elif verdict == "pass" or (pid, sha) not in eligible:
             eligible[pid, sha] = case
     cases.extend(eligible.values())
-    return cases, skipped
+    return cases, skipped, {(neb.dir.name, pid, sha) for pid, sha in conflicts}
 
 
 def validate_experiment(exp):
@@ -328,16 +329,21 @@ def time_key(case):
     return ledger.parse_time(p["reviewed_at"]), p.get("review_sequence", 0), case["id"]
 
 
-def select_cases(cases):
+def select_cases(cases, ledger_conflicts=()):
     exact = defaultdict(list)
     selected, excluded = [], Counter()
+    blocked = set(ledger_conflicts)
+    if blocked:
+        excluded["replay_conflicting_sha"] = len(blocked)
     for case in cases:
         if case["source"] == "real":
             exact[case["group"], case["data"]["phase"], case["data"]["sha"]].append(case)
         else:
             selected.append(case)
     units = defaultdict(list)
-    for (group, phase, _), copies in exact.items():
+    for (group, phase, sha), copies in exact.items():
+        if (group, phase, sha) in blocked:
+            continue
         labels = {c["label"] for c in copies}
         if len(labels) > 1:
             excluded["conflicting_exact_sha"] += 1
@@ -374,8 +380,8 @@ def split_cases(cases):
     return {key: [c["id"] for c in cases if c["group"] in names] for key, names in halves.items()}
 
 
-def snapshot(exp, cases, exclusions, limit):
-    selected, skipped = select_cases(cases)
+def snapshot(exp, cases, exclusions, limit, ledger_conflicts=()):
+    selected, skipped = select_cases(cases, ledger_conflicts)
     cap = min(limit, exp["replay"]["max_cases"]) if limit else exp["replay"]["max_cases"]
     groups = defaultdict(list)
     for case in selected:
@@ -392,6 +398,7 @@ def snapshot(exp, cases, exclusions, limit):
                       for name in ("experiment.py", "judge.py", "judge_replay.py")}
     return {"experiment": exp, "implementation": implementation,
             "limit": limit, "split": split_cases(sample),
+            "ledger_conflicts": sorted(list(key) for key in ledger_conflicts),
             "input_hashes": {c["id"]: content_hash(c) for c in cases},
             "exclusions": dict(Counter(exclusions) + skipped), "cases": sample}
 
@@ -399,7 +406,10 @@ def snapshot(exp, cases, exclusions, limit):
 def current_snapshot(root, exp, cases, limit):
     path = root / "skipped.json"
     skipped = json.loads(path.read_text()) if path.is_file() else {}
-    return snapshot(exp, cases, {k: v for k, v in skipped.items() if k.startswith("replay_")}, limit)
+    path = root / CONFLICTS_FILE
+    blocked = [tuple(key) for key in json.loads(path.read_text())] if path.is_file() else []
+    return snapshot(exp, cases, {k: v for k, v in skipped.items() if k.startswith("replay_")},
+                    limit, blocked)
 
 
 def frozen_snapshot(run_dir):
@@ -778,7 +788,7 @@ def analyze(manifest, results, fit_temperature, scaled):
         ci = uncertainty[selected]
         if catches[selected] - catches[baseline] < 2 or ci is None or ci[0] <= 0:
             why.append("matched-volume paired ranking target unmet")
-        if a["caught"] < b["caught"]:
+        if cuts[baseline] is not None and a["caught"] < b["caught"]:
             why.append("fitted policy missed more real failures")
         if a["defer"] > b["defer"] or a["errors"] > b["errors"]:
             why.append("candidate had more deferrals or errors")

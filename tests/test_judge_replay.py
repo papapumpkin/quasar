@@ -42,6 +42,23 @@ def fixture(group, step, label, *, real=False):
     return case
 
 
+def archive_fixture(group, step, label):
+    case = fixture(group, step, label, real=True)
+    data = case["data"]
+    phase_text = "---\nid: display\n---\n" + data["phase_file"]["body"]
+    nebula_text = "---\ntitle: Fixture\n---\n## Goal\nCheck replay.\n"
+    _, data["phase_file"]["body"] = quasar.parse_frontmatter(phase_text)
+    meta, body = quasar.parse_frontmatter(nebula_text)
+    data["provenance"].update(
+        kind="archive", phase_spec=phase_text, nebula_spec=nebula_text,
+        spec_hash=replay.digest(phase_text.encode()),
+        nebula_hash=replay.digest(json.dumps([meta, quasar.sections(body)], sort_keys=True).encode()),
+        capture_source="fixture capture log",
+    )
+    case["id"] += "--archive"
+    return case
+
+
 def fake_arm(options, case):
     value = .75 if case["label"] == "fail" else .25
     if options["variant"] == "flip-fact":
@@ -143,7 +160,8 @@ class ReplayTests(unittest.TestCase):
             path = root / "ledger.jsonl"
             path.write_text("".join(json.dumps({**e, "ts": p["reviewed_at"]}) + "\n" for e in events))
             diff = mock.Mock(return_value=("historical diff", ""))
-            found, skipped = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            found, skipped, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            self.assertFalse(conflicts)
             diff.assert_called_once_with(root, integration, sha)
             self.assertFalse(+skipped)
             self.assertEqual(len(found), 1)
@@ -151,9 +169,64 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(found[0]["data"]["facts"]["check_results"],
                              {"sha": sha, "commands": {"exact-check": "0"}})
             archived.write_text(proof + "same-SHA edit\n")
-            found, skipped = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            found, skipped, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            self.assertFalse(conflicts)
             self.assertFalse(found)
             self.assertEqual(skipped["replay_mismatched_capture_digest"], 1)
+
+            (neb.reviews_dir / "display" / "002.md").write_text(f"Verdict: pass at {sha}\n")
+            with path.open("a") as out:
+                json.dump({**events[-1], "ts": p["reviewed_at"], "round": 2, "verdict": "pass"}, out)
+                out.write("\n")
+            found, _, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            self.assertFalse(found)
+            self.assertEqual(conflicts, {(root.name, "display", sha)})
+
+    def test_rebuild_preserves_imports_and_publishes_conflicting_commits(self):
+        archive = archive_fixture("history", 1, "pass")
+        synthetic = fixture("fixture", 3, "fail")
+        untouched = fixture("history", 2, "fail", real=True)
+        old = fixture("old-history", 4, "pass", real=True)
+        key = ("history", "display", archive["data"]["sha"])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for case in (archive, synthetic):
+                path = root / f"{case['id']}.json"
+                audit.write_json(path, case)
+                with (mock.patch.object(quasar, "repo_root", return_value=root),
+                      mock.patch.object(experiment, "experiments_dir", return_value=root)):
+                    self.assertEqual(experiment.add_case(str(path)), case["id"])
+            audit.write_json(experiment.cases_dir(root) / f"{old['id']}.json", old)
+            with (mock.patch.object(quasar, "repo_root", return_value=root),
+                  mock.patch.object(experiment, "experiments_dir", return_value=root),
+                  mock.patch.dict(experiment.CASE_BUILDERS,
+                                  {replay.KIND: lambda *_: ([untouched], {}, {key})}, clear=True)):
+                experiment.build_cases(rebuild=True, exclude=[])
+            cases = experiment.load_cases(root)
+            self.assertCountEqual(cases, [archive, synthetic, untouched])
+            manifest = experiment.replay_snapshot(root, definition(), None)
+            self.assertEqual(manifest["ledger_conflicts"], [list(key)])
+            self.assertEqual(manifest["exclusions"]["replay_conflicting_sha"], 1)
+            self.assertCountEqual(manifest["cases"], [synthetic, untouched])
+
+    def test_fitted_comparison_is_inconclusive_when_baseline_exceeds_budget(self):
+        exp = definition()
+        cases = [fixture(group, step, label, real=True)
+                 for group, step, label in (("fit", 1, "pass"), ("fit", 2, "fail"),
+                                            ("test", 3, "pass"), ("test", 4, "fail"))]
+        manifest = replay.snapshot(exp, cases, {}, None)
+        rows = []
+        for case, arm, variant in replay.jobs(manifest):
+            row = fake_arm({"variant": variant}, case)
+            if case["group"] == "fit" and arm["name"] == "baseline":
+                row["output"]["risk_score"] = None
+            rows.append({**row, "case": case["id"], "arm": arm["name"], "variant": variant})
+        report = replay.analyze(manifest, rows, experiment.fit_temperature, experiment.scaled)
+        self.assertEqual(report["selected_on_fit"], "typed")
+        self.assertEqual(report["status"], "inconclusive")
+        self.assertIn("no eligible fitted comparison", report["reasons"])
+        self.assertIsNone(report["arms"]["baseline"]["real_test"]["caught"])
+        self.assertEqual(report["arms"]["typed"]["real_test"]["caught"], 0)
 
     def test_thresholds_ties_and_missing_scores(self):
         cases = [fixture(f"g{i}", i + 1, "fail" if i % 2 else "pass", real=True) for i in range(8)]

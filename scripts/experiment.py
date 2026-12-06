@@ -59,7 +59,7 @@ SCORERS: dict[str, Callable] = {}
 def register_case_kind(kind: str, check, build=None, labels=None) -> None:
     """Add a case kind. `check(data)` raises ValueError when a case's `data` has the
     wrong shape. `build(repo, exclude)`, if given, returns (cases, skip counts) for
-    `experiment cases` to store. `labels`, if given, are the kind's only labels, and
+    `experiment cases` to store. The replay builder also returns conflicting commit keys. `labels`, if given, are the kind's only labels, and
     its cases have no defect."""
     CASE_KINDS[kind] = check
     if build is not None:
@@ -194,9 +194,15 @@ def case_summary(root: Path, skipped: dict[str, int]) -> dict:
             "split": halves, "skipped": dict(sorted(skipped.items()))}
 
 
+def built_case(case: dict) -> bool:
+    if case["kind"] == judge_replay.KIND:
+        return case["data"]["provenance"]["kind"] == "ledger"
+    return case["source"] != "written" and case["kind"] in CASE_BUILDERS
+
+
 def build_cases(rebuild: bool, exclude: list[str]) -> dict:
     """Build every buildable kind's cases and store the new ones (all of them, after
-    removing the old built ones, with `rebuild`). Written cases are never touched."""
+    removing the old built ones, with `rebuild`). Operator imports are retained."""
     repo = quasar.repo_root(".")
     root = experiments_dir(repo)
     rewrite = rewriter(repo)
@@ -206,10 +212,14 @@ def build_cases(rebuild: bool, exclude: list[str]) -> dict:
         folder.mkdir(exist_ok=True)
         if rebuild:
             for case in load_cases(root):
-                if case["source"] != "written" and case["kind"] in CASE_BUILDERS:
+                if built_case(case):
                     (folder / f"{case['id']}.json").unlink()
         for kind, build in sorted(CASE_BUILDERS.items()):
-            cases, skips = build(repo, exclude)
+            if kind == judge_replay.KIND:
+                cases, skips, conflicts = build(repo, exclude)
+                audit.write_json(root / judge_replay.CONFLICTS_FILE, sorted(conflicts))
+            else:
+                cases, skips = build(repo, exclude)
             skipped.update(skips)
             for case in cases:
                 path = folder / f"{case['id']}.json"
@@ -1038,6 +1048,11 @@ def read_results(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+def replay_snapshot(root, exp, limit):
+    with lock(root):
+        return judge_replay.current_snapshot(root, exp, load_cases(root, judge_replay.KIND), limit)
+
+
 def run(path: str, limit: int | None) -> str:
     exp = read_json_file(path, "experiment file")
     problem = experiment_problem(exp)
@@ -1049,8 +1064,7 @@ def run(path: str, limit: int | None) -> str:
     root = experiments_dir(repo)
     if exp["case_kind"] == judge_replay.KIND:
         run_dir = runs_dir(root) / exp["name"]
-        cases = load_cases(root, judge_replay.KIND)
-        manifest = judge_replay.current_snapshot(root, exp, cases, limit)
+        manifest = replay_snapshot(root, exp, limit)
         with lock(run_dir):
             stored = run_dir / "experiment.json"
             if stored.is_file() and json.loads(stored.read_text()) != exp:
@@ -1376,8 +1390,7 @@ def write_report(root: Path, run_dir: Path) -> str:
     exp = json.loads((run_dir / "experiment.json").read_text())
     if exp["case_kind"] == judge_replay.KIND:
         frozen = judge_replay.frozen_snapshot(run_dir)
-        current = judge_replay.current_snapshot(root, exp, load_cases(root, judge_replay.KIND),
-                                               frozen["limit"])
+        current = replay_snapshot(root, exp, frozen["limit"])
         if current != frozen:
             raise QuasarError("replay inputs changed; use a new run ID")
         result = SCORERS[judge_replay.KIND](frozen, read_results(run_dir / "results.jsonl"), exp)
