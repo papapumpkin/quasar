@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from quasar import QuasarError
+from quasar import QuasarError, error_text
 
 
 VERSION = "0.55.0"
@@ -37,15 +37,40 @@ EXIT_WRAPPER = ('marker=$1; limit=$2; shift 2; timeout --kill-after=2 "$limit" "
                 'printf "\\n%s %d\\n" "$marker" "$?" >&2')
 MODEL_HOSTS = ("chatgpt.com", "openai.com", "docker.internal", "localhost")
 QUALIFIED_KITS = set()
+RATE_LIMITED = "Docker Hub pull rate limit reached; wait and retry"
+RATE_LIMIT = re.compile(r"toomanyrequests|(?<![0-9a-f])429(?![0-9a-f])", re.IGNORECASE)
+DETAIL_LIMIT = 1000
 
 
 class BoundaryError(QuasarError):
-    """An isolation prerequisite failed or a restricted action was denied."""
+    """An isolation prerequisite failed or a restricted action was denied.
+
+    str() is always the fixed reason. `detail` is sbx's own error text for the
+    operator, or None; it is never shown to the coder model.
+    """
+
+    def __init__(self, reason, detail=None):
+        super().__init__(reason)
+        self.detail = detail or None
 
 
 def require(condition, reason):
     if not condition:
         raise BoundaryError(reason)
+
+
+def sbx_failure(reason, stderr):
+    """The error for an sbx command that exited nonzero, keeping its stderr as one line of detail.
+
+    A registry rate limit replaces the usual reason, so the operator knows to wait.
+    """
+    detail = re.sub(r"[\s\x00-\x1f\x7f-\x9f]+", " ", stderr.decode("utf-8", errors="replace")).strip()
+    if RATE_LIMIT.search(detail):
+        reason = RATE_LIMITED
+    if len(detail) > DETAIL_LIMIT:
+        keep = (DETAIL_LIMIT - len(" ... ")) // 2
+        detail = f"{detail[:keep]} ... {detail[-keep:]}"
+    return BoundaryError(reason, detail)
 
 
 def digest(value):
@@ -129,8 +154,9 @@ class Runtime:
         return bounded([self.executable, "--no-input", *args], timeout=timeout, env=env)
 
     def checked(self, *args, timeout=20):
-        code, output, _ = self.raw(*args, timeout=timeout)
-        require(code == 0, "Docker Sandboxes management command failed")
+        code, output, errors = self.raw(*args, timeout=timeout)
+        if code != 0:
+            raise sbx_failure("Docker Sandboxes management command failed", errors)
         return output
 
     def obj(self, *args):
@@ -168,8 +194,9 @@ class Runtime:
 
     def identity(self, name, states=("running",)):
         """Return the guest's id and state after checking its fixed configuration."""
-        code, output, _ = self.raw("inspect", name, "--json")
-        require(code == 0, "guest is missing or its effective configuration changed")
+        code, output, errors = self.raw("inspect", name, "--json")
+        if code != 0:
+            raise sbx_failure("guest is missing or its effective configuration changed", errors)
         info = object_json(output)
         require(info.get("name") == name and info.get("state") in states
                 and info.get("agent") == "shell" and info.get("kits") == [KIT]
@@ -242,8 +269,9 @@ class Runtime:
         found, state = self.identity(name, ("running", "stopped"))
         require(found == guest["id"], "guest identity changed")
         if state == "stopped":
-            code, _, _ = self.raw("exec", "--no-progress", name, "true", timeout=60)
-            require(code == 0, "stopped guest could not be resumed")
+            code, _, errors = self.raw("exec", "--no-progress", name, "true", timeout=60)
+            if code != 0:
+                raise sbx_failure("stopped guest could not be resumed", errors)
             require(self.identity(name)[0] == guest["id"], "guest identity changed")
         policy = self.policy(name)
         require(policy == guest["policy"], "guest policy changed")
@@ -294,8 +322,8 @@ class Runtime:
     def destroy(self, name):
         """Remove the guest; one that sbx reports as not found is already removed."""
         code, _, errors = self.raw("rm", name, "--force")
-        require(code == 0 or errors.startswith(f"error: sandbox '{name}' not found".encode()),
-                "Docker Sandboxes management command failed")
+        if code != 0 and not errors.startswith(f"error: sandbox '{name}' not found".encode()):
+            raise sbx_failure("Docker Sandboxes management command failed", errors)
 
     def discard(self, name, cause=None):
         """Remove the guest from an error path or a `finally` without hiding why it failed.
@@ -312,4 +340,4 @@ class Runtime:
             if cause is None:
                 raise
             # Same effect as BaseException.add_note, which needs Python 3.11.
-            cause.__notes__ = [*getattr(cause, "__notes__", []), f"guest removal also failed: {failure}"]
+            cause.__notes__ = [*getattr(cause, "__notes__", []), f"guest removal also failed: {error_text(failure)}"]

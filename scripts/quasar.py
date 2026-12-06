@@ -59,8 +59,11 @@ class QuasarError(Exception):
 
 
 def error_text(error):
-    """The error's message followed by any notes added to it, such as a failed guest removal."""
-    return "; ".join([str(error), *getattr(error, "__notes__", [])])
+    """The error's message, then any detail from the failed command, then any notes
+    added to it, such as a failed guest removal."""
+    detail = getattr(error, "detail", None)
+    message = f"{error} (sbx: {detail})" if detail else str(error)
+    return "; ".join([message, *getattr(error, "__notes__", [])])
 
 
 # --------------------------------------------------------------------------

@@ -237,7 +237,7 @@ class SimulatedSbx:
         return result
 
 
-REMOVAL_NOTE = "guest removal also failed: Docker Sandboxes management command failed"
+REMOVAL_NOTE = "guest removal also failed: Docker Sandboxes management command failed (sbx: error: daemon unavailable)"
 REJECTED = (1, b"", b"error: rejected\n")
 
 
@@ -788,6 +788,131 @@ Run only in the guest.
                 runtime.discard(guest["name"])
         self.assertFalse(hasattr(unrelated, "__notes__"), "a removal failure was attached to an unrelated error")
 
+    def test_management_failure_keeps_sbx_error_as_one_line_of_detail(self):
+        management = "Docker Sandboxes management command failed"
+        missing = "guest is missing or its effective configuration changed"
+        stderr = b"error: daemon unavailable\n  try:\tsbx\x1b[0m  status\r\n"
+        cleaned = "error: daemon unavailable try: sbx [0m status"
+
+        def failing(command, result=(1, b"", stderr)):
+            sbx = SimulatedSbx()
+            runtime = sbx.runtime()
+            guest = runtime.create()
+            fault(command, result)(sbx, guest["name"])
+            return sbx, runtime, guest
+
+        places = [
+            ("checked", lambda a: a == ("version",), lambda runtime, guest: runtime.checked("version"), management),
+            ("identity", lambda a: a[0] == "inspect", lambda runtime, guest: runtime.identity(guest["name"]), missing),
+            ("validate resume exec", lambda a: a[0] == "exec" and a[3:] == ("true",),
+             lambda runtime, guest: runtime.validate(guest), "stopped guest could not be resumed"),
+            ("destroy", lambda a: a[0] == "rm", lambda runtime, guest: runtime.destroy(guest["name"]), management),
+        ]
+        for label, command, call, reason in places:
+            with self.subTest(label):
+                sbx, runtime, guest = failing(command)
+                sbx.stop_all()
+                with self.assertRaises(BoundaryError) as caught:
+                    call(runtime, guest)
+                self.assertEqual(str(caught.exception), reason)
+                self.assertEqual(caught.exception.detail, cleaned)
+                self.assertEqual(quasar.error_text(caught.exception), f"{reason} (sbx: {cleaned})")
+            with self.subTest(label, stderr="empty"):
+                sbx, runtime, guest = failing(command, (1, b"", b""))
+                sbx.stop_all()
+                with self.assertRaises(BoundaryError) as caught:
+                    call(runtime, guest)
+                self.assertEqual(str(caught.exception), reason)
+                self.assertIsNone(caught.exception.detail)
+                self.assertEqual(quasar.error_text(caught.exception), reason)
+
+        long = b"error: resolve kits: " + b"x" * 2000 + b" \xff request failed: Bad Gateway\n"
+        sbx, runtime, guest = failing(lambda a: a[0] == "cp", (1, b"", long))
+        with self.assertRaises(BoundaryError) as caught:
+            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
+        detail = caught.exception.detail
+        self.assertEqual(str(caught.exception), management)
+        self.assertLessEqual(len(detail), 1000)
+        self.assertTrue(detail.startswith("error: resolve kits: xxx"), detail)
+        self.assertIn(" ... ", detail)
+        self.assertTrue(detail.endswith("x \ufffd request failed: Bad Gateway"), detail)
+
+        sbx, runtime, guest = failing(lambda a: a[0] == "rm", (1, b"", stderr))
+        cause = BoundaryError("guest transport failed")
+        runtime.discard(guest["name"], cause)
+        self.assertEqual(cause.__notes__, [f"guest removal also failed: {management} (sbx: {cleaned})"])
+        self.assertEqual(quasar.error_text(cause), f"guest transport failed; {cause.__notes__[0]}")
+        sbx.fault = None
+        runtime.destroy(guest["name"])
+        runtime.destroy(guest["name"])
+        self.assertNotIn(guest["name"], sbx.guests)
+
+    def test_rate_limit_from_create_or_kit_inspect_names_itself(self):
+        rate_limited = sbx_runtime.RATE_LIMITED
+        limits = [
+            b"error: create sandbox: pull image: toomanyrequests: You have reached your pull rate limit.\n",
+            b"error: resolve kits: fetch manifest: unexpected status 429 Too Many Requests\n",
+            b"error: TOOMANYREQUESTS\n",
+        ]
+        for stderr in limits:
+            cleaned = stderr.decode().strip()
+            with self.subTest("create", stderr=stderr):
+                sbx = SimulatedSbx()
+                fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    sbx.runtime().create()
+                self.assertEqual(str(caught.exception), rate_limited)
+                self.assertEqual(caught.exception.detail, cleaned)
+                name = [call[2] for call in sbx.calls if call[0] == "create"][-1]
+                self.assertIn(("rm", name, "--force"), sbx.calls)
+            with self.subTest("kit inspect", stderr=stderr):
+                sbx = SimulatedSbx()
+                runtime = sbx.runtime(self.evidence(sbx))
+                fault(lambda a: a[:2] == ("kit", "inspect"), (1, b"", stderr))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    runtime.qualify()
+                self.assertEqual(str(caught.exception), rate_limited)
+                self.assertEqual(caught.exception.detail, cleaned)
+                self.assertEqual(quasar.error_text(caught.exception), f"{rate_limited} (sbx: {cleaned})")
+                shutil.rmtree(Path(self.tmp.name) / "evidence")
+                sbx_runtime.QUALIFIED_KITS.clear()
+
+        not_limits = [
+            f'error: resolve kits: kit "docker.io/sbx/shell@sha256:ab429c{"0" * 58}": fetch manifest: Bad Gateway\n',
+            "error: sandbox 'quasar-phase-0a4290b1' is busy\n",
+            "error: retry after 14290 ms\n",
+            "error: 429f is not a sandbox\n",
+        ]
+        for stderr in not_limits:
+            with self.subTest("usual reason", stderr=stderr):
+                sbx = SimulatedSbx()
+                fault(lambda a: a[0] == "create", (1, b"", stderr.encode()))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    sbx.runtime().create()
+                self.assertEqual(str(caught.exception), "Docker Sandboxes management command failed")
+                self.assertEqual(caught.exception.detail, stderr.strip())
+
+    def test_management_failure_detail_is_printed_by_check_and_start(self):
+        stderr = b"error: create sandbox: daemon unavailable\n  try: sbx diagnose\n"
+        shown = "Docker Sandboxes management command failed (sbx: error: create sandbox: daemon unavailable try: sbx diagnose)"
+        sbx = SimulatedSbx()
+        self.provision.return_value = sbx.runtime()
+        self.start(PHASE)
+        self.submit()
+        fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"fail: isolated verification boundary: {shown}\n", output)
+
+        self.isolated_nebula("blocked")
+        sbx = SimulatedSbx()
+        self.provision.return_value = sbx.runtime()
+        fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+        code, output = self.run_cli("start", "blocked", PHASE)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"error: {shown}\n", output)
+        self.shell.assert_not_called()
+
     def test_every_guest_exit_status_is_an_outcome(self):
         sbx = SimulatedSbx()
         runtime = sbx.runtime()
@@ -1296,7 +1421,7 @@ for raw in sys.stdin:
         runtime = sbx.runtime(evidence)
         sbx.kit_code = 1
         for attempt in (1, 2):
-            with self.assertRaisesRegex(BoundaryError, "management command failed"):
+            with self.assertRaisesRegex(BoundaryError, "pull rate limit reached"):
                 runtime.qualify()
             self.assertEqual(sbx.kit_inspects, attempt)
         sbx.kit_code = 0
