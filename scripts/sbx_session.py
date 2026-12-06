@@ -16,7 +16,7 @@ import time
 
 import quasar
 from sbx_pilot import worker_operation
-from sbx_runtime import CODEX_VERSION, bounded, object_json, require
+from sbx_runtime import CODEX_VERSION, BoundaryError, bounded, object_json, require
 
 
 MODEL = "gpt-6-astra"
@@ -223,6 +223,22 @@ def model_request(nebula, phase, operation, args):
     return worker_operation(nebula, phase, operation, **args)
 
 
+def blocked(nebula, phase, operation, error):
+    """The reply to a refused tool call, after recording its full cause for the operator.
+
+    The model is told a BoundaryError's reason, which is fixed text from Quasar's code,
+    and nothing about any other error. The ledger event keeps the detail and notes.
+    """
+    try:
+        with nebula.lock():
+            quasar._ledger().record(nebula.dir, {"event": "broker-blocked", "phase": phase, "operation": operation,
+                                                 "reason": str(error), "cause": quasar.error_text(error)})
+    except OSError as exc:
+        print(f"warning: ledger: {exc}", file=sys.stderr)
+    text = f"Broker operation blocked: {error}" if isinstance(error, BoundaryError) else "Broker operation blocked."
+    return {"isError": True, "content": [{"type": "text", "text": text}]}
+
+
 def mcp(nebula, phase):
     incoming, outgoing = sys.stdin.buffer, sys.stdout.buffer
     while raw := incoming.readline(WIRE_LIMIT + 1):
@@ -239,11 +255,12 @@ def mcp(nebula, phase):
             reply["result"] = {"tools": [schema(op) for op in sorted(TOOLS)]}
         elif method == "tools/call":
             params = message.get("params", {})
+            operation = params.get("name")
             try:
-                result = model_request(nebula, phase, params.get("name"), params.get("arguments", {}))
+                result = model_request(nebula, phase, operation, params.get("arguments", {}))
                 body = {"content": [{"type": "text", "text": json.dumps(result)}]}
-            except quasar.QuasarError:
-                body = {"isError": True, "content": [{"type": "text", "text": "Broker operation blocked."}]}
+            except quasar.QuasarError as error:
+                body = blocked(nebula, phase, operation if operation in TOOLS else None, error)
             reply["result"] = body
         elif method == "ping":
             reply["result"] = {}

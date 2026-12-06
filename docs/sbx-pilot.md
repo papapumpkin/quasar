@@ -50,6 +50,14 @@ When an `sbx` command fails, Quasar prints sbx's own error after its reason, as
 `<reason> (sbx: <sbx error>)`. A Docker Hub pull rate limit is reported as
 "Docker Hub pull rate limit reached; wait and retry": wait for the limit to
 reset before starting or checking the phase again.
+When the broker refuses one of the coder's tool calls, the model is told
+`Broker operation blocked: <reason>` for an isolation failure, whose reason is
+fixed text from Quasar's code (for example "integration advanced; resume quasar
+coder to prepare the new base"), and only `Broker operation blocked.` for any
+other error. It never sees sbx's error, notes or host paths. The full cause goes
+to the operator: each refusal is a `broker-blocked` event in the nebula's
+`ledger.jsonl`, and `quasar coder` prints the turn's refusals after the model's
+messages as `broker blocked <tool>: <cause>`, even when the turn fails.
 A command that reaches its own time limit inside the guest is reported as exit
 124 or 137.
 Each Quasar process resolves the digest-pinned kit from the registry at most

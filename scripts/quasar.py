@@ -2537,7 +2537,14 @@ def cmd_coder(args):
               "Use submit_candidate to export your changes when ready. Keep edits uncommitted in "
               "the guest so the scheduler can collect them.\n" + plan[:65536]
               + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + rebase + "\n" + args.guidance)
-    print(_sbx().coder_turn(neb, args.phase, prompt))
+    ledger = _ledger()
+    seen = len(ledger.read_ledger(neb.dir))
+    try:
+        print(_sbx().coder_turn(neb, args.phase, prompt))
+    finally:
+        for event in ledger.read_ledger(neb.dir)[seen:]:
+            if event.get("event") == "broker-blocked" and event.get("phase") == args.phase:
+                print(f"broker blocked {event.get('operation') or 'unknown tool'}: {event.get('cause')}")
     return 0
 
 
