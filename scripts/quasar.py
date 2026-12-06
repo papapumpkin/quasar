@@ -609,6 +609,8 @@ def cmd_status(args) -> int:
     _, phases, errors, _ = neb.load_spec()
     state = neb.synced_state(phases)
     if args.json:
+        for ph in state["phases"].values():
+            ph.setdefault("start_sha", None)
         print(json.dumps(state, indent=2, sort_keys=True))
         return 0
     ready = set(ready_phases(phases, state)) if not errors else set()
@@ -883,13 +885,13 @@ def command_env() -> dict[str, str]:
             "CARGO_TERM_COLOR": "never"}
 
 
-def run_shell(command: str, cwd: Path, timeout: int) -> tuple[int | None, str]:
-    """Run a command with no input. Returns (exit code, output); the code is None if
-    it timed out. Anything it left running in its process group is killed."""
+def run_shell(command: str, cwd: Path, timeout: int, env: dict[str, str]) -> tuple[int | None, str]:
+    """Run a command with no input in `env`. Returns (exit code, output); the code is
+    None if it timed out. Anything it left running in its process group is killed."""
     # Output goes to a file, not a pipe: a leftover process holding a pipe open
     # would keep us waiting after the command itself had ended.
     with tempfile.TemporaryFile() as out:
-        proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, env=command_env(),
+        proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=out,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -914,8 +916,9 @@ def print_failure(scope: str, command: str, code: int | None, lines: list[str],
         print(f"    {line}")
 
 
-def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int) -> bool:
-    code, output = run_shell(command, cwd, timeout)
+def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int,
+                env: dict[str, str]) -> bool:
+    code, output = run_shell(command, cwd, timeout, env)
     if code == 0:
         print(f"pass [{scope}] {command}")
         return True
@@ -946,25 +949,29 @@ def cmd_check(args) -> int:
             if args.phase not in phases:
                 raise QuasarError("the frozen phase plan is missing")
             started = frozen_phase(neb, phases, state, args.phase)
+            head = started["commit"]
+            if not started.get("start_sha"):
+                print(f"note: phase {args.phase} passed before quasar recorded where it started; "
+                      "QUASAR_PHASE_START is unset")
         else:
-            meta, phases, state, started = _running_phase(neb, args.phase)
+            meta, phases, state, phase_state = _running_phase(neb, args.phase)
             if mode == "sbx":
-                started = dict(started)
-                phase_state = state["phases"][args.phase]
+                head = phase_state["sbx_candidate"]
+            else:
+                wt = Path(phase_state["worktree"])
+                dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
+                if dirty:
+                    print("fail: worktree has uncommitted changes to tracked files; commit before checking")
+                    print(dirty)
+                    return EXIT_FAIL
+                head = git("rev-parse", "HEAD", cwd=wt)
+            phase_state["start_sha"] = git("merge-base", head, branch_ref(neb.branch), cwd=neb.repo)
+            started = dict(phase_state)
+            if mode == "sbx":
                 for key in ("sbx_verification", "checked_sha", "proof_hash"):
                     phase_state.pop(key, None)
-                neb.save_state(state)
+            neb.save_state(state)
     phase = phases[args.phase]
-    if mode == "sbx":
-        head = started["commit"] if frozen else started["sbx_candidate"]
-    else:
-        wt = Path(started["worktree"])
-        dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
-        if dirty:
-            print("fail: worktree has uncommitted changes to tracked files; commit before checking")
-            print(dirty)
-            return EXIT_FAIL
-        head = git("rev-parse", "HEAD", cwd=wt)
     checks = [("nebula", c) for c in as_list(meta.get("checks"))] + \
              [("phase", c) for c in phase["checks"]]
     timeout = int(meta.get("timeout", DEFAULT_TIMEOUT))
@@ -981,19 +988,20 @@ def cmd_check(args) -> int:
             print(f"fail: isolated verification boundary: {error_text(error)}")
             failed = [{"scope": "isolation", "command": "(verify candidate)"}]
     else:
+        env = {**command_env(), "QUASAR_PHASE_START": started["start_sha"]}
         with clean_checkout(neb, args.phase, head) as checkout:
             for c in as_list(meta.get("setup")):
-                if not run_command("setup", c, checkout, timeout, args.tail):
+                if not run_command("setup", c, checkout, timeout, args.tail, env):
                     failed.append({"scope": "setup", "command": c})
                     break
             if not failed:
                 # Run every check, even after a failure, so the coder sees them all.
                 failed += [{"scope": "check", "command": c} for scope, c in checks
-                           if not run_command(scope, c, checkout, timeout, args.tail)]
+                           if not run_command(scope, c, checkout, timeout, args.tail, env)]
                 if not checks:
                     print("no command checks defined")
             if not failed:
-                proof, failed = run_proof(phase, checkout, head, timeout, args.tail)
+                proof, failed = run_proof(phase, checkout, head, timeout, args.tail, env)
     if frozen:
         with neb.lock():
             _, phases, current = neb.require_valid()
@@ -1049,8 +1057,8 @@ def cmd_check(args) -> int:
     return 0
 
 
-def run_proof(phase: dict, checkout: Path, head: str, timeout: int,
-              tail: int) -> tuple[str | None, list[dict]]:
+def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int,
+              env: dict[str, str]) -> tuple[str | None, list[dict]]:
     """Run the phase's proof commands in a checkout of `head`. Returns the proof
     document, or None if a command failed, printed more than PROOF_KEEP_LINES lines
     or changed the checked-out code, and what failed as {"scope": "proof", "command"}
@@ -1058,7 +1066,7 @@ def run_proof(phase: dict, checkout: Path, head: str, timeout: int,
     parts = [f"# Proof: {phase['title']}", "", f"Commit: `{head}`", ""]
     failed = []
     for command in phase["proof"]:
-        code, output = run_shell(command, checkout, timeout)
+        code, output = run_shell(command, checkout, timeout, env)
         lines = ANSI_RE.sub("", output).rstrip().splitlines()
         parts += [f"## `{command}`", "", f"exit {code}", "", "````text", *lines, "````", ""]
         too_long = len(lines) > PROOF_KEEP_LINES

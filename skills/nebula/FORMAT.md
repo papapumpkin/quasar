@@ -62,6 +62,17 @@ followed by `  - item` lines. Every value fits on one line.
   print the status: `tool bad-input; echo "exit status $?"`.
 - A pipeline's status is its last command's, so `tool | tail` passes when `tool`
   fails, unless the command starts with `set -o pipefail;`.
+- `$QUASAR_PHASE_START` is the full id of the commit the phase started from:
+  where it left the nebula branch, set by quasar, never by the coder. That commit
+  and every commit after it are in the repository the command runs in, so a check
+  can compare start and finish. `git diff --quiet "$QUASAR_PHASE_START" HEAD --
+  <paths>` fails when the phase changed those paths, and a command can measure the
+  start in `git worktree add --detach <dir> "$QUASAR_PHASE_START"` (remove the
+  worktree afterwards) and compare it with the same measurement on `HEAD`. In the
+  sandbox runtime only the exit status and the proof's `<label> pass` rows reach
+  quasar, and each command stops after 900 seconds, so a before and after
+  comparison counts only through a check's status or a label row printed when it
+  succeeds.
 
 ## How phases merge
 

@@ -83,16 +83,41 @@ class Git:
             entries.append((name, mode, blob))
         return entries
 
-    def snapshot(self, sha, output):
-        require(SHA.fullmatch(sha), "expected a pinned source commit")
+    def objects(self, sha):
+        """The commit and every tree and blob of its validated tree."""
         files = self.tree(sha)
         trees = self.call("ls-tree", "-r", "-t", "-d", "-z", sha)
         objects = [sha, self.call("rev-parse", sha + "^{tree}").decode().strip()]
         objects += [record.split(b"\t", 1)[0].decode().split()[2]
                     for record in trees.split(b"\0") if record]
-        objects += [blob for _, _, blob in files]
+        return objects + [blob for _, _, blob in files]
+
+    def snapshot(self, sha, output):
+        require(SHA.fullmatch(sha), "expected a pinned source commit")
+        objects = self.objects(sha)
         pack = self.call("pack-objects", "--stdout", data=("\n".join(objects) + "\n").encode())
         output.write_bytes(pack)
+
+    def history(self, start, sha, output):
+        """Pack `start` and every commit in `start..sha`, each with its validated tree.
+
+        Returns the packed commits that have a parent outside the pack: the
+        receiver lists them in .git/shallow so history ends at them."""
+        require(SHA.fullmatch(start) and SHA.fullmatch(sha), "expected pinned source commits")
+        require(self.call("merge-base", start, sha).decode().strip() == start,
+                "phase start is not an ancestor of the candidate")
+        listing = self.call("rev-list", "--parents", "--no-walk", start).decode().splitlines()
+        listing += self.call("rev-list", "--parents", sha, "^" + start).decode().splitlines()
+        parents = {line.split()[0]: line.split()[1:] for line in listing}
+        objects = dict.fromkeys(item for commit in parents for item in self.objects(commit))
+        with tempfile.TemporaryDirectory(prefix="quasar-history-") as staging:
+            name = self.call("pack-objects", "-q", str(Path(staging) / "history"),
+                             data=("\n".join(objects) + "\n").encode()).decode().strip()
+            pack = Path(staging) / f"history-{name}.pack"
+            size = pack.stat().st_size
+            require(size <= TREE_LIMIT, f"phase history pack is {size} bytes, over the {TREE_LIMIT}-byte limit")
+            output.write_bytes(pack.read_bytes())
+        return [commit for commit, above in parents.items() if any(p not in parents for p in above)]
 
     def import_patch(self, base, patch):
         require(type(patch) is bytes and len(patch) <= TREE_LIMIT, "candidate patch exceeds its size limit")

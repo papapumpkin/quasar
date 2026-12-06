@@ -305,7 +305,13 @@ how many of those only it found.
      that exact commit. The proof output is captured as evidence that the phase
      works (not just that nothing broke). A proof command that prints more than
      200 lines fails the check, so its result is never cut off: filter the output
-     in the command;
+     in the command. Every setup, check and proof command sees
+     `$QUASAR_PHASE_START`, the commit the phase started from (where it left
+     `quasar/<nebula>`), which `check` computes on the host and records as the
+     phase's `start_sha` (`quasar.py status <nebula> --json` shows it). That commit
+     and the ones after it are present wherever the commands run, sandbox guest
+     included, so a check can diff start and finish (`git diff --quiet
+     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both;
    - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews

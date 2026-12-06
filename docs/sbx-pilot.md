@@ -86,7 +86,10 @@ bounded output of `quasar candidate` and use `quasar check` for any executable
 phase verification. Use `quasar candidate RUN PHASE --source PATH` to read a
 file from the checked commit, including source from a passed throwaway phase. Each check uses a fresh guest, and every SHA change requires
 fresh verification and review. The fresh verifier receives the exact commit as
-a shallow Git checkout. Each isolated phase declares its expected scenario
+a shallow Git checkout, together with the commit the phase started from and every
+commit between them, with HEAD detached and no refs. Every verifier command runs
+with `QUASAR_PHASE_START` set to that start commit, which the host computes and
+records; a recheck of a passed phase reuses the recorded start. Each isolated phase declares its expected scenario
 names in a nonempty `proof_labels` list in the trusted phase frontmatter. Its
 proof commands must exit zero and emit one `scenario-label pass` row for each
 declared name. Quasar retains the matching bounded rows and records exit
