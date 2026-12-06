@@ -3394,16 +3394,17 @@ class JudgeClientConfigTests(unittest.TestCase):
 
     def test_file_then_every_env_override(self):
         self.write({"url": "http://file:1", "model": "m-file", "api_key": "file-key", "timeout": 30,
-                    "accept": 0.4, "reject": 0.1, "max_chars": 9000})
+                    "accept": 0.4, "reject": 0.1, "max_chars": 9000, "max_input_tokens": 4096})
         config = judge.load_config(self.home, {})
         self.assertEqual(config, judge.JudgeConfig("http://file:1", "m-file", "file-key", 30.0, 0.4, 0.1,
-                                                   9000, "judge.json"))
+                                                   9000, "judge.json", max_input_tokens=4096))
         env = {"QUASAR_JUDGE_URL": "http://env:2", "QUASAR_JUDGE_MODEL": "m-env",
                "QUASAR_JUDGE_API_KEY": "env-key", "QUASAR_JUDGE_TIMEOUT": "7.5",
-               "QUASAR_JUDGE_ACCEPT": "0.5", "QUASAR_JUDGE_REJECT": "0.2", "QUASAR_JUDGE_MAX_CHARS": "100"}
+               "QUASAR_JUDGE_ACCEPT": "0.5", "QUASAR_JUDGE_REJECT": "0.2", "QUASAR_JUDGE_MAX_CHARS": "100",
+               "QUASAR_JUDGE_MAX_INPUT_TOKENS": "1024"}
         self.assertEqual(judge.load_config(self.home, env),
                          judge.JudgeConfig("http://env:2", "m-env", "env-key", 7.5, 0.5, 0.2, 100,
-                                           "judge.json + env"))
+                                           "judge.json + env", max_input_tokens=1024))
         partial = judge.load_config(self.home, {"QUASAR_JUDGE_MODEL": "m-env"})
         self.assertEqual((partial.url, partial.model, partial.source),
                          ("http://file:1", "m-env", "judge.json + env"))
@@ -3924,7 +3925,9 @@ class JudgeVerdictCommandTests(Fixture):
         [record] = self.records()
         self.assertEqual(list(record), ["kind", "sha", "at", "model", "decision", "verdict_decision",
                                         "vetoed_by", "verdict", "answers", "facts", "trimmed",
-                                        "input_tokens", "latency_ms", "error"])
+                                        "input_tokens", "latency_ms", "error", "profile",
+                                        "template_version", "criteria", "risk_score", "defer_reason",
+                                        "budget", "evidence_digest"])
         self.assertEqual({k: record[k] for k in ("kind", "sha", "model", "decision", "verdict_decision",
                                                  "vetoed_by", "trimmed", "input_tokens", "error")},
                          {"kind": "judge", "sha": self.sha, "model": "nimble:latest", "decision": "pass",
@@ -4928,7 +4931,8 @@ class JudgePageDocsTests(unittest.TestCase):
         import judge_setup
         defaults = {"url": f"`{judge.DEFAULT_URL}`", "model": f"`{judge.DEFAULT_MODEL}`", "api_key": "none",
                     "timeout": f"`{judge.DEFAULT_TIMEOUT:g}`", "accept": f"`{judge.DEFAULT_ACCEPT:.2f}`",
-                    "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`"}
+                    "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`",
+                    "max_input_tokens": f"`{judge.DEFAULT_MAX_INPUT_TOKENS}`"}
         self.assertEqual(set(defaults), set(judge.KEYS))
         for key, (var, _) in judge.KEYS.items():
             with self.subTest(key):
@@ -4936,9 +4940,13 @@ class JudgePageDocsTests(unittest.TestCase):
         self.assertIn(f"`QUASAR_JUDGE_SETUP_WAIT` (default `{judge_setup.SERVER_WAIT_SECONDS}`", self.section)
         self.assertIn("Ollama " + ".".join(map(str, judge_setup.MIN_VERSION)) + " or later", self.section)
         code = "\n".join(p.read_text() for p in (ROOT / "scripts").glob("*.py"))
+        run_skill = (ROOT / "skills" / "run" / "SKILL.md").read_text()
         for var in set(re.findall(r"QUASAR_JUDGE_[A-Z_]+", self.section)):
             with self.subTest(var):
-                self.assertIn(f'"{var}"', code)
+                if var == "QUASAR_JUDGE_PROFILE":
+                    self.assertIn("${QUASAR_JUDGE_PROFILE:-baseline}", run_skill)
+                else:
+                    self.assertIn(f'"{var}"', code)
 
     def test_every_question_id(self):
         ids = [q.id for q in judge.BASE_QUESTIONS] + ["done_1", judge.TESTS_RUN_IN_PROOF.id,

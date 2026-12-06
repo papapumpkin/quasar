@@ -1035,6 +1035,7 @@ def cmd_check(args) -> int:
         proof_path.write_bytes(proof.encode())
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
+        event["proof_hash"] = ph["proof_hash"]
         if evidence is not None:
             evidence["proof"] = ph["proof_hash"]
             ph["sbx_verification"] = evidence
@@ -1961,6 +1962,8 @@ def _judgement_readable(record) -> bool:
         return isinstance(record.get("verdict"), str)
     if record.get("kind") != "judge" or "error" not in record:
         return False
+    if record.get("profile") in _judge().TYPED_PROFILES:
+        return _judge().readable_record(record)
     if record["error"] is not None:
         return True
     verdict, answers = record.get("verdict"), record.get("answers")
@@ -1983,11 +1986,19 @@ def _judge_parts(text: str) -> list | None:
     latest = next((r for r in reversed(records) if r.get("kind") == "judge"), None)
     if latest is None:
         return None
-    if latest["error"] is not None:
+    judge = _judge()
+    if latest["error"] is not None and latest.get("profile") not in judge.TYPED_PROFILES:
         return ["### Fast judge (shadow)", {"summary": f"judge unavailable: {latest['error']}",
                                             "body": "The model gave no answers for this commit."}]
-    judge = _judge()
     review = next((r for r, j in judge.pair_reviews(records) if j is latest), None)
+    if latest.get("profile") in judge.TYPED_PROFILES:
+        lines = judge.result_lines(latest, "")
+        comparison = f"reviewer {review['verdict']}" if review else "not reviewed yet"
+        summary = lines[0].removeprefix("judge: ").strip()
+        return ["### Fast judge (shadow)", {
+            "summary": f"{summary} · {_code_span(latest['model'])} · {comparison}",
+            "body": "\n".join(line.strip() for line in lines[1:])}]
+
     decision = latest["decision"]
     if review is None:
         comparison = "not reviewed yet"
@@ -2310,11 +2321,18 @@ def cmd_judge_probe(args) -> int:
     return 0
 
 
+def _judge_profile(value: str) -> str:
+    profiles = _judge().PROFILES
+    if value not in profiles:
+        raise argparse.ArgumentTypeError(f"unknown judge profile {value!r}. Choose from {', '.join(profiles)}")
+    return value
+
+
 def cmd_judge(args) -> int:
     notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
-        _, phases, state, ph = _running_phase(neb, args.phase)
+        meta, phases, state, ph = _running_phase(neb, args.phase)
         sha = resolve_on_branch(neb, ph, args.sha)
     # From here on the fast judge only reports: it never fails the run.
     judge = _judge()
@@ -2333,12 +2351,27 @@ def cmd_judge(args) -> int:
         diff, changes = store.diff(ph["sbx_parent"], sha), store.changes(ph["sbx_parent"], sha)
     else:
         diff, changes = phase_diff(neb, sha)
-    proof_path = neb.proofs_dir / f"{args.phase}.md"
+    profile = args.profile or "baseline"
+    typed = profile in judge.TYPED_PROFILES
     proof = None
-    if "archive_proof" not in ph and proof_path.exists():
-        proof = proof_path.read_text(errors="replace")
+    if "archive_proof" not in ph:
+        if typed:
+            try:
+                proof = verified_proof(neb, args.phase, ph, sha)
+            except (QuasarError, OSError, UnicodeError):
+                # The typed scorer handles unavailable evidence in its advisory record.
+                pass
+        else:
+            proof_path = neb.proofs_dir / f"{args.phase}.md"
+            if proof_path.exists():
+                proof = proof_path.read_text(errors="replace")
     facts = judge.phase_facts(changes, proof, sha, ph.get("checked_sha"), phase)
-    record = judge.judge_phase(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha)
+    if typed and facts["is_checked_sha"]:
+        checks = as_list(meta.get("checks")) + phase["checks"]
+        if checks:
+            facts["check_results"] = {"sha": sha, "commands": dict.fromkeys(checks, "0")}
+    record = judge.score_review(config, phase, sections(phase["body"]), facts, proof, diff, notes, sha,
+                                profile=profile)
     with neb.lock():
         try:
             _running_phase(neb, args.phase)
@@ -2888,7 +2921,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--summary", action="store_true", help="print the counts without building")
     ap.add_argument("--exclude", action="append", default=[], metavar="NEBULA",
                     help="leave out this nebula (repeatable)")
-    ap = actions.add_parser("add-case", help="check, scrub and store a written case from FILE")
+    ap = actions.add_parser("add-case", help="check and store a case from FILE")
     ap.add_argument("file", metavar="FILE")
     ap = actions.add_parser("run", help="run every arm of the experiment in FILE over its cases (resumes)")
     ap.add_argument("file", metavar="FILE")
@@ -2962,6 +2995,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("judge", cmd_judge, "record the fast judge's shadow verdict on a phase commit", phase=True)
     sp.add_argument("sha")
     sp.add_argument("--notes", metavar="FILE", help="the coder's READY report, judged as a claim")
+    sp.add_argument("--profile", type=_judge_profile, metavar="PROFILE",
+                    help="shadow scoring profile: baseline (default), typed, or typed_compact")
     sp.description = ("Ask the configured decision model about a running phase's commit from its "
                       "receipts (spec, facts, proof, diff) and the coder's report, and append its "
                       "decision to judgements/<phase>.jsonl. Shadow mode: nothing acts on it. "
