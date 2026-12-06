@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
@@ -77,6 +77,7 @@ class JudgeConfig:
     max_input_tokens: int = DEFAULT_MAX_INPUT_TOKENS
     # Optional counter for the configured backend's rendered input schema.
     count_input_tokens: Callable[[str], int] | None = None
+    reverse_choice_options: bool = False
 
 
 @dataclass(frozen=True)
@@ -1104,6 +1105,9 @@ def score_review(config: JudgeConfig, phase: dict, spec: dict[str, str], facts: 
     baseline = profile == "baseline"
     items = done_when_items(spec.get("done when", ""), include_prose=not baseline)
     questions = questions_for(phase, facts) if baseline else _typed_questions(items)
+    if config.reverse_choice_options:
+        questions = [replace(q, criteria=dict(reversed(q.criteria.items())))
+                     if q.type == "choice" else q for q in questions]
     if not baseline:
         spec = {**spec, "done when": "\n".join(f"- {item}" for item in items)}
     objective, missing = ({}, []) if baseline else _criterion_receipts(items, facts, proof, sha)

@@ -31,6 +31,7 @@ from typing import Callable
 
 import audit
 import judge
+import judge_replay
 import ledger
 import lessons
 import quasar
@@ -151,6 +152,8 @@ def case_problem(case) -> str | None:
         CASE_KINDS[case["kind"]](case["data"])
     except ValueError as e:
         return f"data: {e}"
+    if case["kind"] == judge_replay.KIND:
+        return judge_replay.case_provenance_problem(case)
     return None
 
 
@@ -210,7 +213,10 @@ def build_cases(rebuild: bool, exclude: list[str]) -> dict:
             for case in cases:
                 path = folder / f"{case['id']}.json"
                 if not path.exists():
-                    audit.write_json(path, audit.scrub(case, rewrite))
+                    if kind == judge_replay.KIND:
+                        audit.write_json(path, case)
+                    else:
+                        audit.write_json(path, audit.scrub(case, rewrite))
         audit.write_json(root / "skipped.json", dict(skipped))
         return case_summary(root, dict(skipped))
 
@@ -226,11 +232,18 @@ def add_case(path: str) -> str:
     problem = case_problem(case)
     if problem:
         raise QuasarError(f"refusing case file {path}: {problem}")
-    if case["source"] != "written":
+    if case["kind"] == judge_replay.KIND:
+        p = case["data"]["provenance"]
+        if case["source"] == "real" and p["kind"] != "archive":
+            raise QuasarError("real replay imports require an independent archive receipt")
+        if case["source"] != "real" and p["kind"] != "fixture":
+            raise QuasarError("synthetic replay imports require fixture provenance")
+    elif case["source"] != "written":
         raise QuasarError(f"refusing case file {path}: an added case's source must be written")
     repo = quasar.repo_root(".")
     root = experiments_dir(repo)
-    case = audit.scrub(case, rewriter(repo))
+    if case["kind"] != judge_replay.KIND:
+        case = audit.scrub(case, rewriter(repo))
     with lock(root):
         target = cases_dir(root) / f"{case['id']}.json"
         if target.exists():
@@ -958,7 +971,7 @@ def experiment_problem(exp) -> str | None:
     if not isinstance(exp, dict):
         return "an experiment must be a JSON object"
     missing = [k for k in EXPERIMENT_KEYS if k not in exp]
-    extra = sorted(k for k in exp if k not in EXPERIMENT_KEYS + ("candidates",))
+    extra = sorted(k for k in exp if k not in EXPERIMENT_KEYS + ("candidates", "replay"))
     if missing or extra:
         return (f"an experiment has the keys {', '.join(EXPERIMENT_KEYS)} and optionally candidates"
                 + (f"; missing {', '.join(missing)}" if missing else "")
@@ -1002,6 +1015,9 @@ def experiment_problem(exp) -> str | None:
                 return "the baseline can't also be a candidate"
         if len(set(cands)) != len(cands):
             return "candidates lists an arm twice"
+    replay_values = (exp["case_kind"], exp["scorer"], *(a["kind"] for a in arms))
+    if "replay" in exp or judge_replay.KIND in replay_values:
+        return judge_replay.validate_experiment(exp)
     return None
 
 
@@ -1030,6 +1046,19 @@ def run(path: str, limit: int | None) -> str:
         raise QuasarError("--limit must be 1 or more")
     repo = quasar.repo_root(".")
     root = experiments_dir(repo)
+    if exp["case_kind"] == judge_replay.KIND:
+        run_dir = runs_dir(root) / exp["name"]
+        cases = load_cases(root, judge_replay.KIND)
+        manifest = judge_replay.current_snapshot(root, exp, cases, limit)
+        with lock(run_dir):
+            stored = run_dir / "experiment.json"
+            if stored.is_file() and json.loads(stored.read_text()) != exp:
+                raise QuasarError("replay inputs changed; use a new run ID")
+            judge_replay.run_frozen(run_dir, manifest, dispatch_replay)
+            if not stored.is_file():
+                audit.write_json(stored, exp)
+            write_report(root, run_dir)
+        return exp["name"]
     rewrite = rewriter(repo)
     exp = audit.scrub(exp, rewrite)
     cases = load_cases(root, exp["case_kind"])[:limit]
@@ -1344,6 +1373,16 @@ def report_lines(exp: dict, cases: list[dict], lines: list[dict]) -> list[str]:
 
 def write_report(root: Path, run_dir: Path) -> str:
     exp = json.loads((run_dir / "experiment.json").read_text())
+    if exp["case_kind"] == judge_replay.KIND:
+        frozen = judge_replay.frozen_snapshot(run_dir)
+        current = judge_replay.current_snapshot(root, exp, load_cases(root, judge_replay.KIND),
+                                               frozen["limit"])
+        if current != frozen:
+            raise QuasarError("replay inputs changed; use a new run ID")
+        result = SCORERS[judge_replay.KIND](frozen, read_results(run_dir / "results.jsonl"), exp)
+        text = "# Paired shadow-judge replay\n\n" + json.dumps(result, indent=2) + "\n"
+        (run_dir / "report.md").write_text(text)
+        return text
     lines = report_lines(exp, load_cases(root, exp["case_kind"]),
                          read_results(run_dir / "results.jsonl"))
     text = "\n".join(lines) + "\n"
@@ -1366,3 +1405,23 @@ def report(run_id: str | None) -> str:
         run_dir = folder / run_id
     with lock(run_dir):
         return write_report(root, run_dir)
+
+
+def dispatch_replay(kind, options, case, seconds):
+    if ARMS[kind] is judge_replay.run_arm:
+        return judge_replay.bounded_arm(options, case, seconds)
+    return ARMS[kind](options, case)
+
+
+def replay_case_builder(repo, exclude):
+    return judge_replay.build_cases(repo, exclude, _diff, VERDICT_LINE)
+
+
+def replay_scorer(manifest, results, exp):
+    return judge_replay.analyze(manifest, results, fit_temperature, scaled)
+
+
+register_case_kind(judge_replay.KIND, judge_replay.check_case, replay_case_builder,
+                   labels=("pass", "fail"))
+register_arm(judge_replay.KIND, judge_replay.run_arm)
+register_scorer(judge_replay.KIND, replay_scorer)

@@ -949,6 +949,7 @@ def cmd_check(args) -> int:
         proof_path.write_bytes(proof.encode())
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
+        event["proof_hash"] = ph["proof_hash"]
         neb.save_state(state)
         _ledger().record(neb.dir, event)
     print(f"ok: all checks pass and proof captured at {head[:10]}")
@@ -2628,7 +2629,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--summary", action="store_true", help="print the counts without building")
     ap.add_argument("--exclude", action="append", default=[], metavar="NEBULA",
                     help="leave out this nebula (repeatable)")
-    ap = actions.add_parser("add-case", help="check, scrub and store a written case from FILE")
+    ap = actions.add_parser("add-case", help="check and store a case from FILE")
     ap.add_argument("file", metavar="FILE")
     ap = actions.add_parser("run", help="run every arm of the experiment in FILE over its cases (resumes)")
     ap.add_argument("file", metavar="FILE")

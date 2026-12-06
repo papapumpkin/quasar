@@ -1,0 +1,26 @@
+{
+  "name": "fast-judge-evidence",
+  "hypothesis": "Typed evidence improves held-out shadow triage at the preregistered review budget.",
+  "case_kind": "judge-replay",
+  "scorer": "judge-replay",
+  "baseline": "baseline",
+  "candidates": ["typed", "typed-compact"],
+  "budget_usd": 0,
+  "arms": [
+    {"name": "baseline", "kind": "judge-replay", "options": {"profile": "baseline"}},
+    {"name": "typed", "kind": "judge-replay", "options": {"profile": "typed"}},
+    {"name": "typed-compact", "kind": "judge-replay", "options": {"profile": "typed_compact"}}
+  ],
+  "replay": {
+    "endpoint": "http://127.0.0.1:8000",
+    "model": "nimble-9b",
+    "runtime": "replace-with-local-runtime-and-checkpoint-digest",
+    "max_cases": 120,
+    "max_requests": 480,
+    "wall_seconds": 5400,
+    "timeout": 30,
+    "max_chars": 8000,
+    "max_input_tokens": 8192,
+    "variants": ["paraphrase", "reverse-options", "flip-fact"]
+  }
+}

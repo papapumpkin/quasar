@@ -1,0 +1,177 @@
+"""Offline fixtures and regressions for the paired fast judge replay."""
+
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "../scripts"))
+
+import audit
+import experiment
+import judge
+import judge_replay as replay
+import quasar
+
+DEFINITION = Path(__file__).resolve().parent.parent / "evals/fast-judge-evidence.json"
+
+
+def definition():
+    return json.loads(DEFINITION.read_text())
+
+
+def fixture(group, step, label, *, real=False):
+    sha = f"{step:040x}"
+    proof = f"# Proof: fixture\n\nCommit: `{sha}`\n"
+    phase = {"body": "## Done when\n- The displayed count is zero.", "lands": True}
+    provenance = {"kind": "ledger" if real else "fixture", "base": "a" * 40,
+                  "reviewed_at": f"2026-12-{step:02d}T00:00:00Z", "checked_sha": sha,
+                  "reviewed_sha": sha, "verdict": label, "proof_hash": replay.digest(proof.encode()),
+                  "spec_hash": "a" * 64, "nebula_hash": "b" * 64, "review_receipt": "fixture",
+                  "round_hash": "c" * 64, "ledger_prefix_hash": "d" * 64}
+    case = replay.real_case(group, "display", sha, label, phase, proof, "", "", provenance)
+    if not real:
+        case["source"] = "scripted"
+        case["data"]["variants"] = {
+            "paraphrase": "- The display reads zero.",
+            "flip-fact": {"proof": proof + "\nThe displayed count is one.\n", "diff": ""},
+        }
+    return case
+
+
+def fake_arm(options, case):
+    value = .75 if case["label"] == "fail" else .25
+    if options["variant"] == "flip-fact":
+        value = 1 - value
+    return {"output": {"risk_score": value, "criteria": {}, "budget": {"unit": "fixture"}},
+            "latency_ms": 4, "input_tokens": 15, "cost_usd": None, "error": None}
+
+
+def demo():
+    exp = definition()
+    assert experiment.experiment_problem(exp) is None
+    cases = [fixture("older", 1, "pass"), fixture("older", 2, "fail"),
+             fixture("later", 3, "pass"), fixture("later", 4, "fail")]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        run_dir = experiment.runs_dir(root) / exp["name"]
+        for c in cases:
+            assert experiment.case_problem(c) is None
+            audit.write_json(experiment.cases_dir(root) / f"{c['id']}.json", c)
+        with (mock.patch.object(quasar, "repo_root", return_value=root),
+              mock.patch.object(experiment, "experiments_dir", return_value=root),
+              mock.patch.dict(experiment.ARMS, {replay.KIND: fake_arm})):
+            assert experiment.run(str(DEFINITION), None) == exp["name"]
+            assert experiment.run(str(DEFINITION), None) == exp["name"]
+            report = experiment.report(exp["name"])
+        assert replay.frozen_snapshot(run_dir)["split"] == replay.split_cases(cases)
+        rows = experiment.read_results(run_dir / "results.jsonl")
+        assert len(rows) == 2 * len(cases) * 3 * 4
+        result = json.loads(report.split("\n\n", 1)[1])
+        assert result["status"] == "inconclusive"
+        for arm in result["arms"].values():
+            assert arm["synthetic"]["n"] == 4 and arm["synthetic"]["unattempted"] == 0
+            assert arm["synthetic_variants"]["flip-fact"]["probability_flips"] == 4
+            assert arm["real_fit"]["n"] == arm["real_test"]["n"] == 0
+        return result
+
+
+class ReplayTests(unittest.TestCase):
+    def test_demo(self):
+        demo()
+
+    def test_group_split_and_units(self):
+        cases = [fixture("older", 1, "fail", real=True), fixture("older", 2, "fail", real=True),
+                 fixture("older", 3, "pass", real=True), fixture("later", 4, "pass", real=True)]
+        selected, skipped = replay.select_cases(cases)
+        self.assertEqual(skipped["other_eligible_revisions"], 1)
+        self.assertEqual(set(replay.split_cases(selected)["fit"]), {cases[0]["id"], cases[2]["id"]})
+        conflicting = copy.deepcopy(cases[0])
+        conflicting["label"] = "pass"
+        _, skipped = replay.select_cases([*cases, conflicting])
+        self.assertEqual(skipped["conflicting_exact_sha"], 1)
+
+    def test_capture_rejects_same_sha_edited_bytes(self):
+        case = fixture("alpha", 1, "pass", real=True)
+        data = case["data"]
+        self.assertIsNone(experiment.case_problem(case))
+        data["proof"] += "edited output\n"
+        self.assertIn("capture digest", experiment.case_problem(case))
+        with tempfile.TemporaryDirectory() as folder:
+            neb = type("Neb", (), {"proofs_dir": Path(folder)})()
+            (neb.proofs_dir / "display.md").write_text(data["proof"])
+            ph = {"checked_sha": data["sha"], "proof_hash": data["provenance"]["proof_hash"]}
+            self.assertEqual(replay.capture_proof(neb, "display", data["sha"], ph, {})[1],
+                             "mismatched_capture_digest")
+            self.assertEqual(replay.capture_proof(neb, "display", "0" * 40, ph,
+                                                {"proof_hash": ph["proof_hash"]})[1], "missing_exact_proof")
+            self.assertEqual(replay.capture_proof(neb, "display", data["sha"], {}, {})[1],
+                             "missing_capture_digest")
+
+    def test_thresholds_ties_and_missing_scores(self):
+        cases = [fixture(f"g{i}", i + 1, "fail" if i % 2 else "pass", real=True) for i in range(8)]
+        rows = {c["id"]: {"error": None, "output": {"risk_score": .6}} for c in cases}
+        self.assertEqual(replay.rank_flags(list(reversed(cases)), rows), {c["id"] for c in cases[:2]})
+        self.assertEqual(replay.fit_policy(cases, rows), float("inf"))
+        del rows[cases[0]["id"]]
+        del rows[cases[1]["id"]]
+        outcome = replay.outcomes(cases, rows, replay.fit_policy(cases, rows))
+        self.assertEqual((outcome["unattempted"], outcome["defer"], outcome["caught"]), (2, 2, 1))
+        del rows[cases[2]["id"]]
+        self.assertIsNone(replay.fit_policy(cases, rows))
+        self.assertEqual(replay.criterion_metrics(cases, rows), {"expected": 8, "paired": 0})
+
+    def test_frozen_inputs_and_denominators(self):
+        exp = definition()
+        exp["replay"]["max_requests"] = 1
+        cases = [fixture("older", 1, "pass", real=True), fixture("later", 2, "fail", real=True)]
+        manifest = replay.snapshot(exp, cases, {}, None)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            replay.run_frozen(root, manifest, lambda _, opts, c, sec: fake_arm(opts, c))
+            rows = experiment.read_results(root / "results.jsonl")
+            report = replay.analyze(manifest, rows, experiment.fit_temperature, experiment.scaled)
+            self.assertEqual(report["arms"]["baseline"]["real_test"]["unattempted"], 1)
+            self.assertEqual(report["arms"]["typed"]["real_fit"]["unattempted"], 1)
+            self.assertEqual(report["status"], "inconclusive")
+            cases[0]["data"]["notes"] = "a later note"
+            with self.assertRaisesRegex(quasar.QuasarError, "inputs changed"):
+                replay.run_frozen(root, replay.snapshot(exp, cases, {}, None), None)
+
+    def test_actual_profiles_and_option_order(self):
+        exp = definition()
+        c = fixture("fixture", 1, "fail")
+        options = {"settings": exp["replay"], "variant": "reverse-options", "profile": "baseline"}
+        seen = []
+
+        def ask(config, state, questions):
+            seen.append([(q.id, list(q.criteria or {})) for q in questions])
+            values = {q.id: dict.fromkeys(q.criteria, 1 / len(q.criteria)) if q.type == "choice"
+                      else .1 for q in questions}
+            return judge.Answers(values, 10, config.model)
+
+        with mock.patch.object(judge, "ask", side_effect=ask):
+            self.assertIsNone(replay.run_arm(options, c)["error"])
+            for profile in ("typed", "typed_compact"):
+                result = replay.run_arm({**options, "profile": profile}, c)
+                self.assertIsNone(result["error"])
+                self.assertIn("done_1", result["output"]["criteria"])
+        self.assertEqual(seen[1][0][1], list(reversed(judge.TYPED_OPTIONS)))
+        self.assertEqual(seen[1], seen[2])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--proof"]:
+        result = demo()
+        print("Offline paired replay: grouped fit and test fixture snapshots")
+        print("Real fit and held-out test: 0 cases in each arm")
+        for name, metrics in result["arms"].items():
+            n = metrics["synthetic"]["n"]
+            flips = metrics["synthetic_variants"]["flip-fact"]["probability_flips"]
+            print(f"{name}: {n} scored fixture cases, {flips} paired fact-flip probability changes")
+        print("Decision: inconclusive because real held-out support is inadequate")
+    else:
+        unittest.main()
