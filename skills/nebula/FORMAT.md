@@ -12,6 +12,9 @@ A nebula is a folder outside the repository, at
     02-<id>.md
   state.json         written by quasar.py only; never edit it by hand
   proofs/<id>.md     each phase's captured proof, written by quasar.py check
+  proofs/<id>/checks/ the proof of every successful check (001.md, 002.md, ...), kept
+                     by quasar.py check and never overwritten
+  proofs/<id>/       the previous attempt's proof after a restart, kept as <restart>.md
   reviews/<id>.md    each phase's latest reviewer report, written by quasar.py review
   reviews/<id>/      every review round of the phase (001.md, 002.md, ...), read by quasar.py findings
   defects/<id>/      every SPEC-DEFECT report of the phase (001.md, 002.md, ...), kept by quasar.py set
@@ -213,7 +216,8 @@ what it says?", for the reviewer and for whoever reads the pull request.
 - Each `proof:` command runs after the checks pass, in the same clean checkout of
   the commit being reviewed. `quasar.py` captures the output into
   `proofs/<id>.md` and records its hash. Approving, merging and writing the PR
-  body all fail if that file is later edited.
+  body all fail if that file is later edited. Every successful check also keeps
+  a copy in `proofs/<id>/checks/`, so the proof of a rejected commit survives.
 - Proof goes into the pull request, which may be public. Never print secrets,
   personal data or the nebula's Request.
 - A proof must exit 0 and must not change tracked files.

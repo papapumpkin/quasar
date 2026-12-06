@@ -44,6 +44,9 @@ EXIT_CAP = 5       # the phase has failed review REVIEW_CAP times
 REVIEW_CAP = 5     # failed reviews per phase before the scheduler steps in
 COUNTS = ("checks", "failed_reviews", "rebases", "spec_defects")
 ROUND_FILE = re.compile(r"^\d{3}\.md$")   # reviews/<phase>/<NNN>.md and defects/<phase>/<NNN>.md
+# proofs/<phase>/<CHECK_PROOFS>/<NNN>.md keeps the proof of every successful check, apart from
+# the restart archives proofs/<phase>/<NNN>.md, which are named by restart index.
+CHECK_PROOFS = "checks"
 DEFAULT_TIMEOUT = 600    # seconds allowed for each setup, check or proof command
 PROOF_KEEP_LINES = 200   # most output lines a proof command may print
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
@@ -940,12 +943,9 @@ def cmd_check(args) -> int:
         archive = ph.pop("archive_proof", None)
         if archive is not None and proof_path.exists():
             archived_proof = neb.proofs_dir / args.phase / f"{archive:03d}.md"
-            archived_proof.parent.mkdir(parents=True, exist_ok=True)
             if not archived_proof.exists():
-                with tempfile.TemporaryDirectory(dir=archived_proof.parent) as tmp:
-                    staged_proof = Path(tmp) / archived_proof.name
-                    shutil.copyfile(proof_path, staged_proof)
-                    staged_proof.replace(archived_proof)
+                write_atomic(archived_proof, proof_path.read_bytes())
+        keep_check_proof(neb.proofs_dir / args.phase / CHECK_PROOFS, proof.encode())
         proof_path.write_bytes(proof.encode())
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
@@ -1110,6 +1110,24 @@ def keep_round(folder: Path, text: str) -> int:
     round_ = 1 + max((int(f.name[:3]) for f in round_files(folder)), default=0)
     (folder / f"{round_:03d}.md").write_text(text)
     return round_
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write `data` to `path` atomically: staged beside it, then moved into place."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        staged.write_bytes(data)
+        staged.replace(path)
+
+
+def keep_check_proof(folder: Path, data: bytes) -> Path:
+    """Archive a captured proof as the next numbered file in `folder`, never replacing one.
+    The caller holds the nebula lock, so no other check numbers a file at the same time."""
+    round_ = 1 + max((int(f.name[:3]) for f in round_files(folder)), default=0)
+    path = folder / f"{round_:03d}.md"
+    write_atomic(path, data)
+    return path
 
 
 def rejected_commits(neb: Nebula, pid: str, ph: dict) -> set[str]:

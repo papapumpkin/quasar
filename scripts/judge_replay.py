@@ -148,7 +148,8 @@ def strict_events(path):
 
 
 def capture_proof(neb, pid, sha, current, check):
-    files = [neb.proofs_dir / f"{pid}.md", *quasar.round_files(neb.proofs_dir / pid)]
+    files = [neb.proofs_dir / f"{pid}.md", *quasar.round_files(neb.proofs_dir / pid),
+             *quasar.round_files(neb.proofs_dir / pid / quasar.CHECK_PROOFS)]
     captured = check.get("proof_hash")
     if captured is None and current.get("checked_sha") == sha:
         captured = current.get("proof_hash")

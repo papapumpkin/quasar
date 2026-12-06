@@ -1,6 +1,7 @@
 """Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
 
 import contextlib
+import hashlib
 import html
 import io
 import json
@@ -636,7 +637,7 @@ class FlowTests(Fixture):
                     self.assertIn("git update-ref", cli("start", outcome, "build", expected=1))
                     self.assertEqual((d / "state.json").read_bytes(), before)
                     self.assertEqual(proof_path.read_bytes(), proof)
-                    self.assertFalse((proof_path.parent / "build").exists())
+                    self.assertEqual(quasar.round_files(proof_path.parent / "build"), [])
                     self.out("git", "branch", "-D", obstruction)
                     evidence.append("Failed ref creation left the saved state and active proof intact")
 
@@ -1249,6 +1250,80 @@ class FlowTests(Fixture):
         self.assertIn("hello from a", proof)
         self.assertIn("green", proof)
         self.assertNotIn("\x1b", proof)
+
+    def archived_proof_rounds(self, d, pid):
+        folder = d / "proofs" / pid
+        return {f.relative_to(folder).as_posix(): f.read_bytes()
+                for f in folder.rglob("*") if f.is_file()} if folder.is_dir() else {}
+
+    def test_proof_round_archives_every_successful_check_and_keeps_it(self):
+        d = self.write_nebula([phase("a", proof=["cat a.txt"])])
+        proof_path = d / "proofs" / "a.md"
+        wt = self.start("a")["worktree"]
+
+        def check(content, expected=0):
+            sha = self.commit_in(wt, "a.txt", content)
+            code, out = self.run_cli("check", "demo", "a")
+            self.assertEqual(code, expected, out)
+            return sha
+
+        def kept(before):
+            after = self.archived_proof_rounds(d, "a")
+            self.assertLessEqual(before.items(), after.items())
+            return after
+
+        sha_a = check("A\n")
+        proof_a = proof_path.read_bytes()
+        self.assertEqual(self.archived_proof_rounds(d, "a"), {"checks/001.md": proof_a})
+        self.assertEqual(self.run_cli("review", "demo", "a", sha_a, "fail")[0], 0)
+        sha_b = check("B\n")
+        proof_b = proof_path.read_bytes()
+        self.assertIn(f"Commit: `{sha_b}`", proof_b.decode())
+        archive = self.archived_proof_rounds(d, "a")
+        self.assertEqual(archive, {"checks/001.md": proof_a, "checks/002.md": proof_b})
+        self.assertEqual(self.phase_state(d, "a")["proof_hash"], hashlib.sha256(proof_b).hexdigest())
+
+        sh("git", "rm", "-q", "a.txt", cwd=wt)
+        sh("git", "commit", "-qm", "drop a.txt", cwd=wt)
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
+        self.assertEqual(self.archived_proof_rounds(d, "a"), archive)
+
+        for restart in range(2):
+            # Each restart archives the previous attempt's proof under its restart index,
+            # beside the per-check archive and never over it.
+            self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+            archive = kept(archive)
+            wt = self.start("a")["worktree"]
+            self.assertEqual(self.phase_state(d, "a")["archive_proof"], restart)
+            previous = proof_path.read_bytes()
+            sha = check(f"restart {restart}\n")
+            archive = kept(archive)
+            self.assertEqual(archive[f"{restart:03d}.md"], previous)
+            self.assertEqual(archive[f"checks/{restart + 3:03d}.md"], proof_path.read_bytes())
+        self.assertEqual(len(archive), 6)
+
+        self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
+        self.assertEqual(self.run_cli("land", "demo", "a", sha)[0], 0)
+        self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
+        self.assertEqual(self.archived_proof_rounds(d, "a"), archive)
+
+    def test_proof_round_does_not_collide_with_restart_archives_written_before(self):
+        d = self.write_nebula([phase("a", proof=["cat a.txt"])])
+        wt = self.start("a")["worktree"]
+        # A folder from before per-check archives: restart archives only, 000.md among them.
+        old = {"000.md": b"restart 0\n", "001.md": b"restart 1\n"}
+        for name, data in old.items():
+            (d / "proofs" / "a").mkdir(parents=True, exist_ok=True)
+            (d / "proofs" / "a" / name).write_bytes(data)
+        (d / "proofs" / "a.md").write_bytes(b"previous attempt\n")
+        state = json.loads((d / "state.json").read_text())
+        state["phases"]["a"]["archive_proof"] = 1
+        (d / "state.json").write_text(json.dumps(state))
+        self.commit_in(wt, "a.txt", "A\n")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        self.assertEqual(self.archived_proof_rounds(d, "a"),
+                         {**old, "checks/001.md": (d / "proofs" / "a.md").read_bytes()})
+        self.assertNotIn("archive_proof", self.phase_state(d, "a"))
 
     def test_failing_proof_fails_check(self):
         self.write_nebula([phase("a", proof=["cat missing.txt"])])

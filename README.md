@@ -740,6 +740,9 @@ nebula.md        request, goal, background, constraints, checks, decision log, a
 phases/*.md      one file per phase: goal, context, contracts, done when, out of scope
 state.json       phase status, commits and handoff notes (written by the scheduler)
 proofs/*.md      each phase's captured proof output
+proofs/<phase>/checks/ the proof of every successful check, kept as 001.md, 002.md, ...;
+                 no later command overwrites or deletes them
+proofs/<phase>/  the previous attempt's proof after a restart, kept as <restart>.md
 reviews/*.md     each phase's latest reviewer report, with its verdict; the review page hides
                  reviews/<id>.md once the phase's spec changes, until the next review
 reviews/<phase>/ every review round of the phase, kept as 001.md, 002.md, ...

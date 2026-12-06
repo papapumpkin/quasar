@@ -211,6 +211,63 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(skipped["replay_invalid_spec"], 1)
             self.assertEqual(conflicts, {(root.name, "display", sha)})
 
+    def test_proof_round_recovers_a_rejected_commit_from_the_check_archive(self):
+        rejected, accepted = fixture("run", 1, "fail", real=True), fixture("run", 2, "pass", real=True)
+        p = rejected["data"]["provenance"]
+        integration = "f" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "proof-rounds"
+            root.mkdir()
+            neb = mock.Mock(dir=root, proofs_dir=root / "proofs", reviews_dir=root / "reviews",
+                            state_path=root / "state.json")
+            phase = {**rejected["data"]["phase_file"], "hash": p["spec_hash"], "checks": []}
+            neb.load_spec.return_value = ({}, {"display": phase}, [], [])
+            neb.nebula_hash.return_value = p["nebula_hash"]
+            audit.write_json(neb.state_path, {"base_sha": p["base"], "phases": {
+                "prep": {"merge_index": 1, "commit": integration},
+                "display": {"counts": {"checks": 2, "failed_reviews": 1},
+                            "checked_sha": accepted["data"]["sha"],
+                            "proof_hash": accepted["data"]["provenance"]["proof_hash"]}}})
+            (neb.reviews_dir / "display").mkdir(parents=True)
+            events = [{"event": "land", "phase": "prep", "sha": integration, "outcome": "landed"},
+                      {"event": "start", "phase": "display", "spec_hash": p["spec_hash"],
+                       "nebula_hash": p["nebula_hash"]}]
+            archive = neb.proofs_dir / "display" / quasar.CHECK_PROOFS
+            for round_, case in enumerate((rejected, accepted), 1):
+                data = case["data"]
+                quasar.keep_check_proof(archive, data["proof"].encode())
+                (neb.reviews_dir / "display" / f"{round_:03d}.md").write_text(
+                    f"Verdict: {case['label']} at {data['sha']}\n")
+                events += [{"event": "check", "phase": "display", "sha": data["sha"], "ok": True,
+                            "proof_hash": data["provenance"]["proof_hash"]},
+                           {"event": "review", "phase": "display", "sha": data["sha"],
+                            "verdict": case["label"], "round": round_}]
+            (neb.proofs_dir / "display.md").write_text(accepted["data"]["proof"])
+            (root / "ledger.jsonl").write_text(
+                "".join(json.dumps({**e, "ts": p["reviewed_at"]}) + "\n" for e in events))
+            diff = mock.Mock(return_value=("historical diff", ""))
+
+            def replayed():
+                found, skipped, conflicts = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+                self.assertFalse(conflicts)
+                return {(c["data"]["sha"], c["label"]) for c in found}, +skipped
+
+            both = {(rejected["data"]["sha"], "fail"), (accepted["data"]["sha"], "pass")}
+            self.assertEqual(replayed(), (both, {}))
+            first = archive / "001.md"
+            proof = first.read_bytes()
+            first.write_bytes(proof + b"same-SHA edit\n")
+            self.assertEqual(replayed(), ({(accepted["data"]["sha"], "pass")},
+                                          {"replay_mismatched_capture_digest": 1}))
+            first.unlink()
+            self.assertEqual(replayed(), ({(accepted["data"]["sha"], "pass")},
+                                          {"replay_missing_exact_proof": 1}))
+            # A folder written before per-check archives, with the rejected proof kept only
+            # as a restart archive, gives the same cases as before.
+            (neb.proofs_dir / "display" / "000.md").write_bytes(proof)
+            (archive / "002.md").unlink()
+            self.assertEqual(replayed(), (both, {}))
+
     def test_rebuild_preserves_imports_and_publishes_conflicting_commits(self):
         archive = archive_fixture("history", 1, "pass")
         synthetic = fixture("fixture", 3, "fail")
