@@ -111,6 +111,50 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(replay.capture_proof(neb, "display", data["sha"], {}, {})[1],
                              "missing_capture_digest")
 
+    def test_import_checks_historical_base_round_and_capture(self):
+        case = fixture("run", 1, "fail", real=True)
+        data = case["data"]
+        sha, proof = data["sha"], data["proof"]
+        p = data["provenance"]
+        integration = "f" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            neb = mock.Mock(dir=root, proofs_dir=root / "proofs", reviews_dir=root / "reviews",
+                            state_path=root / "state.json")
+            phase = {**data["phase_file"], "hash": p["spec_hash"], "checks": ["exact-check"]}
+            neb.load_spec.return_value = ({}, {"display": phase}, [], [])
+            neb.nebula_hash.return_value = p["nebula_hash"]
+            audit.write_json(neb.state_path, {"base_sha": p["base"], "phases": {
+                "prep": {"merge_index": 1, "commit": integration},
+                "display": {"counts": {"checks": 1, "failed_reviews": 1}}}})
+            (neb.proofs_dir / "display").mkdir(parents=True)
+            archived = neb.proofs_dir / "display" / "001.md"
+            archived.write_text(proof)
+            (neb.reviews_dir / "display").mkdir(parents=True)
+            (neb.reviews_dir / "display" / "001.md").write_text(f"Verdict: fail at {sha}\n")
+            events = [
+                {"event": "land", "phase": "prep", "sha": integration, "outcome": "landed"},
+                {"event": "start", "phase": "display", "spec_hash": p["spec_hash"],
+                 "nebula_hash": p["nebula_hash"]},
+                {"event": "check", "phase": "display", "sha": sha, "ok": True,
+                 "proof_hash": p["proof_hash"]},
+                {"event": "review", "phase": "display", "sha": sha, "verdict": "fail", "round": 1},
+            ]
+            path = root / "ledger.jsonl"
+            path.write_text("".join(json.dumps({**e, "ts": p["reviewed_at"]}) + "\n" for e in events))
+            diff = mock.Mock(return_value=("historical diff", ""))
+            found, skipped = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            diff.assert_called_once_with(root, integration, sha)
+            self.assertFalse(+skipped)
+            self.assertEqual(len(found), 1)
+            self.assertIsNone(experiment.case_problem(found[0]))
+            self.assertEqual(found[0]["data"]["facts"]["check_results"],
+                             {"sha": sha, "commands": {"exact-check": "0"}})
+            archived.write_text(proof + "same-SHA edit\n")
+            found, skipped = replay.read_nebula(root, neb, diff, experiment.VERDICT_LINE)
+            self.assertFalse(found)
+            self.assertEqual(skipped["replay_mismatched_capture_digest"], 1)
+
     def test_thresholds_ties_and_missing_scores(self):
         cases = [fixture(f"g{i}", i + 1, "fail" if i % 2 else "pass", real=True) for i in range(8)]
         rows = {c["id"]: {"error": None, "output": {"risk_score": .6}} for c in cases}

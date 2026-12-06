@@ -10,7 +10,8 @@ defects), the `next` case kind (the scheduler's decision points replayed from pa
 ledgers, plus scripted rare paths), the `claude` arm kind (asks a model a case's
 prompt), the `next` arm kind (answers with `quasar next`), the `fake` arm kind (for
 tests) and the `gate` and `accuracy` scorers.
-Everything stored is checked against its shape and has local paths replaced first.
+The replay preserves exact artifact bytes in local cases and emits aggregate reports.
+Other case kinds replace local paths before storage.
 """
 
 from __future__ import annotations

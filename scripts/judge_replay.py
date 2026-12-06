@@ -63,6 +63,8 @@ def check_case(data):
     if not isinstance(p, dict) or p.get("kind") not in ("ledger", "archive", "fixture"):
         raise ValueError("provenance must be ledger, archive or fixture")
     stamp = ledger.parse_time(p.get("reviewed_at"))
+    if type(p.get("review_sequence", 0)) is not int or p.get("review_sequence", 0) < 0:
+        raise ValueError("review sequence must be a nonnegative integer")
     if (not matches(SHA, p.get("base")) or not stamp
             or not verified_capture(data["proof"], data["sha"], p.get("proof_hash"))):
         raise ValueError("comparison base, review time and exact-SHA capture digest are required")
@@ -171,7 +173,8 @@ def complete_history(events, state):
     actual = [(e.get("phase"), e.get("sha")) for e in lands]
     expected = sorted((p["merge_index"], pid, p.get("commit"))
                       for pid, p in state["phases"].items() if p.get("merge_index"))
-    if actual != [(pid, sha) for _, pid, sha in expected]:
+    if (actual != [(pid, sha) for _, pid, sha in expected]
+            or [i for i, _, _ in expected] != list(range(1, len(expected) + 1))):
         return False
     for pid, phase in state["phases"].items():
         own = [e for e in events if e.get("phase") == pid]
@@ -216,6 +219,7 @@ def joined_review(repo, neb, state, meta, phases, events, index, event, round_ha
         return None, "missing_git_objects"
     provenance = {"kind": "ledger", "base": base, "reviewed_at": event["ts"],
                   "checked_sha": sha, "reviewed_sha": sha, "verdict": event["verdict"],
+                  "review_sequence": index + 1,
                   "proof_hash": digest(proof.encode()), "spec_hash": start["spec_hash"],
                   "nebula_hash": start["nebula_hash"], "round_hash": round_hash,
                   "ledger_prefix_hash": content_hash(events[:index + 1]),
@@ -320,7 +324,8 @@ def validate_experiment(exp):
 
 
 def time_key(case):
-    return (ledger.parse_time(case["data"]["provenance"]["reviewed_at"]), case["id"])
+    p = case["data"]["provenance"]
+    return ledger.parse_time(p["reviewed_at"]), p.get("review_sequence", 0), case["id"]
 
 
 def select_cases(cases):
