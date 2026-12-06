@@ -994,12 +994,10 @@ class RunSkillNextTests(Fixture):
                       '--friction "<the coder\'s Friction text>"', self.skill)
         self.assertIn("Pass both on every `land` call", self.skill)
 
-    def test_run_skill_next_keeps_the_shadow_judge_rule(self):
-        self.assertIn("quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md "
-                      '--profile "${QUASAR_JUDGE_PROFILE:-baseline}" > /dev/null 2>&1 || true',
-                      self.skill)
-        self.assertIn("nothing about the judge, its output or its records is ever given to any "
-                      "agent or used for any decision", self.skill)
+    def test_run_skill_does_not_run_the_fast_judge(self):
+        # The fast judge is off for runs (2026-12-06); its commands stay for experiments.
+        for command in ("quasar judge ", "quasar judge-setup", "quasar judge-stop"):
+            self.assertNotIn(command, self.skill)
 
     def test_run_skill_next_restates_no_exit_codes(self):
         for token in ("exit 3", "exit 4", "exit 5"):

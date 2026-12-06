@@ -2,10 +2,8 @@
 
 import json
 import os
-import re
 import socket
 import ssl
-import subprocess
 import sys
 import threading
 import time
@@ -698,19 +696,6 @@ class CandidateEntryPointTests(fixtures.Fixture):
                         self.assertFalse(facts["proof_captured"])
                         self.assertIsNone(facts["proof_sha"])
                         self.assertEqual(facts["proof_commands"], 0)
-
-    def test_run_skill_command_opt_in(self):
-        skill = (fixtures.ROOT / "skills" / "run" / "SKILL.md").read_text()
-        command, = re.findall(r"`(quasar judge <name> <phase> <sha> [^`]+)`", skill)
-        command = command.replace("<name>", "demo").replace("<phase>", "a").replace(
-            "<sha>", SHA).replace("<scratch>", "scratch")
-        # The function verifies the actual argument vector assembled by the skill.
-        program = 'quasar() { test "$#" = 8 && test "$7" = --profile && test "$8" = "$EXPECTED"; }; '
-        for selected in ("", "typed_compact"):
-            subprocess.run(["sh", "-c", program + command.split(" > ", 1)[0]],
-                           env={**os.environ, "QUASAR_JUDGE_PROFILE": selected,
-                                "EXPECTED": selected or "baseline"},
-                           timeout=5, check=True)
 
 
 def proof():

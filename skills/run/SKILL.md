@@ -77,12 +77,6 @@ The host coder and publication steps below apply to trusted runs.
 - If no nebula name was given, run `quasar list` and pick the only unfinished
   one, or ask which.
 - `quasar validate <name>` must pass. Then `quasar status <name>`.
-- Start the fast judge's setup: run
-  `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1` in the background (your
-  shell tool's background option). Never wait for it and never read its output
-  for any decision. It installs, starts and configures a local decision model,
-  which can take many minutes the first time; the run goes on without it, and
-  the judge's setup never delays or blocks the run, even if it fails.
 - **Resuming:** track which coders and reviewers are live in this session using
   the host's agent tools. Ledger agent IDs record who worked on a phase.
   Tell each replacement coder to run `git log --oneline refs/heads/<nebula_branch>..HEAD`
@@ -130,16 +124,7 @@ What each action needs beyond its command:
      its `Notes` section holds the coder's claims to verify. Nothing else: no text
      from the notes, and never earlier reviews. Then run
      `quasar agent <name> <phase> reviewer <agent-id>`, as for every reviewer you spawn.
-  2. While it works, run the fast judge on the same sha:
-     `quasar judge <name> <phase> <sha> --notes <scratch>/<phase>-notes.md --profile "${QUASAR_JUDGE_PROFILE:-baseline}" > /dev/null 2>&1 || true`.
-     Use the baseline by default. Set `QUASAR_JUDGE_PROFILE` to `typed` or `typed_compact`
-     only when the user explicitly opts in to that shadow profile.
-     This is shadow mode: nothing about the judge, its output or its records is
-     ever given to any agent or used for any decision. If it is cut off or fails,
-     carry on. Do this every time you spawn a reviewer for a sha, always before
-     recording that review. The user compares the two judges later with
-     `quasar judge-report <name>`.
-  3. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
+  2. Write the reviewer's full report, unchanged, to `<scratch>/<phase>-review.md`.
      Record its verdict with the sha that was reviewed:
      `quasar review <name> <phase> <sha> pass --report <scratch>/<phase>-review.md`,
      or `... fail --report ...`. Pass `--report` on every `review` call: the
@@ -230,7 +215,7 @@ When `quasar next` prints `final-review`:
    spec reviewer you spawn with `quasar agent <name> <phase> spec-reviewer <agent-id>`
    (`-` as the phase for one that reviews the whole nebula).
 
-## 6. Pull requests and judge shutdown
+## 6. Pull requests
 
 Run every command here from the repository, not a worktree, and run each one
 separately, so that if one is denied the others still run. If `gh` isn't available
@@ -278,10 +263,6 @@ Successful land retains phase worktrees and prints their paths in every PR mode.
 Leave cleanup to the operator. They can inspect or save local files before
 explicitly running `quasar clean <name>`. That command removes worktrees and
 keeps phase branches. Its `--all` option also deletes local phase branches.
-
-Run `quasar judge-stop > /dev/null 2>&1 || true` at the end of the run. It unloads
-the judge's model and stops its server if setup started it. Run it too if the run
-stops early after `judge-setup` was started.
 
 Don't send the final message yet: section 7 sends it. Note what it must report:
 the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't

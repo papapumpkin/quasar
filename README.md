@@ -181,8 +181,8 @@ and a "Needs you" list that shows only what needs you (approving, `validate`
 errors, open comments, spec defects, with the coder's full report when one was
 kept). Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
-marks, the fast judge's latest shadow verdict and whether it agrees with the
-reviewer, and its proof results. Everything written for the agents (background,
+marks, the fast judge's latest shadow verdict (when you recorded one) and whether
+it agrees with the reviewer, and its proof results. Everything written for the agents (background,
 context, contracts, hints, commands) stays on the page, collapsed under "Agent
 details".
 
@@ -306,9 +306,7 @@ how many of those only it found.
      works (not just that nothing broke). A proof command that prints more than
      200 lines fails the check, so its result is never cut off: filter the output
      in the command;
-   - a new reviewer judges each "Done when" item and the proof against the code.
-     Next to it, the [fast judge](#fast-judge-shadow-mode) records its own verdict
-     on the same commit in shadow mode: nothing acts on it;
+   - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
      `next` reports the review cap, and the scheduler checks whether the spec is at
@@ -382,10 +380,6 @@ how many of those only it found.
    gives the first-review pass rate for the nebula and for the repository, the
    measure of how well the loop works. Dreaming never delays or changes the PRs,
    and a dreamer that fails only adds one line to that message.
-
-The run starts `quasar.py judge-setup` in the background at the start and runs
-`quasar.py judge-stop` at the end. Neither ever waits for, or depends on, the other,
-and both do nothing unless you turned the fast judge on (see below).
 
 ## Dreaming
 
@@ -461,7 +455,7 @@ do.
 
 ## Fast judge (shadow mode)
 
-Next to every phase review, quasar asks a second, fast judge the same question:
+Quasar can ask a second, fast judge the question a phase review answers:
 should this commit pass? It judges from the **receipts** only: the phase's diff,
 the proof that `quasar.py check` captured, and facts the script works out itself
 (files added, changed and deleted, whether tests changed, whether the checked
@@ -471,12 +465,14 @@ believe it over the evidence; asking small questions about the evidence catches
 that. The fast judge's answers are recorded so you can see how often the two judges
 agree, and later decide, with data, whether the fast judge should ever count.
 
-**It is off unless you turn it on.** An experiment on 2026-12-03 found that
-neither Nimble nor Claude Haiku could tell a subtle bug from good work well enough
-to skip a review, so the judge costs CPU and decides nothing; see
-[docs/experiments/2026-12-03-judge-tuning.md](docs/experiments/2026-12-03-judge-tuning.md).
-`quasar.py judge-setup --enable` turns it on (it writes `$QUASAR_HOME/judge.json`);
-deleting that file turns it off again.
+**Runs don't use it.** An experiment on 2026-12-03 found that neither Nimble nor
+Claude Haiku could tell a subtle bug from good work well enough to skip a review
+(see [docs/experiments/2026-12-03-judge-tuning.md](docs/experiments/2026-12-03-judge-tuning.md)),
+and a paired replay on 2026-12-06 had no real failed reviews to measure it on. So
+`/quasar:run` no longer sets it up or calls it. The commands below stay for
+experiments: `quasar.py judge-setup --enable` turns it on (it writes
+`$QUASAR_HOME/judge.json`), deleting that file turns it off again, and
+`quasar.py judge` records a shadow verdict for a commit you name.
 
 **It never changes a run.** It is in shadow mode: its verdict doesn't change any
 exit code, phase status, or anything the scheduler, coder or reviewer sees, and
@@ -491,11 +487,11 @@ API) and turns the probabilities into `pass`, `fail` or `unsure` itself. The
 default is Nimble, a 9B decision model, served by a local Ollama, so nothing
 leaves your machine and nothing costs money.
 
-**Setup is automatic once it is on.** `/quasar:run` starts `quasar.py judge-setup` in the
-background when a run starts (with no `judge.json` and no `QUASAR_JUDGE_URL` it
-prints `setup: config: skipped: the fast judge is off` and exits 0), never waits for it, and runs `quasar.py judge-stop`
-when the run ends or stops early. Reviews that happen before setup finishes (the
-first Nimble download is about 9 GB) are recorded as "judge unavailable".
+**Setup is by hand.** Run `quasar.py judge-setup` before judging (with no
+`judge.json` and no `QUASAR_JUDGE_URL` it prints `setup: config: skipped: the fast
+judge is off` and exits 0; the first Nimble download is about 9 GB), and
+`quasar.py judge-stop` when you are done. Judging before setup finishes is recorded
+as "judge unavailable".
 
 - `quasar.py judge-setup` goes through six steps and prints
   `setup: <step>: <ok|done|skipped|failed>: <detail>` for each, stopping at the
@@ -544,8 +540,7 @@ the state says how many, so the request never passes `max_chars`.
 how close a phase came to the limit.
 
 Use `--profile typed` or `--profile typed_compact` to try criterion-level shadow scoring
-on a local endpoint. For the run skill, set `QUASAR_JUDGE_PROFILE` to the chosen profile.
-The default is `baseline`. Typed scoring reports either a risk score (the highest
+on a local endpoint. The default is `baseline`. Typed scoring reports either a risk score (the highest
 criterion violation score) or a deferral with a reason. Model-judged criteria require
 verified proof at the candidate commit. An exact-commit check result can resolve a
 criterion that names that command. Each criterion's text appears once, in its own
