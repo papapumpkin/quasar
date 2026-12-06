@@ -458,7 +458,9 @@ def run_arm(options, case):
     elif variant == "flip-fact":
         flipped = data["variants"][variant]
         proof, diff = flipped["proof"], flipped["diff"]
-        facts = judge.phase_facts(facts_to_changes(facts), proof, data["sha"], data["sha"], phase)
+        receipt = {k: v for k, v in facts.items() if k == "check_results" and proof == data["proof"]}
+        facts = {**judge.phase_facts(facts_to_changes(facts), proof, data["sha"], data["sha"], phase),
+                 **receipt}
     config = judge.JudgeConfig(settings["endpoint"], settings["model"], None, settings["timeout"],
                                judge.DEFAULT_ACCEPT, judge.DEFAULT_REJECT, settings["max_chars"],
                                "replay", max_input_tokens=settings["max_input_tokens"],
@@ -496,21 +498,35 @@ def bounded_arm(options, case, seconds):
             "input_tokens": None, "cost_usd": None, "error": error}
 
 
-def run_frozen(run_dir, manifest, dispatch):
-    settings = manifest["experiment"]["replay"]
-    snapshot_path = run_dir / "snapshot.json"
-    if snapshot_path.is_file():
+def freeze(run_dir, manifest):
+    """Store the snapshot once, or confirm an earlier one matches it."""
+    if (run_dir / "snapshot.json").is_file():
         if frozen_snapshot(run_dir) != manifest:
             raise quasar.QuasarError("replay inputs changed; use a new run ID")
     else:
-        audit.write_json(snapshot_path, {"manifest": manifest, "sha256": content_hash(manifest)})
+        audit.write_json(run_dir / "snapshot.json", {"manifest": manifest, "sha256": content_hash(manifest)})
+
+
+def read_journal(path):
+    """The journal's records and the byte length they fill. Each record is written
+    whole and newline-terminated, so only a final unterminated line can be torn."""
+    if not path.is_file():
+        return [], 0
+    raw = path.read_bytes()
+    end = raw.rfind(b"\n") + 1
+    return [json.loads(line) for line in raw[:end].splitlines()], end
+
+
+def run_frozen(run_dir, manifest, dispatch):
+    settings = manifest["experiment"]["replay"]
+    freeze(run_dir, manifest)
     results = run_dir / "results.jsonl"
-    attempts = {}
-    with results.open("a+", encoding="utf-8") as out:
-        out.seek(0)
-        for line in out:
-            row = json.loads(line)
-            attempts[row["case"], row["arm"], row["variant"]] = row
+    rows, end = read_journal(results)
+    if results.is_file():
+        with results.open("r+b") as torn:
+            torn.truncate(end)
+    attempts = {(row["case"], row["arm"], row["variant"]): row for row in rows}
+    with results.open("a", encoding="utf-8") as out:
         deadline = min((r["started"] for r in attempts.values()), default=time.time()) + settings["wall_seconds"]
         for case, arm, variant in jobs(manifest):
             key = case["id"], arm["name"], variant
@@ -644,18 +660,24 @@ def fit_isotonic(samples):
     return blocks
 
 
-def calibrate(train, test, fit_cases, fit_temperature, scaled):
-    answer = {"raw": quality(test), "fit_scored": len(train)}
+ISOTONIC_MIN = {"per_label": 20, "distinct_risks": 5, "groups": 5}
+
+
+def calibrate(fit, test, rows, fit_temperature, scaled):
+    train, held_out = points(fit, rows), points(test, rows)
+    answer = {"raw": quality(held_out), "fit_scored": len(train)}
     if len({y for _, y in train}) < 2:
         return answer
     temperature = fit_temperature(train)
     answer["temperature"] = {"fit": temperature,
-                             **quality([(scaled(p, temperature), y) for p, y in test])}
-    if (min(Counter(y for _, y in train).values()) >= 20 and len({p for p, _ in train}) >= 5
-            and len({c["group"] for c in fit_cases}) >= 5):
+                             **quality([(scaled(p, temperature), y) for p, y in held_out])}
+    scored_groups = {c["group"] for c in fit if risk(rows.get(c["id"])) is not None}
+    if (min(Counter(y for _, y in train).values()) >= ISOTONIC_MIN["per_label"]
+            and len({p for p, _ in train}) >= ISOTONIC_MIN["distinct_risks"]
+            and len(scored_groups) >= ISOTONIC_MIN["groups"]):
         blocks = fit_isotonic(train)
         mapped = [(next((total / n for upper, total, n in blocks if p <= upper),
-                        blocks[-1][1] / blocks[-1][2]), y) for p, y in test]
+                        blocks[-1][1] / blocks[-1][2]), y) for p, y in held_out]
         answer["isotonic"] = quality(mapped)
     return answer
 
@@ -823,8 +845,7 @@ def analyze(manifest, results, fit_temperature, scaled):
             "fit_cutoff": "defer only" if cutoff == math.inf else cutoff,
             "real_fit": fits[name], "real_test": deploy[name],
             "real_fit_resources": fit_times[name], "real_test_resources": test_times[name],
-            "real_test_calibration": calibrate(points(fit, rows[name]), points(test, rows[name]),
-                                               fit, fit_temperature, scaled),
+            "real_test_calibration": calibrate(fit, test, rows[name], fit_temperature, scaled),
             "real_test_sensitivity": sensitivity(test, rows[name], cutoff),
             "real_test_criteria": criterion_metrics(test, rows[name]) if name != baseline else {},
             "real_test_variants": variant_metrics(test, rows[name], variants[name], cutoff),

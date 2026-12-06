@@ -1069,9 +1069,10 @@ def run(path: str, limit: int | None) -> str:
             stored = run_dir / "experiment.json"
             if stored.is_file() and json.loads(stored.read_text()) != exp:
                 raise QuasarError("replay inputs changed; use a new run ID")
-            judge_replay.run_frozen(run_dir, manifest, dispatch_replay)
+            judge_replay.freeze(run_dir, manifest)
             if not stored.is_file():
                 audit.write_json(stored, exp)
+            judge_replay.run_frozen(run_dir, manifest, dispatch_replay)
             write_report(root, run_dir)
         return exp["name"]
     rewrite = rewriter(repo)
@@ -1393,7 +1394,7 @@ def write_report(root: Path, run_dir: Path) -> str:
         current = replay_snapshot(root, exp, frozen["limit"])
         if current != frozen:
             raise QuasarError("replay inputs changed; use a new run ID")
-        result = SCORERS[judge_replay.KIND](frozen, read_results(run_dir / "results.jsonl"), exp)
+        result = SCORERS[judge_replay.KIND](frozen, judge_replay.read_journal(run_dir / "results.jsonl")[0], exp)
         text = "# Paired shadow-judge replay\n\n" + json.dumps(result, indent=2) + "\n"
         (run_dir / "report.md").write_text(text)
         return text

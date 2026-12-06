@@ -264,6 +264,79 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(quasar.QuasarError, "inputs changed"):
                 replay.run_frozen(root, replay.snapshot(exp, cases, {}, None), None)
 
+    def test_interrupted_first_run_reports_and_resumes_past_torn_record(self):
+        exp = definition()
+        cases = [fixture("older", 1, "pass"), fixture("later", 2, "fail")]
+        calls = []
+
+        def interrupted(options, case):
+            if len(calls) == 3:
+                raise KeyboardInterrupt
+            calls.append(options["variant"])
+            return fake_arm(options, case)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_dir = experiment.runs_dir(root) / exp["name"]
+            for c in cases:
+                audit.write_json(experiment.cases_dir(root) / f"{c['id']}.json", c)
+            with (mock.patch.object(quasar, "repo_root", return_value=root),
+                  mock.patch.object(experiment, "experiments_dir", return_value=root)):
+                with (mock.patch.dict(experiment.ARMS, {replay.KIND: interrupted}),
+                      self.assertRaises(KeyboardInterrupt)):
+                    experiment.run(str(DEFINITION), None)
+                journal = run_dir / "results.jsonl"
+                with journal.open("a") as out:
+                    out.write('{"case": "torn')
+                first = json.loads(experiment.report(None).split("\n\n", 1)[1])
+                self.assertEqual(first["arms"]["typed"]["synthetic"]["unattempted"], 1)
+                self.assertEqual(first["arms"]["baseline"]["synthetic"]["errors"], 1)
+                with mock.patch.dict(experiment.ARMS, {replay.KIND: fake_arm}):
+                    experiment.run(str(DEFINITION), None)
+                final = json.loads(experiment.report(exp["name"]).split("\n\n", 1)[1])
+            rows = experiment.read_results(journal)
+            attempts = {(r["case"], r["arm"], r["variant"]) for r in rows}
+            self.assertEqual(len(attempts), len(cases) * 3 * 4)
+            for arm in final["arms"].values():
+                self.assertEqual(arm["synthetic"]["unattempted"], 0)
+            self.assertEqual(final["arms"]["baseline"]["synthetic"]["errors"], 1)
+
+    def test_diff_only_fact_flip_keeps_verified_check_receipt(self):
+        exp = definition()
+        c = fixture("fixture", 1, "fail")
+        receipt = {"sha": c["data"]["sha"], "commands": {"exact-check": "0"}}
+        c["data"]["facts"]["check_results"] = receipt
+        seen = []
+
+        def score(config, phase, spec, facts, *rest, profile):
+            seen.append(facts.get("check_results"))
+            return {"error": None, "model": config.model, "criteria": {}, "risk_score": .5,
+                    "defer_reason": None, "budget": {}, "profile": profile,
+                    "template_version": 1, "latency_ms": 1, "input_tokens": 1}
+
+        options = {"settings": exp["replay"], "variant": "flip-fact", "profile": "typed"}
+        with mock.patch.object(judge, "score_review", side_effect=score):
+            c["data"]["variants"]["flip-fact"] = {"proof": c["data"]["proof"], "diff": "+changed\n"}
+            replay.run_arm(options, c)
+            c["data"]["variants"]["flip-fact"]["proof"] += "\nThe displayed count is one.\n"
+            replay.run_arm(options, c)
+        self.assertEqual(seen, [receipt, None])
+
+    def test_isotonic_needs_scored_fit_groups(self):
+        def cases(groups):
+            return [{"id": f"{g}-{i}", "group": g, "label": "fail" if i % 2 else "pass"}
+                    for g in groups for i in range(40 // len(groups))]
+
+        unscored = [{"id": f"empty{g}", "group": f"empty{g}", "label": "fail"} for g in range(4)]
+        for fit, expected in ((cases(["one"]) + unscored, False),
+                              (cases([f"g{i}" for i in range(5)]), True)):
+            rows = {c["id"]: {"error": None,
+                              "output": {"risk_score": (int(c["id"].split("-")[1]) % 5 + 1) / 6}}
+                    for c in fit if not c["id"].startswith("empty")}
+            result = replay.calibrate(fit, fit, rows, experiment.fit_temperature, experiment.scaled)
+            self.assertEqual(result["fit_scored"], 40)
+            self.assertEqual("isotonic" in result, expected)
+
     def test_actual_profiles_and_option_order(self):
         exp = definition()
         c = fixture("fixture", 1, "fail")
