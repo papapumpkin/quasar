@@ -135,7 +135,8 @@ class ReplayTests(unittest.TestCase):
         p = data["provenance"]
         integration = "f" * 40
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
+            root = Path(folder) / "historical-replay"
+            root.mkdir()
             neb = mock.Mock(dir=root, proofs_dir=root / "proofs", reviews_dir=root / "reviews",
                             state_path=root / "state.json")
             phase = {**data["phase_file"], "hash": p["spec_hash"], "checks": ["exact-check"]}
