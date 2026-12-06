@@ -1,6 +1,7 @@
 """Single-account pilot routes exercised with a fake VM and remote."""
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -93,7 +94,7 @@ class FakeTransport:
         count = self.denial_counts.get(guest["name"])
         return {"blocked.example.org:443": str(count)} if count else {}
 
-    def destroy(self, name):
+    def discard(self, name):
         self.history.append(("destroy", name))
         self.guests.pop(name, None)
 
@@ -118,6 +119,8 @@ class SimulatedSbx:
         self.heads = {}
         self.kit_code = 0
         self.kit_inspects = 0
+        self.rm_code = 0
+        self.fault = None
 
     def runtime(self, evidence=None):
         """Build a Runtime; with an evidence directory it runs the real qualify()."""
@@ -176,6 +179,11 @@ class SimulatedSbx:
 
     def raw(self, *args, timeout=20):
         self.calls.append(args)
+        injected = self.fault and self.fault(args)
+        if injected:
+            return injected
+        if args[0] == "rm" and self.rm_code:
+            return self.rm_code, b"", b"error: daemon unavailable\n"
         if args == ("version",):
             return 0, self.VERSION, b""
         if args == ("kit", "inspect", sbx_runtime.KIT, "--resolved", "--json"):
@@ -229,20 +237,73 @@ class SimulatedSbx:
         return result
 
 
+REMOVAL_NOTE = "guest removal also failed: Docker Sandboxes management command failed"
+REJECTED = (1, b"", b"error: rejected\n")
+
+
+def sbx_exec(args):
+    return args[0] == "exec" and "quasar" in args
+
+
+def fault(matches, result):
+    """Prepare a row by answering the matching sbx call with result, or raising it."""
+    def answer(args):
+        if not matches(args):
+            return None
+        if isinstance(result, Exception):
+            raise result
+        return result
+    return lambda sbx, name: setattr(sbx, "fault", answer)
+
+
+def drift_before(change):
+    return lambda sbx, name: change(sbx.guests[name])
+
+
+def drift_after(change):
+    return lambda sbx, name: setattr(sbx, "after_command", change)
+
+
+def replace_id(guest):
+    guest.update(id="replacement")
+
+
+def widen_policy(guest):
+    guest["rules"][0]["resources"].append("evil.example.org:443")
+
+
+def direct_cleanup(source):
+    """Return lines that remove a guest in an except or finally block outside Runtime.discard."""
+    found = []
+
+    def removes(call):
+        name = getattr(call.func, "attr", getattr(call.func, "id", None))
+        first = call.args[0] if call.args else None
+        return name == "destroy" or (name in ("raw", "checked") and isinstance(first, ast.Constant)
+                                     and first.value == "rm")
+
+    def visit(node, function, cleanup):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function, cleanup = node.name, False
+        if isinstance(node, (ast.Try, ast.TryStar)):
+            for child in node.body + node.orelse:
+                visit(child, function, cleanup)
+            for child in node.handlers + node.finalbody:
+                visit(child, function, True)
+            return
+        if isinstance(node, ast.Call) and cleanup and function != "discard" and removes(node):
+            found.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child, function, cleanup)
+
+    visit(ast.parse(source), None, False)
+    return found
+
+
 class Pilot(Fixture):
     def setUp(self):
         super().setUp()
-        self.directory = self.write_nebula([isolated_phase(PHASE)])
-        (self.directory / "nebula.md").write_text("""---
-title: test
-setup:
-  - setup-candidate
-checks:
-  - check-candidate
----
-## Goal
-Run only in the guest.
-""")
+        self.directory = self.isolated_nebula("demo")
         self.neb = quasar.Nebula("demo")
         self.runtime = FakeTransport()
         sbx_runtime.QUALIFIED_KITS.clear()
@@ -274,6 +335,20 @@ Run only in the guest.
         push = mock.patch.object(sbx_git, "bounded", side_effect=git_process)
         push.start()
         self.addCleanup(push.stop)
+
+    def isolated_nebula(self, name):
+        directory = self.write_nebula([isolated_phase(PHASE)], name)
+        (directory / "nebula.md").write_text("""---
+title: test
+setup:
+  - setup-candidate
+checks:
+  - check-candidate
+---
+## Goal
+Run only in the guest.
+""")
+        return directory
 
     def evidence(self, sbx):
         evidence = Path(self.tmp.name) / "evidence"
@@ -616,6 +691,116 @@ Run only in the guest.
         self.assertNotIn(verifier, sbx.guests)
         self.assertEqual(sbx.calls.count(("rm", verifier, "--force")), 2)
         self.shell.assert_not_called()
+
+    def test_error_paths_report_the_injected_cause(self):
+        management = "Docker Sandboxes management command failed"
+        transport = "guest transport failed"
+        changed = "guest identity changed"
+        widened = "effective policy grants more than the approved TCP destinations"
+        timed_out = BoundaryError("isolated process timed out")
+        rows = [
+            ("create fails", "create", fault(lambda a: a[0] == "create", REJECTED), management),
+            ("policy allow fails", "create", fault(lambda a: a[:2] == ("policy", "allow"), REJECTED), management),
+            ("nonzero sbx exit", "execute", lambda sbx, name: setattr(sbx, "code", 1), transport),
+            ("missing marker", "execute", fault(sbx_exec, (0, b"", b"stderr\n")), transport),
+            ("forged marker", "execute", fault(sbx_exec, (0, b"", b"\nquasar-exit-forged 0\n")), transport),
+            ("host-side timeout", "execute", fault(sbx_exec, timed_out), str(timed_out)),
+            ("identity drift before exec", "execute", drift_before(replace_id), changed),
+            ("identity drift after exec", "execute", drift_after(replace_id), changed),
+            ("policy drift before exec", "execute", drift_before(widen_policy), widened),
+            ("policy drift after exec", "execute", drift_after(widen_policy), widened),
+            ("cp fails", "copy_in", fault(lambda a: a[0] == "cp", REJECTED), management),
+            ("identity drift after cp", "copy_in", drift_after(replace_id), changed),
+        ]
+        for label, operation, prepare, cause in rows:
+            for removal_fails in (False, True):
+                with self.subTest(label, removal_fails=removal_fails):
+                    sbx = SimulatedSbx()
+                    runtime = sbx.runtime()
+                    guest = None if operation == "create" else runtime.create()
+                    sbx.rm_code = int(removal_fails)
+                    prepare(sbx, guest and guest["name"])
+                    with self.assertRaises(BoundaryError) as caught:
+                        if operation == "create":
+                            runtime.create()
+                        elif operation == "execute":
+                            runtime.execute(guest, ["edit"], 30)
+                        else:
+                            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
+                    name = guest["name"] if guest else [c[2] for c in sbx.calls if c[0] == "create"][-1]
+                    self.assertEqual(str(caught.exception), cause, f"{label}: the cause was replaced")
+                    self.assertIn(("rm", name, "--force"), sbx.calls, f"{label}: guest removal not attempted")
+                    self.assertEqual(getattr(caught.exception, "__notes__", []),
+                                     [REMOVAL_NOTE] if removal_fails else [],
+                                     f"{label}: the removal failure is not on the cause")
+                    if not removal_fails:
+                        self.assertNotIn(name, sbx.guests)
+
+        cli_rows = [
+            ("seed transport failure", "start", lambda sbx: setattr(sbx, "code", 1), transport),
+            ("seed checkout fails", "start", lambda sbx: setattr(sbx, "status", b"1"),
+             "guest did not check out the pinned candidate"),
+            ("verifier transport failure", "check", lambda sbx: setattr(sbx, "code", 1), transport),
+            ("verifier host-side timeout", "check", lambda sbx: fault(sbx_exec, timed_out)(sbx, None),
+             str(timed_out)),
+            ("verifier policy drift after exec", "check",
+             lambda sbx: setattr(sbx, "after_command", widen_policy), widened),
+            ("verifier checkout fails", "check", lambda sbx: setattr(sbx, "status", b"1"),
+             "guest did not check out the pinned candidate"),
+        ]
+        for index, (label, command, prepare, cause) in enumerate(cli_rows):
+            for removal_fails in (False, True):
+                with self.subTest(label, removal_fails=removal_fails):
+                    name = f"cause-{index}-{int(removal_fails)}"
+                    self.isolated_nebula(name)
+                    sbx = SimulatedSbx()
+                    self.provision.return_value = sbx.runtime()
+                    if command == "check":
+                        self.start(PHASE, name)
+                        sbx_session.model_request(quasar.Nebula(name), PHASE, "submit_candidate", {})
+                    sbx.rm_code = int(removal_fails)
+                    prepare(sbx)
+                    code, output = self.run_cli(command, name, PHASE)
+                    guest = [call[2] for call in sbx.calls if call[0] == "create"][-1]
+                    self.assertEqual(code, 1, output)
+                    self.assertIn(cause, output, f"{label}: the cause was replaced")
+                    self.assertNotIn(management, output, f"{label}: a removal error was reported")
+                    self.assertIn(("rm", guest, "--force"), sbx.calls, f"{label}: guest removal not attempted")
+                    if not removal_fails:
+                        self.assertNotIn(guest, sbx.guests)
+        self.shell.assert_not_called()
+
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        sbx.rm_code = 1
+        with self.assertRaisesRegex(BoundaryError, management):
+            runtime.discard(guest["name"])
+
+    def test_every_guest_exit_status_is_an_outcome(self):
+        sbx = SimulatedSbx()
+        runtime = sbx.runtime()
+        guest = runtime.create()
+        for status in range(256):
+            sbx.status = str(status).encode()
+            try:
+                code = runtime.execute(guest, ["edit"], 30)[0]
+            except BoundaryError as error:
+                self.fail(f"exit {status} behind a clean marker was reported as a boundary failure: {error}")
+            self.assertEqual(code, status)
+            self.assertEqual(runtime.validate(guest), guest["policy"])
+        self.assertIn(guest["name"], sbx.guests)
+        self.assertFalse([call for call in sbx.calls if call[0] in ("rm", "stop")])
+
+    def test_guest_cleanup_goes_through_the_cause_preserving_helper(self):
+        self.assertEqual(direct_cleanup("try:\n    pass\nexcept Exception:\n    runtime.destroy(name)\n"), [4])
+        self.assertEqual(direct_cleanup("try:\n    pass\nfinally:\n    self.raw('rm', name)\n"), [4])
+        for module in (sbx_runtime, sbx_pilot):
+            path = Path(module.__file__)
+            lines = direct_cleanup(path.read_text())
+            self.assertEqual(lines, [], f"{path.name} line(s) {lines} remove a guest directly in an except or "
+                             "finally block; call Runtime.discard(name) so a failed removal cannot replace "
+                             "the error in flight")
 
     def test_resumed_coder_guest_record_drives_candidate_review_and_land(self):
         resumed = []

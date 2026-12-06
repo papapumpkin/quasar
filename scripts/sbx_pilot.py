@@ -95,7 +95,7 @@ def start_guest(nebula, state, phase, tip, new_refs):
         seed(runtime, guest, store, tip)
         store.update_many([(ref, sha, "0" * 40) for ref, sha in new_refs.items()])
     except (BoundaryError, OSError, quasar.QuasarError):
-        runtime.destroy(guest["name"])
+        runtime.discard(guest["name"])
         raise
     phase.update(sbx_guest=guest, sbx_base=tip, sbx_candidate=tip, sbx_parent=tip)
     state["sbx_profile"] = digest(runtime.profile)
@@ -152,7 +152,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
                 print("fail: isolated proof did not emit expected rows: " + ", ".join(missing))
                 failed.append({"scope": "proof", "command": "(missing approved proof rows)"})
     finally:
-        runtime.destroy(guest["name"])
+        runtime.discard(guest["name"])
     if failed:
         return None, failed, None
     sections = ["# Proof: Isolated candidate", "", f"Commit: `{head}`", ""]
