@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import ast
+import fcntl
+import io
 import json
 import os
 import re
@@ -237,7 +239,7 @@ class SimulatedSbx:
         return result
 
 
-REMOVAL_NOTE = "guest removal also failed: Docker Sandboxes management command failed"
+REMOVAL_NOTE = "guest removal also failed: Docker Sandboxes management command failed (sbx: error: daemon unavailable)"
 REJECTED = (1, b"", b"error: rejected\n")
 
 
@@ -297,6 +299,56 @@ def direct_cleanup(source):
             visit(child, function, cleanup)
 
     visit(ast.parse(source), None, False)
+    return found
+
+
+REASON_MODULES = (sbx_runtime, sbx_pilot, sbx_git, sbx_session)
+# Where the reason sits in each call that turns it into a BoundaryError.
+REASON_CALLS = {"require": (1, "reason"), "BoundaryError": (0, "reason"), "sbx_failure": (0, "reason")}
+# Functions that only pass a reason on; the scan checks their call sites instead.
+REASON_PASSERS = {"require", "sbx_failure"}
+# f-string reasons reviewed to interpolate only values from Quasar's own code, by file.
+REVIEWED_REASONS = {
+    "sbx_session.py": {"f'restricted Codex rejected {method}'"},  # method is a literal at every AppServer.call
+}
+
+
+def string_constants(sources):
+    """Names assigned a string literal at the top level of any of the sources."""
+    return {target.id for tree in sources for node in tree.body if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
+def unfixed_reasons(sources, reviewed):
+    """Return `file:line` for each BoundaryError reason that is not fixed text from Quasar's code."""
+    trees = {name: ast.parse(source) for name, source in sources.items()}
+    constants = string_constants(trees.values())
+    found = []
+
+    def fixed(name, argument):
+        if isinstance(argument, ast.Constant):
+            return isinstance(argument.value, str)
+        if isinstance(argument, ast.Name):
+            return argument.id in constants
+        return isinstance(argument, ast.JoinedStr) and ast.unparse(argument) in reviewed.get(name, ())
+
+    def visit(name, node, function):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        if isinstance(node, ast.Call) and function not in REASON_PASSERS:
+            called = getattr(node.func, "attr", getattr(node.func, "id", None))
+            if called in REASON_CALLS:
+                index, keyword = REASON_CALLS[called]
+                given = [k.value for k in node.keywords if k.arg == keyword]
+                argument = node.args[index] if len(node.args) > index else (given or [None])[0]
+                if any(isinstance(a, ast.Starred) for a in node.args) or not fixed(name, argument):
+                    found.append(f"{name}:{node.lineno}")
+        for child in ast.iter_child_nodes(node):
+            visit(name, child, function)
+
+    for name, tree in trees.items():
+        visit(name, tree, None)
     return found
 
 
@@ -787,6 +839,293 @@ Run only in the guest.
             with self.assertRaisesRegex(BoundaryError, management):
                 runtime.discard(guest["name"])
         self.assertFalse(hasattr(unrelated, "__notes__"), "a removal failure was attached to an unrelated error")
+
+    def test_management_failure_keeps_sbx_error_as_one_line_of_detail(self):
+        management = "Docker Sandboxes management command failed"
+        missing = "guest is missing or its effective configuration changed"
+        stderr = b"error: daemon unavailable\n  try:\tsbx\x1b[0m  status\r\n"
+        cleaned = "error: daemon unavailable try: sbx [0m status"
+
+        def failing(command, result=(1, b"", stderr)):
+            sbx = SimulatedSbx()
+            runtime = sbx.runtime()
+            guest = runtime.create()
+            fault(command, result)(sbx, guest["name"])
+            return sbx, runtime, guest
+
+        places = [
+            ("checked", lambda a: a == ("version",), lambda runtime, guest: runtime.checked("version"), management),
+            ("identity", lambda a: a[0] == "inspect", lambda runtime, guest: runtime.identity(guest["name"]), missing),
+            ("validate resume exec", lambda a: a[0] == "exec" and a[3:] == ("true",),
+             lambda runtime, guest: runtime.validate(guest), "stopped guest could not be resumed"),
+            ("destroy", lambda a: a[0] == "rm", lambda runtime, guest: runtime.destroy(guest["name"]), management),
+        ]
+        for label, command, call, reason in places:
+            with self.subTest(label):
+                sbx, runtime, guest = failing(command)
+                sbx.stop_all()
+                with self.assertRaises(BoundaryError) as caught:
+                    call(runtime, guest)
+                self.assertEqual(str(caught.exception), reason)
+                self.assertEqual(caught.exception.detail, cleaned)
+                self.assertEqual(quasar.error_text(caught.exception), f"{reason} (sbx: {cleaned})")
+            with self.subTest(label, stderr="empty"):
+                sbx, runtime, guest = failing(command, (1, b"", b""))
+                sbx.stop_all()
+                with self.assertRaises(BoundaryError) as caught:
+                    call(runtime, guest)
+                self.assertEqual(str(caught.exception), reason)
+                self.assertIsNone(caught.exception.detail)
+                self.assertEqual(quasar.error_text(caught.exception), reason)
+
+        long = b"error: resolve kits: " + b"x" * 2000 + b" \xff request failed: Bad Gateway\n"
+        sbx, runtime, guest = failing(lambda a: a[0] == "cp", (1, b"", long))
+        with self.assertRaises(BoundaryError) as caught:
+            runtime.copy_in(guest, Path("/dev/null"), "/tmp/input")
+        detail = caught.exception.detail
+        self.assertEqual(str(caught.exception), management)
+        self.assertLessEqual(len(detail), 1000)
+        self.assertTrue(detail.startswith("error: resolve kits: xxx"), detail)
+        self.assertIn(" ... ", detail)
+        self.assertTrue(detail.endswith("x \ufffd request failed: Bad Gateway"), detail)
+
+        sbx, runtime, guest = failing(lambda a: a[0] == "rm", (1, b"", stderr))
+        cause = BoundaryError("guest transport failed")
+        runtime.discard(guest["name"], cause)
+        self.assertEqual(cause.__notes__, [f"guest removal also failed: {management} (sbx: {cleaned})"])
+        self.assertEqual(quasar.error_text(cause), f"guest transport failed; {cause.__notes__[0]}")
+        sbx.fault = None
+        runtime.destroy(guest["name"])
+        runtime.destroy(guest["name"])
+        self.assertNotIn(guest["name"], sbx.guests)
+
+    def test_rate_limit_from_create_or_kit_inspect_names_itself(self):
+        rate_limited = sbx_runtime.RATE_LIMITED
+        limits = [
+            b"error: create sandbox: pull image: toomanyrequests: You have reached your pull rate limit.\n",
+            b"error: resolve kits: fetch manifest: unexpected status 429 Too Many Requests\n",
+            b"error: TOOMANYREQUESTS\n",
+        ]
+        for stderr in limits:
+            cleaned = stderr.decode().strip()
+            with self.subTest("create", stderr=stderr):
+                sbx = SimulatedSbx()
+                fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    sbx.runtime().create()
+                self.assertEqual(str(caught.exception), rate_limited)
+                self.assertEqual(caught.exception.detail, cleaned)
+                name = [call[2] for call in sbx.calls if call[0] == "create"][-1]
+                self.assertIn(("rm", name, "--force"), sbx.calls)
+            with self.subTest("kit inspect", stderr=stderr):
+                sbx = SimulatedSbx()
+                runtime = sbx.runtime(self.evidence(sbx))
+                fault(lambda a: a[:2] == ("kit", "inspect"), (1, b"", stderr))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    runtime.qualify()
+                self.assertEqual(str(caught.exception), rate_limited)
+                self.assertEqual(caught.exception.detail, cleaned)
+                self.assertEqual(quasar.error_text(caught.exception), f"{rate_limited} (sbx: {cleaned})")
+                shutil.rmtree(Path(self.tmp.name) / "evidence")
+                sbx_runtime.QUALIFIED_KITS.clear()
+
+        not_limits = [
+            f'error: resolve kits: kit "docker.io/sbx/shell@sha256:ab429c{"0" * 58}": fetch manifest: Bad Gateway\n',
+            "error: sandbox 'quasar-phase-0a4290b1' is busy\n",
+            "error: retry after 14290 ms\n",
+            "error: 429f is not a sandbox\n",
+        ]
+        for stderr in not_limits:
+            with self.subTest("usual reason", stderr=stderr):
+                sbx = SimulatedSbx()
+                fault(lambda a: a[0] == "create", (1, b"", stderr.encode()))(sbx, None)
+                with self.assertRaises(BoundaryError) as caught:
+                    sbx.runtime().create()
+                self.assertEqual(str(caught.exception), "Docker Sandboxes management command failed")
+                self.assertEqual(caught.exception.detail, stderr.strip())
+
+    def test_management_failure_detail_is_printed_by_check_and_start(self):
+        stderr = b"error: create sandbox: daemon unavailable\n  try: sbx diagnose\n"
+        shown = "Docker Sandboxes management command failed (sbx: error: create sandbox: daemon unavailable try: sbx diagnose)"
+        sbx = SimulatedSbx()
+        self.provision.return_value = sbx.runtime()
+        self.start(PHASE)
+        self.submit()
+        fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+        code, output = self.cli("check", PHASE)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"fail: isolated verification boundary: {shown}\n", output)
+
+        self.isolated_nebula("blocked")
+        sbx = SimulatedSbx()
+        self.provision.return_value = sbx.runtime()
+        fault(lambda a: a[0] == "create", (1, b"", stderr))(sbx, None)
+        code, output = self.run_cli("start", "blocked", PHASE)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"error: {shown}\n", output)
+        self.shell.assert_not_called()
+
+    def broker(self, name, operation, arguments):
+        """Send one tools/call through the broker's MCP server and return the reply's result."""
+        request = {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                   "params": {"name": operation, "arguments": arguments}}
+        incoming = io.TextIOWrapper(io.BytesIO(json.dumps(request).encode() + b"\n"))
+        outgoing = io.TextIOWrapper(io.BytesIO())
+        with mock.patch.object(sys, "stdin", incoming), mock.patch.object(sys, "stdout", outgoing):
+            self.assertEqual(sbx_session.mcp(quasar.Nebula(name), PHASE), 0)
+        reply = json.loads(outgoing.buffer.getvalue())
+        self.assertEqual(reply["id"], 7)
+        return reply["result"]
+
+    def blocked_events(self, name):
+        events = quasar._ledger().read_ledger(quasar.Nebula(name).dir)
+        return [{key: event[key] for key in ("event", "phase", "operation", "reason", "cause")}
+                for event in events if event.get("event") == "broker-blocked"]
+
+    def test_broker_blocked_replies_with_the_fixed_reason_only(self):
+        host = Path(self.tmp.name)
+        paths = {str(host), str(host.resolve())}
+        rate_detail = f"error: resolve kits: fetch manifest {host}/kit: toomanyrequests"
+        rate_limited = sbx_runtime.RATE_LIMITED
+
+        def invalid(sbx, name):
+            return "guest_command", {"command": ""}
+
+        def advanced(sbx, name):
+            neb = quasar.Nebula(name)
+            tip = subprocess.run(["git", "rev-parse", quasar.branch_ref(neb.branch)], cwd=self.repo,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+            moved = subprocess.run(["git", "commit-tree", tip + "^{tree}", "-p", tip, "-m", "advance"],
+                                   cwd=self.repo, capture_output=True, text=True, check=True).stdout.strip()
+            subprocess.run(["git", "update-ref", quasar.branch_ref(neb.branch), moved], cwd=self.repo, check=True)
+            return "submit_candidate", {}
+
+        def transport(sbx, name):
+            sbx.code, sbx.rm_code = 1, 1
+            return "guest_command", {"command": "edit"}
+
+        def rate_limit(sbx, name):
+            fault(lambda a: a[:2] == ("policy", "log"), (1, b"", rate_detail.encode() + b"\n"))(sbx, None)
+            return "guest_command", {"command": "edit"}
+
+        def other(sbx, name):
+            failure = quasar.QuasarError(f"git could not read {host}/repo/.git/HEAD")
+            sbx_session.worker_operation = mock.Mock(side_effect=failure)  # restored after each case
+            return "guest_command", {"command": "edit"}
+
+        cases = [
+            ("invalid guest_command", invalid, "invalid isolated command", "invalid isolated command"),
+            ("integration advanced", advanced, "integration advanced; resume quasar coder to prepare the new base",
+             "integration advanced; resume quasar coder to prepare the new base"),
+            ("transport failure", transport, "guest transport failed", f"guest transport failed; {REMOVAL_NOTE}"),
+            ("rate-limited sbx command", rate_limit, rate_limited, f"{rate_limited} (sbx: {rate_detail})"),
+            ("other QuasarError", other, None, f"git could not read {host}/repo/.git/HEAD"),
+        ]
+        for index, (label, prepare, reason, cause) in enumerate(cases):
+            with self.subTest(label), mock.patch.object(sbx_session, "worker_operation", sbx_session.worker_operation):
+                name = f"blocked-{index}"
+                self.isolated_nebula(name)
+                sbx = SimulatedSbx()
+                self.provision.return_value = sbx.runtime()
+                self.start(PHASE, name)
+                operation, arguments = prepare(sbx, name)
+                result = self.broker(name, operation, arguments)
+                text = f"Broker operation blocked: {reason}" if reason else "Broker operation blocked."
+                self.assertEqual(result, {"isError": True, "content": [{"type": "text", "text": text}]})
+                shown = json.dumps(result)
+                for secret in [*paths, rate_detail, REMOVAL_NOTE, "daemon unavailable", "sbx:"]:
+                    self.assertNotIn(secret, shown)
+                self.assertEqual(self.blocked_events(name), [{
+                    "event": "broker-blocked", "phase": PHASE, "operation": operation,
+                    "reason": reason or cause, "cause": cause}])
+        self.shell.assert_not_called()
+
+    def test_broker_blocked_records_the_full_cause_under_the_lock(self):
+        host = Path(self.tmp.name)
+        detail = f"error: create sandbox: {host}/daemon.sock: refused"
+        error = BoundaryError("guest transport failed", detail)
+        error.__notes__ = [REMOVAL_NOTE]
+        cause = f"guest transport failed (sbx: {detail}); {REMOVAL_NOTE}"
+        record = quasar._ledger().record
+
+        def locked_record(directory, event):
+            with open(self.neb.dir / ".lock", "w") as other:
+                with self.assertRaises(BlockingIOError, msg="the ledger was written without the nebula lock"):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            record(directory, event)
+
+        with mock.patch.object(quasar._ledger(), "record", side_effect=locked_record) as recorded:
+            reply = sbx_session.blocked(self.neb, PHASE, "guest_command", error)
+            other = sbx_session.blocked(self.neb, PHASE, None, quasar.QuasarError(f"cannot read {host}/state"))
+        self.assertEqual(recorded.call_count, 2)
+        self.assertEqual(reply, {"isError": True, "content": [
+            {"type": "text", "text": "Broker operation blocked: guest transport failed"}]})
+        self.assertEqual(other, {"isError": True, "content": [{"type": "text", "text": "Broker operation blocked."}]})
+        for shown in (json.dumps(reply), json.dumps(other)):
+            for secret in (str(host), str(host.resolve()), detail, REMOVAL_NOTE):
+                self.assertNotIn(secret, shown)
+        self.assertEqual(self.blocked_events("demo"), [
+            {"event": "broker-blocked", "phase": PHASE, "operation": "guest_command",
+             "reason": "guest transport failed", "cause": cause},
+            {"event": "broker-blocked", "phase": PHASE, "operation": None,
+             "reason": f"cannot read {host}/state", "cause": f"cannot read {host}/state"},
+        ])
+
+        with mock.patch.object(self.neb, "lock", side_effect=OSError("lock file unavailable")), \
+                mock.patch.object(sys, "stderr", io.StringIO()) as warned:
+            self.assertEqual(sbx_session.blocked(self.neb, PHASE, "guest_command", error), reply)
+        self.assertIn("lock file unavailable", warned.getvalue())
+        self.assertEqual(len(self.blocked_events("demo")), 2)
+
+    def test_broker_blocked_events_of_this_turn_are_printed_by_coder(self):
+        self.start(PHASE)
+        sbx_session.blocked(self.neb, PHASE, "submit_candidate", BoundaryError("guest could not export candidate patch"))
+        earlier = "broker blocked submit_candidate"
+
+        def refused(nebula, pid, prompt):
+            result = self.broker("demo", "guest_command", {"command": ""})
+            self.assertTrue(result["isError"])
+            return "model message"
+
+        with mock.patch.object(sbx_session, "turn", side_effect=refused):
+            code, output = self.cli("coder", PHASE)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(output.endswith("model message\nbroker blocked guest_command: invalid isolated command\n"),
+                        output)
+        self.assertNotIn(earlier, output)
+
+        def failed(nebula, pid, prompt):
+            refused(nebula, pid, prompt)
+            raise BoundaryError("restricted Codex turn failed")
+
+        with mock.patch.object(sbx_session, "turn", side_effect=failed):
+            code, output = self.cli("coder", PHASE)
+        self.assertEqual(code, 1, output)
+        self.assertEqual(output.count("broker blocked guest_command: invalid isolated command\n"), 1, output)
+        self.assertIn("error: restricted Codex turn failed", output)
+        self.assertNotIn(earlier, output)
+
+    def test_boundary_reasons_are_fixed_text(self):
+        made_up = {"made_up.py": (
+            "def require(condition, reason):\n    raise BoundaryError(reason)\n"
+            "def sbx_failure(reason, stderr):\n    return BoundaryError(reason, stderr)\n"
+            "FIXED = 'fixed reason'\n"
+            "def operation(message, stderr):\n"
+            "    require(True, 'literal')\n    require(True, FIXED)\n    raise sbx_failure(FIXED, stderr)\n"
+            "    require(True, message)\n    raise BoundaryError(f'failed: {stderr}')\n"
+            "    raise sbx_failure(reason=message, stderr=stderr)\n")}
+        self.assertEqual(unfixed_reasons(made_up, {}), ["made_up.py:10", "made_up.py:11", "made_up.py:12"])
+        self.assertEqual(unfixed_reasons(made_up, {"made_up.py": {"f'failed: {stderr}'"}}),
+                         ["made_up.py:10", "made_up.py:12"])
+        sources = {Path(module.__file__).name: Path(module.__file__).read_text() for module in REASON_MODULES}
+        found = unfixed_reasons(sources, REVIEWED_REASONS)
+        self.assertEqual(found, [], f"BoundaryError reasons at {', '.join(found)} are not fixed text from Quasar's "
+                         "code; use a literal or module constant, or review the f-string and list it in "
+                         "REVIEWED_REASONS")
+        used = {name: {ast.unparse(node) for node in ast.walk(ast.parse(source)) if isinstance(node, ast.JoinedStr)}
+                for name, source in sources.items()}
+        for name, reviewed in REVIEWED_REASONS.items():
+            self.assertLessEqual(reviewed, used[name], f"{name}: a reviewed reason no longer exists")
 
     def test_every_guest_exit_status_is_an_outcome(self):
         sbx = SimulatedSbx()
@@ -1296,7 +1635,7 @@ for raw in sys.stdin:
         runtime = sbx.runtime(evidence)
         sbx.kit_code = 1
         for attempt in (1, 2):
-            with self.assertRaisesRegex(BoundaryError, "management command failed"):
+            with self.assertRaisesRegex(BoundaryError, "pull rate limit reached"):
                 runtime.qualify()
             self.assertEqual(sbx.kit_inspects, attempt)
         sbx.kit_code = 0

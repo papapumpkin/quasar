@@ -59,8 +59,11 @@ class QuasarError(Exception):
 
 
 def error_text(error):
-    """The error's message followed by any notes added to it, such as a failed guest removal."""
-    return "; ".join([str(error), *getattr(error, "__notes__", [])])
+    """The error's message, then any detail from the failed command, then any notes
+    added to it, such as a failed guest removal."""
+    detail = getattr(error, "detail", None)
+    message = f"{error} (sbx: {detail})" if detail else str(error)
+    return "; ".join([message, *getattr(error, "__notes__", [])])
 
 
 # --------------------------------------------------------------------------
@@ -2534,7 +2537,14 @@ def cmd_coder(args):
               "Use submit_candidate to export your changes when ready. Keep edits uncommitted in "
               "the guest so the scheduler can collect them.\n" + plan[:65536]
               + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + rebase + "\n" + args.guidance)
-    print(_sbx().coder_turn(neb, args.phase, prompt))
+    ledger = _ledger()
+    seen = len(ledger.read_ledger(neb.dir))
+    try:
+        print(_sbx().coder_turn(neb, args.phase, prompt))
+    finally:
+        for event in ledger.read_ledger(neb.dir)[seen:]:
+            if event.get("event") == "broker-blocked" and event.get("phase") == args.phase:
+                print(f"broker blocked {event.get('operation') or 'unknown tool'}: {event.get('cause')}")
     return 0
 
 
