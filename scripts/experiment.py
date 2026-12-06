@@ -496,17 +496,18 @@ register_case_kind("review", check_review, build_review_cases)
 # --------------------------------------------------------------------------
 
 NEXT_KEYS = ("phases", "events", "focus", "prompt")
-NEXT_LABELS = ("start", "blocked", "wait", "review", "land", "fix", "review-cap", "rebase",
+NEXT_LABELS = ("start", "blocked", "wait", "check", "review", "land", "fix", "review-cap", "rebase",
                "fix-spec", "done", "final-review")
 NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
                    "spec_hash", "nebula_hash", "review_reset", "review_count", "role",
-                   "restart_after_cleanup", "restart_count")
+                   "restart_after_cleanup", "restart_count", "coder_runtime")
 NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
 PASSED = ("landed", "passed-no-land")
 NEXT_MEANINGS = {
     "start": "run `quasar start` for the phase and spawn its coder",
     "blocked": "nothing to do yet: the phase can't start until other phases are done",
     "wait": "nothing to do yet: the phase's coder is at work",
+    "check": "verify the candidate submitted by the isolated coder",
     "review": "spawn a reviewer for the phase's latest checked commit and record its verdict",
     "land": "run `quasar land` on the phase's approved commit",
     "fix": "send the review's blocking findings to the phase's coder",
@@ -627,7 +628,9 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     e = own[-1]
     kind, nk = e.get("event"), (n or {}).get("event")
     if kind == "start" or (kind == "check" and e.get("ok") is not True):
-        return "wait" if nk == "check" else None
+        return "wait" if nk in ("check", "candidate-submitted") else None
+    if kind == "candidate-submitted":
+        return "check" if nk == "check" and n.get("sha") == e.get("sha") else None
     if kind == "check":
         if scheduler.checked_commit_can_land(own):
             return "land" if nk == "land" else None
@@ -635,11 +638,11 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "review" and e.get("verdict") == "pass":
         return "land" if nk == "land" else None
     if kind == "review" and e.get("verdict") == "fail":
-        if nk == "check":
+        if nk in ("check", "candidate-submitted"):
             return "fix"
         return "review-cap" if nk in ("start", "set") and quasar.failed_reviews(own) >= quasar.REVIEW_CAP else None
     if kind == "land" and e.get("outcome") == "behind":
-        return "rebase" if nk == "check" else None
+        return "rebase" if nk in ("check", "candidate-submitted") else None
     if kind == "land" and e.get("outcome") == "needs-review":
         return "review" if nk == "review" else None
     if kind == "set" and e.get("status") == "spec-defect":

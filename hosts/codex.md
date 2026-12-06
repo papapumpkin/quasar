@@ -15,6 +15,12 @@ whose root, here `r2`, the "Skill roots" table maps to an absolute folder).
 every command. Shell commands you run see neither `PLUGIN_ROOT` nor
 `CLAUDE_PLUGIN_ROOT` (only hook commands get them), so never rely on either.
 
+## Isolated coder pilot
+
+For an isolated run, use the normal host scheduler with the guest-only coder
+harness in the [local pilot guide](../docs/sbx-pilot.md). Both use the same
+macOS account and the coder harness reuses the existing Codex sign-in.
+
 ## One-time setup: the agent types
 
 Codex does not load the plugin's `agents/*.md`. Quasar's agents become Codex
@@ -29,8 +35,11 @@ Run it again after every plugin update, so the agents match the installed
 prompts. `quasar.py codex-agents --check` exits 1 when they are missing or out
 of date.
 
-From inside the target repository, use the installed plugin to check both agent
-files on disk and write access to the repository's Quasar state location:
+From inside the target repository, use the installed plugin to check host
+dependencies, agent files on disk, and write access to Quasar state. Trusted mode
+is the default. Set `QUASAR_CODER_RUNTIME=sbx` to include Docker Sandboxes in
+the check after installing it and signing in with `sbx login`. For installation
+options see [Host dependencies](../README.md#host-dependencies).
 
 ```bash
 python3 <plugin-root>/scripts/quasar.py codex-preflight

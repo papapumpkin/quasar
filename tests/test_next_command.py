@@ -182,6 +182,9 @@ class NextCommandRuleTests(unittest.TestCase):
         cases = {
             "start": ([], "quasar start neb p", "coder agent with fresh context"),
             "wait": ([start(pid)], None, "fresh coder"),
+            "check": ([{**start(pid), "coder_runtime": "sbx"},
+                       {"event": "candidate-submitted", "phase": pid, "sha": A}],
+                      "quasar check neb p", None),
             "review": ([start(pid), check(pid, A)],
                        f"quasar review neb p {A} pass|fail --report <file>", "new reviewer agent with fresh context"),
             "land": ([start(pid), check(pid, A), review(pid, A, "pass")],

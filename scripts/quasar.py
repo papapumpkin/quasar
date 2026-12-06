@@ -55,6 +55,11 @@ class QuasarError(Exception):
     pass
 
 
+def error_text(error):
+    """The error's message followed by any notes added to it, such as a failed guest removal."""
+    return "; ".join([str(error), *getattr(error, "__notes__", [])])
+
+
 # --------------------------------------------------------------------------
 # Frontmatter (a small YAML subset: scalars, inline lists, block lists)
 # --------------------------------------------------------------------------
@@ -290,6 +295,10 @@ class Nebula:
             if not as_list(fm.get("proof")):
                 errors.append(f"{rel}: 'proof' needs at least one command whose output shows "
                               "the phase working")
+            proof_labels = as_list(fm.get("proof_labels"))
+            if len(proof_labels) > 64 or len(set(proof_labels)) != len(proof_labels) or any(
+                    not re.fullmatch(r"[a-z][a-z0-9-]{0,79}", label) for label in proof_labels):
+                errors.append(f"{rel}: 'proof_labels' must have up to 64 unique scenario labels")
             lands = str(fm.get("lands", "true")).lower()
             if lands not in ("true", "false"):
                 errors.append(f"{rel}: 'lands' must be true or false")
@@ -304,6 +313,7 @@ class Nebula:
                 "depends_on": as_list(fm.get("depends_on")),
                 "checks": as_list(fm.get("checks")),
                 "proof": as_list(fm.get("proof")),
+                "proof_labels": proof_labels,
                 "lands": lands != "false",
                 "hash": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "body": body,
@@ -537,7 +547,8 @@ def cmd_ready(args) -> int:
 
 def phase_handoff(neb: Nebula, phase: dict, ph: dict) -> dict:
     pid = phase["id"]
-    return {"phase": pid, "worktree": ph["worktree"], "branch": ph["branch"],
+    return {"phase": pid, "worktree": ph.get("worktree"), "branch": ph["branch"],
+            **({"coder_runtime": "sbx"} if ph.get("sbx_guest") else {}),
             "nebula_branch": neb.branch, "spec": phase["path"],
             "nebula_md": str(neb.dir / "nebula.md"), "lands": phase["lands"],
             "proof": str(neb.proofs_dir / f"{pid}.md"), "scratch": str(neb.scratch_dir)}
@@ -558,6 +569,12 @@ def rebase_head_name(worktree: Path) -> str | None:
 
 def cmd_handoff(neb: Nebula, pid: str) -> int:
     _, phases, state, ph = _running_phase(neb, pid)
+    if run_runtime(state) == "sbx":
+        _sbx().open_runtime(state).validate(ph["sbx_guest"])
+        notes = {dep: state["phases"][dep].get("note") for dep in phases[pid]["depends_on"]}
+        print(json.dumps({"start": phase_handoff(neb, phases[pid], ph), "dependency_notes": notes,
+                          "review": str(neb.reviews_dir / f"{pid}.md")}, indent=2))
+        return 0
     if not ph.get("worktree"):
         raise QuasarError(f"phase {pid} lacks a recorded worktree; restore its phase state")
     for branch in (neb.branch, ph["branch"]):
@@ -688,6 +705,8 @@ def failed_reviews(events: list[dict]) -> int:
 def cmd_start(args) -> int:
     neb = Nebula(args.nebula)
     meta, phases, state = neb.require_valid()
+    mode = run_runtime(state, new=True)
+    state["coder_runtime"] = mode
     pid = args.phase
     if pid not in phases:
         raise QuasarError(f"unknown phase {pid!r}")
@@ -716,6 +735,8 @@ def cmd_start(args) -> int:
         legacy = f"quasar/{neb.name}--{pid}"
         if legacy not in claims and branch_exists(neb.repo, legacy):
             neb.require_branch_owner(claims, legacy, pid)
+    if mode == "sbx" and worktree.exists():
+        raise QuasarError("isolated phase unexpectedly has a host worktree")
     if worktree.exists():
         if (not recorded or recreate or not _is_repo_worktree(neb.repo, worktree)
                 or git("symbolic-ref", "--quiet", "HEAD", cwd=worktree, check=False) != branch_ref(branch)):
@@ -776,15 +797,23 @@ def cmd_start(args) -> int:
     ph.pop("friction", None)
     ph.pop("defect_report", None)
     neb.scratch_dir.mkdir(mode=0o700, exist_ok=True)
-    with _start_worktree(neb, retained_state, worktree, branch, new_refs):
+    if mode == "sbx":
+        ph.pop("worktree", None)
+        if restarting:
+            ph.pop("sbx_guest", None)
+        _sbx().start_guest(neb, state, ph, tip, new_refs)
         neb.save_state(state)
+    else:
+        with _start_worktree(neb, retained_state, worktree, branch, new_refs):
+            neb.save_state(state)
     restart = {}
     if restart_count := ph.get("restart_count"):
         restart = {"restart_count": restart_count,
                    "restart_after_cleanup": restart_count != previous.get("restart_count")}
     ledger.record(neb.dir, {"event": "start", "phase": pid, **hashes,
                             "review_reset": review_reset, **checkpoint, **restart,
-                            "guidance_hash": ledger.guidance_hash(worktree)})
+                            **({"coder_runtime": "sbx"} if mode == "sbx" else
+                               {"guidance_hash": ledger.guidance_hash(worktree)})})
     print(json.dumps(phase_handoff(neb, phases[pid], ph), indent=2))
     return 0
 
@@ -888,36 +917,90 @@ def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int) ->
     return False
 
 
+def frozen_phase(neb, phases, state, pid):
+    """Validate a passed phase without replacing its reviewed evidence."""
+    ph = state["phases"][pid]
+    sha = ph.get("commit")
+    if (ph["status"] != "passed" or not sha or ph.get("approved_sha") != sha
+            or ph.get("spec_hash") != phases[pid]["hash"]):
+        raise QuasarError("isolated phase no longer has current frozen review evidence")
+    _sbx().validate_evidence(neb, state, ph, sha)
+    verified_proof(neb, pid, ph, sha)
+    return ph
+
+
 def cmd_check(args) -> int:
     neb = Nebula(args.nebula)
     with neb.lock():
-        meta, phases, _, started = _running_phase(neb, args.phase)
-    phase, wt = phases[args.phase], Path(started["worktree"])
-    dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
-    if dirty:
-        print("fail: worktree has uncommitted changes to tracked files; commit before checking")
-        print(dirty)
-        return EXIT_FAIL
-    head = git("rev-parse", "HEAD", cwd=wt)
+        state = neb.load_state()
+        mode = run_runtime(state)
+        frozen = mode == "sbx" and state["phases"].get(args.phase, {}).get("status") == "passed"
+        if frozen:
+            meta, phases, state = neb.require_valid()
+            if args.phase not in phases:
+                raise QuasarError("the frozen phase plan is missing")
+            started = frozen_phase(neb, phases, state, args.phase)
+        else:
+            meta, phases, state, started = _running_phase(neb, args.phase)
+            if mode == "sbx":
+                started = dict(started)
+                phase_state = state["phases"][args.phase]
+                for key in ("sbx_verification", "checked_sha", "proof_hash"):
+                    phase_state.pop(key, None)
+                neb.save_state(state)
+    phase = phases[args.phase]
+    if mode == "sbx":
+        head = started["commit"] if frozen else started["sbx_candidate"]
+    else:
+        wt = Path(started["worktree"])
+        dirty = git("status", "--porcelain", "--untracked-files=no", cwd=wt)
+        if dirty:
+            print("fail: worktree has uncommitted changes to tracked files; commit before checking")
+            print(dirty)
+            return EXIT_FAIL
+        head = git("rev-parse", "HEAD", cwd=wt)
     checks = [("nebula", c) for c in as_list(meta.get("checks"))] + \
              [("phase", c) for c in phase["checks"]]
     timeout = int(meta.get("timeout", DEFAULT_TIMEOUT))
     proof, failed = None, []
     started_at = time.monotonic()
     # The lock is not held here: commands can be slow, and other phases keep moving.
-    with clean_checkout(neb, args.phase, head) as checkout:
-        for c in as_list(meta.get("setup")):
-            if not run_command("setup", c, checkout, timeout, args.tail):
-                failed.append({"scope": "setup", "command": c})
-                break
-        if not failed:
-            # Run every check, even after a failure, so the coder sees them all.
-            failed += [{"scope": "check", "command": c} for scope, c in checks
-                       if not run_command(scope, c, checkout, timeout, args.tail)]
-            if not checks:
-                print("no command checks defined")
-        if not failed:
-            proof, failed = run_proof(phase, checkout, head, timeout, args.tail)
+    evidence = None
+    if mode == "sbx":
+        try:
+            proof, failed, evidence = _sbx().verify(
+                neb, state, started, head, as_list(meta.get("setup")), checks, phase["proof"], timeout,
+                proof_labels=phase["proof_labels"])
+        except (QuasarError, OSError) as error:
+            print(f"fail: isolated verification boundary: {error_text(error)}")
+            failed = [{"scope": "isolation", "command": "(verify candidate)"}]
+    else:
+        with clean_checkout(neb, args.phase, head) as checkout:
+            for c in as_list(meta.get("setup")):
+                if not run_command("setup", c, checkout, timeout, args.tail):
+                    failed.append({"scope": "setup", "command": c})
+                    break
+            if not failed:
+                # Run every check, even after a failure, so the coder sees them all.
+                failed += [{"scope": "check", "command": c} for scope, c in checks
+                           if not run_command(scope, c, checkout, timeout, args.tail)]
+                if not checks:
+                    print("no command checks defined")
+            if not failed:
+                proof, failed = run_proof(phase, checkout, head, timeout, args.tail)
+    if frozen:
+        with neb.lock():
+            _, phases, current = neb.require_valid()
+            if (run_runtime(current) != "sbx" or args.phase not in phases
+                    or current["phases"][args.phase] != started):
+                raise QuasarError("isolated review evidence changed during verification")
+            frozen_phase(neb, phases, current, args.phase)
+        if proof is None:
+            for failure in failed:
+                print(f"fail [{failure['scope']}] {failure['command']}")
+            return EXIT_FAIL
+        print(proof)
+        return 0
     seconds = round(time.monotonic() - started_at, 1)
     with neb.lock():
         # Reload: other phases, or this one, may have changed in the meantime.
@@ -926,10 +1009,13 @@ def cmd_check(args) -> int:
             raise QuasarError("the spec changed while checks were running; run `check` again")
         if ph.get("restart_count") != started.get("restart_count"):
             raise QuasarError("the phase restarted while checks were running; run `check` again")
+        if mode == "sbx" and ph.get("sbx_candidate") != head:
+            raise QuasarError("isolated candidate changed while checking")
         count(ph, "checks")
         event = {"event": "check", "phase": args.phase, "sha": head, "ok": proof is not None,
                  "failed": failed, "seconds": seconds}
         if proof is None:
+            ph.pop("sbx_verification", None)
             ph.pop("checked_sha", None)
             ph.pop("proof_hash", None)
             neb.save_state(state)
@@ -950,6 +1036,9 @@ def cmd_check(args) -> int:
         ph["checked_sha"] = head
         ph["proof_hash"] = hashlib.sha256(proof.encode()).hexdigest()
         event["proof_hash"] = ph["proof_hash"]
+        if evidence is not None:
+            evidence["proof"] = ph["proof_hash"]
+            ph["sbx_verification"] = evidence
         neb.save_state(state)
         _ledger().record(neb.dir, event)
     print(f"ok: all checks pass and proof captured at {head[:10]}")
@@ -1141,13 +1230,31 @@ def rejected_commits(neb: Nebula, pid: str, ph: dict) -> set[str]:
 def cmd_review(args) -> int:
     report = None if args.report is None else read_report(args.report, "review report")
     neb = Nebula(args.nebula)
+    if args.phase == "-" and run_runtime(neb.load_state()) == "sbx":
+        _, phases, state = neb.require_valid()
+        tip = publication_tip(neb, state, phases)
+        if args.sha != tip:
+            raise QuasarError("final review SHA differs from the reviewed integration commit")
+        if args.verdict == "pass":
+            state["sbx_final_review"] = final_review_binding(state, tip)
+        else:
+            state.pop("sbx_final_review", None)
+        neb.save_state(state)
+        if report is not None:
+            neb.reviews_dir.mkdir(parents=True, exist_ok=True)
+            (neb.reviews_dir / "final.md").write_text(report)
+        print(f"ok: final review {args.verdict} recorded at {tip}")
+        return 0
     _, _, state, ph = _running_phase(neb, args.phase)
+    mode = run_runtime(state)
     sha = resolve_on_branch(neb, ph, args.sha)
     rejected = rejected_commits(neb, args.phase, ph)
     if args.verdict == "pass":
         if ph.get("checked_sha") != sha:
             raise QuasarError(f"checks and proof have not passed at {sha[:10]}; run `check` first")
         verified_proof(neb, args.phase, ph, sha)
+        if mode == "sbx":
+            _sbx().validate_evidence(neb, state, ph, sha)
         ph["approved_sha"] = sha
         rejected.discard(sha)
     else:
@@ -1263,6 +1370,7 @@ def restart_needs_review(neb: Nebula, pid: str, restart_count: int) -> bool:
 def cmd_land(args) -> int:
     neb = Nebula(args.nebula)
     _, phases, state, ph = _running_phase(neb, args.phase)
+    mode = run_runtime(state)
     lands = phases[args.phase]["lands"]
     integration_ref = branch_ref(neb.branch)
     head = git("rev-parse", branch_ref(ph["branch"]), cwd=neb.repo)
@@ -1270,8 +1378,8 @@ def cmd_land(args) -> int:
     if sha != head:
         raise QuasarError(f"{sha[:10]} is not the head of {ph['branch']} ({head[:10]}); "
                           "only the branch head can land")
-    worktree = ph["worktree"]
-    if worktree_has_tracked_changes(worktree):
+    worktree = ph.get("worktree")
+    if mode == "trusted" and worktree_has_tracked_changes(worktree):
         raise QuasarError(f"worktree has tracked changes: {worktree}. Commit or stash the changes, "
                           "run check and review if the commit changed, then retry land. Clear any "
                           "assume-unchanged or skip-worktree flags on the edited files first.")
@@ -1281,13 +1389,18 @@ def cmd_land(args) -> int:
         count(ph, "rebases")
         neb.save_state(state)
         _ledger().record(neb.dir, {"event": "land", "phase": args.phase, "sha": head, "outcome": "behind"})
-        print(f"behind: {ph['branch']} does not contain the latest {neb.branch}. "
-              f"Run `git rebase {integration_ref}` in the phase worktree, "
-              f"run `check` again, then land the new commit.")
+        print(f"behind: {ph['branch']} does not contain the latest {neb.branch}.")
+        if mode == "sbx":
+            print("Resume the isolated coder and resubmit, then run check and review.")
+        else:
+            print(f"Run `git rebase {integration_ref}` in the phase worktree, "
+                  f"run `check` again, then land the new commit.")
         return EXIT_BEHIND
     if ph.get("checked_sha") != head:
         raise QuasarError(f"checks and proof have not passed at {head[:10]}; run `check` first")
     verified_proof(neb, args.phase, ph, head)
+    if mode == "sbx":
+        _sbx().validate_evidence(neb, state, ph, head)
     approved = ph.get("approved_sha")
     rejected = rejected_commits(neb, args.phase, ph)
     restart_count = ph.get("restart_count", 0)
@@ -1296,7 +1409,7 @@ def cmd_land(args) -> int:
         approved = None
     # A clean rebase keeps a valid approval only when the phase's changes are identical.
     if head in rejected or not approved or (
-            approved != head and phase_changes(neb, approved) != phase_changes(neb, head)):
+            approved != head and (mode == "sbx" or phase_changes(neb, approved) != phase_changes(neb, head))):
         if restart_count:
             ph.pop("approved_sha", None)
         neb.save_state(state)
@@ -1322,7 +1435,8 @@ def cmd_land(args) -> int:
                                    "outcome": "passed-no-land", **_friction(ph)})
         print(f"ok: {args.phase} passed without landing. Its work stays on {ph['branch']}; "
               f"{neb.branch} is unchanged")
-        print(f"worktree retained at {worktree}")
+        if worktree:
+            print(f"worktree retained at {worktree}")
         return 0
     # Fast-forward the nebula branch by moving the ref directly. That is only safe
     # while no working tree has the branch checked out.
@@ -1344,7 +1458,8 @@ def cmd_land(args) -> int:
     # The phase branch stays: it marks where this phase ends on the nebula branch,
     # which is the head of its pull request when PRs are stacked.
     print(f"ok: {neb.branch} -> {head[:10]} ({args.phase} passed, #{order} in the stack)")
-    print(f"worktree retained at {worktree}")
+    if worktree:
+        print(f"worktree retained at {worktree}")
     return 0
 
 
@@ -2071,6 +2186,10 @@ def _sibling(name: str):
     return importlib.import_module(name)
 
 
+def _sbx():
+    return _sibling("sbx_pilot")
+
+
 def _ledger():
     """The ledger module, imported on first use."""
     return _sibling("ledger")
@@ -2213,7 +2332,7 @@ def cmd_judge(args) -> int:
     notes = None if args.notes is None else read_report(args.notes, "coder's report")
     neb = Nebula(args.nebula)
     with neb.lock():
-        meta, phases, _, ph = _running_phase(neb, args.phase)
+        meta, phases, state, ph = _running_phase(neb, args.phase)
         sha = resolve_on_branch(neb, ph, args.sha)
     # From here on the fast judge only reports: it never fails the run.
     judge = _judge()
@@ -2227,7 +2346,11 @@ def cmd_judge(args) -> int:
         return 0
     # The lock is not held here: the model takes seconds, and other phases keep moving.
     phase = phases[args.phase]
-    diff, changes = phase_diff(neb, sha)
+    if run_runtime(state) == "sbx":
+        store = _sbx().Git(neb.repo)
+        diff, changes = store.diff(ph["sbx_parent"], sha), store.changes(ph["sbx_parent"], sha)
+    else:
+        diff, changes = phase_diff(neb, sha)
     profile = args.profile or "baseline"
     typed = profile in judge.TYPED_PROFILES
     proof = None
@@ -2371,6 +2494,108 @@ def cmd_experiment(args) -> int:
     return 0
 
 
+def cmd_coder(args):
+    neb = Nebula(args.nebula)
+    with neb.lock():
+        _, phases, state, ph = _running_phase(neb, args.phase)
+        if run_runtime(state) != "sbx":
+            raise QuasarError("coder is for isolated runs")
+        pilot = _sbx()
+        runtime = pilot.open_runtime(state)
+        runtime.validate(ph["sbx_guest"])
+        rebase = pilot.prepare_rebase(neb, state, ph, runtime)
+        plan = phases[args.phase]["body"]
+        notes = {dep: state["phases"][dep].get("note") for dep in phases[args.phase]["depends_on"]}
+    if len(args.guidance) > 16384:
+        raise QuasarError("isolated coder guidance exceeds its limit")
+    prompt = ("Implement this Quasar phase using guest_command for reads, edits and commands. "
+              "Use submit_candidate to export your changes when ready. Keep edits uncommitted in "
+              "the guest so the scheduler can collect them.\n" + plan[:65536]
+              + "\nDependency handoffs: " + json.dumps(notes)[:8192] + "\n" + rebase + "\n" + args.guidance)
+    print(_sbx().coder_turn(neb, args.phase, prompt))
+    return 0
+
+
+@locked
+def cmd_candidate(args):
+    neb = Nebula(args.nebula)
+    _, phases, state = neb.require_valid()
+    if run_runtime(state) != "sbx":
+        raise QuasarError("candidate is for isolated runs")
+    store = _sbx().Git(neb.repo)
+    data = {"coder_runtime": "sbx", "phase": args.phase}
+    if args.phase == "-":
+        sha = publication_tip(neb, state, phases)
+        base = state["base_sha"]
+        if args.source is None:
+            data["phases"] = [
+                {"phase": pid, "commit": ph["commit"], "landed": ph.get("landed", True),
+                 "proof": verified_proof(neb, pid, ph, ph["commit"])}
+                for pid, ph in state["phases"].items() if pid in phases
+            ]
+    else:
+        if args.phase not in phases:
+            raise QuasarError(f"unknown phase {args.phase!r}")
+        ph = state["phases"][args.phase]
+        if ph["status"] == "running":
+            _, _, state, ph = _running_phase(neb, args.phase)
+            sha = ph["sbx_candidate"]
+        elif ph["status"] == "passed" and ph.get("spec_hash") == phases[args.phase]["hash"]:
+            sha = ph["commit"]
+        else:
+            raise QuasarError("phase has no current review evidence")
+        _sbx().validate_evidence(neb, state, ph, sha)
+        base = ph["sbx_parent"]
+        if args.source is None:
+            data["proof"] = verified_proof(neb, args.phase, ph, sha)
+    data["commit"] = sha
+    if args.source is None:
+        data["diff"] = store.diff(base, sha)
+    else:
+        data.update(path=args.source, source=store.source(sha, args.source))
+    result = json.dumps(data)
+    if len(result.encode()) > 512 * 1024:
+        raise QuasarError("isolated reviewer handoff exceeds its size limit")
+    print(result)
+    return 0
+
+
+def publication_tip(neb, state, phases):
+    for pid in phases:
+        ph = state["phases"][pid]
+        sha = ph.get("commit")
+        if ph["status"] != "passed" or ph.get("approved_sha") != sha or ph.get("spec_hash") != phases[pid]["hash"]:
+            raise QuasarError("isolated publication requires current approval of every phase")
+        _sbx().validate_evidence(neb, state, ph, sha)
+        verified_proof(neb, pid, ph, sha)
+        if git("rev-parse", branch_ref(ph["branch"]), cwd=neb.repo) != sha:
+            raise QuasarError("isolated publication candidate ref changed")
+    landed = [ph for ph in state["phases"].values() if ph.get("merge_index")]
+    tip = max(landed, key=lambda ph: ph["merge_index"])["commit"] if landed else state["base_sha"]
+    if git("rev-parse", branch_ref(neb.branch), cwd=neb.repo) != tip:
+        raise QuasarError("isolated integration ref changed")
+    return tip
+
+
+def final_review_binding(state, tip):
+    proofs = sorted((pid, ph.get("proof_hash")) for pid, ph in state["phases"].items())
+    return {"sha": tip, "proofs": [list(entry) for entry in proofs]}
+
+
+@locked
+def cmd_publish(args):
+    neb = Nebula(args.nebula)
+    _, phases, state = neb.require_valid()
+    if run_runtime(state) != "sbx":
+        raise QuasarError("publish is for isolated runs")
+    tip = publication_tip(neb, state, phases)
+    if args.sha != tip or state.get("sbx_final_review") != final_review_binding(state, tip):
+        raise QuasarError("publication requires a final review of the exact commit and evidence")
+    _sbx().publish(neb, state, tip, args.remote, args.ref)
+    print(f"ok: published reviewed isolated commit {tip}")
+    return 0
+
+
 def cmd_next(args) -> int:
     scheduler = _sibling("scheduler")
     neb = Nebula(args.nebula)
@@ -2380,7 +2605,7 @@ def cmd_next(args) -> int:
     retry_phases = {pid for pid, ph in state["phases"].items()
                     if ph["status"] == "pending" and ph.get("restart_pending")}
     actions = scheduler.next_actions(scheduler.specs_of(phases), _ledger().read_ledger(neb.dir),
-                                     neb.name, retry_phases=retry_phases)
+                                     neb.name, retry_phases=retry_phases, isolated=run_runtime(state, new=True) == "sbx")
     actions = scheduler.with_state(actions, statuses, neb.name)
     if args.json:
         print(json.dumps(actions, indent=2))
@@ -2432,7 +2657,64 @@ def _probe_state_directory(path: Path) -> None:
         (destination / "write-test").write_bytes(b"quasar preflight")
 
 
+def coder_runtime() -> str:
+    runtime = os.environ.get("QUASAR_CODER_RUNTIME", "trusted")
+    if runtime not in ("trusted", "sbx"):
+        raise QuasarError("Set QUASAR_CODER_RUNTIME to trusted or sbx.")
+    return runtime
+
+
+def run_runtime(state: dict, *, new: bool = False) -> str:
+    requested = os.environ.get("QUASAR_CODER_RUNTIME")
+    saved = state.get("coder_runtime")
+    if saved is None:
+        saved = coder_runtime() if new and not state.get("base_sha") else "trusted"
+    if saved not in ("trusted", "sbx") or (requested is not None and requested != saved):
+        raise QuasarError("Coder runtime is fixed for this run. Start a new run to switch modes.")
+    return saved
+
+
+def cmd_dependency_preflight(args) -> int:
+    runtime = coder_runtime()
+    print(f"Quasar coder runtime: {runtime}")
+    print(f"Python: OK ({sys.version.split()[0]})")
+
+    if shutil.which("gh") is None:
+        print("gh: optional (missing from PATH). Install GitHub CLI for automatic pull request creation.")
+    else:
+        print("gh: available")
+
+    tools = [("git", "--version", "Install Git with your preferred tools and put it on PATH.")]
+    if runtime == "sbx":
+        tools.append(("sbx", "version",
+                      "Install Docker Sandboxes, put sbx on PATH, and run sbx login. "
+                      "See https://docs.docker.com/ai/sandboxes/install/."))
+
+    ready = True
+    for tool, version_arg, guidance in tools:
+        executable = shutil.which(tool)
+        if executable is None:
+            problem = "missing from PATH"
+        else:
+            try:
+                subprocess.run([executable, version_arg], check=True, timeout=10,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                problem = f"{tool} {version_arg} failed"
+            else:
+                print(f"{tool}: OK")
+                continue
+        print(f"{tool}: FAIL ({problem}). {guidance}")
+        ready = False
+
+    return 0 if ready else EXIT_FAIL
+
+
 def cmd_codex_preflight(args) -> int:
+    if cmd_dependency_preflight(args):
+        return EXIT_FAIL
+
     codex_agents = _codex_agents()
     agents_ok = False
     try:
@@ -2529,6 +2811,14 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=func)
         return sp
 
+    sp = add("coder", cmd_coder, "launch or resume an isolated coder", phase=True)
+    sp.add_argument("--guidance", default="")
+    sp = add("candidate", cmd_candidate, "print bounded isolated review data", phase=True)
+    sp.add_argument("--source", help="print one bounded file from the verified commit")
+    sp = add("publish", cmd_publish, "push the exact approved isolated commit to its configured ref")
+    sp.add_argument("sha")
+    sp.add_argument("remote")
+    sp.add_argument("ref")
     sp = sub.add_parser("list", help="list nebulas for the current repository")
     sp.set_defaults(func=cmd_list)
     sp = sub.add_parser("findings", help="list failed review findings and the first-review pass rate")
@@ -2572,7 +2862,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="write nothing; exit 1 and list each file that is missing, different, "
                          "unmarked or left over")
     sp.set_defaults(func=cmd_codex_agents)
-    sp = sub.add_parser("codex-preflight", help="check Codex agent files and repository state access")
+    sp = sub.add_parser("dependency-preflight", help="check host tools for the selected coder runtime")
+    sp.set_defaults(func=cmd_dependency_preflight)
+    sp = sub.add_parser("codex-preflight", help="check host tools, Codex agents and repository state access")
     sp.set_defaults(func=cmd_codex_preflight)
     sp = sub.add_parser("judge-probe", help="check that the fast judge's decision model answers correctly")
     sp.description = ("Ask the configured decision model ($QUASAR_HOME/judge.json, QUASAR_JUDGE_* variables) "
@@ -2734,8 +3026,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except QuasarError as e:
-        print(f"error: {e}", file=sys.stderr)
+    except (QuasarError, OSError) as e:
+        print(f"error: {error_text(e)}", file=sys.stderr)
         return EXIT_FAIL
 
 
