@@ -411,8 +411,12 @@ helped.
 The dreamer also suggests up to three **ideas worth testing**: changes the
 record hints would make runs more accurate, faster or cheaper, each written as a
 hypothesis and what an [experiment](#experiments) would compare. They appear in
-its report (the `Try:` lines) and in the final message of a run; nothing tests
-them until you ask.
+its report (the `Try:` lines) and in the final message of a run, and are kept in
+the repository's lessons file under `## Ideas`, each with an id (`I<n>`), so they
+build up run after run and aren't suggested twice. `quasar.py lessons --all`
+shows them. Pick one by id whenever you like: a nebula planned from it quotes it
+in `## Request` with the source `idea I<n>`, and the dreamer retires the idea
+once that nebula has every phase passed. Nothing tests them until you ask.
 
 `/quasar:dream` runs the dreamer on demand. Outcomes reflect your local base
 branch, so pull before dreaming to see merges and reverts.

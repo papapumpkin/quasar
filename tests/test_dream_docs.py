@@ -30,7 +30,7 @@ Lessons: <one line: entries added, promoted, merged and retired by id, or "no ch
 Harden:
 - <the recurring mistake, one sentence> | layer: <api|check|guidance> | where: <file or area> | evidence: <nebula> <phase> round <N>; <nebula> <phase> round <N>
 Try:
-- <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
+- I<n> | <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
 Notes: <one line, or "none">
 """
 
@@ -174,6 +174,72 @@ class FrictionDocTests(unittest.TestCase):
         self.assertIn("friction", section(DREAMER, "Read"),
                       f"{DREAMER}: say that signals show each phase's friction")
 
+
+
+README = "README.md"
+
+
+class IdeasDocTests(unittest.TestCase):
+
+    def ideas(self) -> str:
+        return section(DREAMER, "Ideas worth testing")
+
+    def test_judgement_of_an_idea_is_unchanged(self):
+        ideas = self.ideas()
+        for needle in ("hypothesis an A/B experiment could settle", "Suggest at most three",
+                       "None is better than a guess",
+                       "An idea already tried in an experiment the record or Decisions mention is not\n  new"):
+            self.assertIn(needle, ideas, f"{DREAMER}: 'Ideas worth testing' must still say {needle!r}")
+
+    def test_ideas_are_kept_in_the_lessons_file(self):
+        ideas = self.ideas()
+        self.assertNotIn("Never into the lessons file", ideas,
+                         f"{DREAMER}: ideas are now kept in the lessons file's `## Ideas` section")
+        self.assertIn("`- [I<n>] <hypothesis> | compare: <variants> (seen: <nebula>)`", ideas,
+                      f"{DREAMER}: say each new `Try:` idea is added to `## Ideas` in its entry format")
+        self.assertIn("Add each new `Try:` idea to `## Ideas`", ideas)
+        self.assertIn("already holds", ideas,
+                      f"{DREAMER}: say not to suggest an idea `## Ideas` already holds")
+        text = (ROOT / DREAMER).read_text()
+        changes = text[text.index("\n## How the file changes"):text.index("\n## Write safely")]
+        for needle in ("three sections", "## Ideas", "Ideas at most 10", "lowest id goes first"):
+            self.assertIn(needle, changes, f"{DREAMER}: 'How the file changes' must say {needle!r}")
+
+    def test_retire_rule_names_the_request_source(self):
+        ideas = self.ideas()
+        retire = next((b for b in ideas.split("\n- ") if b.startswith("Retire")), "")
+        for needle in ("`idea I<n>`", "every phase passed", "experiment"):
+            self.assertIn(needle, retire, f"{DREAMER}: the retire rule must name {needle!r}")
+        self.assertIn("request_sources", section(DREAMER, "Read"),
+                      f"{DREAMER}: say signals show each nebula's Request sources")
+
+    def test_ids_are_never_reused(self):
+        ideas = self.ideas()
+        rule = next((b for b in ideas.split("\n- ") if b.startswith("Never reuse an idea id")), "")
+        for needle in ("every `I<n>` in the file", "every `idea I<n>`", "`Request from:`"):
+            self.assertIn(needle, rule, (
+                f"{DREAMER}: the never-reuse rule must name both the file's ids and the "
+                f"nebulas' Request sources; missing {needle!r}"))
+
+    def test_lessons_line_reports_ideas(self):
+        ideas = self.ideas()
+        self.assertIn("added, refined and retired by id in the `Lessons:` line", ideas,
+                      f"{DREAMER}: the `Lessons:` line must report ideas added, refined and retired")
+        self.assertIn("which lists only new ideas", ideas)
+
+    def test_skills_and_readme_show_ids_and_never_start(self):
+        for rel in (RUN_SKILL, DREAM_SKILL):
+            text = (ROOT / rel).read_text()
+            for needle in ("`I<n>`", "`idea I<n>`", "`quasar:nebula` skill"):
+                self.assertIn(needle, text, f"{rel}: the dreamer's `Try:` items must mention {needle!r}")
+            self.assertRegex(text, r"never plan or\s+start one",
+                             f"{rel}: offer to plan a picked idea, never plan or start one")
+        self.assertIn("now or later", section(DREAM_SKILL, "Dream"))
+        self.assertIn("kept Ideas", section(DREAM_SKILL, "Show the lessons"),
+                      f"{DREAM_SKILL}: say `quasar lessons --all` also shows the kept ideas")
+        dreaming = section(README, "Dreaming")
+        for needle in ("lessons file under `## Ideas`", "`I<n>`", "`idea I<n>`"):
+            self.assertIn(needle, dreaming, f"{README}: 'Dreaming' must say {needle!r}")
 
 if __name__ == "__main__":
     unittest.main()

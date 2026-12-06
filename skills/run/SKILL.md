@@ -316,8 +316,12 @@ pull requests, or what section 6 handed the user instead.
      telling the user to merge this nebula's pull requests and pull before running it (for `none`,
      instead say it builds on the nebula branch, so it can run as is, and the user
      merges or keeps that branch as they choose);
-   - the dreamer's `Try:` items when they are not `- none`, as ideas the user
-     may want tested with an experiment (never start one);
+   - the dreamer's `Try:` items when they are not `- none`, each with its id
+     (`I<n>`), as ideas the user may want tested. The lessons file keeps them,
+     so the user can pick one by id now or later; a picked idea can be planned,
+     as an experiment or as a nebula with the `quasar:nebula` skill, quoting it
+     in `## Request` with the source `idea I<n>`. Offer that; never plan or
+     start one;
    - the dreamer's `Notes:` when they are not "none";
    - the first-review pass rate for this nebula and for the repository: the last
      line only of each of `quasar signals <name> | tail -n 1` and
