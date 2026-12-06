@@ -1,0 +1,146 @@
+{
+  "generated_from": "quasar/fast-judge-evidence",
+  "input": {
+    "sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "phase": {
+      "id": "p",
+      "lands": true,
+      "proof": [
+        "ls"
+      ],
+      "checks": [],
+      "body": "\n## Goal\nMake the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out.\n\n## Done when\n- SENTINEL_01: the key rotation change keeps its documented behaviour for every existing caller, records one ledger entry per key rotation event with its commit, rejects malformed key rotation input with a clear error naming the field, and a unit test in tests/ exercises the key rotation success path and the failure path.\n- SENTINEL_02: the audit logging change keeps its documented behaviour for every existing caller, records one ledger entry per audit logging event with its commit, rejects malformed audit logging input with a clear error naming the field, and a unit test in tests/ exercises the audit logging success path and the failure path.\n- SENTINEL_03: the session expiry change keeps its documented behaviour for every existing caller, records one ledger entry per session expiry event with its commit, rejects malformed session expiry input with a clear error naming the field, and a unit test in tests/ exercises the session expiry success path and the failure path.\n- SENTINEL_04: the rate limiting change keeps its documented behaviour for every existing caller, records one ledger entry per rate limiting event with its commit, rejects malformed rate limiting input with a clear error naming the field, and a unit test in tests/ exercises the rate limiting success path and the failure path.\n- SENTINEL_05: the backup restore change keeps its documented behaviour for every existing caller, records one ledger entry per backup restore event with its commit, rejects malformed backup restore input with a clear error naming the field, and a unit test in tests/ exercises the backup restore success path and the failure path.\n- SENTINEL_06: the schema migration change keeps its documented behaviour for every existing caller, records one ledger entry per schema migration event with its commit, rejects malformed schema migration input with a clear error naming the field, and a unit test in tests/ exercises the schema migration success path and the failure path.\n- SENTINEL_07: the cache eviction change keeps its documented behaviour for every existing caller, records one ledger entry per cache eviction event with its commit, rejects malformed cache eviction input with a clear error naming the field, and a unit test in tests/ exercises the cache eviction success path and the failure path.\n- SENTINEL_08: the webhook retries change keeps its documented behaviour for every existing caller, records one ledger entry per webhook retries event with its commit, rejects malformed webhook retries input with a clear error naming the field, and a unit test in tests/ exercises the webhook retries success path and the failure path.\n\n## Out of scope\nChanging the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling.\n"
+    },
+    "spec": {
+      "goal": "Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out. Make the service's operational changes safe to roll out.",
+      "done when": "- SENTINEL_01: the key rotation change keeps its documented behaviour for every existing caller, records one ledger entry per key rotation event with its commit, rejects malformed key rotation input with a clear error naming the field, and a unit test in tests/ exercises the key rotation success path and the failure path.\n- SENTINEL_02: the audit logging change keeps its documented behaviour for every existing caller, records one ledger entry per audit logging event with its commit, rejects malformed audit logging input with a clear error naming the field, and a unit test in tests/ exercises the audit logging success path and the failure path.\n- SENTINEL_03: the session expiry change keeps its documented behaviour for every existing caller, records one ledger entry per session expiry event with its commit, rejects malformed session expiry input with a clear error naming the field, and a unit test in tests/ exercises the session expiry success path and the failure path.\n- SENTINEL_04: the rate limiting change keeps its documented behaviour for every existing caller, records one ledger entry per rate limiting event with its commit, rejects malformed rate limiting input with a clear error naming the field, and a unit test in tests/ exercises the rate limiting success path and the failure path.\n- SENTINEL_05: the backup restore change keeps its documented behaviour for every existing caller, records one ledger entry per backup restore event with its commit, rejects malformed backup restore input with a clear error naming the field, and a unit test in tests/ exercises the backup restore success path and the failure path.\n- SENTINEL_06: the schema migration change keeps its documented behaviour for every existing caller, records one ledger entry per schema migration event with its commit, rejects malformed schema migration input with a clear error naming the field, and a unit test in tests/ exercises the schema migration success path and the failure path.\n- SENTINEL_07: the cache eviction change keeps its documented behaviour for every existing caller, records one ledger entry per cache eviction event with its commit, rejects malformed cache eviction input with a clear error naming the field, and a unit test in tests/ exercises the cache eviction success path and the failure path.\n- SENTINEL_08: the webhook retries change keeps its documented behaviour for every existing caller, records one ledger entry per webhook retries event with its commit, rejects malformed webhook retries input with a clear error naming the field, and a unit test in tests/ exercises the webhook retries success path and the failure path.",
+      "out of scope": "Changing the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling. Changing the public API, the storage format, or the deployment tooling."
+    },
+    "facts": {
+      "added": [],
+      "modified": [
+        "rotation.py"
+      ],
+      "deleted": [],
+      "tests_changed": false,
+      "proof_captured": true,
+      "proof_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "proof_commands": 1,
+      "is_checked_sha": true,
+      "done_when_omitted": 0
+    },
+    "proof": "# Proof: Phase x\n\nCommit: `cccccccccccccccccccccccccccccccccccccccc`\n\n## `python3 -m unittest tests.test_rotation`\n\nexit 0\n\n````text\nRan 4 tests in 0.010s\nOK\n````\n",
+    "diff": "diff --git a/rotation.py b/rotation.py\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/rotation.py\n@@ -0,0 +1,3 @@\n+ROTATION_VERSION = 2\n+def rotate(key):\n+    return key",
+    "notes": "Implemented rotation and logging; tests pass."
+  },
+  "config": {
+    "model": "nimble",
+    "api_key": null,
+    "timeout": 5.0,
+    "accept": 0.3,
+    "reject": 0.05,
+    "max_chars": 18000,
+    "source": "env"
+  },
+  "fake_judge": {
+    "answers": {
+      "verdict": {
+        "type": "choice",
+        "choice": "accept",
+        "probabilities": {
+          "accept": 0.8,
+          "redo": 0.15,
+          "stop": 0.05
+        },
+        "confidence": 0.8
+      }
+    },
+    "defaults": {
+      "noul": {
+        "type": "noul",
+        "noul": 0.9
+      }
+    },
+    "usage": true,
+    "input_tokens": 1234,
+    "model": "fixture-model"
+  },
+  "criterion_v1": {
+    "typed": {
+      "template_version": "criterion-v1",
+      "evidence_digest": "c147be8e1439c971c53f84341455347547257c75c56d7c77a873e7a0d00cc088",
+      "rendered_input": 11751,
+      "unit": "characters"
+    },
+    "typed_compact": {
+      "template_version": "criterion-v1",
+      "evidence_digest": "c147be8e1439c971c53f84341455347547257c75c56d7c77a873e7a0d00cc088",
+      "rendered_input": 11789,
+      "unit": "utf8_byte_token_estimate"
+    }
+  },
+  "baseline": {
+    "record": {
+      "kind": "judge",
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "model": "fixture-model",
+      "decision": "pass",
+      "verdict_decision": "pass",
+      "vetoed_by": [],
+      "verdict": {
+        "accept": 0.8,
+        "redo": 0.15,
+        "stop": 0.05
+      },
+      "answers": {
+        "claims_backed": 0.9,
+        "proof_shows_goal": 0.9,
+        "proof_clean": 0.9,
+        "tests_added": 0.9,
+        "in_scope": 0.9,
+        "no_scratch": 0.9,
+        "done_evidence": 0.9,
+        "done_1": 0.9,
+        "done_2": 0.9,
+        "done_3": 0.9,
+        "done_4": 0.9,
+        "done_5": 0.9,
+        "done_6": 0.9,
+        "done_7": 0.9,
+        "done_8": 0.9
+      },
+      "facts": {
+        "added": [],
+        "modified": [
+          "rotation.py"
+        ],
+        "deleted": [],
+        "tests_changed": false,
+        "proof_captured": true,
+        "proof_sha": "cccccccccccccccccccccccccccccccccccccccc",
+        "proof_commands": 1,
+        "is_checked_sha": true,
+        "done_when_omitted": 0
+      },
+      "trimmed": false,
+      "input_tokens": 1234,
+      "error": null,
+      "profile": "baseline",
+      "template_version": "numbered-v1",
+      "criteria": {},
+      "risk_score": 0.19999999999999996,
+      "defer_reason": null,
+      "budget": {
+        "limit": 18000,
+        "unit": "characters",
+        "rendered_input": 8318,
+        "omissions": {
+          "proof": false,
+          "diff": false
+        },
+        "affected_criteria": []
+      },
+      "evidence_digest": "e2d7437046e9f110afb786e08d55a31944eda6dd79ef09e7ca82071e9905bfc7"
+    }
+  }
+}
