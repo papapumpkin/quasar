@@ -4,6 +4,7 @@ Run: python3 -m unittest -v tests/test_ledger.py (also picked up by discovery).
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -108,7 +109,11 @@ class FlowTests(LedgerFixture):
         self.assertEqual(codes, [0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0])
         events = self.events(d)
         for e in events:
-            self.assertEqual(set(e), COMMON | FIELDS[e["event"]], e)
+            fields = COMMON | FIELDS[e["event"]]
+            if e["event"] == "check" and e["ok"]:
+                fields |= {"proof_hash"}
+                self.assertRegex(e["proof_hash"], r"^[0-9a-f]{64}$")
+            self.assertEqual(set(e), fields, e)
             self.assertRegex(e["ts"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
             self.assertEqual(e["version"], ledger.plugin_version())
             self.assertEqual(e["config_hash"], ledger.config_hash())
@@ -129,6 +134,11 @@ class FlowTests(LedgerFixture):
         self.assertTrue(all(isinstance(c["seconds"], (int, float)) for c in checks))
         self.assertEqual(checks[0]["failed"], [{"scope": "check", "command": "test -f a.txt"}])
         self.assertEqual(checks[1]["failed"], [])
+        for pid in ("a", "b"):
+            last = next(e for e in reversed(checks) if e["phase"] == pid)
+            proof = (d / "proofs" / f"{pid}.md").read_bytes()
+            self.assertEqual(last["proof_hash"], hashlib.sha256(proof).hexdigest())
+            self.assertEqual(last["proof_hash"], state["phases"][pid]["proof_hash"])
         lands = self.events(d, "land")
         self.assertEqual(lands[-1]["sha"], state["phases"]["a"]["commit"])
 
