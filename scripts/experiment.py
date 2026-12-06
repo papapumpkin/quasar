@@ -200,27 +200,79 @@ def built_case(case: dict) -> bool:
     return case["source"] != "written" and case["kind"] in CASE_BUILDERS
 
 
-def build_cases(rebuild: bool, exclude: list[str]) -> dict:
-    """Build every buildable kind's cases and store the new ones (all of them, after
-    removing the old built ones, with `rebuild`). Operator imports are retained."""
+def _legacy_kind(key: str) -> str:
+    """The kind whose builder wrote `key` to an old flat skipped.json."""
+    if key.startswith("replay_"):
+        return judge_replay.KIND
+    return "next" if key.startswith("next: ") else "review"
+
+
+def read_skips(root: Path) -> dict[str, dict[str, int]]:
+    """The skip counts of the last build of each kind, from skipped.json. An old
+    flat file is split into kinds by its keys."""
+    path = root / "skipped.json"
+    data = json.loads(path.read_text()) if path.is_file() else {}
+    if all(isinstance(v, dict) for v in data.values()):
+        return data
+    by_kind: dict[str, dict[str, int]] = {}
+    for key, n in data.items():
+        by_kind.setdefault(_legacy_kind(key), {})[key] = n
+    return by_kind
+
+
+def flat_skips(by_kind: dict[str, dict[str, int]]) -> dict[str, int]:
+    total: Counter = Counter()
+    for counts in by_kind.values():
+        total.update(counts)
+    return dict(total)
+
+
+def run_references(root: Path) -> set[str]:
+    """The ids of the cases any existing run uses: the cases a judge-replay run's
+    frozen snapshot samples, and those any other run's results name."""
+    folder = runs_dir(root)
+    refs: set[str] = set()
+    for run_dir in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if (run_dir / "snapshot.json").is_file():
+            refs.update(c["id"] for c in judge_replay.frozen_snapshot(run_dir)["cases"])
+        else:
+            refs.update(r["case"] for r in read_results(run_dir / "results.jsonl"))
+    return refs
+
+
+def build_cases(rebuild: bool, exclude: list[str], kinds: list[str] | None = None) -> dict:
+    """Build the cases of `kinds` (default: every buildable kind) and store the new
+    ones. With `rebuild`, first remove the old built cases of those kinds, except
+    the ones an existing run uses. Written and operator-imported cases are kept."""
+    unknown = sorted(set(kinds or ()) - set(CASE_BUILDERS))
+    if unknown:
+        raise QuasarError(f"unknown case kind {', '.join(unknown)}; "
+                          f"the buildable kinds are {', '.join(sorted(CASE_BUILDERS))}")
+    selected = sorted(set(kinds) if kinds else CASE_BUILDERS)
     repo = quasar.repo_root(".")
     root = experiments_dir(repo)
     rewrite = rewriter(repo)
-    skipped: Counter = Counter()
+    kept = 0
     with lock(root):
         folder = cases_dir(root)
         folder.mkdir(exist_ok=True)
+        skips = read_skips(root)
         if rebuild:
+            used = run_references(root)
             for case in load_cases(root):
-                if built_case(case):
-                    (folder / f"{case['id']}.json").unlink()
-        for kind, build in sorted(CASE_BUILDERS.items()):
+                if case["kind"] in selected and built_case(case):
+                    if case["id"] in used:
+                        kept += 1
+                    else:
+                        (folder / f"{case['id']}.json").unlink()
+        for kind in selected:
+            build = CASE_BUILDERS[kind]
             if kind == judge_replay.KIND:
-                cases, skips, conflicts = build(repo, exclude)
+                cases, kind_skips, conflicts = build(repo, exclude)
                 audit.write_json(root / judge_replay.CONFLICTS_FILE, sorted(conflicts))
             else:
-                cases, skips = build(repo, exclude)
-            skipped.update(skips)
+                cases, kind_skips = build(repo, exclude)
+            skips[kind] = dict(kind_skips)
             for case in cases:
                 path = folder / f"{case['id']}.json"
                 if not path.exists():
@@ -228,14 +280,13 @@ def build_cases(rebuild: bool, exclude: list[str]) -> dict:
                         audit.write_json(path, case)
                     else:
                         audit.write_json(path, audit.scrub(case, rewrite))
-        audit.write_json(root / "skipped.json", dict(skipped))
-        return case_summary(root, dict(skipped))
+        audit.write_json(root / "skipped.json", dict(sorted(skips.items())))
+        return {**case_summary(root, flat_skips(skips)), "kept_referenced": kept}
 
 
 def summary() -> dict:
     root = experiments_dir(quasar.repo_root("."))
-    path = root / "skipped.json"
-    return case_summary(root, json.loads(path.read_text()) if path.is_file() else {})
+    return case_summary(root, flat_skips(read_skips(root)))
 
 
 def add_case(path: str) -> str:
@@ -1050,7 +1101,21 @@ def read_results(path: Path) -> list[dict]:
 
 def replay_snapshot(root, exp, limit):
     with lock(root):
-        return judge_replay.current_snapshot(root, exp, load_cases(root, judge_replay.KIND), limit)
+        return judge_replay.current_snapshot(root, exp, load_cases(root, judge_replay.KIND), limit,
+                                             flat_skips(read_skips(root)))
+
+
+def check_frozen_cases(root: Path, manifest: dict) -> None:
+    """Raise unless every case the frozen snapshot samples is still stored unchanged."""
+    for case in manifest["cases"]:
+        path = cases_dir(root) / f"{case['id']}.json"
+        try:
+            current = judge_replay.content_hash(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            current = None
+        if current != manifest["input_hashes"][case["id"]]:
+            raise QuasarError(f"replay inputs changed: frozen case {case['id']} is missing or edited; "
+                              "use a new run ID")
 
 
 def run(path: str, limit: int | None) -> str:
@@ -1391,9 +1456,7 @@ def write_report(root: Path, run_dir: Path) -> str:
     exp = json.loads((run_dir / "experiment.json").read_text())
     if exp["case_kind"] == judge_replay.KIND:
         frozen = judge_replay.frozen_snapshot(run_dir)
-        current = replay_snapshot(root, exp, frozen["limit"])
-        if current != frozen:
-            raise QuasarError("replay inputs changed; use a new run ID")
+        check_frozen_cases(root, frozen)
         result = SCORERS[judge_replay.KIND](frozen, judge_replay.read_journal(run_dir / "results.jsonl")[0], exp)
         text = "# Paired shadow-judge replay\n\n" + json.dumps(result, indent=2) + "\n"
         (run_dir / "report.md").write_text(text)

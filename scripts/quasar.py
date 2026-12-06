@@ -2378,7 +2378,11 @@ def _experiment():
 def cmd_experiment(args) -> int:
     experiment = _experiment()
     if args.action == "cases":
-        data = experiment.summary() if args.summary else experiment.build_cases(args.rebuild, args.exclude)
+        if args.summary and args.kind:
+            raise QuasarError("--kind limits which cases are built; --summary builds nothing and "
+                              "prints every kind's counts, so give one or the other")
+        data = (experiment.summary() if args.summary
+                else experiment.build_cases(args.rebuild, args.exclude, args.kind))
         print(json.dumps(data, indent=2))
     elif args.action == "add-case":
         print(f"ok: case {experiment.add_case(args.file)} added")
@@ -2486,12 +2490,17 @@ def cmd_codex_preflight(args) -> int:
     return 0 if agents_ok else EXIT_FAIL
 
 
+def judge_home(args) -> Path:
+    """The folder judge-setup and judge-stop keep their files in: --home, else quasar_home()."""
+    return Path(args.home).expanduser().resolve() if args.home else quasar_home()
+
+
 def cmd_judge_setup(args) -> int:
-    return _judge_setup().setup(quasar_home(), os.environ, dry_run=args.dry_run, enable=args.enable)
+    return _judge_setup().setup(judge_home(args), os.environ, dry_run=args.dry_run, enable=args.enable)
 
 
 def cmd_judge_stop(args) -> int:
-    _judge_setup().stop(quasar_home(), os.environ)
+    _judge_setup().stop(judge_home(args), os.environ)
     return 0
 
 
@@ -2608,11 +2617,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="print what each step would do, and run nothing that changes anything")
     sp.add_argument("--enable", action="store_true",
                     help="turn the fast judge on: write judge.json if there is none, then set up")
+    sp.add_argument("--home", metavar="DIR",
+                    help="keep judge.json, judge-server.json, the stop marker and ollama.log in DIR "
+                         "instead of the quasar home, so a scratch setup never turns on your own judge")
     sp.set_defaults(func=cmd_judge_setup)
     sp = sub.add_parser("judge-stop", help="unload the fast judge's model, and stop its server if judge-setup started it")
     sp.description = ("With a local Ollama Nimble config: touch the stop marker (a running judge-setup "
                       "then stops), unload the model, and stop the server if judge-setup started it. "
                       "Otherwise do nothing. Always exit 0.")
+    sp.add_argument("--home", metavar="DIR",
+                    help="stop the judge set up with judge-setup --home DIR, using only the files in DIR")
     sp.set_defaults(func=cmd_judge_stop)
     sp = sub.add_parser("audit", help="keep an audit's records, checkouts and report")
     sp.description = ("Keep what the quasar:audit skill produces under <quasar home>/<repo key>/audits/<id>/: "
@@ -2643,7 +2657,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_experiment)
     actions = sp.add_subparsers(dest="action", required=True)
     ap = actions.add_parser("cases", help="build cases from past reviews, plus scripted defects, and print counts")
-    ap.add_argument("--rebuild", action="store_true", help="replace the built cases (written cases are kept)")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="replace the built cases of the selected kinds; written and imported cases, "
+                         "and cases an existing run uses, are kept")
+    ap.add_argument("--kind", action="append", metavar="KIND",
+                    help="build (and with --rebuild, replace) only this case kind (repeatable; default: all)")
     ap.add_argument("--summary", action="store_true", help="print the counts without building")
     ap.add_argument("--exclude", action="append", default=[], metavar="NEBULA",
                     help="leave out this nebula (repeatable)")

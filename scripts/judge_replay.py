@@ -415,9 +415,8 @@ def snapshot(exp, cases, exclusions, limit, ledger_conflicts=()):
             "exclusions": dict(Counter(exclusions) + skipped), "cases": sample}
 
 
-def current_snapshot(root, exp, cases, limit):
-    path = root / "skipped.json"
-    skipped = json.loads(path.read_text()) if path.is_file() else {}
+def current_snapshot(root, exp, cases, limit, skipped):
+    """The snapshot a run would freeze now; `skipped` is every kind's skip counts."""
     path = root / CONFLICTS_FILE
     blocked = [tuple(key) for key in json.loads(path.read_text())] if path.is_file() else []
     return snapshot(exp, cases, {k: v for k, v in skipped.items() if k.startswith("replay_")},

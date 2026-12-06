@@ -188,8 +188,8 @@ quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments,
 quasar.py land <name> <phase> <sha> [--note TEXT] [--friction TEXT]   # pass a reviewed phase, keeping the coder's handoff and friction
 quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
-quasar.py judge-setup [--dry-run] [--enable] # install, start and configure the fast judge's local model (opt-in)
-quasar.py judge-stop                        # unload it, and stop its server if judge-setup started it
+quasar.py judge-setup [--dry-run] [--enable] [--home DIR] # install, start and configure the fast judge's local model (opt-in)
+quasar.py judge-stop [--home DIR]           # unload it, and stop its server if judge-setup started it
 quasar.py judge-probe                       # check the fast judge's decision model answers correctly
 quasar.py judge <name> <phase> <sha> [--notes FILE] [--profile PROFILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
@@ -492,6 +492,11 @@ first Nimble download is about 9 GB) are recorded as "judge unavailable".
   including a Homebrew service you started, it fails and asks you to restart it
   yourself rather than stop it; it does the same when your Homebrew service
   doesn't answer. `judge-stop` always exits 0.
+- `--home DIR` on both commands keeps every file they write (`judge.json`,
+  `judge-server.json`, `judge-stop.marker`, `ollama.log`) in `DIR` instead of
+  `QUASAR_HOME`, and leaves `QUASAR_HOME` untouched. An experiment uses it to set
+  up a scratch judge without turning on your own: `judge-setup --enable --home DIR`,
+  then `judge-stop --home DIR` stops only the server recorded in `DIR`.
 
 To set it up by hand: install Ollama 0.35.0 or later (older servers answer
 `/v1/systemone` with 404), run `ollama pull nimble`, and write
@@ -617,7 +622,7 @@ written up in [docs/experiments/](docs/experiments/):
 Run it from the root of any repository:
 
 ```bash
-quasar.py experiment cases [--rebuild] [--exclude NEBULA]   # build cases from past runs; print counts as JSON
+quasar.py experiment cases [--rebuild] [--kind KIND] [--exclude NEBULA]   # build cases from past runs; print counts as JSON
 quasar.py experiment cases --summary                        # the same counts, without building
 quasar.py experiment add-case FILE                          # check, scrub and store a written case
 quasar.py experiment run FILE [--limit N]                   # run every arm on every case; prints the run id
@@ -647,6 +652,16 @@ proof command fails with a traceback), `wrong_spec` (another nebula's phase spec
 from the same half) and `scratch_file` (a debug script added). Real and scripted
 cases together are capped at 120, real first; written cases come on top. Building
 keeps the stored cases unless `--rebuild`, and never removes written ones.
+
+`--kind KIND` (repeatable) builds only those case kinds; an unknown kind is an
+error, and `--summary` takes no `--kind`. `--rebuild` removes the built cases of
+the selected kinds (all kinds without `--kind`) before building, but keeps written
+and imported cases and every case an existing run uses (named in its
+`results.jsonl`, or sampled by a judge-replay run's `snapshot.json`). A kept case
+wins over a newly built one with the same id. The printed counts include
+`kept_referenced`, the built cases the rebuild kept because a run uses them. A
+build replaces only the selected kinds' skip counts, and rewrites
+`replay-conflicts.json` only when it builds `judge-replay`.
 
 The built-in `next` kind is one decision of the scheduler: `label` is the action
 due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `review-cap`, `rebase`,
@@ -781,7 +796,7 @@ the experiments folder with `<experiments>` and the home directory with `~`:
 
 ```
 cases/<id>.json            one labelled case each (see Experiments)
-skipped.json               the skip counts of the last `quasar.py experiment cases`
+skipped.json               each case kind's skip counts from its last build, as {kind: {reason: n}}
 runs/<name>/experiment.json  a copy of the experiment file
 runs/<name>/results.jsonl  one result per case and arm, appended as they run
 runs/<name>/report.md      the report, written by `run` and `quasar.py experiment report`

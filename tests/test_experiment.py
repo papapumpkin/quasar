@@ -14,8 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 
+import audit  # noqa: E402
 import experiment  # noqa: E402
 import judge  # noqa: E402
+import judge_replay  # noqa: E402
 import quasar  # noqa: E402
 import scheduler  # noqa: E402
 import skilleval  # noqa: E402
@@ -232,6 +234,7 @@ class ExperimentRunnerCaseTests(ExperimentFixture):
         for c in by_defect["scratch_file"]:
             self.assertIn("debug_scratch.py", c["data"]["facts"]["added"])
 
+        self.assertEqual(out.pop("kept_referenced"), 0)
         again = json.loads(self.ok("experiment", "cases", "--summary"))
         self.assertEqual(again, out)
 
@@ -1014,8 +1017,7 @@ class NextCasesTests(ExperimentFixture):
         cases = [c for c in self.cases().values() if c["kind"] == "next"]
         real = [c for c in cases if c["source"] == "real"]
         self.assertEqual(Counter(c["group"] for c in real), {"replay": 31, "plain": 5, "running": 1})
-        skipped = {k: v for k, v in json.loads((self.root / "skipped.json").read_text()).items()
-                   if k.startswith("next: ")}
+        skipped = json.loads((self.root / "skipped.json").read_text())["next"]
         self.assertEqual(skipped, {"next: start then set spec-defect": 1,
                                    "next: review fail then start": 1,
                                    "next: start then the end of the ledger": 1})
@@ -1164,6 +1166,115 @@ class NextCasesTests(ExperimentFixture):
         self.assertNotIn("worse_than_baseline", arms["claude"])
         print("--- quasar experiment report next-vs-claude (Claude faked) ---")
         print(report)
+
+
+class RebuildGuardTests(ExperimentFixture):
+    """`experiment cases --rebuild` scoped by --kind, and never removing a case a run uses."""
+
+    def setUp(self):
+        super().setUp()
+        import test_judge_replay
+        self.replay = test_judge_replay
+        self.built = {"review": ([], {}), judge_replay.KIND: ([], {}, set())}
+        builders = {kind: (lambda repo, exclude, kind=kind: self.built[kind]) for kind in self.built}
+        for patcher in (mock.patch.dict(experiment.CASE_BUILDERS, builders, clear=True),
+                        mock.patch.dict(experiment.ARMS, {judge_replay.KIND: test_judge_replay.fake_arm})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def built_review(self, cid, label="pass"):
+        return self.review_case(cid, "ga", label, source="real")
+
+    def build(self, *args) -> dict:
+        return json.loads(self.ok("experiment", "cases", *args))
+
+    def skips(self) -> dict:
+        return json.loads((self.root / "skipped.json").read_text())
+
+    def stored(self, cid) -> dict:
+        return json.loads((experiment.cases_dir(self.root) / f"{cid}.json").read_text())
+
+    def test_rebuild_guard_scoped_rebuild_keeps_other_kinds(self):
+        replay_case = self.replay.fixture("older", 1, "pass", real=True)
+        self.built = {"review": ([self.built_review("r-1")], Counter(no_reviews=1)),
+                      judge_replay.KIND: ([replay_case], Counter(replay_invalid_spec=2), {("n", "p", "a")})}
+        self.ok("experiment", "add-case", self.file(self.review_case("mine-1", "ga", "fail")))
+        out = self.build()
+        self.assertEqual(out["kept_referenced"], 0)
+        self.assertEqual(out["skipped"], {"no_reviews": 1, "replay_invalid_spec": 2})
+        conflicts = (self.root / judge_replay.CONFLICTS_FILE).read_text()
+
+        self.built = {"review": ([self.built_review("r-2")], Counter(not_landed=3)),
+                      judge_replay.KIND: ([], Counter(replay_incomplete_ledger=9), set())}
+        out = self.build("--rebuild", "--kind", "review")
+        self.assertEqual(sorted(self.cases()), sorted(["mine-1", "r-2", replay_case["id"]]))
+        self.assertEqual(self.skips(), {judge_replay.KIND: {"replay_invalid_spec": 2},
+                                        "review": {"not_landed": 3}})
+        self.assertEqual(out["skipped"], {"not_landed": 3, "replay_invalid_spec": 2})
+        self.assertEqual((self.root / judge_replay.CONFLICTS_FILE).read_text(), conflicts)
+        self.assertEqual(out["kept_referenced"], 0)
+        self.assertNotIn("kept_referenced", self.build("--summary"))
+
+    def test_rebuild_guard_reads_an_old_flat_skip_file(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "skipped.json").write_text(json.dumps(
+            {"no_reviews": 1, "next: invalid spec": 2, "replay_invalid_spec": 3}))
+        self.assertEqual(self.build("--summary")["skipped"],
+                         {"next: invalid spec": 2, "no_reviews": 1, "replay_invalid_spec": 3})
+        self.build("--kind", "review")
+        self.assertEqual(self.skips(), {judge_replay.KIND: {"replay_invalid_spec": 3},
+                                        "next": {"next: invalid spec": 2}, "review": {}})
+
+    def test_rebuild_guard_referenced_case_survives_unscoped_rebuild(self):
+        self.built["review"] = ([self.built_review("r-1"), self.built_review("r-2")], {})
+        self.build()
+        self.ok("experiment", "run", self.file(self.experiment()), "--limit", "1")
+        self.assertEqual({r["case"] for r in self.results()}, {"r-1"})
+        original = self.stored("r-1")
+
+        self.built["review"] = ([self.built_review("r-1", label="fail")], {})
+        out = self.build("--rebuild")
+        self.assertEqual(out["kept_referenced"], 1)
+        self.assertEqual(sorted(self.cases()), ["r-1"])
+        self.assertEqual(self.stored("r-1"), original)
+
+    def test_rebuild_guard_old_replay_report_checks_only_its_frozen_cases(self):
+        frozen = [self.replay.fixture("older", 1, "pass", real=True),
+                  self.replay.fixture("older", 2, "fail", real=True),
+                  self.replay.fixture("later", 3, "pass", real=True),
+                  self.replay.fixture("later", 4, "fail", real=True)]
+        self.built[judge_replay.KIND] = (frozen, Counter(replay_invalid_spec=1), set())
+        self.build("--kind", judge_replay.KIND)
+        definition = str(self.replay.DEFINITION)
+        run_id = self.ok("experiment", "run", definition).strip()
+        report = self.ok("experiment", "report", run_id)
+
+        added = self.replay.fixture("newer", 5, "fail", real=True)
+        self.built[judge_replay.KIND] = ([added], Counter(replay_incomplete_ledger=4), set())
+        out = self.build("--rebuild", "--kind", judge_replay.KIND)
+        self.assertEqual(out["kept_referenced"], 4)
+        self.assertEqual(sorted(self.cases()), sorted(c["id"] for c in [*frozen, added]))
+        self.assertEqual(self.skips(), {judge_replay.KIND: {"replay_incomplete_ledger": 4}})
+        self.assertEqual(self.ok("experiment", "report", run_id), report)
+        self.assertIn("replay inputs changed", self.refused("experiment", "run", definition))
+
+        path = experiment.cases_dir(self.root) / f"{frozen[0]['id']}.json"
+        edited = {**frozen[0], "group": "edited"}
+        audit.write_json(path, edited)
+        self.assertIsNone(experiment.case_problem(edited))
+        out = self.refused("experiment", "report", run_id)
+        self.assertIn(f"replay inputs changed: frozen case {frozen[0]['id']} is missing or edited", out)
+        path.unlink()
+        self.assertIn("replay inputs changed", self.refused("experiment", "report", run_id))
+        audit.write_json(path, frozen[0])
+        self.assertEqual(self.ok("experiment", "report", run_id), report)
+
+    def test_rebuild_guard_refuses_unknown_kind_and_kind_with_summary(self):
+        out = self.refused("experiment", "cases", "--rebuild", "--kind", "nope")
+        self.assertIn(f"unknown case kind nope; the buildable kinds are {judge_replay.KIND}, review", out)
+        out = self.refused("experiment", "cases", "--summary", "--kind", "review")
+        self.assertIn("--kind limits which cases are built; --summary builds nothing", out)
+        self.assertFalse((self.root / "skipped.json").exists())
 
 
 if __name__ == "__main__":
