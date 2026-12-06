@@ -41,8 +41,11 @@ policy before using the guest. It fails closed if the guest is missing or the
 runtime or policy changes. Docker Sandboxes stops a guest after about 30 seconds
 without a command; the broker starts it again with one no-op command only while
 its id and configuration still match, and checks its policy before use. A
-transport failure or drift removes the guest, so it is never resumed. A command
-that reaches its own time limit inside the guest is reported as exit 124 or 137.
+transport failure or drift removes the guest, so it is never resumed. Every
+removal on an error path goes through `Runtime.discard`, so a failed removal is
+attached as a note to the error that caused it and never reported in its place.
+A command that reaches its own time limit inside the guest is reported as exit
+124 or 137.
 Each Quasar process resolves the digest-pinned kit from the registry at most
 once and checks it against the preflight receipt; the receipt, sbx version,
 guest identity and policy are checked on every use.

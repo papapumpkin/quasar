@@ -10,6 +10,7 @@ import selectors
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -227,7 +228,7 @@ class Runtime:
                              ",".join(host + ":443" for host in self.profile["https"]))
             return {"name": name, "id": self.identity(name)[0], "policy": self.policy(name)}
         except BoundaryError:
-            self.destroy(name)
+            self.discard(name)
             raise
 
     def validate(self, guest):
@@ -269,7 +270,7 @@ class Runtime:
             self.validate(guest)
             return int(status), output, head
         except BoundaryError:
-            self.destroy(guest["name"])
+            self.discard(guest["name"])
             raise
 
     def copy_in(self, guest, source, destination):
@@ -278,7 +279,7 @@ class Runtime:
             self.checked("cp", str(source), f'{guest["name"]}:{destination}')
             self.validate(guest)
         except BoundaryError:
-            self.destroy(guest["name"])
+            self.discard(guest["name"])
             raise
 
     def denial(self, guest):
@@ -296,3 +297,18 @@ class Runtime:
         code, _, errors = self.raw("rm", name, "--force")
         require(code == 0 or errors.startswith(f"error: sandbox '{name}' not found".encode()),
                 "Docker Sandboxes management command failed")
+
+    def discard(self, name):
+        """Remove the guest from an error path or a `finally` without hiding why it failed.
+
+        Every cleanup removal goes through here. If an error is in flight and the
+        removal also fails, the error in flight keeps propagating with the removal
+        failure as a note; with nothing in flight a failed removal raises.
+        """
+        cause = sys.exc_info()[1]
+        try:
+            self.destroy(name)
+        except BoundaryError as failure:
+            if cause is None:
+                raise
+            cause.add_note(f"guest removal also failed: {failure}")
