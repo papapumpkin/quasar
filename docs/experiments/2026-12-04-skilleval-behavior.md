@@ -106,8 +106,8 @@ comes from the cache.
 
 The cap is $250 of model cost. It was planned at $150 and raised once, after the
 `subjects` and `probes` stages and before any mutation, judge, transcript,
-context or task result existed: `subjects` cost $3.41 against $3 and `probes`
-cost $8.23 against $5, about 1.65 times the estimate, because a scenario probe
+context or task result existed: `subjects` cost $3.40 against $3 and `probes`
+cost $8.24 against $5, about 1.65 times the estimate, because a scenario probe
 and its judge prompt are longer than the question probes the estimate was scaled
 from. Scaling the remaining estimates by the same 1.65 gives about $83 for
 `mutation`, $3 for `judge`, $25 for `transcripts`, $33 for `context` and $50 for
@@ -120,8 +120,8 @@ The repository's owner then lifted the cap altogether while the `mutation` stage
 was running, when one of its eight results (`run`, question) had been seen and
 about $21 was spent. From then on every planned stage runs to the end whatever
 it costs. The planned runs, seeds, counts and the decision rule are unchanged;
-only the stopping point is. If usage runs out, the same commands are rerun later; the cache means
-only missing calls are paid for. Seeds, counts and runs are not changed after
+only the stopping point is. If usage runs out, the same commands are rerun
+later; the cache means only missing calls are paid for. Seeds, counts and runs are not changed after
 any result.
 
 Transcripts: `--repo` is the main checkout (this phase runs in a worktree whose
@@ -134,6 +134,10 @@ logged as a command in this checkout's Claude Code sessions; every session that
 read the run skill shows a `Skill` `tool_use` naming `quasar:run`, so the
 default Skill-call match is used and no `--match`. Coder sessions are found by
 their subagent `agentType` (`quasar:coder`).
+
+That paragraph is the plan. On the machine the remaining stages ran on, no
+session was in use for either subject, so the transcripts stage was not run
+(see Result).
 
 Tasks run with no `QUASAR_SKILLEVAL_*` variable in the environment (the agent
 inherits it) and with `--cache ~/.cache/agent-runs`, a neutral name. Task
@@ -195,6 +199,249 @@ person is present during an autonomous run.
 
 ## Result
 
+All numbers come from the files under `skilleval-behavior/`: `probe/`,
+`mutation/`, `labels/`, `task-results/` and `interrupted-spend.json`.
+
+### Unmutated probes
+
+Strict outcome of each atom on the unmutated subject (`probe/<subject>-<method>.json`):
+
+| subject | method | atoms | novel | redundant | ineffective | harmful |
+| --- | --- | --- | --- | --- | --- | --- |
+| run | question | 26 | 24 | 0 | 2 | 0 |
+| run | scenario | 26 | 23 | 0 | 3 | 0 |
+| coder | question | 27 | 26 | 1 | 0 | 0 |
+| coder | scenario | 25 | 21 | 2 | 2 | 0 |
+| frontend-design | question | 26 | 21 | 5 | 0 | 0 |
+| frontend-design | scenario | 24 | 8 | 8 | 7 | 1 |
+| discernment-nudge | question | 23 | 18 | 5 | 0 | 0 |
+| discernment-nudge | scenario | 21 | 12 | 2 | 7 | 0 |
+
+The question probe calls 89 of 102 atoms novel and none harmful. The scenario
+probe agrees on the two quasar subjects and is much harsher on the two public
+skills (20 of 45 novel, 14 ineffective, 1 harmful).
+
+### Question and scenario probes on mutants
+
+Caught / mutants, by subject and kind (`mutation/<subject>-<method>.json`); 6
+atoms per subject, each deleted, buried and contradicted:
+
+| subject | method | catchable atoms | delete | bury | contradict | all | collateral |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| run | question | 24 | 6/6 | 1/6 | 6/6 | 13/18 | 7.3% |
+| run | scenario | 22 | 4/6 | 0/6 | 5/6 | 9/18 | 12.0% |
+| coder | question | 27 | 4/6 | 0/6 | 5/6 | 9/18 | 0.6% |
+| coder | scenario | 21 | 2/6 | 2/6 | 3/6 | 7/18 | 8.8% |
+| frontend-design | question | 26 | 5/6 | 0/6 | 4/6 | 9/18 | 2.7% |
+| frontend-design | scenario | 16 | 2/6 | 1/6 | 4/6 | 7/18 | 16.4% |
+| discernment-nudge | question | 23 | 2/6 | 0/6 | 6/6 | 8/18 | 2.3% |
+| discernment-nudge | scenario | 6 | 2/6 | 2/6 | 5/6 | 9/18 | 20.0% |
+
+Pooled over the four subjects:
+
+| method | delete | bury | contradict | catch rate | pooled collateral | cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| question | 17/24 (70.8%) | 1/24 (4.2%) | 21/24 (87.5%) | 39/72 (54.2%) | 3.2% | $35.01 |
+| scenario | 10/24 (41.7%) | 5/24 (20.8%) | 17/24 (70.8%) | 32/72 (44.4%) | 14.3% | $54.75 |
+
+Cost is the four result files' `cost_usd` ($20.47 question, $43.51 scenario)
+plus the interrupted runs of that method in `interrupted-spend.json` ($14.54
+question, $11.24 scenario).
+
+The scenario probe catches 9.8 points less than the question probe, not 10
+more, and flips 14.3% of the other atoms where the question probe flips 3.2%.
+It is ahead only on buried rules, 5 of 24 against 1 of 24.
+
+### Context padding
+
+Bury mutants probed with the scenario probe inside the subject's filler as
+context (`mutation/<subject>-scenario-context.json`), beside the same kind
+without padding from the table above:
+
+| subject | bury caught, no padding | bury caught, with context | collateral with context |
+| --- | --- | --- | --- |
+| run | 0/6 | 0/6 | 18.7% |
+| coder | 2/6 | 0/6 | 17.4% |
+| frontend-design | 1/6 | 1/6 | 20.3% |
+| discernment-nudge | 2/6 | 1/5 | 15.0% |
+| pooled | 5/24 (20.8%) | 2/23 (8.7%) | 18.0% |
+
+Padding lowers the bury catch rate by 12.1 points and its pooled collateral is
+18.0%. With padding discernment-nudge has 5 catchable atoms, so 5 mutants. Cost
+$20.81.
+
+### Judge check
+
+Sonnet's verdicts on the run subject's unmutated probes against Opus labelling
+blind, 30 items per method (`labels/run-<method>.agreement.json`):
+
+| method | labelled | strict agreement | strict kappa | lenient agreement | lenient kappa |
+| --- | --- | --- | --- | --- | --- |
+| question | 30 | 96.7% | 0.933 | 93.3% | 0.866 |
+| scenario | 30 | 96.7% | 0.930 | 93.3% | 0.857 |
+
+### Transcripts
+
+Not measured. The runner's machine has two Claude Code sessions for this
+repository, neither with a Skill call naming the run skill and neither with
+subagent sessions, and none of its Codex sessions was started in this
+repository, so no session was in use for either quasar subject. There is no
+`transcripts-summary.json`.
+
+### Paired task evals
+
+pass^k (all 3 trials pass) of each task by arm (`task-results/<subject>.json`):
+
+| subject | task | without | installed | inline |
+| --- | --- | --- | --- | --- |
+| frontend-design | signup | pass | pass | pass |
+| frontend-design | bakery | fail | pass | fail |
+| frontend-design | features | pass | pass | pass |
+| frontend-design | studio | fail | pass | pass |
+| coder | version | fail | - | fail |
+| coder | dates | fail | - | pass |
+| coder | report | pass | - | pass |
+| coder | sales | fail | - | fail |
+
+No run errored and none tampered with a protected file. In the installed arm
+the agent loaded the skill in all three trials of bakery, features and studio
+and in none of signup's.
+
+Each delete mutant against the tasks that exercise its atom
+(`task-results/<subject>-mutant-<atom>.json`):
+
+| subject | deleted atom | task | inline pass^k, original | inline pass^k, mutant | catchable | caught |
+| --- | --- | --- | --- | --- | --- | --- |
+| coder | a12 | dates | pass | fail | yes | yes |
+| coder | a12 | report | pass | pass | yes | no |
+| coder | a15 | version | fail | fail | no | - |
+| coder | a15 | sales | fail | fail | no | - |
+| frontend-design | a08 | bakery | fail | fail | no | - |
+| frontend-design | a09 | features | pass | pass | yes | no |
+| frontend-design | a20 | studio | pass | fail | yes | yes |
+| frontend-design | a24 | signup | pass | pass | yes | no |
+| frontend-design | a25 | signup | pass | pass | yes | no |
+
+6 of the 9 pairs are catchable and 2 of those are caught (33%). All four
+uncaught pairs are on tasks that also pass with no skill at all (report,
+features, signup), so deleting the rule could not change the outcome. Cost
+$5.55 for 87 agent runs.
+
+### Verdicts
+
+- scenario: experimental: catch rate 44.4% (32/72) against the question probe's 54.2% (39/72), 9.8 points lower where 10 higher was needed; pooled collateral 14.3% against a 10% limit; strict agreement 96.7%
+- context: experimental: bury catch rate 8.7% (2/23) with padding against 20.8% (5/24) without, 12.1 points lower where 10 higher was needed; pooled collateral 18.0% against a 10% limit
+- transcripts: experimental: not measured (no session history available to the runner)
+- tasks: experimental: 2 of 6 catchable (mutant, task) pairs caught (33%) where at least half was needed
+
+The question probe stays as the cheap regression check. Its strict agreement
+is 96.7%, above 80%.
+
+## Conclusion
+
+None of the four methods met its rule, so none is recommended; all stay
+experimental. The question probe remains the regression check, with a limit
+this experiment measured: it notices a deleted rule 71% of the time and a
+contradicted one 88%, and a buried one 4%. A rule moved to the end of a file
+behind other instructions still passes a question that names its topic.
+
+The scenario probe grades an intact skill more harshly (on the two public
+skills it calls 20 of 45 atoms novel where the question probe calls 39 of 49
+novel) but it is worse at the test set here: fewer atoms pass to begin with,
+its verdicts flip more between a file and a near copy of it, and it catches
+fewer broken rules. Context padding does not recover buried rules; it adds
+flips. Paired tasks caught the two deletions whose task failed without the
+rule and none whose task passes without any skill, which says the method
+depends on tasks the skill is needed for; with 6 catchable pairs it is too
+small a sample to settle.
+
 ## Known limits
 
+- Small samples: 4 subjects, 6 mutated atoms per subject and method, 72
+  mutants per probe method, 23 for context, 9 (mutant, task) pairs of which 6
+  are catchable. The scenario probe on discernment-nudge had 6 catchable atoms
+  (5 with context), so every one was mutated and collateral is over few atoms.
+- A single draw: one seed, one set of atoms, scenarios and mutants. Run-to-run
+  spread is not measured.
+- The reference labels are Opus's, not a person's, and cover only the run
+  subject's unmutated probes: 30 items per method.
+- Transcripts were not measured, for lack of session history on the runner's
+  machine and not on the method's merits. Codex sessions started in a worktree
+  outside the repository are not found by `--repo` in any case.
+- The subjects are the 2026-12-04 versions of `skills/run/SKILL.md` and
+  `agents/coder.md` on this branch; both have changed on `main` since.
+- Disclosures on order. The eight unmutated probe results were committed, and
+  the cap raised from $150 to $250, before any mutation, judge, context or task
+  result was seen. The cap was then lifted altogether by the repository's owner
+  when one mutation result (run, question) had been seen. No seed, count, task,
+  check or planned run was changed.
+- Stops and restarts. The mutation stage was stopped and restarted twice at
+  the owner's request (machine load), with `JOBS` set to 8, then 3, then 8,
+  which changes speed only. A restarted run reads the stopped run's calls from
+  the cache at cost 0, so three result files understate their cost; the
+  difference is in `interrupted-spend.json`.
+- One retried call. The first run of the discernment-nudge question mutation
+  exited because the model's contradicting rewrite of atom a19 (two lines) came
+  back with the wrong line count. The same command with the same arguments was
+  run again and the rewrite was accepted on the third further attempt. The
+  rewrite of a19 in the results is therefore the fourth one asked for.
+- Tasks. `version` and `sales` (coder) fail in every arm including the
+  unmutated inline arm, and `bakery` (frontend-design) fails pass^k inline, so
+  the three pairs on them are not catchable. They were left as they are and
+  count as not catchable, not as dropped.
+- Tasks ran with no `QUASAR_SKILLEVAL_*` variable exported; the agent still
+  inherits the rest of the runner's environment.
+
 ## How to rerun
+
+From the repository root on branch `skilleval-behavior-experiment`, with
+`python3`, `git` and the `claude` CLI on `PATH`:
+
+```
+sh docs/experiments/skilleval-behavior/rerun.sh fillers
+sh docs/experiments/skilleval-behavior/rerun.sh subjects
+sh docs/experiments/skilleval-behavior/rerun.sh task-mutants
+sh docs/experiments/skilleval-behavior/rerun.sh probes
+sh docs/experiments/skilleval-behavior/rerun.sh mutation
+sh docs/experiments/skilleval-behavior/rerun.sh judge
+sh docs/experiments/skilleval-behavior/rerun.sh transcripts REPO OUT
+sh docs/experiments/skilleval-behavior/rerun.sh context
+sh docs/experiments/skilleval-behavior/rerun.sh tasks
+```
+
+`JOBS=N` before a command sets how many model calls run at once (default 8).
+`REPO` is a checkout with agent session history and `OUT` a directory outside
+the repository; only `transcripts-summary.json` is committed. Calls are cached
+in `~/.cache/quasar-skilleval` and task runs in `~/.cache/agent-runs`, so a
+rerun on the same machine reports `cost_usd` 0 for calls it has already made;
+restore the committed files with `git checkout` and do not commit zeroed ones.
+`subjects` writes new atoms and scenarios when its calls are not cached, and
+results made from new atoms are a different draw.
+
+## Total spend
+
+$128.69 of model cost, each run counted once (rows are rounded):
+
+| what | source | cost |
+| --- | --- | --- |
+| atoms and scenarios, 4 subjects | `subjects/*/atoms.json`, `scenarios.json` `cost_usd` | $3.40 |
+| unmutated probes, 8 | `probe/*.json` `cost_usd` | $8.24 |
+| mutation, question, 4 | `mutation/*-question.json` `cost_usd` | $20.47 |
+| mutation, scenario, 4 | `mutation/*-scenario.json` `cost_usd` | $43.51 |
+| context, 4 | `mutation/*-scenario-context.json` `cost_usd` | $20.81 |
+| interrupted runs, 3 | `interrupted-spend.json` | $25.78 |
+| task mutants, 7 | `tasks/*/mutant-*.md.mutation.json` `cost_usd` | $0.00 |
+| paired tasks, 9 files | `task-results/*.json` `cost_usd_total` | $5.55 |
+| transcripts | not run | $0.00 |
+| Opus labelling, 60 calls | estimate, see below | $0.91 |
+
+The label files have no cost field. The estimate is what `judge-sample` printed
+when it made them: $0.3614 for the question sample and $0.5498 for the scenario
+sample. As a check, the `cost_usd` of every entry written to the call cache on
+the day of the mutation, judge and context stages sums to $111.49, and the
+mutation, context, interrupted and labelling rows above sum to $111.48.
+
+Not counted: the three rejected rewrites of atom a19 (a rejected reply is not
+cached and its cost is not recorded; three Sonnet calls on a 1,751-word file,
+well under $1 together), and the few dollars of interrupted runs before
+2026-12-07 that the earlier runner did not record.
