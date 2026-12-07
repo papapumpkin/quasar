@@ -30,6 +30,15 @@ with that `cd`.
   `cat`), and use your shell tool's time limit. macOS has no `timeout` command. Your
   shell may be zsh with the user's aliases, so don't keep a multi-word command in a
   variable or give a shell function a short name like `g`.
+- **Keep your context small.** Everything you read stays in your context and is
+  paid for again every later turn. Read a file once and work from that; read it
+  again only if it changed since. In a large file, find the part you need with
+  `grep -n` and read only that range. Send long output you only consult (a verbose
+  test run, a long log, upstream changes you rebase onto) to a file, then read its
+  end or the lines you need; commands that shorten their own output, such as
+  `quasar check`, need no help. Look at images such as screenshots only when you
+  must judge them, a few at a time. This never replaces reading in full what your
+  instructions require: the spec, the proof, and the diff you review or audit.
 
 ## Read
 

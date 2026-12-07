@@ -26,6 +26,12 @@ import quasar  # noqa: E402
 
 PARAGRAPH_START = "- **Never run a command that can wait forever.**"
 PARAGRAPH_END = "variable or give a shell function a short name like `g`."
+CONTEXT_PARAGRAPH_START = "- **Keep your context small.**"
+CONTEXT_PARAGRAPH_END = "instructions require: the spec, the proof, and the diff you review or audit."
+SHARED_PARAGRAPHS = [
+    (PARAGRAPH_START, PARAGRAPH_END),
+    (CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END),
+]
 PARAGRAPH_REFERENCE = "agents/coder.md"
 PARAGRAPH_FILES = [
     "agents/coder.md",
@@ -38,16 +44,37 @@ PARAGRAPH_FILES = [
 ]
 
 
-def wait_forever_paragraph(rel: str) -> list[str] | None:
-    """The lines from the paragraph's start to its end in ROOT/rel, or None if either is missing."""
-    lines = (ROOT / rel).read_text().splitlines()
+def shared_paragraph(lines: list[str], start: str, end: str) -> list[str] | None:
+    """The lines from the paragraph's start to its end, or None if either is missing."""
     for i, line in enumerate(lines):
-        if line.startswith(PARAGRAPH_START):
+        if line.startswith(start):
             for j in range(i, len(lines)):
-                if lines[j].rstrip().endswith(PARAGRAPH_END):
+                if lines[j].rstrip().endswith(end):
                     return lines[i:j + 1]
             return None
     return None
+
+
+def paragraph_problem(rel: str, para: list[str] | None, reference: list[str],
+                      start: str, end: str) -> str | None:
+    """Why rel's copy of a shared paragraph is wrong, with the fix; None if it matches."""
+    others = ", ".join(f for f in PARAGRAPH_FILES if f != rel)
+    if para is None:
+        return (f"{rel}: can't find the paragraph that starts '{start}' and ends '{end}'. "
+                f"Restore it from one of {others}, where it is the same text.")
+    if para == reference:
+        return None
+    n = next((i for i, (a, b) in enumerate(zip(para, reference)) if a != b),
+             min(len(para), len(reference)))
+    mine = para[n] if n < len(para) else "(paragraph ends here)"
+    ref = reference[n] if n < len(reference) else "(paragraph ends here)"
+    return (f"{rel}: the '{start.strip('-* ').rstrip('.*')}' paragraph differs from "
+            f"{PARAGRAPH_REFERENCE}, the reference, at its line {n + 1}:\n"
+            f"  {rel}: {mine.strip()}\n"
+            f"  {PARAGRAPH_REFERENCE}: {ref.strip()}\n"
+            f"Fix: the paragraph must be identical in all {len(PARAGRAPH_FILES)} files "
+            f"({', '.join(PARAGRAPH_FILES)}). Whichever one moved, make the same "
+            "change in all of them together, or undo it.")
 
 
 def doc_files() -> list[Path]:
@@ -89,35 +116,56 @@ class ConventionTests(unittest.TestCase):
             "Fix: remove the import and do the same with the standard library, or copy the "
             "small piece you need into the script. Don't add a dependency."))
 
-    def test_wait_forever_paragraph_is_identical(self):
-        reference = wait_forever_paragraph(PARAGRAPH_REFERENCE)
-        self.assertIsNotNone(reference, (
-            f"{PARAGRAPH_REFERENCE}: can't find the paragraph that starts "
-            f"'{PARAGRAPH_START}' and ends '{PARAGRAPH_END}'. Restore it from one of "
-            f"{', '.join(f for f in PARAGRAPH_FILES if f != PARAGRAPH_REFERENCE)}, "
-            "where it is the same text."))
-        for rel in PARAGRAPH_FILES[1:]:
+    def test_shared_paragraphs_are_identical(self):
+        lines = {rel: (ROOT / rel).read_text().splitlines() for rel in PARAGRAPH_FILES}
+        for start, end in SHARED_PARAGRAPHS:
+            reference = shared_paragraph(lines[PARAGRAPH_REFERENCE], start, end)
+            self.assertIsNotNone(reference, paragraph_problem(
+                PARAGRAPH_REFERENCE, None, [], start, end))
+            for rel in PARAGRAPH_FILES[1:]:
+                with self.subTest(paragraph=start, file=rel):
+                    problem = paragraph_problem(
+                        rel, shared_paragraph(lines[rel], start, end), reference, start, end)
+                    if problem:
+                        self.fail(problem)
+
+    def test_context_paragraph_follows_wait_forever_paragraph(self):
+        for rel in PARAGRAPH_FILES:
             with self.subTest(file=rel):
-                others = ", ".join(f for f in PARAGRAPH_FILES if f != rel)
-                para = wait_forever_paragraph(rel)
-                self.assertIsNotNone(para, (
-                    f"{rel}: can't find the paragraph that starts '{PARAGRAPH_START}' and "
-                    f"ends '{PARAGRAPH_END}'. Restore it from one of {others}, where it is "
-                    "the same text."))
-                if para == reference:
-                    continue
-                n = next((i for i, (a, b) in enumerate(zip(para, reference)) if a != b),
-                         min(len(para), len(reference)))
-                mine = para[n] if n < len(para) else "(paragraph ends here)"
-                ref = reference[n] if n < len(reference) else "(paragraph ends here)"
-                self.fail(
-                    f"{rel}: the 'Never run a command that can wait forever' paragraph differs "
-                    f"from {PARAGRAPH_REFERENCE}, the reference, at its line {n + 1}:\n"
-                    f"  {rel}: {mine.strip()}\n"
-                    f"  {PARAGRAPH_REFERENCE}: {ref.strip()}\n"
-                    f"Fix: the paragraph must be identical in all {len(PARAGRAPH_FILES)} files "
-                    f"({', '.join(PARAGRAPH_FILES)}). Whichever one moved, make the same "
-                    "change in all of them together, or undo it.")
+                lines = (ROOT / rel).read_text().splitlines()
+                wait = shared_paragraph(lines, PARAGRAPH_START, PARAGRAPH_END)
+                context = shared_paragraph(lines, CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END)
+                if wait is None or context is None:
+                    continue  # test_shared_paragraphs_are_identical names the missing one
+                after = lines.index(wait[-1], lines.index(wait[0])) + 1
+                self.assertEqual(
+                    lines[after:after + len(context)], context,
+                    f"{rel}: the 'Keep your context small' paragraph must come right after "
+                    "the 'Never run a command that can wait forever' paragraph. Fix: move it "
+                    "there, as in the other files.")
+
+    def test_paragraph_comparison_names_changed_line(self):
+        reference = shared_paragraph((ROOT / PARAGRAPH_REFERENCE).read_text().splitlines(),
+                                     CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END)
+        self.assertIsNone(paragraph_problem("agents/reviewer.md", list(reference), reference,
+                                            CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END))
+        changed = list(reference)
+        changed[1] = changed[1].replace("Read a file once", "Read a file twice")
+        self.assertNotEqual(changed, reference)
+        problem = paragraph_problem("agents/reviewer.md", changed, reference,
+                                    CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END)
+        self.assertIn("agents/reviewer.md: the 'Keep your context small' paragraph differs", problem)
+        self.assertIn("at its line 2:", problem)
+        self.assertIn(changed[1].strip(), problem)
+        self.assertIn("Fix:", problem)
+        shorter = paragraph_problem("agents/reviewer.md", reference[:-1], reference,
+                                    CONTEXT_PARAGRAPH_START, CONTEXT_PARAGRAPH_END)
+        self.assertIn(f"at its line {len(reference)}:", shorter)
+        self.assertIn("(paragraph ends here)", shorter)
+        missing = paragraph_problem("agents/reviewer.md", None, reference,
+                                    PARAGRAPH_START, PARAGRAPH_END)
+        self.assertIn("agents/reviewer.md: can't find the paragraph that starts "
+                      f"'{PARAGRAPH_START}'", missing)
 
     def test_every_subcommand_is_documented(self):
         parser = quasar.build_parser()
