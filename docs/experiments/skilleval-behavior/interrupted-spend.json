@@ -2,7 +2,27 @@
   "version": 1,
   "note": "Model cost of calls made by runs that were stopped and restarted. A restarted run reads these calls from the cache at cost 0, so its results file leaves them out of cost_usd. Each figure is the sum of cost_usd over the cache entries the stopped run wrote.",
   "interrupted": [
-    {"stage": "mutation", "result": "mutation/run-scenario.json", "date": "2026-12-07", "calls": 2461, "cost_usd": 11.2419},
-    {"stage": "mutation", "result": "mutation/coder-question.json", "date": "2026-12-07", "calls": 2652, "cost_usd": 7.402641}
+    {
+      "stage": "mutation",
+      "result": "mutation/run-scenario.json",
+      "date": "2026-12-07",
+      "calls": 2461,
+      "cost_usd": 11.2419
+    },
+    {
+      "stage": "mutation",
+      "result": "mutation/coder-question.json",
+      "date": "2026-12-07",
+      "calls": 2652,
+      "cost_usd": 7.402641
+    },
+    {
+      "stage": "mutation",
+      "result": "mutation/discernment-nudge-question.json",
+      "date": "2026-12-07",
+      "calls": 2580,
+      "cost_usd": 7.13327,
+      "why": "the run exited when the model's contradicting rewrite of atom a19 had the wrong line count; the same command was run again and succeeded on its third attempt. The three rejected rewrite calls themselves are not counted: a rejected reply is not cached and its cost is not recorded."
+    }
   ]
 }

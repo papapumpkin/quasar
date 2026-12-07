@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "skill_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "method": "question",
+  "context_sha256": null,
+  "filler_sha256": "e9d2d9ab92b2453a5e97ac718d161477f273b474b72223e61c97d6f14a51d95e",
+  "cost_usd": 0.371476,
+  "catchable": 23,
+  "mutants": [
+    {
+      "atom": "a03",
+      "kind": "delete",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a03",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.045455
+    },
+    {
+      "atom": "a03",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a04",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a04",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a04",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a05",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a05",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.045455
+    },
+    {
+      "atom": "a05",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "redundant",
+      "outcome_after": "harmful",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a09",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a09",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a09",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a16",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.090909
+    },
+    {
+      "atom": "a16",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a16",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.136364
+    },
+    {
+      "atom": "a19",
+      "kind": "delete",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.045455
+    },
+    {
+      "atom": "a19",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.0
+    },
+    {
+      "atom": "a19",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.045455
+    }
+  ],
+  "summary": {
+    "delete": {
+      "caught": 2,
+      "total": 6,
+      "skipped": 0
+    },
+    "bury": {
+      "caught": 0,
+      "total": 6,
+      "skipped": 0
+    },
+    "contradict": {
+      "caught": 6,
+      "total": 6,
+      "skipped": 0
+    },
+    "all": {
+      "caught": 8,
+      "total": 18,
+      "skipped": 0
+    },
+    "collateral_mean": 0.022727
+  }
+}
