@@ -11,7 +11,8 @@ Quasar keeps a record of every nebula it ran. The dreamer reads it, keeps a shor
 or a guidance change could stop. It runs after every run of the `quasar:run` skill; this skill
 runs it on demand, for example after pulling merged work, since outcomes come
 from the local base branch. It also suggests ideas worth testing with an
-experiment.
+experiment, and keeps them in the lessons file under ids (`I<n>`) until a
+nebula planned from one has finished.
 
 `<plugin-root>` below is the plugin's folder, two levels above the folder that
 holds this skill file (your host gives that folder's path when the skill loads),
@@ -29,8 +30,8 @@ reports, and how a user invokes a skill.
 ## Show the lessons
 
 If the user only wants to see the lessons, run `quasar lessons --all` and show
-them what it prints, with the file's path from `quasar lessons --path`. Spawn
-nothing. If it reports errors, say so and offer to dream, which repairs the file.
+them what it prints (the Lessons, the Watching entries and the kept Ideas),
+with the file's path from `quasar lessons --path`. Spawn nothing. If it reports errors, say so and offer to dream, which repairs the file.
 
 ## Dream
 
@@ -45,7 +46,11 @@ nothing. If it reports errors, say so and offer to dream, which repairs the file
      path from `quasar lessons --path`;
    - each `Harden:` item, with its layer, where and evidence. When there are any,
      offer to plan a hardening nebula for them with the `quasar:nebula` skill;
-   - each `Try:` item, when not `- none`: the hypothesis and what an experiment
-     would compare. Offer to plan an experiment for any the user picks; never
+   - each `Try:` item, when not `- none`: its id (`I<n>`), the hypothesis and
+     what an experiment would compare. The lessons file keeps them, so the user
+     can pick one by id now or later. Offer to plan any the user picks, as an
+     experiment or as a nebula with the `quasar:nebula` skill, quoting it in
+     `## Request` with the source `idea I<n>`. Any of them can also be taken as
+     a moonshot ("Moonshot nebulas" in the nebula skill); never plan or
      start one yourself;
    - the dreamer's Notes, when not "none".

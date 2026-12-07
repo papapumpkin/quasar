@@ -58,11 +58,19 @@ def open_runtime(state):
     return result
 
 
-def seed(runtime, guest, store, sha):
+def seed(runtime, guest, store, sha, start=None):
+    """Check out `sha` in an empty guest. With `start`, the guest also holds `start` and
+    every commit up to `sha`, and HEAD is detached with no refs."""
     with tempfile.TemporaryDirectory(prefix="quasar-sbx-input-") as directory:
         root = Path(directory)
         bundle = root / "candidate.pack"
-        store.snapshot(sha, bundle)
+        if start is None:
+            store.snapshot(sha, bundle)
+            shallow, checkout = [sha], f"git reset --hard -q {sha}"
+        else:
+            shallow = store.history(start, sha, bundle)
+            checkout = (f"git update-ref --no-deref HEAD {sha}; git reset --hard -q {sha}; "
+                        'test -z "$(git for-each-ref)"')
         bundle.chmod(0o644)
         runtime.copy_in(guest, bundle, "/tmp/quasar-candidate.pack")
         for index, snapshot in enumerate(runtime.profile["private_snapshots"]):
@@ -78,7 +86,8 @@ def seed(runtime, guest, store, sha):
     code, output, _ = runtime.execute(guest, [*SHELL_PREFIX,
         'set -e; test -z "$(ls -A)"; git init -q --template=; '
         'git unpack-objects -q < /tmp/quasar-candidate.pack; '
-        f"printf '%s\\n' {sha} > .git/shallow; git reset --hard -q {sha}; git rev-parse HEAD"
+        + "".join(f"printf '%s\\n' {commit} >> .git/shallow; " for commit in shallow)
+        + f"{checkout}; git rev-parse HEAD"
     ], 30)
     require(code == 0 and output.strip() == sha.encode(), "guest did not check out the pinned candidate")
 
@@ -112,6 +121,10 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
     store = Git(nebula.repo)
     require(phase["sbx_candidate"] == store.sha(quasar.branch_ref(phase["branch"])) == head,
             "isolated candidate ref changed outside the transport")
+    start = phase.get("start_sha")
+    require(start is None or isinstance(start, str) and SHA.fullmatch(start),
+            "recorded phase start is not a full commit id")
+    environment = ["env", f"QUASAR_PHASE_START={start}"] if start else []
     guest = runtime.create()
     steps = [("setup", c) for c in setup] + checks + [("proof", c) for c in proof_commands]
     outcomes = []
@@ -121,11 +134,11 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
         require(guest["id"] != phase["sbx_guest"]["id"]
                 and guest["id"] != phase.get("sbx_verification", {}).get("guest")
                 and guest["policy"] == phase["sbx_guest"]["policy"], "verifier identity or policy changed")
-        seed(runtime, guest, store, head)
+        seed(runtime, guest, store, head, start)
         proof_rows = {}
         denied = runtime.denial(guest)
         for kind, command in steps:
-            code, output, _ = runtime.execute(guest, [*SHELL_PREFIX, command], min(timeout, 900))
+            code, output, _ = runtime.execute(guest, [*environment, *SHELL_PREFIX, command], min(timeout, 900))
             outcomes.append(code)
             current = runtime.denial(guest)
             for host in new_denials(denied, current):

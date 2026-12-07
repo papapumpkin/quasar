@@ -62,6 +62,17 @@ followed by `  - item` lines. Every value fits on one line.
   print the status: `tool bad-input; echo "exit status $?"`.
 - A pipeline's status is its last command's, so `tool | tail` passes when `tool`
   fails, unless the command starts with `set -o pipefail;`.
+- `$QUASAR_PHASE_START` is the full id of the commit the phase started from:
+  where it left the nebula branch, set by quasar, never by the coder. That commit
+  and every commit after it are in the repository the command runs in, so a check
+  can compare start and finish. `git diff --quiet "$QUASAR_PHASE_START" HEAD --
+  <paths>` fails when the phase changed those paths, and a command can measure the
+  start in `git worktree add --detach <dir> "$QUASAR_PHASE_START"` (remove the
+  worktree afterwards) and compare it with the same measurement on `HEAD`. In the
+  sandbox runtime only the exit status and the proof's `<label> pass` rows reach
+  quasar, and each command stops after 900 seconds, so a before and after
+  comparison counts only through a check's status or a label row printed when it
+  succeeds.
 
 ## How phases merge
 
@@ -131,7 +142,10 @@ user, a ticket or thread, or the dreamer's `Harden:` items for a hardening
 nebula. Each is a Markdown blockquote, quoted exactly as written, never
 paraphrased or corrected, and labelled with its date and source:
 `(2026-12-02, the user)`, `(2026-12-02, ticket ABC-12)`,
-`(2026-12-02, dreamer Harden item)`. Add later messages that change the request
+`(2026-12-02, dreamer Harden item)`, or `(2026-12-02, idea I3)` for a nebula
+planned from a stored idea in the lessons file's `## Ideas`; the dreamer reads
+the `idea I<n>` source to retire that idea once the nebula has every phase
+passed. Add later messages that change the request
 during planning the same way. The only edit allowed is removing a credential or
 secret, marked in place as `[removed: <what>]`.
 

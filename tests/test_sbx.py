@@ -101,6 +101,45 @@ class FakeTransport:
         self.guests.pop(name, None)
 
 
+class ExecutingTransport(FakeTransport):
+    """A test-only transport that really runs guest commands with `sh -c`.
+
+    Each guest is a directory under `root`: copied files land beside its
+    `work` directory, which stands in for the guest workspace."""
+
+    fail_apply = False
+
+    def __init__(self, root):
+        super().__init__()
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def create(self):
+        guest = super().create()
+        (self.root / guest["name"] / "work").mkdir(parents=True)
+        return guest
+
+    def copy_in(self, guest, source, destination):
+        super().copy_in(guest, source, destination)
+        shutil.copyfile(source, self.root / guest["name"] / Path(destination).name)
+
+    def execute(self, guest, argv, timeout):
+        self.validate(guest)
+        self.history.append(("execute", guest["name"], argv[-1]))
+        directory = self.root / guest["name"]
+        command = argv[-1].replace("/tmp/quasar-", str(directory) + "/quasar-")
+        if self.fail_apply:
+            command = command.replace("git apply --3way --index .git/quasar-rebase.patch", "false")
+        argv = [str(directory / "work") if arg == sbx_git.WORKSPACE else arg for arg in argv[:-1]]
+        process = subprocess.run([*argv, command], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        return process.returncode, process.stdout, process.stderr
+
+    def guest_git(self, name, *args):
+        """Run git in a guest's workspace and return its output."""
+        return subprocess.run(["git", *args], cwd=self.root / name / "work", capture_output=True,
+                              text=True, check=True, stdin=subprocess.DEVNULL).stdout
+
+
 class SimulatedSbx:
     """Answers Runtime.raw like local sbx v0.55.0, including its idle stop."""
 
@@ -310,6 +349,7 @@ REASON_PASSERS = {"require", "sbx_failure"}
 # f-string reasons reviewed to interpolate only values from Quasar's own code, by file.
 REVIEWED_REASONS = {
     "sbx_session.py": {"f'restricted Codex rejected {method}'"},  # method is a literal at every AppServer.call
+    "sbx_git.py": {"f'phase history pack is {size} bytes, over the {TREE_LIMIT}-byte limit'"},  # host-measured size
 }
 
 
@@ -352,7 +392,9 @@ def unfixed_reasons(sources, reviewed):
     return found
 
 
-class Pilot(Fixture):
+class IsolatedFixture(Fixture):
+    """An isolated nebula whose guests are fakes, with host commands forbidden."""
+
     def setUp(self):
         super().setUp()
         self.directory = self.isolated_nebula("demo")
@@ -418,6 +460,14 @@ Run only in the guest.
         self.assertEqual(self.cli("check", PHASE)[0], 0)
         self.assertEqual(self.cli("review", PHASE, sha, "pass")[0], 0)
 
+    def local_git_guest(self):
+        root = Path(self.tmp.name) / "simulated-guests"
+        self.runtime = ExecutingTransport(root)
+        self.provision.return_value = self.runtime
+        return root
+
+
+class Pilot(IsolatedFixture):
     def test_normal_isolated_routes_and_host_oauth_harness(self):
         start = self.start(PHASE)
         self.assertIsNone(start["worktree"])
@@ -1317,38 +1367,6 @@ for raw in sys.stdin:
                             "quasar candidate <name> <phase> --source", "quasar check"):
             self.assertIn(requirement, isolated)
         self.assertNotIn("git show", isolated)
-
-    def local_git_guest(self):
-        root = Path(self.tmp.name) / "simulated-guests"
-        root.mkdir()
-
-        class LocalGit(FakeTransport):
-            fail_apply = False
-
-            def create(self):
-                guest = super().create()
-                (root / guest["name"] / "work").mkdir(parents=True)
-                return guest
-
-            def copy_in(self, guest, source, destination):
-                super().copy_in(guest, source, destination)
-                shutil.copyfile(source, root / guest["name"] / Path(destination).name)
-
-            def execute(self, guest, argv, timeout):
-                self.validate(guest)
-                self.history.append(("execute", guest["name"], argv[-1]))
-                directory = root / guest["name"]
-                command = argv[-1].replace("/tmp/quasar-", str(directory) + "/quasar-")
-                if self.fail_apply:
-                    command = command.replace("git apply --3way --index .git/quasar-rebase.patch",
-                                              "false")
-                process = subprocess.run([*argv[:-2], str(directory / "work"), command],
-                                         capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
-                return process.returncode, process.stdout, process.stderr
-
-        self.runtime = LocalGit()
-        self.provision.return_value = self.runtime
-        return root
 
     def test_overlapping_rebase_can_resume_before_applying_a_second_advance(self):
         root = self.local_git_guest()

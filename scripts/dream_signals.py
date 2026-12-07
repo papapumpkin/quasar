@@ -22,6 +22,7 @@ import quasar
 from quasar import COUNTS, ROUND_FILE, Nebula, QuasarError, git
 
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
+REQUEST_RE = re.compile(r"> \(([^,()]+),([^()]*)\)")
 QUOTE_RE = re.compile(r"(?<![\w-])([a-z0-9][a-z0-9-]*)\s+([a-z0-9][a-z0-9-]*)\s+round\s+(\d+)(?!\d)")
 FOLLOW_UP_DAYS = 30
 FOLLOW_UP_MAX = 5
@@ -80,6 +81,22 @@ def decisions(body: str) -> list[str]:
         elif line.strip() and items:
             items[-1] += " " + line.strip()
     return items
+
+
+def request_sources(body: str) -> list[str]:
+    """The source of each ## Request blockquote, in order: what follows the first comma
+    in the parentheses that open its first line, as in `> (2026-12-05, the user) text`."""
+    sources: list[str] = []
+    first = True
+    for line in quasar.sections(body).get("request", "").splitlines():
+        if not line.strip():
+            first = True
+            continue
+        m = REQUEST_RE.match(line) if first else None
+        first = False
+        if m:
+            sources.append(m.group(2).strip())
+    return sources
 
 
 def comments(neb: Nebula) -> list[dict]:
@@ -389,6 +406,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
         "name": neb.name, "title": _text(meta.get("title"), neb.name), "base": base,
         "approval": quasar.approval_status(neb, state), "hardening": hardening,
         "quotes": hardening_quotes(files, nebulas) if hardening else [],
+        "request_sources": request_sources(body),
         "phases": phases, "comments": comments(neb), "decisions": decisions(body),
         "agents": nebula_agents,
         "time": nebula_time([p["time"] for p in phases]),
@@ -497,8 +515,10 @@ def _agent_line(a: dict) -> str:
 def markdown(data: dict) -> str:
     lines = [f"# Signals for {data['repo']}"]
     for n in data["nebulas"]:
-        lines += ["", f"## {n['name']}: {n['title']}" + (" (hardening)" if n["hardening"] else ""),
-                  f"Approval: {n['approval']}. Base: {n['base']}. Time {duration(n['time']['wall_seconds'])}, "
+        lines += ["", f"## {n['name']}: {n['title']}" + (" (hardening)" if n["hardening"] else "")]
+        if n["request_sources"]:
+            lines.append("Request from: " + "; ".join(n["request_sources"]))
+        lines += [f"Approval: {n['approval']}. Base: {n['base']}. Time {duration(n['time']['wall_seconds'])}, "
                   f"{_tokens_text(n['tokens'])}.", "", "Phases:"]
         for p in n["phases"]:
             lines.append(_phase_line(p))

@@ -1,6 +1,6 @@
 ---
 name: dreamer
-description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment. Spawned by the quasar:run skill after a run's pull requests are open, and by the quasar:dream skill on demand; not for general use.
+description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment, keeping them in the lessons file. Spawned by the quasar:run skill after a run's pull requests are open, and by the quasar:dream skill on demand; not for general use.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
@@ -37,10 +37,12 @@ with that `cd`.
    counts, review findings (each written `<nebula> <phase> round <N>: <text>`, with
    its `Catch:` tag), failed checks, the coder's friction (`  - friction: <text>`
    under the phase), time and tokens, outcome after merge, the person's comments,
-   the Decisions, and for a hardening nebula the findings it quotes. The last line
+   the Decisions, each nebula's `Request from:` line (the sources its Request
+   quotes, such as `the user` or `idea I3`; `request_sources` in `--json`), and
+   for a hardening nebula the findings it quotes. The last line
    gives the totals and the first-review pass rate. `quasar signals --json` has the
    same facts as JSON.
-2. `quasar lessons --all`: the current Lessons and Watching entries. If it exits 1
+2. `quasar lessons --all`: the current Lessons, Watching and Ideas entries. If it exits 1
    it prints the file's errors instead: read the file itself (its path is
    `quasar lessons --path`) and fix those errors in your rewrite. "no lessons yet"
    means there is no file.
@@ -140,7 +142,27 @@ what it would compare.
   code. None is better than a guess.
 - An idea already tried in an experiment the record or Decisions mention is not
   new unless something has changed since.
-- Ideas go only in the report. Never into the lessons file.
+- Don't suggest an idea `## Ideas` already holds, or one a nebula already
+  acted on. You may refine one in place when new evidence changes it.
+
+Keep every idea in the lessons file, so ideas build up run after run and can be
+picked later by id:
+
+- Add each new `Try:` idea to `## Ideas` as
+  `- [I<n>] <hypothesis> | compare: <variants> (seen: <nebula>)`. The seen name
+  is the nebula whose dream produced it: the one you were given, or, for an
+  on-demand dream, the most recent nebula the evidence came from.
+- Never reuse an idea id, even across rewrites. A new idea gets a number above
+  every `I<n>` in the file and every `idea I<n>` in any nebula's `Request from:`
+  line (`request_sources`): retired ideas leave the file, so both are needed.
+- Retire (delete) an idea once signals show a nebula whose `Request from:` line
+  includes `idea I<n>` with every phase passed, once an experiment in the record
+  or in Decisions has settled it, or when it no longer applies. The seen-list
+  rules below apply too: a seen name whose nebula folder is gone is dropped, and
+  an idea left with none is retired.
+- Report ideas added, refined and retired by id in the `Lessons:` line (for
+  example "added I4; retired I2"). A refined idea is not repeated under `Try:`,
+  which lists only new ideas.
 
 ## What a lesson is
 
@@ -157,9 +179,9 @@ quote no person's comment beyond a few words.
 
 ## How the file changes
 
-The file has two sections, `## Lessons` and `## Watching`. Each entry is one line,
-or a few lines with the rest indented by two spaces, and ends with the nebulas
-that showed it:
+The file has three sections, `## Lessons`, `## Watching` and `## Ideas`. Each
+entry is one line, or a few lines with the rest indented by two spaces, and ends
+with the nebulas that showed it:
 
 ```
 ## Lessons
@@ -167,9 +189,13 @@ that showed it:
 
 ## Watching
 - [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
+
+## Ideas
+- [I1] Reviewing small phases with a lighter prompt keeps accuracy at lower cost. | compare: full reviewer prompt vs short reviewer prompt on one-file phases (seen: nebula-c)
 ```
 
-Each list holds at most 15 entries of at most 60 words. `quasar lessons --check`
+Lessons and Watching each hold at most 15 entries, Ideas at most 10, all of at
+most 60 words. Over the Ideas cap, the lowest id goes first. `quasar lessons --check`
 enforces every rule and says how to fix each error.
 
 - An observation from one nebula goes to `## Watching`, as a `W` entry seen in
@@ -212,10 +238,11 @@ Lessons: <one line: entries added, promoted, merged and retired by id, or "no ch
 Harden:
 - <the recurring mistake, one sentence> | layer: <api|check|guidance> | where: <file or area> | evidence: <nebula> <phase> round <N>; <nebula> <phase> round <N>
 Try:
-- <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
+- I<n> | <the hypothesis, one sentence> | compare: <the variants an experiment would run> | evidence: <what in the record suggests it>
 Notes: <one line, or "none">
 ```
 
 Write one `- ` line per hardening item, or `- none` under `Harden:` when nothing
-qualifies. Do the same under `Try:` for ideas worth testing. `Notes` holds anything the person should know: a broken lessons file
+qualifies. Do the same under `Try:` for the new ideas worth testing, each
+with the id it got in `## Ideas`. `Notes` holds anything the person should know: a broken lessons file
 you repaired, a cause in quasar's own prompts, or that there were no nebulas.

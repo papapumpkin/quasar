@@ -204,3 +204,115 @@ nebula, plus these rules:
   skill's "Dream and harden" step, it asks
   the user nothing (decide, and record each choice in Decisions), and its `base:`
   is the base branch of the nebula that produced it.
+
+## Moonshot nebulas
+
+A moonshot nebula, named `<slug>-moonshot`, takes one idea and turns it up to
+11: it aims far past what seems reasonable, counts any real gain past a floor as
+success, judges the attempt where its coder can't reach, and leaves the wins to
+be distilled into small pull requests. It uses the same steps as any nebula,
+plus these rules:
+
+- **Opt-in.** Plan one only when the user asks for a moonshot. Never plan one
+  unasked; normal nebulas stay as they are.
+- **Stars and moon.** The starting point may be a stored idea (`I<n>` in the
+  lessons file's `## Ideas`), a `Try:` line, or the user's words, and may be
+  perfectly reasonable. Set two numbers on one measurement: the **target** (the
+  stars), far past what seems reasonable (an order of magnitude, half the code,
+  every case; a target that sounds reasonable is too small), and the **floor**
+  (the moon), the smallest gain still worth distilling. Aiming for 100x and
+  reaching 5x is a success when 5x is past the floor. Record the starting idea,
+  the target and the floor in Decisions.
+- **Name and Request.** Name it `<slug>-moonshot`. `## Request` quotes the idea
+  with the source `idea I<n>` when it came from a stored idea, so the dreamer
+  retires the idea once the attempt passes; otherwise it quotes the user's words.
+- **Measure first.** Both numbers come from a command that prints the
+  measurement. When no command does, the first phase builds it, and it lands:
+  build it general-purpose and reusable, and keep it. Its proof prints the
+  current number.
+- **The attempt** is one phase with `lands: false` and, when there is a
+  measurement phase, `depends_on` it. Its Context explicitly licenses boldness:
+  rewrite or throw away existing designs, add dependencies, take any approach;
+  nothing it writes is merged; keep pushing toward the target after the floor is
+  passed, until a stop rule below says stop.
+- **Where to stop.** Write three stop rules into the attempt's Context and
+  Decisions: (1) the target is reached; (2) past the floor, gains stalled: three
+  approaches in a row each improved the number by less than a step you set (10%
+  by default); (3) a wall-time budget for the coder's work runs out (you set it;
+  8 hours by default). The coder keeps a log of each approach, with its number
+  and the time, in a file committed on the attempt's branch (for example
+  `moonshot-log.md`, outside the frozen paths), and stops at the first rule that
+  applies. The proof prints that log and the stop rule, so the result outlives
+  the run's scratch notes. At a stop the attempt passes when the number is past
+  the floor; below the floor it is a spec defect (below). The push past reason
+  lives here and only here: aim absurdly high, but stop on the rules.
+- **Done when** for the attempt, each judgeable by the reviewer:
+  - the measurement reached the target; or it reached at least the floor and the
+    committed log shows stop rule (2) or (3) was met (the reviewer reads the log
+    in the diff);
+  - the guard holds (the tests and behaviour the repository relies on, run as
+    checks);
+  - the gain is real: it comes from the measured work getting better, not from
+    detecting the measurement, special-casing its inputs, or doing less work
+    than the measurement assumes. The reviewer reads the diff for this.
+- **Proof, before and after.** Two commands. Files carry over between commands,
+  and each must fit the per-command limit: the nebula's `timeout:`, and at most
+  900 seconds in the sandbox. The first measures "before" on the start commit
+  in a temporary `git worktree add --detach "$(mktemp -d)/start"
+  "$QUASAR_PHASE_START"` outside the checkout (running the repository's setup
+  there first when the measurement needs dependencies or a build), removes that
+  worktree again, and writes the number to
+  `"$(git rev-parse --git-dir)/moonshot-before"`, outside the work tree. The
+  second measures "after" on `HEAD`, prints the target, floor, before, after and
+  the ratio, prints `floor pass` only when after is at least the floor relative
+  to before, and exits nonzero below the floor. It also prints the committed log
+  and the stop rule.
+- **Guard.** Choose guard tests that check behaviour the repository relies on
+  (public interfaces, end-to-end results), not internals the attempt is licensed
+  to rewrite: freezing internal tests would forbid the attempt.
+- **Frozen judge.** The attempt's `checks:` include `git diff --quiet
+  "$QUASAR_PHASE_START" HEAD -- <paths>`, with the real paths of the
+  measurement and of the guard's tests, so the attempt can't change what judges
+  it. Measured from the commit the attempt started on, not the base, because a
+  measurement built in the same nebula is already on the nebula branch. Changing
+  the measurement is a separate phase or nebula.
+- **Sandbox.** Run a moonshot with coders sandboxed (the sandbox runtime) when
+  it is set up: checks and proof then run in a fresh guest the coder never
+  touched, against a start commit quasar supplies, so the coder can't influence
+  the judge. In the default runtime the same checks run, but a coder on the host
+  could in principle tamper with the repository. In the sandbox runtime every
+  phase declares `proof_labels`, because `verify` refuses a phase without them:
+  the measurement phase `[measured]`, printing `measured pass` once its command
+  printed a number; the attempt `[floor]`. Only `<label> pass` rows and exit
+  statuses reach the host there, so **what the host vouches for is that the
+  floor was reached, measured in a guest the coder never touched**. The
+  numbers, whether the target was reached and the stop rule are the coder's own
+  report: read them from the committed log on the host
+  (`git show quasar-phases/<name>/<phase>:moonshot-log.md`), and say so wherever
+  they are quoted. The measurement phase's printed number is likewise the
+  coder's report in the sandbox. In the default runtime the proof's printed
+  numbers are captured too.
+- **Below the floor.** If a stop rule applies before the floor is reached, the
+  coder reports a spec defect with the best number reached and what blocked it.
+  You may lower the floor or stop ("Fixing a spec defect"), recording the number
+  and why in Decisions; never by touching the frozen paths.
+- **Distill.** After a moonshot runs, the next step, when the user asks, is a
+  nebula named `<name>-distill`. Its Request quotes the user's ask. On the host,
+  read the attempt: its branch `quasar-phases/<name>/<phase>`
+  (`git diff <start>..<branch>`, where `<start>` is the phase's `start_sha` from
+  `quasar status <name> --json`), its committed log, and its proof
+  (`proofs/<phase>.md` in the moonshot's folder). Each distill phase's Context
+  then quotes what its coder needs: the paths, the relevant hunks or a summary
+  of the approach, and the numbers. Coders don't read the attempt's branch
+  themselves, since a sandboxed coder has no host refs. Each phase ports one win
+  as a small change that lands, with before and after as proof (the same
+  `$QUASAR_PHASE_START` method) and the guard and frozen check as checks. Where
+  the measurement can't decide a win (a prompt or process change), the phase
+  settles it with `quasar experiment` and a decision rule written in Decisions
+  before any data. Don't run `quasar clean --all` on the moonshot until the
+  distill has run: it deletes the attempt's branch.
+- **PR shape.** The moonshot: `single` when a measurement phase lands, `none`
+  when nothing lands. With `single`, the PR body carries the attempt's proof
+  (numbers, log, stop rule) through `quasar summary`; that is intended, as the
+  existence proof reviewers should see, so the log must hold nothing private.
+  The distill: whatever fits, usually `stacked`.

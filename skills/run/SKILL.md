@@ -274,7 +274,10 @@ branch is deleted, GitHub moves the next PR onto the base branch. Merge commits 
 rebase-merging keep the stack intact; squash-merging means each next PR needs a
 rebase. For `none`, it names the nebula branch (`nebula_branch`), says the branch is
 kept and that it can be a later nebula's `base:`
-or be merged by the user. If you stopped above because a `summary` failed or
+or be merged by the user. When nothing landed on it because every phase is in
+`not_landed` (a moonshot whose only phase is its `lands: false` attempt), the
+nebula branch holds nothing new: instead name each `not_landed` phase's branch
+and say to keep it until the distill runs. If you stopped above because a `summary` failed or
 proof showed secrets, the final message says why instead of giving PR links.
 
 ## 7. Dream and harden
@@ -292,8 +295,9 @@ pull requests, or what section 6 handed the user instead.
    in one line for the final message and skip to step 4.
 2. **Decide whether to harden.** Skip to step 4 if section 6 stopped because
    proof showed secrets, if the nebula just run is itself a hardening nebula (its
-   name ends in `-hardening` or `-hardening-<n>`), or if the report's `Harden:`
-   is `- none`.
+   name ends in `-hardening` or `-hardening-<n>`) or a moonshot nebula (its name
+   ends in `-moonshot`: its review findings come from a throwaway attempt), or if
+   the report's `Harden:` is `- none`. A `-distill` nebula hardens as normal.
 3. **Plan a hardening nebula** from the `Harden:` items with the `quasar:nebula`
    skill, following its "Hardening nebulas" section. Name it `<name>-hardening`;
    if `quasar list` already shows that name, use `<name>-hardening-2`, then `-3`,
@@ -316,8 +320,20 @@ pull requests, or what section 6 handed the user instead.
      telling the user to merge this nebula's pull requests and pull before running it (for `none`,
      instead say it builds on the nebula branch, so it can run as is, and the user
      merges or keeps that branch as they choose);
-   - the dreamer's `Try:` items when they are not `- none`, as ideas the user
-     may want tested with an experiment (never start one);
+   - the dreamer's `Try:` items when they are not `- none`, each with its id
+     (`I<n>`), as ideas the user may want tested. The lessons file keeps them,
+     so the user can pick one by id now or later; a picked idea can be planned,
+     as an experiment or as a nebula with the `quasar:nebula` skill, quoting it
+     in `## Request` with the source `idea I<n>`. Any of them can also be taken
+     as a moonshot ("Moonshot nebulas" in the nebula skill). Offer that;
+     never plan or start one;
+   - for a `-moonshot` nebula, the attempt's result: its target, its floor, the
+     number reached and which stop rule ended it, from the proof and the
+     attempt's committed log, saying which numbers the host verified (in the
+     sandbox runtime only that the floor was reached; the rest is the coder's
+     own report). Offer to plan the distill, `<name>-distill`, with the
+     `quasar:nebula` skill (never plan it), and say to keep the moonshot's
+     branches (no `quasar clean --all`) until the distill has run;
    - the dreamer's `Notes:` when they are not "none";
    - the first-review pass rate for this nebula and for the repository: the last
      line only of each of `quasar signals <name> | tail -n 1` and

@@ -210,7 +210,7 @@ quasar.py render <name>                     # the whole nebula as plain Markdown
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction
 quasar.py land <name> <phase> <sha> [--note TEXT] [--friction TEXT]   # pass a reviewed phase, keeping the coder's handoff and friction
-quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list too)
+quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list and ideas too)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run] [--enable] [--home DIR] # install, start and configure the fast judge's local model (opt-in)
 quasar.py judge-stop [--home DIR]           # unload it, and stop its server if judge-setup started it
@@ -305,7 +305,13 @@ how many of those only it found.
      that exact commit. The proof output is captured as evidence that the phase
      works (not just that nothing broke). A proof command that prints more than
      200 lines fails the check, so its result is never cut off: filter the output
-     in the command;
+     in the command. Every setup, check and proof command sees
+     `$QUASAR_PHASE_START`, the commit the phase started from (where it left
+     `quasar/<nebula>`), which `check` computes on the host and records as the
+     phase's `start_sha` (`quasar.py status <nebula> --json` shows it). That commit
+     and the ones after it are present wherever the commands run, sandbox guest
+     included, so a check can diff start and finish (`git diff --quiet
+     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both;
    - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
@@ -411,8 +417,12 @@ helped.
 The dreamer also suggests up to three **ideas worth testing**: changes the
 record hints would make runs more accurate, faster or cheaper, each written as a
 hypothesis and what an [experiment](#experiments) would compare. They appear in
-its report (the `Try:` lines) and in the final message of a run; nothing tests
-them until you ask.
+its report (the `Try:` lines) and in the final message of a run, and are kept in
+the repository's lessons file under `## Ideas`, each with an id (`I<n>`), so they
+build up run after run and aren't suggested twice. `quasar.py lessons --all`
+shows them. Pick one by id whenever you like: a nebula planned from it quotes it
+in `## Request` with the source `idea I<n>`, and the dreamer retires the idea
+once that nebula has every phase passed. Nothing tests them until you ask.
 
 `/quasar:dream` runs the dreamer on demand. Outcomes reflect your local base
 branch, so pull before dreaming to see merges and reverts.
@@ -421,6 +431,33 @@ Nothing here needs Claude. Signals and lessons are plain script output and a
 plain file: another coding agent can run `quasar.py signals` and
 `quasar.py lessons`, follow `agents/dreamer.md` given the repository path and the
 path to `quasar.py`, and check its rewrite with `quasar.py lessons --check`.
+
+## Moonshots
+
+Ask the planner for a **moonshot** and it takes one idea (a kept idea `I<n>`, a
+`Try:` line or your own words), however reasonable, and turns it up to 11. It
+is opt-in: nothing plans or runs one unless you ask, and normal nebulas are
+unchanged. The shape is written in the nebula skill ("Moonshot nebulas"):
+
+- **Measure first.** The goal is a number a command prints; when none exists,
+  the first phase builds the measurement, and it is kept.
+- **Stars and moon.** The planner sets a target far past what seems reasonable
+  (the stars) and a floor (the moon), the smallest gain worth keeping. Any real
+  gain past the floor is a success: aiming for 100x and getting 5x is a good
+  result. Explicit stop rules (target reached, gains stalled past the floor, a
+  wall-time budget) say when to stop pushing.
+- **One unmerged attempt.** A `lands: false` phase may throw away existing
+  designs. Its proof, the number before and after, is the deliverable. Even when
+  the code can't be merged, it is an existence proof: showing the win is
+  possible steers later work toward it.
+- **A frozen, sandboxed judge.** Every check and proof sees the commit the phase
+  started from, `$QUASAR_PHASE_START`, so "before" and "after" are measured side
+  by side, and a check fails the attempt if it touched the measurement or the
+  tests that guard behaviour. Run with coders sandboxed, the checks and proof
+  run in a fresh guest the coder never touched, so the coder can't influence
+  what judges it.
+- **Distill.** A later `<name>-distill` nebula, when you ask for it, ports the
+  attempt's wins as small, mergeable pull requests.
 
 ## Auditing
 
@@ -837,7 +874,9 @@ The format is documented in [`skills/nebula/FORMAT.md`](skills/nebula/FORMAT.md)
 Each repository also has one **lessons file**, `lessons.md`, beside its nebula
 folders. It is short on purpose. `## Lessons` holds what the planner should act
 on; each lesson needs evidence from two different nebulas. `## Watching` holds
-observations seen in one nebula so far, waiting for a second. Each entry is one
+observations seen in one nebula so far, waiting for a second. `## Ideas` holds
+the dreamer's ideas worth testing, each in the shape `<hypothesis> | compare:
+<variants>` and naming the nebula whose dream produced it. Each entry is one
 line, or a few indented continuation lines, and ends with the nebulas that showed
 it:
 
@@ -847,14 +886,19 @@ it:
 
 ## Watching
 - [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
+
+## Ideas
+- [I1] Naming the test command in Context saves a check run | compare: with vs
+  without it (seen: nebula-c)
 ```
 
-Ids are `L<number>` under Lessons and `W<number>` under Watching, unique in the
-file. Each list holds at most 15 entries of at most 60 words, and every name in a
+Ids are `L<number>` under Lessons, `W<number>` under Watching and `I<number>`
+under Ideas, unique in the file. Lessons and Watching hold at most 15 entries
+each and Ideas at most 10, each entry of at most 60 words, and every name in a
 seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
 all of this and names the line, the entry and the fix for every error.
 `quasar.py lessons` prints the Lessons entries with their ids for an agent to
-read, and refuses an invalid file.
+read (`--all` adds Watching and Ideas), and refuses an invalid file.
 
 ## Safety
 
