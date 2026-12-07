@@ -3291,7 +3291,8 @@ value, limit, name, command or condition), in any wording and even with less
 detail; text that only mentions the topic without giving the rule does not
 count. A malformed reply is rejected and asked for again as `mutate --help`
 says; when every request is rejected the run exits 1 naming the atom, before
-that mutant is probed. Every delete mutant in "mutants", and its kept sidecar, then also has
+that mutant is probed. Every delete mutant in "mutants", and its kept sidecar,
+then also has
 
   "restated": bool, "restated_lines": [int]
 
