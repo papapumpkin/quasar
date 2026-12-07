@@ -175,11 +175,14 @@ an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
 [Auditing](#auditing)).
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
-you first. It opens on an overview: what the nebula is for, what was asked (its
-Request, when it has one), a status chip for each phase with what it depends on,
-and a "Needs you" list that shows only what needs you (approving, `validate`
-errors, open comments, spec defects, with the coder's full report when one was
-kept). Each phase is a
+you first. It opens on an overview whose first screen says how far the nebula
+has got and whether it needs you: a "Needs you" list that shows only what needs
+you (approving, with the **Approve nebula** button beside it, `validate` errors,
+open comments, spec defects, with the coder's full report when one was kept).
+Below it come what the nebula is for and a graph of the phases with their status
+and what each depends on; what was asked (its Request) is kept for the agents
+under "Agent details". Every other tab starts with a link back to the overview.
+Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
 marks, the fast judge's latest shadow verdict (when you recorded one) and whether
 it agrees with the reviewer, and its proof results. Everything written for the agents (background,

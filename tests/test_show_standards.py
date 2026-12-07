@@ -1,6 +1,7 @@
 """The show page's standards (docs/show-page.md), as far as a command can decide them:
 colours only as tokens, readable text in both schemes, motion that can be turned off,
-and a screenshot tool whose states are one registry entry each.
+nothing running off a phone's screen, and a screenshot tool whose states are one
+registry entry each.
 
 Run: python3 -m unittest -v tests.test_show_standards
 """
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import quasar  # noqa: E402
 import show_shots  # noqa: E402
+from browser import CHROME  # noqa: E402
 
 VIEW = ROOT / "scripts" / "view.html"
 
@@ -40,6 +42,7 @@ PAIRS = [(fg, bg, 4.5) for fg in ("--fg", "--muted") for bg in ("--bg", "--surfa
     ("--on-status", "--ok", 4.5),       # passed chips and graph nodes
     ("--on-status", "--bad", 4.5),      # spec-defect chips and graph nodes
     ("--ok", "--bg", 4.5),              # "approved"
+    ("--accent", "--bg", 4.5),          # the "← Overview" link
     ("--warn", "--surface", 4.5),       # "changed" banner and badges
     ("--warn", "--bg", 4.5),
     ("--quasar-red-outer", "--bg", 4.5),    # the quasar motif
@@ -241,6 +244,82 @@ class MotionTests(unittest.TestCase):
                                            "</style>")
         self.assertEqual(motion_problems(still), [])
         self.assertEqual(motion_problems("<style>.a { color: var(--fg); }</style>"), [])
+
+
+# How far the page runs past the window's right edge, and the element that runs
+# furthest past it (not counting elements inside a scrolling box, which can't
+# widen the page), and any graph wider than its box, which would scroll sideways.
+OVERFLOW = """(() => {
+  const root = document.documentElement, limit = root.clientWidth;
+  const name = n => n.tagName.toLowerCase() + (n.id ? "#" + n.id : "") +
+    ((n.getAttribute("class") || "").trim() ? "." + n.getAttribute("class").trim().split(/\\s+/).join(".") : "");
+  const inScroller = n => {
+    for (let a = n.parentElement; a && a !== document.body; a = a.parentElement)
+      if (getComputedStyle(a).overflowX !== "visible") return true;
+    return false;
+  };
+  let worst = null;
+  for (const n of document.body.querySelectorAll("*")) {
+    const r = n.getBoundingClientRect();
+    if (r.width && r.right > limit + 0.5 && !inScroller(n) && (!worst || r.right > worst.right))
+      worst = {right: r.right, element: name(n)};
+  }
+  const graphs = [...document.querySelectorAll(".graph")].filter(g => g.offsetParent && g.scrollWidth > g.clientWidth)
+    .map(g => ({element: name(g), by: g.scrollWidth - g.clientWidth}));
+  return {overflow: root.scrollWidth - limit, graphs,
+          worst: worst && {element: worst.element, by: Math.ceil(worst.right - limit)}};
+})()"""
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class NarrowScreenTests(unittest.TestCase):
+    """The page at a phone's width (390 CSS pixels) in every screenshot state."""
+
+    def test_nothing_runs_off_a_phone_screen(self):
+        problems = []
+        with show_shots.fixture_home() as repo:
+            for name in show_shots.list_states():
+                with show_shots.opened(name, repo) as (live, base, neb, made):
+                    show_shots.resize(live, 390)
+                    for tab in made.tabs:
+                        show_shots.open_tab(live, base, tab, f"{name} {tab}")
+                        found = live.eval(OVERFLOW)
+                        if found["overflow"] > 0:
+                            worst = found["worst"]
+                            problems.append(f"{name}, tab {tab}: the page is {found['overflow']}px wider than the "
+                                            "screen" + (f"; {worst['element']} runs {worst['by']}px past the edge"
+                                                        if worst else ""))
+                        for graph in found["graphs"]:
+                            problems.append(f"{name}, tab {tab}: {graph['element']} is {graph['by']}px wider "
+                                            "than its column")
+        self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_long_graph_titles_and_the_last_tab_stay_in_view(self):
+        with show_shots.fixture_home() as repo, show_shots.opened("running", repo) as (live, base, neb, _):
+            long = max((ph["title"] for ph in neb.load_spec()[1].values()), key=len)
+            self.assertGreaterEqual(len(long), 60)
+            show_shots.resize(live, 1440)
+            show_shots.open_tab(live, base, "overview", "running overview")
+            nodes = live.eval("[...document.querySelectorAll('.graph .node')].map(n => "
+                              "[n.querySelector('title').textContent, n.querySelector('.title').textContent])")
+            node = next(text for tip, text in nodes if long in tip)
+            self.assertNotIn("…", node)
+            self.assertEqual(node.replace(" ", ""), f"5·{long}".replace(" ", ""))
+            # at a phone's width the bar says more tabs are past the edge; the last tab, once
+            # selected, is scrolled fully into view
+            show_shots.resize(live, 390)
+            show_shots.open_tab(live, base, "overview", "running overview")
+            self.assertTrue(live.eval("!document.querySelector('#more').hidden"))
+            self.assertRegex(live.eval("document.querySelector('#more').textContent"), r"^\d+ more")
+            live.eval("[...document.querySelectorAll('#tabs button')].at(-1).click()")
+            self.assertEqual(live.eval("tab"), "all")
+            bounds = live.eval("(() => { const bar = document.querySelector('#tabs').getBoundingClientRect(), "
+                               "more = document.querySelector('#more'), "
+                               "b = [...document.querySelectorAll('#tabs button')].at(-1).getBoundingClientRect(); "
+                               "return [b.left - bar.left, bar.right - b.right, more.hidden]; })()")
+            self.assertGreaterEqual(bounds[0], 0, bounds)
+            self.assertGreaterEqual(bounds[1], 0, bounds)
+            self.assertTrue(bounds[2], "nothing is past the edge once the last tab shows")
 
 
 class ShowShotsTests(unittest.TestCase):

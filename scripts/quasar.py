@@ -2096,7 +2096,8 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
     collapsed, or {"chips": [{status, label, text}]}. `fingerprint` is the spec's,
     taken before it is read, so an edit made while the page is built can't be
-    approved unseen."""
+    approved unseen. `needs_you` holds a short reason for each item in the Needs
+    you section, and is empty when nothing needs the person."""
     fingerprint = neb.fingerprint()
     nb = load_nebula(neb)
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
@@ -2127,27 +2128,28 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
     add("overview", "human", "Overview", [
         f"# {nb['title']}\n\n{facts}",
-        next((text for heading, text in nebula_secs if not heading), ""),
-        request and f"## Request\n\n{request}",
-        {"chips": [chip(pid, f"{names[pid]} (`{pid}`) · depends on {_deps(phases[pid])}"
-                              + ("" if phases[pid]["lands"] else " · does not land"))
-                   for pid in order]}])
+        next((text for heading, text in nebula_secs if not heading), "")])
 
-    needs = []
+    needs, reasons = [], []
     if approval["status"] == "none":
+        reasons.append("approve the nebula")
         needs.append("- **Approve the nebula.** Nobody has approved it yet; read it, then use "
                      "the Approve nebula button.")
     elif approval["status"] == "changed":
+        reasons.append("approve it again")
         needs.append(f"- **Approve it again.** The spec changed since you approved it at "
                      f"{approval['at']}.")
     if nb["errors"]:
+        reasons.append("fix validate errors")
         needs.append("- **`validate` found errors** to fix before it can run:\n"
                      + "\n".join(f"  - {e}" for e in nb["errors"]))
     if open_comments:
+        reasons.append(_plural(open_comments, "open comment"))
         needs.append(f"- **{_plural(open_comments, 'open comment')}.** Send them to your agent "
                      "with the button beside them, or ask it to address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
+            reasons.append(f"{names[pid]} is a spec defect")
             report_file = phases[pid]["run"].get("defect_report")
             report = None
             if report_file:
@@ -2165,10 +2167,13 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
     out[-1]["live"] = True
 
-    for heading, text in sorted((s for s in nebula_secs if s[0] and s[0].lower() != "request"),
-                                key=lambda s: s[0].lower() not in HUMAN_NEBULA):
-        kind = "human" if heading.lower() in HUMAN_NEBULA else "agent"
-        add(slug(heading), kind, heading, [f"## {heading}", text])
+    titled = [s for s in nebula_secs if s[0] and s[0].lower() != "request"]
+    for heading, text in (s for s in titled if s[0].lower() in HUMAN_NEBULA):
+        add(slug(heading), "human", heading, [f"## {heading}", text])
+    if request:
+        add("request", "agent", "Request", ["## Request", request])
+    for heading, text in (s for s in titled if s[0].lower() not in HUMAN_NEBULA):
+        add(slug(heading), "agent", heading, [f"## {heading}", text])
     commands = _nebula_commands(meta)
     if commands:
         label = ", ".join(filter(None, [
@@ -2228,7 +2233,7 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
               "label": STATUS_LABELS[phases[pid]["status"]], "deps": phases[pid]["depends_on"],
               "lands": phases[pid]["lands"]} for i, pid in enumerate(order, 1)]
     return {"name": neb.name, "title": nb["title"], "approval": approval,
-            "fingerprint": fingerprint, "phases": graph, "sections": out}
+            "fingerprint": fingerprint, "phases": graph, "sections": out, "needs_you": reasons}
 
 
 def cmd_render(args) -> int:

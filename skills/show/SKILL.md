@@ -12,8 +12,8 @@ person first:
 
 - **Tabs:** an Overview tab, one tab per phase and an All tab with everything on
   one page. Each tab shows its status, its open comments and whether it changed.
-- **Overview:** the title, a graph of the phases and their dependencies, a status
-  chip for each phase, and an **Approve nebula** button.
+- **Overview:** the title, a line of progress, what needs the user with an
+  **Approve nebula** button, and a graph of the phases and their dependencies.
 - **Needs you:** only what needs the user: approving the nebula (or approving it
   again after the spec changed), `validate` errors, open comments and phases
   marked spec defect. Otherwise it says nothing needs them.

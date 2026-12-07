@@ -228,7 +228,7 @@ def _part(part, key: str) -> str:
 
 def build_doc(page, comments: list[dict]) -> dict:
     """The page as JSON. `page(open_comments)` returns {name, title, approval,
-    fingerprint, phases, sections}; each section's parts become `html`, with a
+    fingerprint, phases, sections, needs_you}; each section's parts become `html`, with a
     `hash` of its own that leaves out live parts and sections, so a running nebula
     doesn't look edited."""
     data = page(sum(1 for c in comments if not c["resolved"]))
@@ -240,7 +240,8 @@ def build_doc(page, comments: list[dict]) -> dict:
         sections.append({**{k: s[k] for k in ("id", "kind", "parent", "path", "label")},
                          "html": body, "hash": _digest(fixed)})
     doc = {"name": data["name"], "title": data["title"], "approval": data["approval"],
-           "fingerprint": data["fingerprint"], "phases": data.get("phases", []), "sections": sections}
+           "fingerprint": data["fingerprint"], "phases": data.get("phases", []), "sections": sections,
+           "needs_you": data.get("needs_you", [])}
     return {**doc, "hash": _digest(json.dumps(doc, sort_keys=True))}
 
 

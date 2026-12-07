@@ -168,7 +168,8 @@ Who reads it:
   vague or loosely worded request is not.
 - The **final nebula-mode reviewer** checks that the finished work does what was
   asked, as Decisions reads it.
-- The **review page** shows it in the Overview.
+- The **review page** keeps it under the Overview's Agent details, collapsed: the
+  person knows what they asked.
 
 Phase reviewers and the fast judge judge only a phase's written criteria and
 never use it. It may hold private context, so it never goes into a pull request

@@ -433,10 +433,11 @@ def capture(live, path, full):
     path.write_bytes(base64.b64decode(live.send("Page.captureScreenshot", params)["data"]))
 
 
-def shoot(name, repo, out, tabs, widths, schemes):
-    """Captures one state; yields its output lines."""
+@contextlib.contextmanager
+def opened(name, repo):
+    """Builds the state `name`, serves it and opens it in headless Chrome, with its
+    after-seen edits made; yields (live page, base url, neb, State)."""
     neb, made = build(name, repo)
-    wanted = [t for t in page_tabs(neb) if t in tabs] if tabs else made.tabs
     with serving(neb) as base, LivePage(base) as live:
         load(live, base, name)
         if made.after_seen:
@@ -446,17 +447,32 @@ def shoot(name, repo, out, tabs, widths, schemes):
                     raise ShotError(f"{name}: the page never recorded what was seen")
                 time.sleep(0.1)
             made.after_seen()
+        yield live, base, neb, made
+
+
+def resize(live, width):
+    live.send("Emulation.setDeviceMetricsOverride", {
+        "width": width, "height": HEIGHTS.get(width, 900), "deviceScaleFactor": 1, "mobile": width < PHONE})
+
+
+def open_tab(live, base, tab, label):
+    """Loads the page afresh on `tab`."""
+    load(live, base if tab == "overview" else f"{base}#tab={tab}", label)
+    if live.eval("location.hash") != ("" if tab == "overview" else f"#tab={tab}"):
+        raise ShotError(f"{label}: the page has no tab {tab}")
+
+
+def shoot(name, repo, out, tabs, widths, schemes):
+    """Captures one state; yields its output lines."""
+    with opened(name, repo) as (live, base, neb, made):
+        wanted = [t for t in page_tabs(neb) if t in tabs] if tabs else made.tabs
         for scheme in schemes:
             live.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
             for width in widths:
-                live.send("Emulation.setDeviceMetricsOverride", {
-                    "width": width, "height": HEIGHTS.get(width, 900), "deviceScaleFactor": 1,
-                    "mobile": width < PHONE})
+                resize(live, width)
                 for tab in wanted:
                     label = f"{name} {tab} {scheme} {width}"
-                    load(live, base if tab == "overview" else f"{base}#tab={tab}", label)
-                    if live.eval("location.hash") != ("" if tab == "overview" else f"#tab={tab}"):
-                        raise ShotError(f"{label}: the page has no tab {tab}")
+                    open_tab(live, base, tab, label)
                     overflow = live.eval("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                     stem = f"{name}-{tab}-{scheme}-{width}"
                     capture(live, out / f"{stem}.png", full=False)

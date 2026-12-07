@@ -2609,8 +2609,9 @@ class ViewTests(ServerFixture):
         self.assertEqual(doc["approval"], {"status": "none", "at": None})
         by_id = {s["id"]: s for s in doc["sections"]}
         self.assertEqual([s["id"] for s in doc["sections"]][:4], ["overview", "needs-you", "goal", "decisions"])
-        self.assertIn('<span class="chip" data-status="pending">Pending</span> Phase 2: Phase b '
-                      '(<code>b</code>) · depends on <code>a</code>', by_id["overview"]["html"])
+        self.assertIn("<h1>Demo nebula</h1>", by_id["overview"]["html"])
+        self.assertNotIn("chips", by_id["overview"]["html"])     # the page's graph lists the phases
+        self.assertEqual(doc["phases"][1]["deps"], ["a"])
         self.assertIn("<p>Demonstrate the scheduler.</p>", by_id["goal"]["html"])
         self.assertEqual(by_id["phase-b"]["path"], "Phase 2: Phase b")
         self.assertEqual({k: by_id["phase-b-done-when"][k] for k in ("kind", "parent", "path")},
@@ -2640,6 +2641,44 @@ class ViewTests(ServerFixture):
             change()
             hashes.append(json.loads(self.call(base + "/api/state")[1])["hash"])
         self.assertEqual(len(set(hashes)), len(hashes))
+
+    def needs_you(self, base):
+        return json.loads(self.call(base + "/api/doc")[1])["needs_you"]
+
+    def test_needs_you_lists_a_reason_for_each_thing_that_needs_the_person(self):
+        base = self.serve()
+        self.assertEqual(len(self.needs_you(base)), 1)                  # approval due
+        self.assertEqual(self.approve(base)[0], 200)
+        self.assertEqual(self.needs_you(base), [])                      # nothing
+        view.add_comment(self.neb, "Why?", "Demonstrate", "Goal", section_id="goal")
+        self.assertEqual(len(self.needs_you(base)), 1)                  # an open comment
+        view.set_resolved(self.neb, "c1", True)
+        self.assertEqual(self.run_cli("set", "demo", "b", "spec-defect", "--note", "unclear")[0], 0)
+        reasons = self.needs_you(base)                                  # a spec defect
+        self.assertEqual(len(reasons), 1)
+        self.assertTrue(all(isinstance(r, str) and r for r in reasons), reasons)
+
+    def test_needs_you_leaves_every_section_hash_unchanged(self):
+        view.add_comment(self.neb, "Why?", "Demonstrate", "Goal", section_id="goal")
+        data = quasar.nebula_page(self.neb, 1)
+        self.assertTrue(data["needs_you"])
+        without = {k: v for k, v in data.items() if k != "needs_you"}
+        hashes = [[s["hash"] for s in view.build_doc(lambda n, d=d: d, [])["sections"]] for d in (data, without)]
+        self.assertEqual(hashes[0], hashes[1])
+        self.assertEqual(view.build_doc(lambda n: without, [])["needs_you"], [])
+
+    def test_request_is_its_own_agent_section(self):
+        path = self.neb.dir / "nebula.md"
+        path.write_text(path.read_text().replace("## Goal", "## Request\n> (2026-01-02, the user) make it "
+                                                 "demonstrate things\n\n## Background\nSome history.\n\n## Goal"))
+        doc = json.loads(self.call(self.serve() + "/api/doc")[1])
+        ids = [s["id"] for s in doc["sections"]]
+        self.assertEqual(ids[:6], ["overview", "needs-you", "goal", "decisions", "request", "background"])
+        request = doc["sections"][4]
+        self.assertEqual({k: request[k] for k in ("kind", "parent", "path", "label")},
+                         {"kind": "agent", "parent": None, "path": "Request", "label": "request"})
+        self.assertIn("make it demonstrate things", request["html"])
+        self.assertNotIn("make it demonstrate", doc["sections"][0]["html"])
 
     def test_approve_route(self):
         base = self.serve()
@@ -2886,16 +2925,15 @@ class BrowserTests(ServerFixture):
 
     def test_page_opens_on_the_overview_and_what_needs_you(self):
         dom, text = self.load()
-        self.assertLess(dom.index('id="overview"'), dom.index('id="needs-you"'))
-        self.assertLess(dom.index('id="needs-you"'), dom.index('id="phase-a"'))
-        overview = self.section(dom, "overview")
-        self.assertIn("<h1>Demo nebula</h1>", overview)
-        for chip in ('data-status="passed">Passed</span> Phase 1: Phase a (<code>a</code>) · depends on none',
-                     'data-status="spec-defect">Spec defect</span> Phase 2: Phase b (<code>b</code>) · '
-                     'depends on <code>a</code>',
-                     'data-status="pending">Pending</span> Phase 3: Phase c (<code>c</code>) · depends on '
-                     '<code>a</code>, <code>b</code> · does not land'):
-            self.assertIn(chip, overview)
+        # the first screen: the title, the progress, what needs you and Approve, then the rest
+        order = ["<h1>Demo nebula</h1>", 'class="progress frame"', 'id="needs-you"', ">Approve nebula</button>",
+                 "<code>demo</code> · 3 phases", 'id="goal"', 'class="graph', 'id="phase-a"']
+        at = [dom.index(marker) for marker in order]
+        self.assertEqual(at, sorted(at), order)
+        self.assertIn('id="needs-you"', dom[dom.index('id="overview"'):dom.index('id="goal"')])
+        progress = re.sub(r"<[^>]*>", " ", "<div " + dom[at[1]:dom.rindex("<section", 0, at[2])])
+        self.assertEqual(re.sub(r"\s+", " ", progress).strip(), "1 of 3 phases passed Spec defect: 2 · Phase b")
+        self.assertNotIn('class="chips"', self.section(dom, "overview"))
         self.assertIn("Demonstrate the scheduler.", self.section(dom, "goal"))
         needs = re.sub(r"<[^>]+>", "", self.section(dom, "needs-you"))
         self.assertIn("Approve the nebula.", needs)
@@ -2959,21 +2997,21 @@ class BrowserTests(ServerFixture):
 
     def test_approve_button_approved_and_changed(self):
         dom, text = self.load()
-        self.assertIn(">Approve nebula</button>", self.section(dom, "overview"))
+        self.assertIn(">Approve nebula</button>", self.section(dom, "needs-you"))
         approval = json.loads(self.approve(self.serve())[1])
         dom, text = self.load()
-        overview = self.section(dom, "overview")
-        self.assertNotIn("<button", overview)
-        self.assertIn("✓ Approved", overview)
-        self.assertIn(f'<time datetime="{approval["at"]}">', overview)
-        self.assertNotIn("Approve the nebula", self.section(dom, "needs-you"))
+        needs = self.section(dom, "needs-you")
+        self.assertNotIn("<button", needs)
+        self.assertIn("✓ Approved", needs)
+        self.assertIn(f'<time datetime="{approval["at"]}">', needs)
+        self.assertNotIn("Approve the nebula", needs)
         path = self.d / "phases" / "03-c.md"
         path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
         dom, text = self.load()
-        overview = self.section(dom, "overview")
-        self.assertIn(">Approve nebula</button>", overview)
-        self.assertIn("The spec changed since you approved it", overview)
-        self.assertIn("changed since you approved", self.section(dom, "needs-you"))
+        needs = self.section(dom, "needs-you")
+        self.assertIn(">Approve nebula</button>", needs)
+        self.assertIn("The spec changed since you approved it", needs)
+        self.assertIn("changed since you approved", needs)
 
     def test_nothing_needs_you(self):
         self.run_cli("set", "demo", "b", "pending")
@@ -2981,6 +3019,7 @@ class BrowserTests(ServerFixture):
         quasar.approve_nebula(self.neb, self.neb.fingerprint())
         dom, text = self.load()
         self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
+        self.assertIn('id="needs-you" class="human quiet"', dom)
         self.assertIn("Comments", text)
         self.assertNotIn("Comments (", text)
 
@@ -3094,6 +3133,46 @@ class BrowserTests(ServerFixture):
         self.assertNotIn("changed-mark", self.body(dom))
         self.assertIn("So far: 9 checks", text)
 
+    def test_every_other_tab_starts_with_a_way_back_to_the_overview(self):
+        live = LivePage(self.serve() + "/#tab=phase-b", cleanup=self.addCleanup)
+        live.wait_for("!!document.querySelector('#phase-b') && !document.querySelector('#phase-b').hidden")
+        self.assertEqual(live.eval("document.querySelector('#back').textContent"),
+                         "← Overview· 1 of 3 passed · 1 spec defect · 3 need you")
+        link = live.eval("(() => { const a = document.querySelector('#back a'); a.focus(); return [a.tagName, "
+                         "a.getAttribute('href'), a.getBoundingClientRect().height, document.activeElement === a, "
+                         "a.closest('#doc, .frame').id]; })()")
+        self.assertEqual(link[:2], ["A", "./"])
+        self.assertGreaterEqual(link[2], 32)
+        self.assertTrue(link[3])                      # keyboard-reachable
+        self.assertEqual(link[4], "back")             # page furniture, outside the comment-able text
+        # above the phase card, and the overview has none
+        self.assertTrue(live.eval("!!(document.querySelector('#back').compareDocumentPosition("
+                                  "document.querySelector('#phase-b')) & Node.DOCUMENT_POSITION_FOLLOWING)"))
+        live.eval("document.querySelector('#back a').click()")
+        self.assertEqual(live.eval("[tab, location.hash, document.querySelector('#overview').hidden, "
+                                   "document.querySelector('#phase-b').hidden, document.querySelector('#back').hidden]"),
+                         ["overview", "", False, True, True])
+        live.eval("setTab('all')")
+        self.assertFalse(live.eval("document.querySelector('#back').hidden"))
+        self.assertEqual(live.eval("getComputedStyle(document.querySelector('#tabbar')).position"), "sticky")
+
+    def test_a_comment_on_the_old_request_text_finds_it_under_agent_details(self):
+        path = self.d / "nebula.md"
+        path.write_text(path.read_text().replace("## Goal", "## Request\n> (2026-01-02, the user) make the "
+                                                 "scheduler show its work\n\n## Goal"))
+        # as comments made when the Request was part of the Overview were stored
+        view.add_comment(self.neb, "Which work?", "make the scheduler show its work", "Overview",
+                         section_id="overview")
+        live = LivePage(self.serve() + "/", cleanup=self.addCleanup)
+        live.wait_for("typeof ranges !== 'undefined' && !!ranges.c2")
+        self.assertEqual(live.eval("sectionNode(ranges.c2.startContainer).id"), "request")
+        box = "document.querySelector('#request').closest('details')"
+        self.assertEqual(live.eval(f"[{box}.className, {box}.open, {box}.querySelector('summary').textContent]"),
+                         ["agent", False, "Agent details: request, 1 check"])
+        live.eval("document.querySelector('.card[data-id=\"c2\"] .quote.jump').click()")
+        self.assertTrue(live.eval(f"{box}.open"))
+        self.assertNotIn("show its work", live.eval("document.querySelector('#overview').textContent"))
+
     def test_tabs_graph_and_comment_states(self):
         view.add_comment(self.neb, "Gone?", "words that are not there", "Phase 3: Phase c › Goal",
                          section_id="phase-c-goal")
@@ -3113,6 +3192,11 @@ class BrowserTests(ServerFixture):
         self.assertEqual(len(re.findall(r'<g class="node', body)), 3)
         self.assertEqual(len(re.findall(r'<path class="edge"', body)), 3)
         self.assertIn('<g class="node nolands" data-status="pending"', body)
+        self.assertIn("Pending · does not land", re.sub(r"<[^>]+>", "", body))
+        # the dependencies: c depends on a and b, so its node is in the last row
+        rows = {m[0]: float(m[1]) for m in re.findall(r'<title>Phase \d: Phase (\w)[^<]*</title><rect x="[^"]+" '
+                                                      r'y="([^"]+)"', body)}
+        self.assertTrue(rows["a"] < rows["b"] < rows["c"], rows)
         # comment states, the rewritten text falls back to its section, resolved kept
         self.assertIn("No agent listening", text)
         self.assertIn("Send 1 comment to agent", text)
@@ -5730,28 +5814,29 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertNotIn("PRIVATE-WORDS-7f3", sent)
         self.assertNotIn("ticket ABC-12", sent)
 
-    def test_verbatim_request_shows_in_the_overview_and_nowhere_else(self):
+    def test_verbatim_request_shows_under_agent_details_and_nowhere_else(self):
         d = self.write_nebula([phase("a")])
         self.write_request(d)
         sections = self.page()
-        overview = sections[0]
-        self.assertEqual(overview["id"], "overview")
-        self.assertIn(f"## Request\n\n{REQUEST.strip()}", overview["parts"])
-        self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["overview"])
-        self.assertNotIn("request", [s["id"] for s in sections])
-        self.assertEqual([s["id"] for s in sections][:4], ["overview", "needs-you", "goal", "decisions"])
+        by_id = {s["id"]: s for s in sections}
+        self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["request"])
+        self.assertEqual({k: by_id["request"][k] for k in ("kind", "parent", "label")},
+                         {"kind": "agent", "parent": None, "label": "request"})
+        self.assertEqual(by_id["request"]["parts"], ["## Request", REQUEST.strip()])
+        self.assertEqual([s["id"] for s in sections][:5], ["overview", "needs-you", "goal", "decisions", "request"])
         doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
         html_by_id = {s["id"]: s["html"] for s in doc["sections"]}
         self.assertIn("<h2>Request</h2>\n<blockquote>\n<p>(2026-12-02, the user) make it fasterr, "
-                      "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["overview"])
+                      "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["request"])
         self.assertEqual([sid for sid, text in html_by_id.items() if "PRIVATE-WORDS-7f3" in text],
-                         ["overview"])
+                         ["request"])
 
     def test_verbatim_request_absent_shows_no_request_heading(self):
         self.write_nebula([phase("a")])
         sections = self.page()
         self.assertNotIn("Request", json.dumps(sections))
-        self.assertEqual(len(sections[0]["parts"]), 2)   # title and chips only
+        self.assertNotIn("request", [s["id"] for s in sections])
+        self.assertEqual(len(sections[0]["parts"]), 1)   # the title and facts only: no lead text
 
     def test_defect_report_is_kept_word_for_word_and_numbered_per_phase(self):
         d = self.write_nebula([phase("a"), phase("b")])
