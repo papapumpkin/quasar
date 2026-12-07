@@ -93,7 +93,38 @@ Commit them so later edits can be compared against the baseline.
    longer taught, or if the edited file has a harmful atom; 2 if inputs are
    malformed, mismatched or stale (the file changed since it was probed:
    probe again). On 1, restore or rewrite what was lost and repeat steps 5–6.
-   Only then is a cut safe.
+   A pass is evidence, not proof: see below.
+
+## What a pass shows
+
+A passing `compare` shows that, for each rule the baseline taught, a question
+naming its topic still gets the right answer from the file. It does not show
+where the rule sits or that an agent at work would act on it, and the check
+itself misses some removed or reversed rules. In one experiment with small
+samples (four files, 72 deliberately broken copies) the probe noticed 17 of 24
+deleted rules, 21 of 24 contradicted rules and 1 of 24 rules moved to the end
+of the file; some missed deletions were rules the file states twice. Tell the
+user this instead of calling an edit safe.
+
+**Moved atoms.** `compare` also lists, under `## Moved atoms` and with no model
+call, each atom the edit reordered relative to the others or pushed down the
+file by more than `--push-threshold` (default 0.10 of the baseline file's
+lines). Tell the user which rules moved and where
+to, then put each back or keep the move knowingly. Add `--no-moved` when a move
+should fail the comparison. A line starting `Moved check skipped:`
+means moves were not checked, for the reason it gives (no `--skill`, or atoms
+written before `atomize` recorded the file's text): say so.
+
+**Experimental methods.** The same experiment
+(`<plugin-root>/docs/experiments/2026-12-04-skilleval-behavior.md`) recommended
+none of these. Do not rely on them to approve an edit:
+
+- scenario probes (`probe --scenarios`): caught 44.4% of broken rules against
+  this probe's 54.2%;
+- context padding (`probe --context`): lowered the scenario probe's catch rate
+  on moved rules from 5 of 24 to 2 of 23;
+- transcript grading (`transcripts`): not measured;
+- paired tasks (`tasks`): caught 2 of 6 usable pairs.
 
 ## Waivers
 
@@ -108,4 +139,5 @@ text you changed.
 ## Report back
 
 Tell the user the outcome counts before and after, what you changed, which
-redundant passages you kept and why, any waivers, and the `compare` result.
+redundant passages you kept and why, any waivers, and the `compare` result
+with any moved atoms.

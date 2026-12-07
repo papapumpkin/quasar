@@ -886,7 +886,11 @@ no model call, each atom whose lines the edit reordered relative to the other
 atoms or pushed down the file by more than `--push-threshold` (default 0.10 of
 the original's lines); `--no-moved` makes an unwaived move exit 1. That check
 needs `--skill` and atoms written by this version of `atomize`, which records
-the file's text; otherwise `compare` says it was skipped. Keep the atoms and
+the file's text; otherwise `compare` says it was skipped. A passing `compare`
+shows that a question naming each rule's topic still gets the right answer from
+the file, not that an agent would act on the rule, and the probe misses some
+broken rules: in [one experiment](docs/experiments/2026-12-04-skilleval-behavior.md)
+it noticed 17 of 24 deleted rules and 21 of 24 contradicted ones. Keep the atoms and
 results in `evals/skills/<target>/` so later edits can be compared with the
 baseline. `skilleval.py <command> --help` has every flag.
 
