@@ -74,9 +74,10 @@ atom (`scenarios`, Sonnet) in `scenarios.json`. The committed atoms in
 `evals/skills/` are left alone.
 
 One hand edit: the scenario writer set one coder scenario (atom a05) in a
-made-up worktree at `/Users/dev/proj/...`. That trips the repository's check for
-home paths, so before any result used the coder scenarios, `/Users/dev/` was
-changed to `/work/` in that scenario's situation and action. Nothing else in the
+made-up worktree at a made-up absolute path under a home directory. That trips
+the repository's check for home paths, so before any result used the coder
+scenarios, the home-directory prefix was changed to `/work/` in that scenario's
+situation and action. Nothing else in the
 generated files was edited.
 
 Each subject's **filler** (`skilleval-behavior/filler-<subject>.md`) is the
@@ -103,9 +104,17 @@ comes from the cache.
 | 5 | `tasks` | frontend-design: 4 tasks x (without, installed, inline) x 3 trials; coder: 4 tasks x (without, inline) x 3 trials; then one delete mutant per exercised atom, its tasks inline x 3 trials (Sonnet agent) | $30 |
 | | **total** | | **about $125** |
 
-The cap is $150 of model cost. Stages run in priority order and stop at the
-cap; a method left unmeasured gets `experimental: not measured within the $150
-cap`. If usage runs out, the same commands are rerun later; the cache means
+The cap is $250 of model cost. It was planned at $150 and raised once, after the
+`subjects` and `probes` stages and before any mutation, judge, transcript,
+context or task result existed: `subjects` cost $3.41 against $3 and `probes`
+cost $8.23 against $5, about 1.65 times the estimate, because a scenario probe
+and its judge prompt are longer than the question probes the estimate was scaled
+from. Scaling the remaining estimates by the same 1.65 gives about $83 for
+`mutation`, $3 for `judge`, $25 for `transcripts`, $33 for `context` and $50 for
+`tasks`: about $205 in total with the $11.64 already spent, which the old cap
+left no room for. Nothing else in the plan changed. Stages run in priority order
+and stop at the cap; a method left unmeasured gets `experimental: not measured
+within the $250 cap`. If usage runs out, the same commands are rerun later; the cache means
 only missing calls are paid for. Seeds, counts and runs are not changed after
 any result.
 
