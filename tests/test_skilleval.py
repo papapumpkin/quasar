@@ -392,7 +392,8 @@ class AtomizeTests(FakeClaudeCase):
         code, stdout, stderr = self.atomize(out)
         self.assertEqual(code, 0, stderr)
         doc = skilleval.load_atoms(out / "atoms.json")
-        self.assertEqual(list(doc), list(skilleval.ATOMS_KEYS))
+        self.assertEqual(list(doc), [*skilleval.ATOMS_KEYS, "skill_text"])
+        self.assertEqual(doc["skill_text"], SAMPLE.read_text())
         self.assertEqual(doc["skill"], skilleval.stored_path(SAMPLE))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
         self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
@@ -1021,6 +1022,232 @@ class CompareTests(ReportCompareCase):
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, cwd=ROOT)
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertIn("FAIL: 1 regression(s).", p.stdout)
+
+
+class CompareMovedTests(FakeClaudeCase):
+    """compare's moved-atom report: atoms located by their baseline text in the edited file."""
+
+    TEN = "".join(f"rule {n}\n" for n in range(1, 11))
+
+    def case(self, base_text: str, new_text: str, specs: list, *, record_text: bool = True) -> tuple[str, ...]:
+        """Write a baseline file, its atoms, an edited file and passing results for both.
+
+        specs are (id, [first, last]) in the baseline. Returns the compare arguments
+        (base results, new results, "--skill", edited file).
+        """
+        base_skill, new_skill, atoms = self.tmp / "base.md", self.tmp / "edited.md", self.tmp / "atoms.json"
+        base_skill.write_text(base_text)
+        new_skill.write_text(new_text)
+        doc = {"version": 1, "skill": str(base_skill), "skill_sha256": skilleval.sha256_file(base_skill),
+               "model": "sonnet", "draw": 0, "cost_usd": 0.0, "dropped_leaks": 0, "dropped_invalid": 0,
+               "atoms": [{"id": i, "kind": "contract", "lines": lines, "question": f"question {i}?",
+                          "answer": f"answer {i}"} for i, lines in specs]}
+        if record_text:
+            doc["skill_text"] = base_text
+        atoms.write_text(json.dumps(doc))
+        paths = []
+        for name, skill in (("base", base_skill), ("new", new_skill)):
+            results = self.tmp / f"{name}.json"
+            results.write_text(json.dumps(ReportCompareCase.results_doc(
+                skill, atoms, [(i, lines, "novel") for i, lines in specs])))
+            paths.append(str(results))
+        return (*paths, "--skill", str(new_skill))
+
+    def moved(self, *argv) -> tuple[int, list[str], str]:
+        """Run compare; (exit code, the non-empty lines of ## Moved atoms, all of stdout)."""
+        code, out, err = self.run_main("compare", *argv)
+        self.assertIn(code, (0, 1), err)
+        self.assertLess(out.index("## Waived atoms"), out.index("## Moved atoms"))
+        section = out[out.index("## Moved atoms\n"):out.index("## Result\n")]
+        return code, [line for line in section.splitlines()[1:] if line], out
+
+    def lines(self, text: str, numbers: list[int]) -> str:
+        """text's lines with these 1-based numbers, in the order given."""
+        source = text.splitlines(keepends=True)
+        return "".join(source[n - 1] for n in numbers)
+
+    def test_the_workflow_reports_a_buried_atom_without_calling_a_model(self):
+        atoms = self.tmp / "atoms" / "atoms.json"
+        base = self.tmp / "base.json"
+
+        def run(*argv):
+            code, out, err = self.run_main(*argv)
+            self.assertEqual(code, 0, err)
+
+        run("atomize", str(SAMPLE), "--out", str(atoms.parent), "--count", "6")
+        run("probe", str(SAMPLE), "--atoms", str(atoms), "--out", str(base))
+        expected = {"a05": ["- a05: lines 22-22 → 26-26, shift +15.4%, pushed down"],
+                    "a02": ["- a02: lines 11-11 → 26-26, shift +57.7%, reordered and pushed down"]}
+        for atom, lines in expected.items():
+            with self.subTest(atom=atom):
+                mutant, new = self.tmp / f"{atom}.md", self.tmp / f"{atom}.json"
+                run("mutate", str(SAMPLE), "--atoms", str(atoms), "--atom", atom, "--kind", "bury",
+                    "--out", str(mutant))
+                run("probe", str(mutant), "--atoms", str(atoms), "--out", str(new))
+                before = self.calls()
+                _, section, _ = self.moved(str(base), str(new), "--skill", str(mutant))
+                self.assertEqual(self.calls(), before, "the moved check must not call a model")
+                self.assertEqual(section, lines + ["5 atom(s) located, 1 moved, 0 not located."])
+
+    def test_a_rule_moved_to_the_end_is_the_only_one_reordered(self):
+        specs = [("a1", [2, 2]), ("a2", [4, 5]), ("a3", [7, 7]), ("a4", [9, 9])]
+        edited = self.lines(self.TEN, [1, 2, 3, 6, 7, 8, 9, 10, 4, 5])
+        code, section, out = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(code, 0)
+        self.assertEqual(section, ["- a2: lines 4-5 → 9-10, shift +50.0%, reordered and pushed down",
+                                   "4 atom(s) located, 1 moved, 0 not located."])
+        self.assertIn("PASS", out)
+
+    def test_a_rule_moved_up_is_reordered_and_not_pushed_down(self):
+        specs = [("a1", [2, 2]), ("a2", [4, 4]), ("a3", [9, 9])]
+        edited = self.lines(self.TEN, [9, 1, 2, 3, 4, 5, 6, 7, 8, 10])
+        _, section, _ = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(section, ["- a3: lines 9-9 → 1-1, shift -80.0%, reordered",
+                                   "3 atom(s) located, 1 moved, 0 not located."])
+
+    def test_a_long_insertion_pushes_down_every_atom_below_it_and_reorders_none(self):
+        specs = [("a1", [1, 1]), ("a2", [3, 4]), ("a3", [10, 10])]
+        edited = "rule 1\nnew a\nnew b\n" + self.lines(self.TEN, list(range(2, 11)))
+        _, section, _ = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(section, ["- a2: lines 3-4 → 5-6, shift +20.0%, pushed down",
+                                   "- a3: lines 10-10 → 12-12, shift +20.0%, pushed down",
+                                   "3 atom(s) located, 2 moved, 0 not located."])
+
+    def test_removed_text_moves_nothing(self):
+        specs = [("a1", [1, 1]), ("a2", [5, 5]), ("a3", [10, 10])]
+        edited = self.lines(self.TEN, [1, 5, 6, 10])
+        _, section, _ = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(section, ["3 atom(s) located, 0 moved, 0 not located."])
+
+    def test_an_absent_or_ambiguous_atom_is_not_located_and_never_moved(self):
+        specs = [("a1", [2, 2]), ("a2", [4, 5]), ("a3", [7, 7]), ("a4", [9, 9])]
+        # a2's second line is reworded and its block moved to the end; a3's line now appears twice,
+        # the second time at the end.
+        edited = self.lines(self.TEN, [1, 2, 3, 6, 7, 8, 9, 10, 4]) + "rule five\nrule 7\n"
+        code, section, _ = self.moved(*self.case(self.TEN, edited, specs), "--no-moved")
+        self.assertEqual(code, 0)
+        self.assertEqual(section, ["2 atom(s) located, 0 moved, 2 not located."])
+
+    def test_trailing_whitespace_is_ignored_when_locating(self):
+        specs = [("a1", [2, 2]), ("a2", [9, 9])]
+        edited = self.lines(self.TEN, [9, 1, 2, 3, 4, 5, 6, 7, 8, 10]).replace("rule 9\n", "rule 9  \t\n")
+        _, section, _ = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(section[-1], "2 atom(s) located, 1 moved, 0 not located.")
+
+    def test_two_adjacent_atoms_swapping_report_one_of_them(self):
+        cases = {
+            "the one whose first line changed most": (
+                [("a1", [4, 5]), ("a2", [6, 6])], [1, 2, 3, 6, 4, 5, 7, 8, 9, 10],
+                "- a2: lines 6-6 → 4-4, shift -20.0%, reordered"),
+            "the higher id when both changed as much": (
+                [("a1", [4, 4]), ("a2", [5, 5])], [1, 2, 3, 5, 4, 6, 7, 8, 9, 10],
+                "- a2: lines 5-5 → 4-4, shift -10.0%, reordered"),
+        }
+        for name, (specs, order, line) in cases.items():
+            with self.subTest(case=name):
+                _, section, _ = self.moved(*self.case(self.TEN, self.lines(self.TEN, order), specs))
+                self.assertEqual(section, [line, "2 atom(s) located, 1 moved, 0 not located."])
+
+    def test_several_reordered_atoms_are_the_fewest_that_restore_the_order(self):
+        specs = [(f"a{n}", [n, n]) for n in range(1, 7)]
+        edited = self.lines(self.TEN, [5, 1, 2, 6, 3, 4, 7, 8, 9, 10])
+        _, section, _ = self.moved(*self.case(self.TEN, edited, specs))
+        self.assertEqual(section, ["- a3: lines 3-3 → 5-5, shift +20.0%, pushed down",
+                                   "- a4: lines 4-4 → 6-6, shift +20.0%, pushed down",
+                                   "- a5: lines 5-5 → 1-1, shift -40.0%, reordered",
+                                   "- a6: lines 6-6 → 4-4, shift -20.0%, reordered",
+                                   "6 atom(s) located, 4 moved, 0 not located."])
+
+    def test_atoms_starting_on_the_same_line_are_not_ordered_against_each_other(self):
+        self.assertEqual(skilleval.reordered_ids([("a1", 3, 6), ("a2", 3, 5), ("a3", 8, 8)]), set())
+        self.assertEqual(skilleval.reordered_ids([("a1", 3, 6), ("a2", 4, 5), ("a3", 8, 8)]), {"a1"})
+
+    def test_the_check_is_skipped_when_the_inputs_lack_what_it_needs(self):
+        specs = [("a1", [2, 2]), ("a2", [9, 9])]
+        edited = self.lines(self.TEN, [9, 1, 2, 3, 4, 5, 6, 7, 8, 10])
+        base, new, flag, skill = self.case(self.TEN, edited, specs)
+        code, section, _ = self.moved(base, new, "--no-moved")
+        self.assertEqual(code, 0)
+        self.assertEqual(section, ["Moved check skipped: no --skill was given, so there is no edited file "
+                                   "to look in."])
+        code, section, _ = self.moved(new, new, flag, skill, "--no-moved")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(section), 1)
+        self.assertRegex(section[0], r"^Moved check skipped: .*new\.json was probed on a different file")
+        base, new, flag, skill = self.case(self.TEN, edited, specs, record_text=False)
+        code, section, _ = self.moved(base, new, flag, skill, "--no-moved")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(section), 1)
+        self.assertRegex(section[0], r"^Moved check skipped: the atoms file .*atoms\.json does not record")
+
+    def test_results_written_before_the_check_still_compare_and_say_it_was_skipped(self):
+        self.chdir(ROOT)
+        for new, expected in ((BASE, 0), (REGRESSED, 1)):
+            with self.subTest(new=new):
+                code, section, _ = self.moved(BASE, new, "--skill", str(SAMPLE), "--no-moved")
+                self.assertEqual(code, expected)
+                self.assertEqual(len(section), 1)
+                self.assertIn(f"Moved check skipped: the atoms file {ATOMS_SAMPLE} does not record", section[0])
+
+    def test_no_moved_fails_on_a_move_unless_it_is_waived(self):
+        specs = [("a1", [2, 2]), ("a2", [4, 4]), ("a3", [9, 9])]
+        edited = self.lines(self.TEN, [9, 1, 2, 3, 4, 5, 6, 7, 8, 10])
+        argv = self.case(self.TEN, edited, specs)
+        self.assertEqual(self.moved(*argv)[0], 0)
+        code, section, out = self.moved(*argv, "--no-moved")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(section), 2)
+        self.assertIn("FAIL: 1 moved atom(s) with --no-moved.", out)
+        waivers = self.tmp / "waivers.json"
+        waivers.write_text(json.dumps({"a3": "moved on purpose", "a1": "unrelated"}))
+        code, section, out = self.moved(*argv, "--no-moved", "--waivers", str(waivers))
+        self.assertEqual(code, 0)
+        self.assertEqual(section, ["3 atom(s) located, 1 moved (1 waived), 0 not located."])
+        waived = out[out.index("## Waived atoms"):out.index("## Moved atoms")]
+        self.assertIn("- a3 (waived move): moved on purpose", waived)
+        self.assertIn("- a1 (nothing to waive in this run): unrelated", waived)
+        self.assertIn("PASS", out)
+
+    def test_push_threshold_sets_how_far_down_counts(self):
+        specs = [("a1", [1, 1]), ("a2", [3, 3]), ("a3", [10, 10])]
+        one = "rule 1\nnew a\n" + self.lines(self.TEN, list(range(2, 11)))
+        two = "rule 1\nnew a\nnew b\n" + self.lines(self.TEN, list(range(2, 11)))
+        for edited, extra, moved in ((one, (), 0),                       # a shift of exactly 0.10 is not greater
+                                     (two, (), 2),
+                                     (two, ("--push-threshold", "0.2"), 0),
+                                     (one, ("--push-threshold", "0.05"), 2),
+                                     (one, ("--push-threshold", "0"), 2)):
+            with self.subTest(extra=extra, moved=moved):
+                code, section, _ = self.moved(*self.case(self.TEN, edited, specs), "--no-moved", *extra)
+                self.assertEqual(code, 1 if moved else 0)
+                self.assertEqual(section[-1], f"3 atom(s) located, {moved} moved, 0 not located.")
+        for bad in ("-0.1", "much", "nan", "inf"):
+            with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit) as cm:
+                    skilleval.main(["compare", "a.json", "b.json", f"--push-threshold={bad}"])
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn("usage:", err.getvalue())
+
+    def test_an_atoms_file_whose_text_is_malformed_is_rejected(self):
+        specs = [("a1", [2, 2])]
+        base, new, flag, skill = self.case(self.TEN, self.TEN, specs)
+        atoms = self.tmp / "atoms.json"
+        doc = json.loads(atoms.read_text())
+        for name, text, problem in (("not a string", ["rule 1"], "'skill_text' is not a string"),
+                                    ("shorter than an atom's lines", "rule 1\n", "past the file's last line 1")):
+            with self.subTest(case=name):
+                atoms.write_text(json.dumps({**doc, "skill_text": text}))
+                with self.assertRaisesRegex(ValueError, re.escape(problem)):
+                    skilleval.load_atoms(atoms)
+
+    def test_help_gives_the_definitions_and_the_flags(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+            skilleval.main(["compare", "--help"])
+        self.assertEqual(cm.exception.code, 0)
+        for part in ("## Moved atoms", "located", "shift", "pushed down", "reordered", "exactly once",
+                     "--no-moved", "--push-threshold FRACTION", "default 0.10", "skipped", "no model call"):
+            self.assertIn(part, out.getvalue())
 
 
 QUESTION_WITHOUT_SYSTEM = (

@@ -869,7 +869,7 @@ skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3
 skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3
-skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--waivers FILE]
+skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
 ```
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
@@ -880,7 +880,13 @@ disk, so re-running on unchanged files is free; a malformed reply is not cached,
 so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
-of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and
+of atom id to reason, for sampling flips and bad atoms only. A probe cannot see
+that a rule was moved, so `compare` also lists, under `## Moved atoms` and with
+no model call, each atom whose lines the edit reordered relative to the other
+atoms or pushed down the file by more than `--push-threshold` (default 0.10 of
+the original's lines); `--no-moved` makes an unwaived move exit 1. That check
+needs `--skill` and atoms written by this version of `atomize`, which records
+the file's text; otherwise `compare` says it was skipped. Keep the atoms and
 results in `evals/skills/<target>/` so later edits can be compared with the
 baseline. `skilleval.py <command> --help` has every flag.
 

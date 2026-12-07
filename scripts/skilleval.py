@@ -435,7 +435,11 @@ def atom_problem(atom, line_count: int | None = None, *, need_id: bool = True) -
 
 
 def load_atoms(path) -> dict:
-    """Read and validate an atoms file; raises ValueError saying what is malformed."""
+    """Read and validate an atoms file; raises ValueError saying what is malformed.
+
+    'skill_text', the text of the file the atoms were made from, is optional: atoms files
+    written before atomize recorded it have none.
+    """
     path = Path(path)
     try:
         doc = json.loads(path.read_text())
@@ -450,9 +454,14 @@ def load_atoms(path) -> dict:
         raise ValueError(f"{path}: version is {doc['version']!r}, expected {ATOMS_VERSION}")
     if not isinstance(doc["atoms"], list):
         raise ValueError(f"{path}: 'atoms' is not a list")
+    line_count = None
+    if "skill_text" in doc:
+        if not isinstance(doc["skill_text"], str):
+            raise ValueError(f"{path}: 'skill_text' is not a string")
+        line_count = len(doc["skill_text"].splitlines())
     seen = set()
     for i, atom in enumerate(doc["atoms"]):
-        problem = atom_problem(atom)
+        problem = atom_problem(atom, line_count)
         if problem:
             raise ValueError(f"{path}: atom {i + 1} {problem}")
         if atom["id"] in seen:
@@ -527,6 +536,7 @@ def atomize(skill: Path, *, count: int, model: str, draw: int, cache_dir: Path |
         "dropped_leaks": len(valid) - len(kept),
         "dropped_invalid": dropped_invalid,
         "atoms": atoms,
+        "skill_text": text,
     }
 
 
@@ -1195,12 +1205,100 @@ def load_waivers(path: str | None, ids: set[str]) -> dict[str, str]:
     return doc
 
 
+DEFAULT_PUSH_THRESHOLD = 0.10
+
+
+class Move(NamedTuple):
+    """A moved atom: its line ranges in the baseline and the edited file, and why it counts as moved."""
+    id: str
+    old: tuple[int, int]
+    new: tuple[int, int]
+    shift: float
+    reordered: bool
+    pushed: bool
+
+
+def block_starts(lines: list[str], block: list[str]) -> list[int]:
+    """The 1-based line numbers at which block appears as consecutive lines of lines."""
+    return [i + 1 for i in range(len(lines) - len(block) + 1) if lines[i:i + len(block)] == block]
+
+
+def reordered_ids(located: list[tuple[str, int, int]]) -> set[str]:
+    """The atoms that changed position relative to the others; located holds (id, old first line, new first line).
+
+    They are the fewest atoms whose removal leaves the rest in their baseline order; among equally
+    small sets, the one whose first lines changed most, then the one holding the higher ids. Atoms
+    with the same old first line are not ordered against each other.
+    """
+    ordered = sorted(located, key=lambda a: (a[1], a[2]))
+    # Per atom, the best set of atoms kept in order that ends with it, as (-size, lines changed,
+    # ids from the highest down): the smallest of these keeps the most atoms and breaks ties as above.
+    best: list[tuple[int, int, tuple[str, ...]]] = []
+    for i, (atom_id, old, new) in enumerate(ordered):
+        changed = abs(new - old)
+        chains = [(-1, changed, (atom_id,))]
+        for j in range(i):
+            if ordered[j][2] <= new:
+                size, total, ids = best[j]
+                chains.append((size - 1, total + changed, tuple(sorted(ids + (atom_id,), reverse=True))))
+        best.append(min(chains))
+    kept = set(min(best)[2]) if best else set()
+    return {atom_id for atom_id, _, _ in located} - kept
+
+
+def moved_atoms(atoms: list[dict], base_text: str, new_text: str,
+                threshold: float) -> tuple[list[Move], int, int]:
+    """The atoms an edit moved, with how many atoms were located and how many were not.
+
+    An atom is located when its baseline lines, trailing whitespace ignored, appear as one block
+    exactly once in the edited text. A located atom is moved when it is reordered (see
+    reordered_ids) or pushed down: its first line moved down by more than threshold, as a
+    fraction of the baseline's line count.
+    """
+    base_lines = [line.rstrip() for line in base_text.splitlines()]
+    new_lines = [line.rstrip() for line in new_text.splitlines()]
+    found = []
+    for atom in atoms:
+        first, last = atom["lines"]
+        starts = block_starts(new_lines, base_lines[first - 1:last])
+        if len(starts) == 1:
+            found.append((atom["id"], first, last, starts[0]))
+    reordered = reordered_ids([(atom_id, first, start) for atom_id, first, _, start in found])
+    moves = []
+    for atom_id, first, last, start in found:
+        shift = (start - first) / len(base_lines)
+        if atom_id in reordered or shift > threshold:
+            moves.append(Move(atom_id, (first, last), (start, start + last - first), shift,
+                              atom_id in reordered, shift > threshold))
+    return moves, len(found), len(atoms) - len(found)
+
+
+def moved_skip_reason(base: dict, atoms_doc: dict, args) -> str | None:
+    """Why compare cannot check for moved atoms with these inputs, or None when it can."""
+    if args.skill is None:
+        return "no --skill was given, so there is no edited file to look in"
+    if "skill_text" not in atoms_doc:
+        return (f"the atoms file {base['atoms_file']} does not record the text of the file it was made "
+                "from (it was written before atomize recorded it)")
+    if base["skill_sha256"] != atoms_doc["skill_sha256"]:
+        return (f"{args.base} was probed on a different file than the atoms were made from, so the "
+                "atoms' lines are not its lines")
+    return None
+
+
+def move_markdown(move: Move) -> str:
+    how = " and ".join(label for label, applies in (("reordered", move.reordered), ("pushed down", move.pushed))
+                       if applies)
+    return (f"- {move.id}: lines {move.old[0]}-{move.old[1]} → {move.new[0]}-{move.new[1]}, "
+            f"shift {move.shift:+.1%}, {how}")
+
+
 def compare_probe(base: dict, new: dict, args) -> int:
     """compare for question and scenario probes."""
     if base["atoms_sha256"] != new["atoms_sha256"]:
         raise InputError(f"{args.base} and {args.new} were probed with different atoms "
                          "(their atoms_sha256 differ), so they can't be compared")
-    _, items = asked_items(new, args.new)
+    atoms_doc, items = asked_items(new, args.new)
     if [a["id"] for a in base["atoms"]] != list(items):
         raise InputError(f"{args.base}: its atoms don't match the atoms in {new['atoms_file']}")
     if args.skill is not None:
@@ -1216,6 +1314,11 @@ def compare_probe(base: dict, new: dict, args) -> int:
                    if arm_passes(base_by_id[a["id"]]["with"]["strict"]) and not arm_passes(a["with"]["strict"])]
     harmful = [a for a in new["atoms"] if "harmful" in atom_outcomes(a).values()]
     base_counts, new_counts = outcome_counts(base), outcome_counts(new)
+    moved_skipped = moved_skip_reason(base, atoms_doc, args)
+    moved, located, not_located = [], 0, 0
+    if moved_skipped is None:
+        moved, located, not_located = moved_atoms(
+            list(items.values()), atoms_doc["skill_text"], Path(args.skill).read_text(), args.push_threshold)
 
     out = [f"# Compare {args.base} → {args.new}", "",
            f"Words: {base['skill_words']} → {new['skill_words']}", "",
@@ -1252,14 +1355,27 @@ def compare_probe(base: dict, new: dict, args) -> int:
     for atom_id, reason in waivers.items():
         notes = [label for label, chosen in (("regression", regressions), ("harmful", harmful))
                  if any(a["id"] == atom_id for a in chosen)]
+        notes += ["move"] if any(m.id == atom_id for m in moved) else []
         status = f" (waived {' and '.join(notes)})" if notes else " (nothing to waive in this run)"
         out.append(f"- {atom_id}{status}: {indented(reason, '  ')}")
+
+    unwaived_moved = [m for m in moved if m.id not in waivers]
+    out += ["", "## Moved atoms", ""]
+    if moved_skipped is not None:
+        out.append(f"Moved check skipped: {moved_skipped}.")
+    else:
+        waived = len(moved) - len(unwaived_moved)
+        out += [move_markdown(m) for m in unwaived_moved] + ([""] if unwaived_moved else [])
+        out.append(f"{located} atom(s) located, {len(moved)} moved"
+                   + (f" ({waived} waived)" if waived else "") + f", {not_located} not located.")
 
     failures = []
     if unwaived_regressions:
         failures.append(f"{len(unwaived_regressions)} regression(s)")
     if args.no_harmful and unwaived_harmful:
         failures.append(f"{len(unwaived_harmful)} harmful atom(s) with --no-harmful")
+    if args.no_moved and unwaived_moved:
+        failures.append(f"{len(unwaived_moved)} moved atom(s) with --no-moved")
     out += ["", "## Result", "",
             f"FAIL: {', '.join(failures)}." if failures else "PASS: nothing the base taught was lost."]
     sys.stdout.write("\n".join(out) + "\n")
@@ -2810,6 +2926,16 @@ def positive_int(raw: str) -> int:
     return n
 
 
+def non_negative_fraction(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value < float("inf"):
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a number of at least 0")
+    return value
+
+
 def non_negative_int(raw: str) -> int:
     n = int(raw)
     if n < 0:
@@ -2832,7 +2958,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("atomize", help="split a skill file into atoms (question and answer pairs)")
     sp.description = ("Split a skill file into atoms: one call to the atomizer model, then a leak "
                       "check per atom with the same model. Malformed and leaking atoms are dropped "
-                      "and counted. Writes DIR/atoms.json.")
+                      "and counted. Writes DIR/atoms.json, which also records the file's text "
+                      "(skill_text) so that compare can tell when an edit moved an atom's lines.")
     sp.add_argument("skill", metavar="SKILL", help="the skill or prompt file to split")
     sp.add_argument("--out", required=True, metavar="DIR", help="directory to write atoms.json in")
     sp.add_argument("--count", type=positive_int, default=25, help="about how many atoms to ask for (default 25)")
@@ -2916,21 +3043,61 @@ as ~/... when under the home directory."""
     sp.add_argument("--html", metavar="OUT", help="also write a self-contained HTML report to OUT")
     sp.set_defaults(func=cmd_report)
 
-    sp = sub.add_parser("compare", help="check that an edited skill still teaches what the base taught")
-    sp.description = ("Compare two probes of the same atoms, asked the same way (same method, "
-                      "context file and scenarios file). A regression is an atom whose "
-                      "with-skill arm passes strict in BASE and fails strict in NEW. Exits 1 on any "
-                      "unwaived regression (or, with --no-harmful, any unwaived harmful atom in NEW), "
-                      "2 on malformed, mismatched or stale inputs, else 0.")
+    sp = sub.add_parser("compare", help="check that an edited skill still teaches what the base taught",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Compare two probes of the same atoms, asked the same way (same method,
+context file and scenarios file). A regression is an atom whose with-skill
+arm passes strict in BASE and fails strict in NEW. Exits 1 on any unwaived
+regression (or, with --no-harmful, any unwaived harmful atom in NEW; or, with
+--no-moved, any unwaived moved atom), 2 on malformed, mismatched or stale
+inputs, else 0.
+
+A probe cannot see that a rule was moved: a question that names its topic
+finds the rule wherever it sits. So compare also reports moved atoms, under
+"## Moved atoms", from the text alone (no model call). The baseline file is
+the one the atoms were made from; the edited file is --skill.
+
+  located      the atom's baseline lines, ignoring trailing whitespace on each
+               line, appear as one block exactly once in the edited file. An
+               atom whose lines appear nowhere or more than once is not
+               located: it was edited, removed or is ambiguous, which the
+               probes cover, and it is never reported as moved.
+  shift        (the atom's first line in the edited file - its first line in
+               the baseline file) / the number of lines in the baseline file
+  pushed down  the shift is greater than --push-threshold
+  reordered    the atom changed position relative to other located atoms. When
+               several changed order, the reordered ones are the fewest atoms
+               whose removal leaves the rest in their baseline order; among
+               equally small sets, the one whose atoms' first lines changed
+               most, then the one holding the higher atom ids. Atoms that
+               start on the same baseline line are not ordered against each
+               other.
+  moved        reordered or pushed down
+
+Each moved atom is listed with its old and new lines, its shift and which of
+the two it is, then one line counts the atoms located, moved and not located.
+The check needs --skill, an atoms file that records the baseline's text
+(atomize writes it as skill_text; older atoms files have none) and a BASE
+probed on that baseline file. Otherwise one line says the check was skipped
+and why, and the exit status is as without it."""
     sp.add_argument("base", metavar="BASE_JSON", help="results.json of the original skill")
     sp.add_argument("new", metavar="NEW_JSON", help="results.json of the edited skill")
     sp.add_argument("--skill", metavar="FILE",
-                    help="the edited skill; exit 2 if it changed since NEW was probed")
+                    help="the edited skill; exit 2 if it changed since NEW was probed. Moved atoms "
+                         "are looked for in it")
     sp.add_argument("--no-harmful", action="store_true",
                     help="also fail when NEW has an unwaived harmful atom (lenient or strict)")
+    sp.add_argument("--no-moved", action="store_true",
+                    help="also fail when an unwaived atom was moved (reordered or pushed down)")
+    sp.add_argument("--push-threshold", type=non_negative_fraction, default=DEFAULT_PUSH_THRESHOLD,
+                    metavar="FRACTION",
+                    help="an atom is pushed down when its shift is greater than this share of the "
+                         f"baseline file's lines (default {DEFAULT_PUSH_THRESHOLD:.2f})")
     sp.add_argument("--waivers", metavar="FILE",
                     help="JSON object of atom id to reason; waived atoms don't fail the comparison "
-                         "(a missing file means no waivers)")
+                         "and a waived moved atom is listed with the waivers (a missing file means "
+                         "no waivers)")
     sp.set_defaults(func=cmd_compare)
 
     sp = sub.add_parser("mutate", help="write a copy of a skill with one atom broken on purpose",
