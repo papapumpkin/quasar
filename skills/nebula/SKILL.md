@@ -94,6 +94,14 @@ way.
    Choose the PR shape (see "Pull request shape"): write `pr:` in the
    frontmatter, even for `stacked`, and a one-line Decisions entry giving the
    shape and why.
+   Give every phase a `## Deliverables` list in the person's words: what is New,
+   Changed, Moved or Removed for them, and `You'll notice` items for side effects
+   they would otherwise find after merging, such as stale saved evals, one-time
+   page marks or changed defaults (see "Phase file" in FORMAT.md).
+   When a choice changes what the person gets and the Request and Decisions don't
+   settle it, don't guess: ask on the text it concerns with
+   `quasar comments <name> --ask SECTION QUOTE TEXT` and record the answer in
+   Decisions. Settle low-stakes choices yourself and record them in Decisions.
 5. **Validate:** `quasar validate <name>`. Fix every error.
 6. **Spec review.** With 3 phases or fewer in total, spawn one `spec-reviewer` agent
    that reviews every phase and the whole nebula; with more, spawn one per phase plus

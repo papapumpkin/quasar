@@ -206,6 +206,7 @@ and works with any agent, or none:
 quasar.py view <name>                       # open the page (stops itself when idle)
 quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
+quasar.py comments <name> --ask <section-id> "<quote>" "<question>"   # ask the person on the page
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction

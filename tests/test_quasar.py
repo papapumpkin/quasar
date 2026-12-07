@@ -67,6 +67,9 @@ None.
 ## Contracts
 None.
 
+## Deliverables
+- New: {pid} works
+
 ## Done when
 {done}
 
@@ -275,6 +278,80 @@ class ValidateTests(Fixture):
         self.assertTrue(str(d).startswith(str(self.home.resolve())))
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.repo,
                                         capture_output=True, text=True).stdout, "")
+
+
+class DeliverablesTests(Fixture):
+    BODY = """\
+## Goal
+Do it.
+
+## Deliverables
+- New: a page you can open
+
+- Changed: the `validate` command
+- Moved: the docs, to docs/
+- Removed: the old flag
+- You'll notice: old nebulas warn once
+- You\u2019ll notice: a curly apostrophe works too
+
+## Done when
+- it works
+"""
+
+    def with_deliverables(self, items):
+        return phase("a").replace("## Deliverables\n- New: a works\n", "## Deliverables\n" + items)
+
+    def test_parses_every_kind_in_order_and_skips_blank_lines(self):
+        self.assertEqual(quasar.deliverables(self.BODY), [
+            ("New", "a page you can open"), ("Changed", "the `validate` command"),
+            ("Moved", "the docs, to docs/"), ("Removed", "the old flag"),
+            ("You'll notice", "old nebulas warn once"), ("You'll notice", "a curly apostrophe works too")])
+
+    def test_no_section_is_an_empty_list(self):
+        self.assertEqual(quasar.deliverables("## Goal\nDo it.\n\n## Done when\n- it works\n"), [])
+
+    def test_prose_nested_and_bad_items_are_left_out(self):
+        body = ("## Deliverables\nWhat you get:\n- New: one\n  - New: nested\n- new: lower case\n"
+                "- Added: two\n- Changed:\n- Removed: three\n")
+        self.assertEqual(quasar.deliverables(body), [("New", "one"), ("Removed", "three")])
+
+    def test_validate_accepts_a_good_list(self):
+        self.write_nebula([self.with_deliverables("- New: a page\n- You'll notice: a mark once\n")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Deliverables", out)
+
+    def test_validate_errors_on_an_unknown_kind_naming_file_and_item(self):
+        self.write_nebula([self.with_deliverables("- New: a page\n- Added: a button\n")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1, out)
+        self.assertIn("01-a.md: '## Deliverables' item '- Added: a button' needs a kind, one of "
+                      "New, Changed, Moved, Removed, You'll notice", out)
+
+    def test_validate_errors_on_a_lower_case_kind(self):
+        self.write_nebula([self.with_deliverables("- new: a page\n")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1, out)
+        self.assertIn("'- new: a page' needs a kind", out)
+
+    def test_validate_errors_on_an_empty_item(self):
+        self.write_nebula([self.with_deliverables("- Changed:\n")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 1, out)
+        self.assertIn("01-a.md: '## Deliverables' item '- Changed:' has no text after the colon", out)
+
+    def test_validate_warns_on_prose_and_nested_bullets(self):
+        self.write_nebula([self.with_deliverables("You get:\n- New: a page\n  - New: nested\n")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("01-a.md: '## Deliverables' line 'You get:' is not a '- Kind: text' item", out)
+        self.assertIn("line '- New: nested' is not a '- Kind: text' item", out)
+
+    def test_validate_warns_when_a_phase_has_none(self):
+        self.write_nebula([phase("a").replace("## Deliverables\n- New: a works\n", "")])
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("01-a.md: no '## Deliverables' section", out)
 
 
 class FlowTests(Fixture):
@@ -2930,8 +3007,8 @@ class BrowserTests(ServerFixture):
         self.assertEqual(len(agent), 4)              # the nebula's and each phase's
         self.assertTrue(all(" open" not in tag for tag in re.findall(r"<details[^>]*>", dom)))
         self.assertIn("Agent details: 1 check", boxes)
-        self.assertIn("Agent details: context, contracts, 1 check, 2 proof commands", boxes)
-        self.assertIn("Agent details: context, contracts, rollout notes, 1 proof command", boxes)
+        self.assertIn("Agent details: context, contracts, deliverables, 1 check, 2 proof commands", boxes)
+        self.assertIn("Agent details: context, contracts, deliverables, rollout notes, 1 proof command", boxes)
         # the unknown section and the commands are inside the phase's agent details
         card = dom[dom.index('id="phase-b"'):dom.index('id="phase-c"')]
         detail = card[card.index('<details class="agent"'):]
@@ -3193,6 +3270,66 @@ class AgentEventTests(ServerFixture):
         self.assertTrue(json.loads(self.call(url + "api/state")[1])["events"][-1]["delivered"])
 
 
+class CommentsAskTests(ServerFixture):
+    def setUp(self):
+        super().setUp()
+        self.write_nebula([phase("a", done="- the `run` command works\n- a < b & c")])
+        self.neb = quasar.Nebula("demo")
+
+    def ask(self, *argv):
+        return self.run_cli("comments", "demo", "--ask", *argv)
+
+    def section(self, sid):
+        doc = view.build_doc(quasar.viewer_hooks(self.neb, view)[0], [])
+        return next(s for s in doc["sections"] if s["id"] == sid)
+
+    def test_asks_on_a_section_as_the_page_anchors_it(self):
+        code, out = self.ask("phase-a-done-when", "the run command works", "Which run command?")
+        self.assertEqual((code, out), (0, "c1\n"))
+        [comment] = view.load_comments(self.neb)
+        section = self.section("phase-a-done-when")
+        self.assertEqual((comment["section_id"], comment["section"]), (section["id"], section["path"]))
+        self.assertEqual(comment["quote"], "the run command works")
+        self.assertFalse(comment["resolved"])
+        self.assertEqual([(e["author"], e["body"]) for e in comment["thread"]], [("agent", "Which run command?")])
+        self.assertFalse(view.awaiting_agent(comment))       # a question waiting for the person
+        code, out = self.run_cli("comments", "demo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("c1  open  Phase 1: Phase a › Done when", out)
+        self.assertIn("agent (", out)
+
+    def test_quote_is_matched_as_the_page_shows_it(self):
+        self.assertEqual(self.ask("phase-a-done-when", "works a < b  &\nc", "Both?")[0], 0)
+
+    def test_refuses_an_unknown_section(self):
+        code, out = self.ask("phase-z-done-when", "the run command works", "Which?")
+        self.assertEqual(code, 1)
+        self.assertIn("no section 'phase-z-done-when' on the page", out)
+        self.assertEqual(view.load_comments(self.neb), [])
+
+    def test_refuses_a_quote_missing_from_the_section(self):
+        for quote in ("the `run` command", "Do a."):      # markdown source; another section's text
+            code, out = self.ask("phase-a-done-when", quote, "Which?")
+            self.assertEqual(code, 1, quote)
+            self.assertIn("is not in the text the page shows for section 'phase-a-done-when'", out)
+        self.assertEqual(view.load_comments(self.neb), [])
+
+    def test_cannot_be_combined_with_reply_or_resolve(self):
+        for extra in (["--reply", "c1", "ok"], ["--resolve", "c1"]):
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as raised:
+                quasar.main(["comments", "demo", "--ask", "goal", "x", "y", *extra])
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("--ask can't be combined with --reply or --resolve", err.getvalue())
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_page_highlights_the_asked_quote(self):
+        self.assertEqual(self.ask("phase-a-done-when", "the run command works", "Which run command?")[0], 0)
+        live = LivePage(self, self.serve() + "/#tab=phase-a")
+        live.wait_for("typeof ranges !== 'undefined' && !!ranges.c1")
+        self.assertEqual(live.eval("ranges.c1.toString()"), "the run command works")
+        self.assertEqual(live.eval("sectionNode(ranges.c1.startContainer).id"), "phase-a-done-when")
+
+
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self._env = os.environ.get("QUASAR_HOME")
@@ -3414,8 +3551,10 @@ class FormatDocTests(unittest.TestCase):
         self.assertEqual(phase_meta["depends_on"], [])
         self.assertEqual(phase_meta["checks"], ["go test ./internal/loop/..."])
         self.assertTrue(phase_meta["proof"])
-        self.assertTrue({"goal", "context", "contracts", "done when", "out of scope"}
+        self.assertTrue({"goal", "context", "contracts", "deliverables", "done when", "out of scope"}
                         <= set(quasar.sections(phase_body)))
+        self.assertEqual([kind for kind, _ in quasar.deliverables(phase_body)],
+                         ["New", "Changed", "You'll notice"])
 
 
 # --------------------------------------------------------------------------

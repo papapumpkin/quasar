@@ -169,6 +169,39 @@ def sections(body: str) -> dict[str, str]:
     return {h.lower(): text for h, text in section_list(body) if h}
 
 
+DELIVERABLE_KINDS = ("New", "Changed", "Moved", "Removed", "You'll notice")
+
+
+def deliverable_lines(text: str) -> list[tuple[str, str, str]]:
+    """Each non-blank line of a `## Deliverables` section, as (verdict, kind, text):
+    ("item", kind, text) for a `- Kind: text` item; ("unknown kind" or "no text",
+    "", line) for a top-level item that isn't one; ("not an item", "", line) for
+    prose and nested bullets. `You’ll notice` (curly apostrophe) counts as `You'll notice`."""
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if not re.match(r"^[-*]\s", line):
+            out.append(("not an item", "", line.strip()))
+            continue
+        m = re.match(r"^[-*]\s+([^:]*):(.*)$", line)
+        kind = m.group(1).strip().replace("’", "'") if m else ""
+        if kind not in DELIVERABLE_KINDS:
+            out.append(("unknown kind", "", line.strip()))
+        elif not m.group(2).strip():
+            out.append(("no text", "", line.strip()))
+        else:
+            out.append(("item", kind, m.group(2).strip()))
+    return out
+
+
+def deliverables(body: str) -> list[tuple[str, str]]:
+    """The (kind, text) items of a phase body's `## Deliverables` section, in order;
+    [] when there is none. Lines that aren't valid items are left out."""
+    return [(kind, text) for verdict, kind, text in
+            deliverable_lines(sections(body).get("deliverables", "")) if verdict == "item"]
+
+
 def as_list(value) -> list[str]:
     if value is None or value == "":
         return []
@@ -311,6 +344,18 @@ class Nebula:
             for recommended in ("context", "contracts", "out of scope"):
                 if recommended not in secs:
                     warnings.append(f"{rel}: no '## {recommended.capitalize()}' section")
+            if "deliverables" not in secs:
+                warnings.append(f"{rel}: no '## Deliverables' section (what the person gets, "
+                                "as '- Kind: text' items)")
+            for verdict, _, line in deliverable_lines(secs.get("deliverables", "")):
+                if verdict == "unknown kind":
+                    errors.append(f"{rel}: '## Deliverables' item {line!r} needs a kind, one of "
+                                  + ", ".join(DELIVERABLE_KINDS))
+                elif verdict == "no text":
+                    errors.append(f"{rel}: '## Deliverables' item {line!r} has no text after the colon")
+                elif verdict == "not an item":
+                    warnings.append(f"{rel}: '## Deliverables' line {line!r} is not a "
+                                    "'- Kind: text' item and is left out")
             phases[pid] = {
                 "id": pid,
                 "file": rel,
@@ -2286,9 +2331,15 @@ def cmd_view(args) -> int:
 
 
 def cmd_comments(args) -> int:
+    if args.ask and (args.reply or args.resolve):
+        args.usage_error("--ask can't be combined with --reply or --resolve")
     neb = Nebula(args.nebula)
     view = _viewer(neb)
     try:
+        if args.ask:
+            section_id, quote, text = args.ask
+            print(view.ask(neb, viewer_hooks(neb, view)[0], section_id, quote, text)["id"])
+            return 0
         if args.reply:
             view.add_reply(neb, args.reply[0], args.reply[1], author="agent")
         if args.resolve:
@@ -3046,6 +3097,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--reply", nargs=2, metavar=("ID", "TEXT"), help="add a reply to a comment")
     sp.add_argument("--resolve", metavar="ID", help="mark a comment resolved")
+    sp.add_argument("--ask", nargs=3, metavar=("SECTION", "QUOTE", "TEXT"),
+                    help="start a thread asking the person a question about QUOTE, words the page "
+                         "shows in the section with id SECTION; prints the new comment's id")
+    sp.set_defaults(usage_error=sp.error)
     sp = add("judge", cmd_judge, "record the fast judge's shadow verdict on a phase commit", phase=True)
     sp.add_argument("sha")
     sp.add_argument("--notes", metavar="FILE", help="the coder's READY report, judged as a claim")

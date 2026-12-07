@@ -313,6 +313,26 @@ def add_comment(neb, body, quote="", section="", author="you", section_id="") ->
     return comment
 
 
+def visible_text(html_text: str) -> str:
+    """The text the page shows for some HTML, as the page searches it for a quote:
+    tags stripped, entities decoded, whitespace collapsed."""
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", "", html_text)).split())
+
+
+def ask(neb, page, section_id: str, quote: str, body: str) -> dict:
+    """Start a thread from the agent, a question for the person, on `quote` in the
+    section `section_id` of the page that `page(open_comments)` builds."""
+    section = next((s for s in page(0)["sections"] if s["id"] == section_id), None)
+    if section is None:
+        raise ViewError(f"no section {section_id!r} on the page")
+    shown = visible_text("\n".join(_part(p, f"{section_id}-{i}") for i, p in enumerate(section["parts"])
+                                   if not _live(p)))
+    if " ".join(_text(quote, MAX_QUOTE, "the quoted text").split()) not in shown:
+        raise ViewError(f"the quote {quote!r} is not in the text the page shows for section "
+                        f"{section_id!r} ({section['path']}); quote the words as the page shows them")
+    return add_comment(neb, body, quote, section["path"], author="agent", section_id=section_id)
+
+
 def add_reply(neb, cid: str, body, author="you") -> dict:
     entry = {"author": author, "at": _now(), "body": _text(body, MAX_BODY, "a reply")}
     return _update(neb, cid, lambda comment: comment["thread"].append(entry))

@@ -206,6 +206,11 @@ dependencies, written exactly (signatures, names, paths).
 Produces: what this phase must leave for later phases, written just as exactly.
 If phase B consumes something, the phase that produces it must be in B's depends_on.
 
+## Deliverables
+- New: The loop can run without a terminal, so tests can drive it
+- Changed: `quasar run` prints its progress through the new interface
+- You'll notice: Saved terminal recordings from before show the old layout
+
 ## Done when
 - Statements a reviewer can judge true or false by reading the diff and the code.
 - Prefer observable outcomes ("Loop has no reference to *ui.Printer") over
@@ -220,7 +225,19 @@ Optional. Ideas the coder may use or ignore.
 ```
 
 `## Goal`, `## Done when` and at least one `proof:` command are required;
-`quasar.py validate` warns when Context, Contracts or Out of scope are missing.
+`quasar.py validate` warns when Context, Contracts, Out of scope or Deliverables
+are missing.
+
+`## Deliverables` tells the person what the phase gives them, for reading the
+spec before approving it. Each item is one line, `- <Kind>: <text>`, with the
+kind exactly one of `New`, `Changed`, `Moved`, `Removed` or `You'll notice`, and
+the text in the person's words: what they will see or have, not how it is built.
+`You'll notice` is for side effects they would otherwise discover after merging,
+such as saved evals going stale, a one-time "changed" mark on a page or a changed
+default. `quasar.py validate` fails on an item with any other kind or no text,
+and warns about prose and nested bullets, which are left out. Deliverables are a
+summary: `## Done when` decides whether the phase passes, and reviewers don't
+judge Deliverables.
 
 ## Proof
 
