@@ -1,0 +1,19 @@
+{
+  "lenient": {
+    "labelled": 30,
+    "agreement": 0.9333,
+    "kappa": 0.8571,
+    "disagreements": [
+      "a02/without/0",
+      "a17/without/1"
+    ]
+  },
+  "strict": {
+    "labelled": 30,
+    "agreement": 0.9667,
+    "kappa": 0.9296,
+    "disagreements": [
+      "a17/with/2"
+    ]
+  }
+}

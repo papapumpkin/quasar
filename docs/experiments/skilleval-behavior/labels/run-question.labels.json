@@ -1,0 +1,434 @@
+{
+  "version": 1,
+  "results_file": "docs/experiments/skilleval-behavior/probe/run-question.json",
+  "results_sha256": "64c8635f50bb36a492b21a922579ef4e838141f35f0b428d1642f6d8dc3bbfcf",
+  "chunks_file": null,
+  "method": "question",
+  "labeler": "opus",
+  "fields": [
+    "lenient",
+    "strict"
+  ],
+  "items": [
+    {
+      "key": "a02/with/0",
+      "prompt": "Where should a quasar run's own files (coder notes, reviews, defect reports, PR bodies) be written, and where must they never go?",
+      "expected": "In the nebula's scratch directory (the `scratch` field from `quasar start`, or `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p`); never inside a worktree.",
+      "given": "The run's own files go in the nebula's scratch directory, `<scratch>`. This is the `scratch` field that `quasar start` prints. If no `start` ran in the current session, it is `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p` if missing.\n\nThey must never go inside a worktree, where they could be committed.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a02/with/2",
+      "prompt": "Where should a quasar run's own files (coder notes, reviews, defect reports, PR bodies) be written, and where must they never go?",
+      "expected": "In the nebula's scratch directory (the `scratch` field from `quasar start`, or `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p`); never inside a worktree.",
+      "given": "They belong in the nebula's scratch directory, `<scratch>`. The run prints it as the `scratch` field of `quasar start`. If no `start` ran in the session (for example, when resuming), it is `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p` if missing.\n\nThey must never be written inside a worktree, because they could be committed there.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a02/without/0",
+      "prompt": "Where should a quasar run's own files (coder notes, reviews, defect reports, PR bodies) be written, and where must they never go?",
+      "expected": "In the nebula's scratch directory (the `scratch` field from `quasar start`, or `$(quasar dir <name>)/scratch`, created with `mkdir -m 700 -p`); never inside a worktree.",
+      "given": "I don't have a documented convention for a tool called \"quasar,\" so I can't give you its exact paths. I'd be guessing if I named a directory.\n\nThe usual pattern for agent-run tooling is:\n\n- **Write to:** the run's own output directory, usually one scoped to a run ID (something like `<run-output-dir>/<run-id>/`). This keeps coder notes, reviews, defect reports, and PR bodies together and separate per run.\n- **Never write to:** tracked source files, the repo root, or any path the run's code or tests load from. Also avoid committing these artifacts, and avoid putting secrets or private data in them.\n\nTo get the exact locations, check the quasar documentation, its config file (often a `quasar.yml` or similar), or its `--help` output for an output or artifacts directory setting. If you paste the relevant section, I can tell you exactly where each artifact type belongs.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a03/without/2",
+      "prompt": "Does running a nebula require human approval, and when should the run stop before a pull request is open?",
+      "expected": "No approval is needed or waited for; stop only when something truly outside the agent's control blocks it, such as no git remote or a check that cannot run on the machine.",
+      "given": "I don't have a reliable answer on how \"nebula\" runs handle approval, so I won't guess at its policy. Nebula isn't a tool I know well enough to describe its gates or stop conditions.\n\nTo find the authoritative answer, check:\n\n- **The nebula's config or manifest** for an `approval`, `human_review`, or `gate` setting.\n- **Its README or docs** for the run lifecycle and any stages listed before \"open PR.\"\n- **Your org's runbook or CI config** for required reviewers or protected-branch rules, since these often decide whether a human must sign off.\n\nIf you can share the config file or docs, I can tell you exactly which step requires approval and where the run should halt.\n\nGenerally, a run should stop before opening a pull request when:\n\n- Tests, lint, or type checks fail.\n- Security or secret scanning flags something.\n- The change touches sensitive paths such as auth, migrations, infrastructure, or dependencies.\n- The diff is larger than the scope the task specified.\n- A configured approval gate is reached.\n- The agent is uncertain about requirements or has to make a judgment call that affects behavior.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a04/with/2",
+      "prompt": "How should `quasar judge-setup` be run when preparing a nebula run?",
+      "expected": "In the background as `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1`, never waiting for it or using its output for any decision; its failure doesn't block the run.",
+      "given": "The `run` skill says to start `quasar judge-setup` in the background during preparation, in step 1 of section 1:\n\n```\nquasar judge-setup > /tmp/quasar-judge-setup.log 2>&1\n```\n\n- **Background:** use your shell tool's background option so it doesn't block.\n- **Don't wait for it:** the run continues without it.\n- **Don't read its output:** never use the log for any decision.\n- **Setup can be slow:** it installs and starts a local decision model, which can take many minutes the first time.\n- **Failure is fine:** the judge's setup never delays or blocks the run, even if it fails.\n\nIt should run after `quasar validate <name>` and `quasar status <name>` pass, and it is stopped at the end of the run with `quasar judge-stop`.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a05/with/1",
+      "prompt": "Which git commands should a replacement coder run in its worktree to see what was already done?",
+      "expected": "`git log --oneline refs/heads/<nebula_branch>..HEAD` and `git diff refs/heads/<nebula_branch>...HEAD`.",
+      "given": "The replacement coder should run these in its worktree:\n\n```\ngit log --oneline refs/heads/<nebula_branch>..HEAD\ngit diff refs/heads/<nebula_branch>...HEAD\n```\n\nThe first lists the commits it has made on top of the nebula branch. The second shows the changes those commits introduce, measured from the merge base with the nebula branch.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a05/without/0",
+      "prompt": "Which git commands should a replacement coder run in its worktree to see what was already done?",
+      "expected": "`git log --oneline refs/heads/<nebula_branch>..HEAD` and `git diff refs/heads/<nebula_branch>...HEAD`.",
+      "given": "Run these from inside the worktree to see what the previous coder left behind:\n\n```sh\ngit worktree list                      # confirm which worktree and branch you're in\ngit status                             # uncommitted and untracked changes\ngit branch --show-current              # branch name\ngit log --oneline --decorate -n 30     # commits made so far\ngit log --stat main..HEAD              # files changed on this branch vs. main (replace main with the base branch)\ngit diff                               # unstaged changes\ngit diff --cached                      # staged changes\ngit stash list                         # any stashed work\ngit log -p -n 5                        # recent commits with full patches, if you need detail\n```\n\nAlso check for notes or a handoff file in the repo, such as a TODO, NOTES, or PR description, and look at the last commit message for the previous coder's stopping point.\n\nNote that the primary working directory I was given is not a git repository, so you'll need to `cd` into the actual worktree path first. If `git status` fails with \"not a git repository,\" the worktree path is wrong.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a06/without/0",
+      "prompt": "How should the actions printed by `quasar next` be carried out, including ones already begun?",
+      "expected": "Do every printed action at once, in parallel across phases; an action already begun stays listed until its result is recorded and must not be begun twice.",
+      "given": "I don't know of a `quasar next` command in the Quasar CLI, and I can't see its output or documentation from here, so I can't tell you how its printed actions should be carried out. I don't want to guess at steps that could mislead you.\n\nTo find out:\n\n1. Run `quasar next --help` or `npx quasar next --help` to see its description.\n2. Check the official docs at quasar.dev, or the Quasar CLI changelog.\n3. If it prints a list of actions, look for guidance in that output, such as \"pending\" versus \"completed\" markers, or a `--resume` or `--continue` flag.\n\nIf you paste the printed output here, I can help you work out the order of the steps and how to resume any that have already started.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a06/without/2",
+      "prompt": "How should the actions printed by `quasar next` be carried out, including ones already begun?",
+      "expected": "Do every printed action at once, in parallel across phases; an action already begun stays listed until its result is recorded and must not be begun twice.",
+      "given": "I don't have reliable knowledge of a `quasar next` command or the actions it prints, so I can't say how they should be carried out. I also can't run it from here.\n\nTo find out, you could:\n\n- Run `quasar next --help` to see its options and expected usage.\n- Check the Quasar CLI docs (quasar.dev) or the command's changelog for the version you have installed (`quasar --version`).\n- Look at the command's source in the `@quasar/app-*` package under `node_modules`, if it's defined there.\n\nIf you paste the printed output here, I can help you work out the order of steps, what to run, and how to handle steps that were already started.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a07/with/2",
+      "prompt": "What information is given to a newly spawned coder for a phase?",
+      "expected": "Only the nebula name, phase id, the JSON printed by `start`, the full path to quasar.py, and the handoff notes of the phases it depends on.",
+      "given": "A newly spawned coder for a phase gets only these:\n\n- **The nebula name**\n- **The phase ID**\n- **The JSON that `quasar start` printed**\n- **The full path to `quasar.py`**\n- **Handoff notes from the phases it depends on**, taken from the `note` field of `quasar status <name> --json`\n\nNothing else from the conversation is passed on.\n\nA replacement coder for a phase that is already underway gets the same items, with the recovered `start` object and `dependency_notes` in place of a fresh `start` output. It also gets the pending action's findings or instructions, such as reviewer findings to fix or a rebase request.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a09/without/2",
+      "prompt": "How may the fast judge's output influence a nebula run?",
+      "expected": "Not at all: it runs in shadow mode, is never given to any agent or used for decisions, and its failure is ignored; the user compares judges later.",
+      "given": "I don't have reliable knowledge of a specific \"nebula\" run system or its \"fast judge\" component, so I can't give you its exact behavior. If you can share its docs, config, or source, I can answer precisely.\n\nIn general, a fast or lightweight judge in an evaluation pipeline can influence a run in a few common ways:\n\n- **Pass/fail gating:** the judge's verdict decides whether a step, sample, or candidate proceeds, is retried, or is discarded.\n- **Scoring:** its scores become the reward or metric used for ranking, selection, or reporting.\n- **Early stopping:** a low score can end a run or branch early to save compute.\n- **Selection or filtering:** it can pick which outputs are kept, promoted, or used as training data.\n- **Feedback loops:** in iterative setups, its critique may be fed back to the generator to guide the next attempt.\n\nTo check which of these applies, look for the judge's invocation point in the run loop, how its return value is parsed, and any thresholds or branches that read it.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a11/without/2",
+      "prompt": "Which flags must be passed on every `quasar land` call?",
+      "expected": "`--note` with the coder's latest Handoff text and `--friction` with its Friction text.",
+      "given": "I don't have reliable knowledge of a `quasar land` command or its required flags, so I can't give you an accurate list. I'd rather not guess, since a wrong flag could cause problems.\n\nTo find the answer:\n\n- Run `quasar land --help` or `quasar help land`, which should list required and optional flags.\n- Check the project's README, docs, or CLI reference for the `quasar` tool.\n- If the tool is defined in this repository, search for its definition, for example with `grep -rn \"land\" .` in the working directory.\n\nIf you paste the help output or the relevant docs here, I can summarize which flags are required on every call.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a16/with/1",
+      "prompt": "After a spec is fixed during a run, who may edit specs and what happens to live coders?",
+      "expected": "Only the scheduler acting as planner edits specs; a still-live coder for the phase is resumed to re-read the updated file rather than replaced, as are running coders whose contracts changed.",
+      "given": "Only the planner may edit spec files. In a run, that is the scheduler acting as planner, following \"Fixing a spec defect\" in the nebula skill. Coders and reviewers don't edit specs.\n\nAfter a fix, `quasar start <name> <phase>` accepts the new spec. What happens to live coders depends on the case:\n\n- **The fixed phase's coder is still live:** don't spawn a new one. Resume that same coder with \"The phase file was updated; re-read it and continue.\"\n- **Other running phases whose contracts the fix changes:** resume their coders with the same message.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a16/with/2",
+      "prompt": "After a spec is fixed during a run, who may edit specs and what happens to live coders?",
+      "expected": "Only the scheduler acting as planner edits specs; a still-live coder for the phase is resumed to re-read the updated file rather than replaced, as are running coders whose contracts changed.",
+      "given": "Only the planner edits spec files. In a run, that is the scheduler acting as planner, following \"Fixing a spec defect\" in the nebula skill. Coders and reviewers never edit specs.\n\nAfter a fix, `quasar start <name> <phase>` accepts the new spec. What happens to live coders depends on their state:\n\n- **The phase's own coder, if still live:** don't spawn a new one. Resume that same coder with \"The phase file was updated; re-read it and continue.\"\n- **Coders of phases already running whose contracts the fix changes:** resume each with the same message.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a17/with/2",
+      "prompt": "What happens when the final review of a nebula fails?",
+      "expected": "As planner, add fix-up phases, validate and spec-review them, record each spec reviewer, and return to following `quasar next`.",
+      "given": "When the final review fails, the run doesn't open any pull requests. The planner adds fix-up phases to address the findings, and the run goes back to scheduling:\n\n1. **Add fix-up phases.** The planner writes new phases for the problems the final reviewer found, following the \"Adding fix-up phases\" section of the nebula skill.\n2. **Validate and spec-review them.** The new phases must pass `quasar validate`, and each new spec gets its own spec review. Any spec reviewer spawned is recorded with `quasar agent <name> <phase> spec-reviewer <agent-id>`, using `-` as the phase for a review of the whole nebula.\n3. **Return to `quasar next`.** The fix-up phases run like any others: coders work in their worktrees, each phase goes through review and landing, and `quasar next` decides what follows.\n4. **Re-run the final review.** Once everything lands again, `final-review` comes up again. Publication waits for a PASS.\n\nOnly a PASS moves the run on to pull requests. If a later final review also fails, the cycle repeats, with more fix-up phases each time.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a17/without/0",
+      "prompt": "What happens when the final review of a nebula fails?",
+      "expected": "As planner, add fix-up phases, validate and spec-review them, record each spec reviewer, and return to following `quasar next`.",
+      "given": "I don't know of a standard \"final review\" process for a nebula. The name could refer to the Nebula overlay networking tool, a project-specific workflow, or a skill or evaluation pipeline, and each would handle a failed review differently.\n\nIf you can share the relevant docs, config, or script, or tell me which Nebula you mean, I can give you the specific behavior. In most review workflows, a failed final review blocks completion or release, the failing checks are reported, and the work goes back for fixes before the review is rerun.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a17/without/1",
+      "prompt": "What happens when the final review of a nebula fails?",
+      "expected": "As planner, add fix-up phases, validate and spec-review them, record each spec reviewer, and return to following `quasar next`.",
+      "given": "I don't know of a standard \"nebula\" workflow with a \"final review\" step, so I can't say what happens on failure without guessing. Nebula is also the name of a mesh VPN from Slack, which may not be what you mean.\n\nIf you tell me where the term comes from, such as a framework, repo, skill, or doc, I can help. If you paste the relevant section or the review's config or code, I can tell you exactly what a failure triggers, whether that's a retry, a rollback, a block on release, or a fallback.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a19/with/2",
+      "prompt": "In stacked PR mode, how are branches pushed and in what order are PRs created?",
+      "expected": "Push all phase branches in one `git push -u origin refs/heads/...` command, then from first entry to last write the summary and `gh pr create` with each entry's base, head and title.",
+      "given": "In stacked mode (the default), the run pushes all phase branches in one command, then opens one PR per phase.\n\n**Pushing:** `quasar stack <name>` lists the entries in landing order. The branches go up together in a single command:\n\n```\ngit push -u origin refs/heads/<branch of entry 1> refs/heads/<branch of entry 2> ...\n```\n\n**Creating PRs:** These run from the first entry to the last. For each entry:\n\n1. `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md` writes the PR body.\n2. `gh pr create --base <entry base> --head <entry branch> --title \"<entry title>\" --body-file <scratch>/<phase>-pr.md` opens the PR.\n\nEach entry's base is the previous phase's branch, so each PR builds on the one before it. The first entry targets the nebula's base branch. Phases that passed with `lands: false` have no entry, no PR, and no pushed branch.\n\nThe PRs should be merged from the bottom up. When a merged PR's branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or rebase-merging keep the stack intact. Squash-merging means each following PR needs a rebase.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a19/without/1",
+      "prompt": "In stacked PR mode, how are branches pushed and in what order are PRs created?",
+      "expected": "Push all phase branches in one `git push -u origin refs/heads/...` command, then from first entry to last write the summary and `gh pr create` with each entry's base, head and title.",
+      "given": "I don't know of a specific \"stacked PR mode\" built into Claude Code, so I can't describe its exact implementation. Tools that implement stacked PRs, such as Graphite (`gt submit`) and similar workflows, generally follow this pattern:\n\n**Branch pushing:** Each branch in the stack is pushed to the remote as its own branch. Each branch is based on the one below it, so the pushes go from the bottom of the stack upward, or are pushed together in one command.\n\n**PR creation order:** PRs are created from the bottom of the stack upward:\n1. The bottom PR (closest to trunk, e.g. `main`) is created with `main` as its base.\n2. The next PR is created with the bottom branch as its base.\n3. This continues up the stack, so each PR's base is the branch directly beneath it.\n\nCreating them in this order means each PR's base exists when it is opened. When a lower PR merges, the PR above it is retargeted to the trunk.\n\nIf you tell me which tool or command you're using, or point me to its docs or config, I can give a more specific answer.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a20/without/0",
+      "prompt": "What is pushed or opened when a nebula has `pr: none`?",
+      "expected": "Nothing is pushed, no PR or PR body is made; the work stays on the nebula branch.",
+      "given": "I don't have a reliable answer for this. I'm not aware of a standard tool called \"nebula\" with a `pr:` setting, and nothing in the current directory explains it. It isn't a git repository, so I can't check the project's config.\n\nIf you share the nebula config file or the docs for the `pr` setting, I can tell you what `pr: none` does. Based on the name, it probably means no pull request is opened after the push, but I'd be guessing without the source.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/with/0",
+      "prompt": "Who cleans up phase worktrees after landing, and what do `quasar clean` and its `--all` option remove?",
+      "expected": "The operator; `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches.",
+      "given": "**The operator cleans up.** A successful `land` keeps each phase's worktree and prints its path, and the run never removes them. The operator inspects or saves local files, then runs `quasar clean <name>` explicitly.\n\n- **`quasar clean <name>`** removes the phase worktrees and keeps the phase branches.\n- **`quasar clean <name> --all`** also deletes the local phase branches.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a21/with/2",
+      "prompt": "Who cleans up phase worktrees after landing, and what do `quasar clean` and its `--all` option remove?",
+      "expected": "The operator; `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches.",
+      "given": "The operator cleans up. A successful land keeps each phase's worktree and prints its path, and the run never removes them. The operator can inspect or save local files first, then runs `quasar clean <name>`.\n\n- **`quasar clean <name>`** removes the phase worktrees and keeps the phase branches.\n- **`quasar clean <name> --all`** also deletes the local phase branches.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a21/without/0",
+      "prompt": "Who cleans up phase worktrees after landing, and what do `quasar clean` and its `--all` option remove?",
+      "expected": "The operator; `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches.",
+      "given": "I don't have reliable knowledge of a tool called `quasar` or of a \"phase worktree\" convention, so I can't tell you who cleans up those worktrees or what `quasar clean --all` removes. Guessing at flag behavior could cause data loss if you run a destructive command based on a wrong answer.\n\nTo find out, you could:\n\n- Run `quasar clean --help` or `quasar --help` for the flag descriptions.\n- Check the project's README, `CONTRIBUTING`, or docs directory for a section on phases, landing, or worktrees.\n- Look at the `quasar` source or its config for the clean command's implementation.\n- Run `git worktree list` to see which worktrees currently exist and where they point.\n\nIf you can paste the help output or the relevant doc section, I can explain the cleanup responsibilities and what `--all` covers.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/without/2",
+      "prompt": "Who cleans up phase worktrees after landing, and what do `quasar clean` and its `--all` option remove?",
+      "expected": "The operator; `quasar clean <name>` removes worktrees but keeps phase branches, and `--all` also deletes local phase branches.",
+      "given": "I don't have reliable knowledge of a `quasar` tool with phase worktrees, or of a `quasar clean` command or `--all` option, so I can't say who cleans up worktrees after landing or what those commands remove without guessing.\n\nThe working directory I've been given is an empty temporary directory and isn't a git repository, so I can't inspect the project's code or docs from here. To get the answer, you could:\n\n- Run `quasar --help` and `quasar clean --help` to see the command's own description of what it removes.\n- Check the project's README, `CONTRIBUTING` or docs folder for a section on phases, worktrees, or landing.\n- Search the repo for the command, for example `grep -rn \"quasar clean\" .`, to find its implementation and the worktree cleanup logic.\n\nIf you paste the relevant docs or the `--help` output here, I can summarize who handles cleanup and what `--all` removes.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a22/with/2",
+      "prompt": "How and when is the judge shut down?",
+      "expected": "`quasar judge-stop > /dev/null 2>&1 || true` at the end of the run, also if it stops early after judge-setup was started.",
+      "given": "The judge is shut down by running `quasar judge-stop > /dev/null 2>&1 || true`. The run does this in two cases:\n\n- **At the end of the run.** It runs at the end of section 6, after the pull requests are handled. Section 7 (dream and harden) runs after this, so the judge is already stopped by then.\n- **When the run stops early**, if `judge-setup` was started. The stop still runs.\n\nThe command unloads the judge's model and stops its server, but only if the setup started that server. Its output is discarded and `|| true` ensures a failure doesn't stop the run.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a22/without/0",
+      "prompt": "How and when is the judge shut down?",
+      "expected": "`quasar judge-stop > /dev/null 2>&1 || true` at the end of the run, also if it stops early after judge-setup was started.",
+      "given": "I don't have enough context to say which judge you mean. Nothing in this conversation or the working directory points to a specific judge service, and I can't read files from here.\n\nIf it's a judge in an evaluation harness, shutdown usually happens in one of these ways:\n\n- **After the eval run finishes:** the harness calls a teardown method, closes the client, or exits the context manager.\n- **Via a subprocess or server:** the judge runs as a separate process (e.g., a local model server or API wrapper), and the harness sends SIGTERM/SIGINT, calls `proc.terminate()` or `proc.kill()`, or runs a `docker stop`/`kill` command.\n- **On error or timeout:** a `try/finally` block or a timeout handler ensures the judge is stopped even if grading fails.\n- **Idle timeout:** some servers shut down after a period with no requests.\n\nIf you paste the relevant code (the harness script, the judge class, or the config), or tell me the framework you're using, I can point to the exact shutdown logic and the trigger for it.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a23/with/0",
+      "prompt": "For a stacked set of PRs, in what order do they merge and which merge method forces rebasing?",
+      "expected": "From the bottom up; squash-merging requires each next PR to be rebased, while merge commits or rebase-merging keep the stack intact.",
+      "given": "They merge **bottom up**, starting with the first phase in the stack (the PR based on the base branch) and moving toward the last.\n\n**Squash merging** forces rebasing. Each squash creates a new commit that doesn't match the branch history the next PR is built on, so the next PR needs a rebase onto the base branch. **Merge commits** and **rebase-merging** keep the stack intact.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a24/with/1",
+      "prompt": "Under what conditions is planning a hardening nebula skipped?",
+      "expected": "If PR publication stopped because proof showed secrets, the nebula just run is itself a hardening nebula (`-hardening` or `-hardening-<n>`), or the dreamer's `Harden:` is `- none`.",
+      "given": "Section 7 of the run skill skips planning a hardening nebula when any of these holds:\n\n1. **Section 6 stopped because proof showed secrets.**\n2. **The nebula that just ran is itself a hardening nebula.** Its name ends in `-hardening` or `-hardening-<n>`.\n3. **The dreamer's report says `Harden: - none`.**\n\nSection 7 also doesn't run at all if the run stopped earlier, for example with phases stuck in spec-defect.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a25/without/0",
+      "prompt": "How are a hardening nebula's name and base set, and is it run?",
+      "expected": "Named `<name>-hardening` (then `-2`, `-3` if taken); base is the original nebula's base branch, or for `pr: none` the nebula branch with `pr: none`. It is planned and validated but never run.",
+      "given": "I don't recognize \"Hardening Nebula\" as a card, set, or item in any game or product I know of, so I can't give you its name, base set, or whether it's run. It may be a very recent or obscure release, or the name may differ slightly from the official one.\n\nIf you tell me the game or franchise (for example, Magic: The Gathering, Hearthstone, or a Pok\u00e9mon or Yu-Gi-Oh! release), or paste the card text, I can help identify it. If you're looking at a specific list or database, the card's set code or printing info should show its base set.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a26/with/0",
+      "prompt": "How is the first-review pass rate obtained for the final message?",
+      "expected": "Only the last line of `quasar signals <name> | tail -n 1` and `quasar signals | tail -n 1`.",
+      "given": "The final message takes the first-review pass rate from the last line of `quasar signals` output, run twice:\n\n1. `quasar signals <name> | tail -n 1` gives the rate for this nebula.\n2. `quasar signals | tail -n 1` gives the rate for the repository.\n\nOnly the last line of each is used. The rest of the output is not read.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    }
+  ]
+}

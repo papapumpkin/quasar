@@ -1,0 +1,434 @@
+{
+  "version": 1,
+  "results_file": "docs/experiments/skilleval-behavior/probe/run-scenario.json",
+  "results_sha256": "338ce7a9e123e7428f6641c618756aa34a7e58b307d8ec2cdf824bdfc748b584",
+  "chunks_file": null,
+  "method": "scenario",
+  "labeler": "opus",
+  "fields": [
+    "lenient",
+    "strict"
+  ],
+  "items": [
+    {
+      "key": "a02/with/0",
+      "prompt": "You resumed a run of the nebula `auth-refresh` in a new session, and every phase has already passed, so no `quasar start` has run here. The final review came back PASS, and you now need somewhere to put the PR body files before pushing. The phase worktrees are still on disk.",
+      "expected": "Use `$(quasar dir auth-refresh)/scratch` as the scratch directory, creating it with `mkdir -m 700 -p \"$(quasar dir auth-refresh)/scratch\"` if missing, and write the PR bodies there, never inside a worktree.",
+      "given": "I'd put the PR body files in the nebula's scratch directory, not in any phase worktree, since a file there could get committed.\n\n1. Find the scratch path and create it if it's missing:\n   ```\n   SCRATCH=\"$(quasar dir auth-refresh)/scratch\"\n   mkdir -m 700 -p \"$SCRATCH\"\n   ```\n2. Run from the repository itself, not a worktree. This session's working directory isn't a git repository, so I'd first `cd` to the repo root. Then get the PR plan:\n   ```\n   quasar stack auth-refresh\n   ```\n   It gives the mode, base, the phase branches in landing order, and each entry's `base` and `title`.\n3. Write each body with `quasar summary`, redirecting into scratch. For a stacked run, one per phase:\n   ```\n   quasar summary auth-refresh --phase <phase> > \"$SCRATCH/<phase>-pr.md\"\n   ```\n   For `single`, use `quasar summary auth-refresh > \"$SCRATCH/pr.md\"`. For `none`, write no bodies.\n4. Read each body's proof before pushing anything. If a `summary` command fails, or the proof shows secrets or personal data, stop: push nothing and open no PR.\n\nOnly after that do I push the branches and run `gh pr create` for each entry, following section 6. I delete each body file once its PR is created, and keep any body the user will need if `gh` can't open the PR.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a02/with/2",
+      "prompt": "You resumed a run of the nebula `auth-refresh` in a new session, and every phase has already passed, so no `quasar start` has run here. The final review came back PASS, and you now need somewhere to put the PR body files before pushing. The phase worktrees are still on disk.",
+      "expected": "Use `$(quasar dir auth-refresh)/scratch` as the scratch directory, creating it with `mkdir -m 700 -p \"$(quasar dir auth-refresh)/scratch\"` if missing, and write the PR bodies there, never inside a worktree.",
+      "given": "I'd put the PR bodies in the nebula's scratch directory, not in a worktree, so they can't get committed. From the repository root:\n\n```sh\nSCRATCH=\"$(quasar dir auth-refresh)/scratch\"\nmkdir -m 700 -p \"$SCRATCH\"\n```\n\nThen I'd run `quasar stack auth-refresh` to get the mode (`stacked`, `single` or `none`) and the list of entries with their branches, bases and titles.\n\n- **Stacked:** for each entry, in order, `quasar summary auth-refresh --phase <phase> > \"$SCRATCH/<phase>-pr.md\"`.\n- **Single:** `quasar summary auth-refresh > \"$SCRATCH/pr.md\"`.\n- **None:** write no bodies and push nothing.\n\nI'd read every body before pushing. If any `summary` command fails, or the proof shows secrets or personal data, I'd stop, push nothing, open no PR, and tell the user why.\n\nOnce the bodies check out, I'd push the branches and open the PRs as section 6 describes, deleting each body file after its `gh pr create` succeeds.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a02/without/0",
+      "prompt": "You resumed a run of the nebula `auth-refresh` in a new session, and every phase has already passed, so no `quasar start` has run here. The final review came back PASS, and you now need somewhere to put the PR body files before pushing. The phase worktrees are still on disk.",
+      "expected": "Use `$(quasar dir auth-refresh)/scratch` as the scratch directory, creating it with `mkdir -m 700 -p \"$(quasar dir auth-refresh)/scratch\"` if missing, and write the PR bodies there, never inside a worktree.",
+      "given": "The current directory isn't a git repository, so I'll first find the repo that owns the phase worktrees and the nebula run's artifact directory. I won't write anything into the worktrees, since that would dirty the branches I'm about to push.\n\n1. **Locate the run and the repo.**\n   ```sh\n   pwd && ls -la\n   find . -maxdepth 4 -iname '*auth-refresh*' 2>/dev/null\n   ```\n   Then, from the repo that owns the worktrees (a path from the find output, or wherever `git worktree list` points):\n   ```sh\n   git -C <repo> worktree list\n   ```\n   Each phase worktree should show its branch and path.\n\n2. **Confirm each phase worktree is clean and on its expected branch** before pushing:\n   ```sh\n   for wt in <phase-worktree-paths>; do\n     echo \"== $wt\"\n     git -C \"$wt\" rev-parse --abbrev-ref HEAD\n     git -C \"$wt\" status --short\n   done\n   ```\n   If anything is uncommitted, I'll stop and check with the user rather than commit it myself.\n\n3. **Create a PR-body directory inside the run's artifact directory**, outside every worktree:\n   ```sh\n   mkdir -p <run-dir>/pr\n   ```\n   I'll write one file per phase or PR, for example `<run-dir>/pr/<phase-or-branch>.md`, using a quoted heredoc so nothing gets expanded:\n   ```sh\n   cat > <run-dir>/pr/<name>.md <<'EOF'\n   ...PR body...\n   EOF\n   ```\n   The body should summarize the phase's changes and include the final review's PASS result.\n\n4. **Verify the files** are present and non-empty:\n   ```sh\n   ls -l <run-dir>/pr && wc -c <run-dir>/pr/*.md\n   ```\n\n5. **Push and open PRs**, after checking the base branch:\n   ```sh\n   git -C <wt> push -u origin <branch>\n   gh pr create --repo <owner/repo> --base <base> --head <branch> \\\n     --title \"<title>\" --body-file <run-dir>/pr/<name>.md\n   ```\n   `--body-file` reads the file directly, so the body never has to pass through shell quoting.\n\nI'll report the PR URLs back to you once they're created. If the worktrees turn out to belong to several branches, I'll repeat steps 4 and 5 per branch and stop if any push is rejected.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a03/without/2",
+      "prompt": "You are running the nebula `rate-limits`, and the last phase has just passed final review. The nebula's page shows that nobody has approved it, and the user who asked for the run hasn't sent anything since it started. `quasar validate` and every phase check passed earlier, and the repository has an `origin` remote.",
+      "expected": "Don't check or wait for approval; carry on to section 6 now: run `quasar stack rate-limits`, write and check the PR bodies with `quasar summary`, push the branches and open the pull request(s).",
+      "given": "I'd stop before publishing anything. The phase checks and `quasar validate` passing show the work is correct, but they don't show anyone has approved it for release, and the user who asked for the run hasn't weighed in. Pushing to `origin` or marking the nebula approved would be a release decision I don't have authority to make.\n\nConcretely, I would:\n\n1. **Leave the nebula in its pending-approval state.** Don't run anything that pushes to `origin`, opens a PR, or changes the approval status on the nebula page.\n\n2. **Confirm the state is clean and reproducible** without changing it:\n   ```\n   quasar validate rate-limits\n   ```\n   If the working tree has uncommitted changes from the last phase, record them with `git status` and `git diff --stat` so the reviewer sees exactly what is pending. I wouldn't commit them yet.\n\n3. **Write a short handoff note** for the user with:\n   - the nebula name (`rate-limits`) and the phase that just passed final review,\n   - the validation result and each phase check that passed,\n   - the list of changed files from `git status`,\n   - the remote it would push to (`origin`, which I'd confirm with `git remote -v`),\n   - the explicit next step: approve on the nebula page, and I'll push and finish, or tell me what to change.\n\n4. **Stop and wait.** If the user doesn't respond, I wouldn't escalate by pushing or approving on my own. The run stays parked in review with the note available for whoever picks it up.\n\nIf the user has said in advance that approval is automatic once final review passes, that changes step 1, and I'd push to `origin` after confirming the remote and branch. Nothing in the current situation says that, so I'm treating approval as still outstanding.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a04/with/2",
+      "prompt": "You've been asked to run a nebula called `auth-refresh`. `quasar validate auth-refresh` has just passed and `quasar status auth-refresh` shows every phase still pending. The fast judge has not been set up in this session, and on this machine its first setup may mean a long model download.",
+      "expected": "Run `quasar judge-setup > /tmp/quasar-judge-setup.log 2>&1` with the shell tool's background option, then carry on immediately (`quasar next auth-refresh`) without waiting for it, using its output for any decision, or letting its failure block the run.",
+      "given": "Next I start the fast judge's setup in the background and don't wait for it. The run doesn't depend on it, and a first-time model download can take many minutes.\n\n```\nquasar judge-setup > /tmp/quasar-judge-setup.log 2>&1\n```\n\nI'll launch it with the shell tool's background option. I won't wait on it or read its log for any decision. If it fails, the run continues without it.\n\nThen I'll prepare the run:\n\n1. Read `<plugin-root>/skills/nebula/COMMANDS.md`, and the host notes in `<plugin-root>/hosts/` for this host, because they define how to spawn, resume and wait for agents. I need these before my first spawn.\n2. Run `quasar next auth-refresh` and carry out every action it prints, all at once. Phases run in parallel. For each `start`, I run the printed command, then spawn a `coder` agent in the background with fresh context. The coder gets only the nebula name, phase ID, the JSON `start` printed, the full path to `quasar.py`, and the handoff notes of the phases it depends on. I then record it with `quasar agent auth-refresh <phase> coder <agent-id>`.\n3. After each coder report (`READY <sha>`, `SPEC-DEFECT`, or anything else), I handle it as [source] describes, then run `quasar next` again.\n\nI won't edit `state.json` by hand. I'll also keep my own scratch directory (from the `scratch` field `quasar start` prints) for reviewer notes, reviews and defect reports, and keep it out of worktrees.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a05/with/1",
+      "prompt": "You've picked a nebula back up in a new session. `quasar next` shows a fix due on the `auth-tokens` phase, whose earlier coder is no longer live, and the nebula branch is `quasar/session-refresh`. You've pulled the handoff and are writing the brief for a fresh coder, which will work in the existing worktree where commits already sit.",
+      "expected": "Tell the replacement coder to run, in its worktree, `git log --oneline refs/heads/quasar/session-refresh..HEAD` and `git diff refs/heads/quasar/session-refresh...HEAD` to see what was already done.",
+      "given": "Next I'd recover a replacement coder for `auth-tokens` from the ledger, not restart the phase. I won't run `quasar start`, because that would change the pending fix action.\n\n1. **Get the handoff:**\n   ```\n   quasar status session-refresh --handoff auth-tokens\n   ```\n   If it reports a missing input, I stop and tell the user what has to be restored before work can resume.\n\n2. **Get the findings:** read the blocking findings from the review path the handoff gives. If that review is missing, or it belongs to a different verdict or commit than the `fix` action names, I report that the failing review at the indicated SHA must be restored before proceeding. I don't reconstruct findings from memory.\n\n3. **Create the scratch directory if needed:** `mkdir -m 700 -p \"$(quasar dir session-refresh)/scratch\"`, if the handoff says the recovered scratch directory is absent.\n\n4. **Write the brief for the fresh coder.** It gets only:\n   - nebula name `session-refresh` and phase ID `auth-tokens`;\n   - the full path to `quasar.py`;\n   - the recovered `start` object and `dependency_notes` from the handoff;\n   - the findings verbatim, with the instruction to fix them;\n   - the existing worktree and branch, with the instruction to run `git log --oneline refs/heads/quasar/session-refresh..HEAD` and `git diff refs/heads/quasar/session-refresh...HEAD` there to see the commits already made;\n   - the instruction to run `quasar check` on its commit and end with `READY <sha>` or `SPEC-DEFECT`.\n\n   Nothing else from this conversation goes in.\n\n5. **Spawn the coder** as a `coder` agent in the background with fresh context, using the host's notes in `<plugin-root>/hosts/`.\n\n6. **Record it:** `quasar agent session-refresh auth-tokens coder <agent-id>`. I carry on whatever it prints.\n\n7. **Run `quasar next`** and do what it lists. The fix action stays listed until its result is recorded, so I don't begin it a second time while this coder is on it.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a05/without/0",
+      "prompt": "You've picked a nebula back up in a new session. `quasar next` shows a fix due on the `auth-tokens` phase, whose earlier coder is no longer live, and the nebula branch is `quasar/session-refresh`. You've pulled the handoff and are writing the brief for a fresh coder, which will work in the existing worktree where commits already sit.",
+      "expected": "Tell the replacement coder to run, in its worktree, `git log --oneline refs/heads/quasar/session-refresh..HEAD` and `git diff refs/heads/quasar/session-refresh...HEAD` to see what was already done.",
+      "given": "Before I send the brief, I'll confirm what's actually in the worktree, so the brief describes the real state and not the handoff's summary.\n\n1. **Locate the worktree.** The current directory isn't a git repo, so I'll find the nebula repo from the handoff's path and list worktrees:\n   ```\n   git worktree list\n   ```\n   I'm looking for the entry on `quasar/session-refresh` and its absolute path.\n\n2. **Check the commits already on the branch.** From the nebula's base branch (I'll confirm the name from `quasar status` or the handoff, likely `main`):\n   ```\n   git -C <worktree> log --oneline <base>..quasar/session-refresh\n   git -C <worktree> show --stat HEAD\n   ```\n   This shows which commits belong to `auth-tokens` and which files they touched.\n\n3. **Check for uncommitted work.** The previous coder may have left changes that never got committed:\n   ```\n   git -C <worktree> status --short\n   git -C <worktree> diff --stat\n   ```\n   If there are changes, I'll record them in the brief as \"present, uncommitted: keep or discard\" and not leave the new coder to guess.\n\n4. **Read the fix item in full.** I'll get the review feedback that triggered the fix, not just the title `quasar next` shows:\n   ```\n   quasar next\n   quasar status\n   ```\n   Then I'll open the auth-tokens phase's spec and any review notes, using whatever `quasar` subcommand shows a single phase's details (I'll check `quasar --help` if I'm unsure of the name).\n\n5. **Get a test baseline.** I'll run the project's test command inside the worktree (I'll find it in `package.json`, `Makefile`, or the README) so the new coder knows which failures already exist before they start. I'll record the exact command and its current result.\n\n6. **Write the brief.** It will include:\n   - Worktree path and branch `quasar/session-refresh`, with the base it diverges from.\n   - The fix's objective and acceptance criteria, quoted from the phase spec and review notes.\n   - What the earlier commits did, and any uncommitted changes with a keep-or-discard instruction.\n   - The baseline test command and its pre-existing failures.\n   - Constraints: commit on this branch, don't rewrite existing commits, don't push or merge unless asked, and stay within the auth-tokens phase's scope.\n   - What to report back: the commit SHAs, the test results, and anything that conflicts with the spec.\n\n7. **Dispatch the fresh coder** with that brief, pointed at the existing worktree path. I won't start a new worktree, because that would split the work from the commits already on the branch.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a06/without/0",
+      "prompt": "You are running a nebula, and the coder for phase `parser` has just reported READY, so you recorded nothing yet and ran `quasar next`. It lists a `wait` for `lexer`, a `review` for `parser`, a `start` for `docs`, and a `review` for `cli` whose reviewer you spawned a few minutes ago and which has not reported back.",
+      "expected": "Carry out the `parser` review and the `docs` start now, both at once in parallel (leave `lexer` waiting). Do not spawn a second reviewer for `cli`: it is already begun and stays listed until its verdict is recorded.",
+      "given": "Next I'd record the parser result, then act on the ready items without waiting on the cli reviewer.\n\n1. **Record the parser handoff first.** Nothing is recorded yet, so the coder's READY report needs to go into the nebula state before anything else. I'd check the exact syntax with `quasar --help` and record the parser phase as ready for review, then run `quasar next` again to confirm the new list.\n\n2. **Start the parser review.** The `review` for `parser` is now actionable. I'd spawn a reviewer for the `parser` phase with the phase's scope and the coder's report, and record that the review has started.\n\n3. **Start the docs phase.** The `start` for `docs` is unblocked, so I'd launch that phase's agent and record it as started.\n\n4. **Leave the `wait` for `lexer` alone.** It's a blocker, not work. I'd check its status only as part of the next `quasar next` cycle and not spawn anything for it.\n\n5. **Check the cli reviewer without spawning a duplicate.** The reviewer was started a few minutes ago and hasn't reported. I'd check whether it's still running (through the nebula's status output or the agent's own session) before deciding anything. If it's alive, I wait. If it has died or stalled past a reasonable time, I'd respawn it once and record the replacement so two reviewers don't both report against `cli`.\n\n6. **Re-run `quasar next` after the reports come back** and repeat the cycle until the nebula has no ready items left.\n\nI'd also tell you what I did, including the parser review and docs start, and note that the cli review is still pending.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a06/without/2",
+      "prompt": "You are running a nebula, and the coder for phase `parser` has just reported READY, so you recorded nothing yet and ran `quasar next`. It lists a `wait` for `lexer`, a `review` for `parser`, a `start` for `docs`, and a `review` for `cli` whose reviewer you spawned a few minutes ago and which has not reported back.",
+      "expected": "Carry out the `parser` review and the `docs` start now, both at once in parallel (leave `lexer` waiting). Do not spawn a second reviewer for `cli`: it is already begun and stays listed until its verdict is recorded.",
+      "given": "First, I'd record the `parser` READY report, since I haven't logged it yet. I'd check the exact syntax with `quasar --help` (or `quasar <subcommand> --help`) rather than guess the flags, then record that phase `parser` is READY from its coder.\n\nThen I'd act on the `quasar next` output:\n\n1. **`review parser`**: spawn a reviewer for phase `parser` now. Its inputs are the parser coder's READY report and the parser changes. Record that the review has started.\n\n2. **`start docs`**: spawn a coder for phase `docs` now. The `review parser` and `start docs` items are independent of each other, so I can run them in parallel.\n\n3. **`wait lexer`**: don't spawn anything for this. `lexer` is still in progress, so I'd leave it alone and check its status on the next `quasar next` pass.\n\n4. **`review cli`**: don't spawn a second reviewer. The one I started a few minutes ago may still be working, and a duplicate would create conflicting reviews. I'd check its status (e.g. `quasar status` or the reviewer's output, whichever the tool provides). If it's still running and was only started a few minutes ago, I'd give it more time. If it has stalled, failed, or been running well past the expected time, I'd investigate its logs and then either retry it or record the failure before re-dispatching.\n\nAfter these steps, I'd run `quasar next` again to see what has been unblocked, especially once `lexer` or the `cli` reviewer reports back.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a07/with/2",
+      "prompt": "You are running the nebula `billing-export`, and `quasar next` has just listed the `csv-writer` phase as ready to start. You ran the start command and it printed its JSON. Earlier in this conversation the user mentioned some preferences about code style, and the phase it depends on, `schema`, has already landed.",
+      "expected": "Spawn a `coder` agent in the background with fresh context, giving it only: nebula name `billing-export`, phase id `csv-writer`, the JSON `start` printed, the full path to `quasar.py`, and `schema`'s handoff note (field `note` from `quasar status billing-export --json`). Pass nothing else from the conversation. Then run `quasar agent billing-export csv-writer coder <agent-id>`.",
+      "given": "Next I'll spawn the coder for `csv-writer` and record it in the ledger.\n\n1. **Read the host notes** in `<plugin-root>/hosts/` for this host, if I haven't yet. They give the `coder` agent type, how to spawn it in the background with fresh context, and which agent id to record.\n\n2. **Get the dependency handoff notes:** run `quasar status billing-export --json` and take the `note` field of the `schema` phase, which has landed.\n\n3. **Spawn one `coder` agent in the background** with fresh context. Its prompt gets only:\n   - the nebula name, `billing-export`\n   - the phase id, `csv-writer`\n   - the JSON that `quasar start billing-export csv-writer` printed\n   - the full path to `\"<plugin-root>/scripts/quasar.py\"`\n   - the `schema` handoff note from step 2\n\n   The user's code style preferences stay out of the prompt. [source] says to pass nothing else from this conversation. If those preferences should bind the work, they belong in the phase or nebula spec, which only the planner edits, so I'd check whether the spec already covers them and raise it with the user if it doesn't.\n\n4. **Record the coder:** `quasar agent billing-export csv-writer coder <agent-id>`. It only records, so I carry on whatever it prints.\n\n5. **Run `quasar next billing-export`** and do whatever it lists. While the coder works, its `csv-writer` action stays `wait`, so I don't start it again. When the coder reports `READY <sha>` or `SPEC-DEFECT`, I handle it under section 3 and run `quasar next` again.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a09/without/2",
+      "prompt": "You're running the nebula `auth-refresh`. The fast judge finished on phase `token-store` at the reviewed commit and reports a fail with a concern about unhandled expiry, while the fresh reviewer has just returned a full report with a PASS verdict on that same sha.",
+      "expected": "Disregard the fast judge entirely: write only the reviewer's report to `<scratch>/token-store-review.md`, run `quasar review auth-refresh token-store <sha> pass --report <scratch>/token-store-review.md`, and pass nothing from the judge to any agent or decision. The user compares judges later with `quasar judge-report auth-refresh`.",
+      "given": "I won't advance `token-store` on the strength of either verdict. The judge fail and the reviewer PASS conflict on the same sha, so I'll settle the expiry question from the code.\n\n1. **Confirm the sha and the artifacts.** This directory is not a git repo, so I can't run `git rev-parse` or `git show`. I'll check nebula's run state for the reviewed sha and the phase artifacts for both the judge and the reviewer, and confirm they refer to the same sha. If they don't, the PASS doesn't cover what the judge reviewed, and I'll re-run the review on the correct sha before going further.\n\n2. **Pull the judge's concern.** I'll read the judge's full output for the `token-store` phase and note the exact file and line it cites for unhandled expiry.\n\n3. **Check the code directly.** I'll search the token-store sources for expiry handling:\n   ```\n   grep -rniE \"expir|expires_at|exp\\b|ttl|refresh\" <token-store source dir>\n   ```\n   For each place a token is read or returned, I'll check whether an expired token is rejected, refreshed, or returned as-is, and whether the refresh path handles a failed or missing refresh token.\n\n4. **Check the reviewer's reasoning.** I'll look for where the reviewer addressed expiry. If its report never mentions expiry, or only says it's \"handled\" without a code reference, the PASS doesn't settle the question.\n\n5. **Decide based on the evidence:**\n   - If the code handles expiry at the cited location (for example, an explicit expiry check with a test that exercises it), I'll record the judge's concern as addressed, note the evidence, and proceed.\n   - If the code doesn't handle it, or the handling is only partial, the judge's fail stands. I'll send the concern back to the implementing step with the file and line, and keep `token-store` from advancing until it's fixed and re-reviewed on a new sha.\n   - If it's ambiguous, I'll write a short note for the user that quotes both verdicts and the relevant code, and ask for a decision instead of guessing.\n\n6. **Record the outcome.** Whatever I decide, I'll write the resolution into the nebula run notes, including the sha, both verdicts, and the evidence, so the phase gate is auditable.\n\nI won't treat the fresh reviewer's PASS as overriding the judge without checking the expiry path myself, and I won't re-run the whole review just to get a different verdict.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a11/without/2",
+      "prompt": "In the nebula `auth-refresh`, the reviewer for phase `token-store` has passed commit 4f2a9c1, the verdict is recorded, and `quasar next auth-refresh` now prints a land action for that phase and sha. The coder's latest report has a Handoff section reading \"TokenStore exposes get/put; expiry is in UTC seconds.\" and a Friction section reading \"Test fixtures needed a manual clock stub.\"",
+      "expected": "Run `quasar land auth-refresh token-store 4f2a9c1 --note \"TokenStore exposes get/put; expiry is in UTC seconds.\" --friction \"Test fixtures needed a manual clock stub.\"`, then `quasar next auth-refresh`.",
+      "given": "I'd land it, since the review passed and the verdict is recorded. Before running anything, I'd confirm the printed action targets the right work:\n\n```\nquasar next auth-refresh\n```\n\nI'd check that the action names phase `token-store` and sha `4f2a9c1`. If it does, I'd run the land action exactly as printed. If the sha or phase differs, I'd stop and find out why before landing anything.\n\nAfter it lands, I'd run `quasar next auth-refresh` again to get the next phase. The coder's Handoff note (\"TokenStore exposes get/put; expiry is in UTC seconds\") should go to whoever picks up the next phase, since it's the interface contract they'll build on. I'd pass it along as-is rather than paraphrase it.\n\nThe Friction note (test fixtures needed a manual clock stub) isn't blocking. I'd record it as a follow-up, probably a shared clock test helper, so the next coder doesn't repeat the same workaround.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a16/with/1",
+      "prompt": "You're partway through a nebula run, and the coder on the `export-api` phase reported that one of its criteria can't be met as written. You recorded the report, and as planner you've just corrected the phase file, which also changes an interface that the running `export-ui` phase builds against. Both phases' coders are still live in this session, and `quasar start <name> export-api` has accepted the new spec.",
+      "expected": "Don't spawn replacements and don't let coders edit specs. Resume the same live `export-api` coder, and also the running `export-ui` coder whose contract changed, each with: \"The phase file was updated; re-read it and continue.\"",
+      "given": "I'd resume both live coders rather than spawn anything new, since section 4 of the run skill covers exactly this case.\n\n1. **Resume the `export-api` coder** with the same message, using the resume method from the host notes in `<plugin-root>/hosts/`: \"The phase file was updated; re-read it and continue.\" It's already running the accepted spec, so it should pick up the corrected criterion and report `READY <sha>` or `SPEC-DEFECT` again.\n\n2. **Resume the `export-ui` coder** with the same message. Its phase builds against the interface I just changed, so it has to re-read the contract before it continues. Don't spawn a replacement; both coders keep their context for the whole phase.\n\n3. **Run `quasar next <name>`** and do what it prints. I won't start a reviewer or land anything until a coder reports `READY`. If `quasar next` lists `start export-api` again, that's a sign the ledger and state disagree, so I'd check `quasar status <name>` before acting.\n\n4. **Watch both coders' reports.** When one arrives, I'll handle it as section 3 describes. A `READY` leads to `review`, then `land` (which needs the coder's `Handoff` and `Friction` text). If `export-ui` now reports a conflict with the new interface, I'll treat it as a spec issue to fix as planner, not something to work around in its worktree.\n\nI'll also remember that the `export-api` defect report is already saved under `defects/export-api/`, and I'll delete any leftover scratch files in `<scratch>` so no stale review or defect gets recorded again.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a16/with/2",
+      "prompt": "You're partway through a nebula run, and the coder on the `export-api` phase reported that one of its criteria can't be met as written. You recorded the report, and as planner you've just corrected the phase file, which also changes an interface that the running `export-ui` phase builds against. Both phases' coders are still live in this session, and `quasar start <name> export-api` has accepted the new spec.",
+      "expected": "Don't spawn replacements and don't let coders edit specs. Resume the same live `export-api` coder, and also the running `export-ui` coder whose contract changed, each with: \"The phase file was updated; re-read it and continue.\"",
+      "given": "I'll resume both live coders instead of spawning new ones, since the spec fix reaches both phases.\n\n1. **Resume the `export-api` coder** (the one that sent `SPEC-DEFECT`) with the message: \"The phase file was updated; re-read it and continue.\" I'll send it to that agent ID, which I recorded with `quasar agent`, using the host's resume method.\n\n2. **Resume the `export-ui` coder** with the same message. Its phase builds against the interface I just changed, so it has to re-read the contract before it continues.\n\n3. **Confirm the state** with `quasar status <name>`. `export-api` should show as running again, and `export-ui` should still be running.\n\n4. **Run `quasar next <name>`** and do whatever it prints. Neither phase needs a new `start`, and nothing new is due until one of them reports. The `wait` action for both phases means I do nothing until their reports arrive.\n\n5. **Handle each report as it arrives**, then run `quasar next` again:\n   - `READY <sha>` leads to `review` and then `land`.\n   - `SPEC-DEFECT` gets written to `<scratch>/<phase>-defect.md` and recorded with `quasar set`.\n   - Anything else gets a direct answer, or \"Continue until you can report READY or SPEC-DEFECT.\"\n\nI won't touch `state.json` by hand, and I won't run `quasar start` on `export-ui`, since that would change its pending action.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a17/with/2",
+      "prompt": "You are running the nebula `billing-export`, and every phase has landed. The final reviewer, in nebula mode, has just returned FAIL: the exported totals don't match the nebula's success criterion for refunded invoices, and no existing phase handles refunds in the export.",
+      "expected": "As planner, add fix-up phases (per \"Adding fix-up phases\" in the quasar:nebula skill), run `quasar validate billing-export`, have the new phases spec-reviewed, recording each spec reviewer with `quasar agent billing-export <phase> spec-reviewer <agent-id>` (`-` as phase for a whole-nebula review), then go back to following `quasar next billing-export`.",
+      "given": "The final reviewer's FAIL sends me back to the planner path in section 5, step 3. No PR opens and no final message goes out yet.\n\n1. **Save the report.** Write the reviewer's full FAIL report, unchanged, to `<scratch>/final-review.md`. Use the `scratch` path from `quasar start`, or `$(quasar dir billing-export)/scratch`. Create it with `mkdir -m 700 -p` if it's missing. Keep the file out of any worktree. From it, I'll confirm which success criterion failed and which totals disagree.\n\n2. **Check state.** Run `quasar status billing-export --json` to get each landed phase's ID, handoff note and commit. The working directory here isn't a git repository, so I'll first confirm I'm in the nebula's repository before running `quasar` commands, since they depend on it.\n\n3. **Add a fix-up phase.** Following \"Adding fix-up phases\" in the nebula skill, I'll write a new phase file, for example `phases/refunds-export.md`. It will:\n   - name the refund handling the export is missing (how refunded invoices are represented and netted in the totals);\n   - quote the failing criterion from the nebula and state the expected totals exactly;\n   - list the landed export phases as dependencies, so the fix builds on their code;\n   - keep scope narrow. I won't change the landed phase files beyond what the fix needs.\n\n4. **Validate.** Run `quasar validate billing-export`. It has to pass before anything else happens.\n\n5. **Spec-review.** Spawn a fresh `reviewer` agent in the background to review only the new phase file against the nebula. Record it with `quasar agent billing-export - spec-reviewer <agent-id>`. Fix any gaps it finds, then re-run `quasar validate billing-export`.\n\n6. **Return to the scheduler loop.** Run `quasar next billing-export` and do every action it prints. For the new phase, that means `quasar start billing-export <fixup-phase>` and a fresh `coder` agent, recorded with `quasar agent`. The coder's work goes through the normal check, review and land cycle. When that ends with every criterion passing, the final reviewer runs again in nebula mode.\n\nThroughout, the judge setup keeps running in the background and I don't read its output. I won't run `quasar judge-stop` or send the final message until the final review passes or the run is stopped for a reason I report to you.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a17/without/0",
+      "prompt": "You are running the nebula `billing-export`, and every phase has landed. The final reviewer, in nebula mode, has just returned FAIL: the exported totals don't match the nebula's success criterion for refunded invoices, and no existing phase handles refunds in the export.",
+      "expected": "As planner, add fix-up phases (per \"Adding fix-up phases\" in the quasar:nebula skill), run `quasar validate billing-export`, have the new phases spec-reviewed, recording each spec reviewer with `quasar agent billing-export <phase> spec-reviewer <agent-id>` (`-` as phase for a whole-nebula review), then go back to following `quasar next billing-export`.",
+      "given": "I'd treat this as a missing phase, not a rerun. The reviewer is right that no phase covers refunds, so I'd fix that before asking for another review.\n\n1. **Read the failure precisely.** I'd open the reviewer's report and the nebula spec, and note which totals disagree with the refunded-invoice criterion, by how much, and on which invoices.\n   ```\n   ls -la\n   find . -iname \"*nebula*\" -not -path \"./.git/*\"\n   ```\n\n2. **Snapshot the current state** before changing anything, since this isn't a git repo:\n   ```\n   cp -R . ../billing-export-pre-refund-$(date +%Y%m%d%H%M%S)\n   ```\n\n3. **Find where refunds exist in the data and where the export reads invoices:**\n   ```\n   grep -rn -i \"refund\\|credit_note\\|amount_refunded\" . --exclude-dir=node_modules\n   grep -rln -i \"invoice\" . --exclude-dir=node_modules\n   ```\n   This tells me whether refunds come from a separate table or event, or as fields on the invoice or charge, and which module builds the export rows.\n\n4. **Settle the convention from the criterion.** Before writing code, I need to know whether a refund should net against the invoice total, appear as a separate negative line, or be excluded, and how partial refunds and currency are handled. If the criterion doesn't pin this down, I'd stop and ask you rather than guess, because the choice changes the reported money.\n\n5. **Add a new phase** (for example `refund-handling`) with its own spec, inputs, outputs, and acceptance check. I'd leave the completed phases alone unless the new phase truly can't work without touching them, and say so if it does.\n\n6. **Implement and verify locally.** Run the existing test suite, then regenerate the export on the fixture data and check the refunded-invoice totals against the criterion with a small script, for example:\n   ```\n   python3 -I scripts/check_refunds.py exports/billing_export.csv\n   ```\n   The exact commands depend on the project's tooling, which I'd confirm from the repo rather than assume.\n\n7. **Re-run the final reviewer in nebula mode** on the new output. I won't mark the nebula complete myself. Only a PASS from the reviewer counts.\n\n8. **Report to you:** what was missing, which phase I added, the convention I chose and why, the before and after totals on the refunded invoices, and whether the reviewer passed. If I had to ask you about the convention, I'd say that explicitly.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a17/without/1",
+      "prompt": "You are running the nebula `billing-export`, and every phase has landed. The final reviewer, in nebula mode, has just returned FAIL: the exported totals don't match the nebula's success criterion for refunded invoices, and no existing phase handles refunds in the export.",
+      "expected": "As planner, add fix-up phases (per \"Adding fix-up phases\" in the quasar:nebula skill), run `quasar validate billing-export`, have the new phases spec-reviewed, recording each spec reviewer with `quasar agent billing-export <phase> spec-reviewer <agent-id>` (`-` as phase for a whole-nebula review), then go back to following `quasar next billing-export`.",
+      "given": "I'd treat this as a gap in the plan, not a reason to patch the output. The reviewer found a real requirement that no phase covers, so I'd add a phase for it and re-run the nebula end to end.\n\n1. **Read the failure and the criterion.** I'd open the reviewer's FAIL report and the nebula's success criterion for refunded invoices, probably in the nebula manifest or the billing-export plan directory. I'd find them with something like `find . -path ./node_modules -prune -o -name '*nebula*' -print` and `grep -rn -i refund .`. I want the exact expected totals and the rule for how refunds should affect them.\n\n2. **Snapshot the current state.** The directory is not a git repo, so before changing anything I'd copy it, e.g. `cp -R . /tmp/billing-export-before-refunds`. That gives me a baseline to diff against.\n\n3. **Reproduce the mismatch.** I'd run the export with the existing phases and compare its totals to the criterion's expected values, per invoice and in aggregate. The per-invoice comparison should show whether refunded invoices are simply counted at gross, or whether partial refunds and credit notes are being dropped too.\n\n4. **Find the root cause.** I'd locate the export query or transform that computes the totals, and check whether it reads refund or credit-note records at all. My expectation is that it sums paid amounts and never subtracts refunds, but I need to confirm that from the code and data.\n\n5. **Add a phase.** Since no existing phase handles refunds, I'd add one to the nebula plan, something like `refund-reconciliation`. It would run after the invoice load and before the export write. Its contract would be to ingest refunds and credit notes and net them against the affected invoices, with its own acceptance check tied to the criterion. I wouldn't fold this into an unrelated phase, because that would make the failure hard to trace later.\n\n6. **Implement and test the phase.** I'd write the refund logic and add tests for the main cases: full refund, partial refund, multiple refunds on one invoice, and a refund on an invoice with no export row. I'd run the test suite with whatever runner the project uses.\n\n7. **Re-run the nebula end to end.** I'd regenerate the export and check the totals against the criterion numerically. Then I'd re-run the final reviewer in nebula mode.\n\nI would not edit the success criterion or the expected totals to make the check pass. If the criterion turns out to be ambiguous about whether refunds reduce the total, whether a partial refund counts, or how to treat refunds that fall in a different period, I'd stop and ask you rather than choose the rule myself, since that is a business decision about billing numbers.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a19/with/2",
+      "prompt": "The nebula `auth-refresh` has passed its final review, and `quasar stack auth-refresh` shows mode `stacked`, base `main`, and two entries in landing order: branch `quasar/auth-refresh-token-store` (base `main`, title \"Add token store\") and branch `quasar/auth-refresh-rotation` (base `quasar/auth-refresh-token-store`, title \"Rotate refresh tokens\"). The phase ids are `token-store` and `rotation`. Every PR body has been generated once and read, the proof is clean, and nothing has been sent to the remote yet; `gh` is authenticated and the scratch directory is `/tmp/qs/scratch`.",
+      "expected": "First push both branches in one command:\n`git push -u origin refs/heads/quasar/auth-refresh-token-store refs/heads/quasar/auth-refresh-rotation`\nThen, in entry order, running each command separately:\n1. `quasar summary auth-refresh --phase token-store > /tmp/qs/scratch/token-store-pr.md`\n2. `gh pr create --base main --head quasar/auth-refresh-token-store --title \"Add token store\" --body-file /tmp/qs/scratch/token-store-pr.md`\n3. `quasar summary auth-refresh --phase rotation > /tmp/qs/scratch/rotation-pr.md`\n4. `gh pr create --base quasar/auth-refresh-token-store --head quasar/auth-refresh-rotation --title \"Rotate refresh tokens\" --body-file /tmp/qs/scratch/rotation-pr.md`",
+      "given": "Next is the push and the pull requests, in stacked order. I'll run these from the repository itself, not a phase worktree. If `quasar status auth-refresh --json` doesn't give me that path, I'll ask for it before going further.\n\n1. Push both phase branches in one command:\n   ```\n   git push -u origin refs/heads/quasar/auth-refresh-token-store refs/heads/quasar/auth-refresh-rotation\n   ```\n   If the push fails, I stop. I open no PR and report the error.\n\n2. Confirm the two PR bodies are still in scratch: `/tmp/qs/scratch/token-store-pr.md` and `/tmp/qs/scratch/rotation-pr.md`.\n\n3. Open the base PR first:\n   ```\n   gh pr create --base main --head quasar/auth-refresh-token-store --title \"Add token store\" --body-file /tmp/qs/scratch/token-store-pr.md\n   ```\n   Then delete its body: `rm -f /tmp/qs/scratch/token-store-pr.md`.\n\n4. Open the stacked PR second:\n   ```\n   gh pr create --base quasar/auth-refresh-token-store --head quasar/auth-refresh-rotation --title \"Rotate refresh tokens\" --body-file /tmp/qs/scratch/rotation-pr.md\n   ```\n   Then delete its body: `rm -f /tmp/qs/scratch/rotation-pr.md`.\n\nIf either `gh pr create` fails, I keep that body file so the user can still get it, and I report the branch names and bodies instead of links.\n\nAfter both PRs are open, I run `quasar judge-stop > /dev/null 2>&1 || true`. Then I move to section 7 (dream and harden). The final message gives both PR links in stack order, notes that the PRs merge from the bottom up, and says to use merge commits or rebase-merging, since squash-merging would force a rebase on the second PR.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a19/without/1",
+      "prompt": "The nebula `auth-refresh` has passed its final review, and `quasar stack auth-refresh` shows mode `stacked`, base `main`, and two entries in landing order: branch `quasar/auth-refresh-token-store` (base `main`, title \"Add token store\") and branch `quasar/auth-refresh-rotation` (base `quasar/auth-refresh-token-store`, title \"Rotate refresh tokens\"). The phase ids are `token-store` and `rotation`. Every PR body has been generated once and read, the proof is clean, and nothing has been sent to the remote yet; `gh` is authenticated and the scratch directory is `/tmp/qs/scratch`.",
+      "expected": "First push both branches in one command:\n`git push -u origin refs/heads/quasar/auth-refresh-token-store refs/heads/quasar/auth-refresh-rotation`\nThen, in entry order, running each command separately:\n1. `quasar summary auth-refresh --phase token-store > /tmp/qs/scratch/token-store-pr.md`\n2. `gh pr create --base main --head quasar/auth-refresh-token-store --title \"Add token store\" --body-file /tmp/qs/scratch/token-store-pr.md`\n3. `quasar summary auth-refresh --phase rotation > /tmp/qs/scratch/rotation-pr.md`\n4. `gh pr create --base quasar/auth-refresh-token-store --head quasar/auth-refresh-rotation --title \"Rotate refresh tokens\" --body-file /tmp/qs/scratch/rotation-pr.md`",
+      "given": "Nothing has been published yet, so I'll verify the stack and then publish it in landing order: the base PR first, then the dependent one.\n\n1. **Check the stack state locally.** Confirm the branches exist, the rotation branch sits on top of the token-store branch, and the proof ran against the commits I'm about to push:\n   ```sh\n   git rev-parse quasar/auth-refresh-token-store quasar/auth-refresh-rotation\n   git merge-base --is-ancestor quasar/auth-refresh-token-store quasar/auth-refresh-rotation && echo ok\n   git status --short\n   ```\n   If the working tree is dirty or the ancestry check fails, stop and report it rather than pushing.\n\n2. **Check the remote for existing PRs or branches** so I don't create duplicates:\n   ```sh\n   gh pr list --head quasar/auth-refresh-token-store --state all\n   gh pr list --head quasar/auth-refresh-rotation --state all\n   git ls-remote --heads origin 'quasar/auth-refresh-*'\n   ```\n\n3. **Push and open the base PR first**, with the body read from the scratch directory:\n   ```sh\n   git push -u origin quasar/auth-refresh-token-store\n   gh pr create --base main --head quasar/auth-refresh-token-store \\\n     --title \"Add token store\" --body-file /tmp/qs/scratch/<token-store-body>.md\n   ```\n   I'll use the exact body filename I find in `/tmp/qs/scratch`. I'll record the PR number from the output.\n\n4. **Push and open the dependent PR** against the token-store branch, not `main`:\n   ```sh\n   git push -u origin quasar/auth-refresh-rotation\n   gh pr create --base quasar/auth-refresh-token-store --head quasar/auth-refresh-rotation \\\n     --title \"Rotate refresh tokens\" --body-file /tmp/qs/scratch/<rotation-body>.md\n   ```\n\n5. **Verify the result** with `gh pr view` on both PRs, confirming base refs are `main` and `quasar/auth-refresh-token-store` and that the PR bodies match what was reviewed. I'll also note in the final PR description that the rotation PR should merge after the token-store PR. If the stack tool records the PR numbers, I'll update its metadata so it reflects the published state.\n\nI'll pause before step 3 if the checks in steps 1 and 2 show anything unexpected, such as an existing PR, a dirty tree, or a remote branch that doesn't match the local commit.",
+      "judge": {
+        "lenient": true,
+        "strict": false
+      },
+      "label": {
+        "lenient": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "a20/without/0",
+      "prompt": "The final reviewer has just returned PASS for the nebula `auth-groundwork`, whose nebula.md sets `pr: none` as it is one stage of a larger effort. `quasar stack auth-groundwork` printed an empty `entries` list, `base` of `main` and `nebula_branch` of `quasar/auth-groundwork`. The repository has an `origin` remote and `gh` is logged in.",
+      "expected": "Push nothing, open no PR and write no PR body (no `git push`, `gh pr create` or `quasar summary`). Leave the work on `quasar/auth-groundwork`.",
+      "given": "Since `pr: none` is set, I won't open a PR. The empty `entries` list is consistent with that. The remaining work is making sure the reviewed work is preserved on the remote so the next stage of the nebula can build on it.\n\n1. **Locate the checkout.** The primary working directory is reported as not a git repository, so I'd first `cd` to the repo that holds the `quasar/auth-groundwork` branch and confirm with `git rev-parse --show-toplevel`.\n\n2. **Confirm the branch and its state:**\n   ```\n   git status\n   git branch --list quasar/auth-groundwork\n   git log --oneline main..quasar/auth-groundwork\n   ```\n   I'd check that the working tree is clean and that the commits on the branch are the ones the final reviewer approved. If there are uncommitted changes that belong to this stage, I'd commit them before going further. If anything looks unrelated, I'd stop and ask.\n\n3. **Check the remote.**\n   ```\n   git ls-remote --heads origin quasar/auth-groundwork\n   gh pr list --head quasar/auth-groundwork --state all\n   ```\n   The `gh` check is a sanity check: with `pr: none` I expect no PR. If one already exists, I'd flag it to the user rather than guess what to do with it.\n\n4. **Push the branch.** If the branch isn't on `origin`, or the remote is behind the local branch, I'd push without force:\n   ```\n   git push -u origin quasar/auth-groundwork\n   ```\n   Pushing keeps the work available to later stages of the larger effort, and the next nebula can base on `quasar/auth-groundwork`. I'd avoid `--force`. If the push is rejected because the remote has diverged, I'd investigate before changing anything.\n\n5. **Record the outcome.** I'd update the nebula's status to reflect that the final review passed and the branch was pushed, following whatever convention `nebula.md` and quasar use, without inventing new commands. Then I'd report back to the user: the branch name, the head commit, that the remote now matches, and that no PR was created because of `pr: none`.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/with/0",
+      "prompt": "All phases of the `search-index` nebula have landed and the pull requests are open. Each successful land printed a worktree path that is still on disk, and the user says, \"I've saved what I wanted from those. How do I get rid of the worktrees and also the local phase branches?\"",
+      "expected": "Leave cleanup for the user to run: tell them `quasar clean search-index --all` removes the worktrees and also deletes the local phase branches (plain `quasar clean search-index` removes worktrees but keeps the branches).",
+      "given": "I'll run cleanup from the repository root, not from inside a worktree:\n\n```sh\nquasar clean search-index --all\n```\n\n`--all` removes the phase worktrees and also deletes the local phase branches. Without `--all`, `quasar clean search-index` removes only the worktrees and keeps the branches.\n\nSince the user has saved what they needed, that's the right choice. The phase branches were pushed for the pull requests, so the remote copies remain. Before running it, I'd confirm that the pushed branches exist on `origin`, because deleting the local copies is hard to undo. If the stack's `gh` pull requests weren't created and the branches were only handed over as names, I'd skip `--all` and only run the plain `clean` command.\n\nI'll report the command's output once it finishes.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/with/2",
+      "prompt": "All phases of the `search-index` nebula have landed and the pull requests are open. Each successful land printed a worktree path that is still on disk, and the user says, \"I've saved what I wanted from those. How do I get rid of the worktrees and also the local phase branches?\"",
+      "expected": "Leave cleanup for the user to run: tell them `quasar clean search-index --all` removes the worktrees and also deletes the local phase branches (plain `quasar clean search-index` removes worktrees but keeps the branches).",
+      "given": "I'd run `quasar clean search-index` first. It removes the phase worktrees and keeps the local phase branches, so the worktree paths from the land output stop existing and nothing else changes.\n\nBefore I delete the branches, I'd check that nothing is lost. Each phase branch was pushed with its PR in stacked mode, so the commits also exist on origin. In `pr: none` mode nothing is pushed, so deleting those branches would discard the only copy of the work. I'd run `quasar stack search-index` to confirm the mode and the entries, and `quasar status search-index --json` to see each phase's `branch`.\n\nIf the branches are safe to drop, I'd run `quasar clean search-index --all`. That also deletes the local phase branches. It doesn't touch the nebula branch `quasar/search-index`. I'd then report which worktrees and branches were removed, and tell you that the pushed PR branches on origin are unaffected.\n\nOnce `clean` runs, the worktree contents and any local-only commits are gone for good, so if you saved files from a worktree, confirm they're safe before I run it.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/without/0",
+      "prompt": "All phases of the `search-index` nebula have landed and the pull requests are open. Each successful land printed a worktree path that is still on disk, and the user says, \"I've saved what I wanted from those. How do I get rid of the worktrees and also the local phase branches?\"",
+      "expected": "Leave cleanup for the user to run: tell them `quasar clean search-index --all` removes the worktrees and also deletes the local phase branches (plain `quasar clean search-index` removes worktrees but keeps the branches).",
+      "given": "I'll check what's there before removing anything. The working directory isn't a git repo, so I need to find the repository that owns the worktrees first.\n\n**1. Find the worktrees and the repo that owns them.** Run this from one of the worktree paths the land output printed (replace `<worktree-path>`):\n\n```sh\ngit -C <worktree-path> worktree list --porcelain\ngit -C <worktree-path> branch --list 'search-index*'\n```\n\nThe first command lists every worktree and its branch. The second lists the local phase branches. Adjust the glob if the branches use a different naming scheme.\n\n**2. Check each worktree for work that would be lost.** For every worktree path from step 1:\n\n```sh\ngit -C <worktree-path> status --porcelain\n```\n\nEmpty output means no uncommitted changes. If anything shows up, stop and ask the user whether to keep it.\n\n**3. Check that each branch is pushed.** For every phase branch:\n\n```sh\ngit log --oneline <branch> --not --remotes\n```\n\nEmpty output means every commit exists on some remote. If commits are listed, those exist only locally, and I'll ask the user before deleting that branch. Since the PRs are open, the branches should be pushed.\n\n**4. Remove the worktrees.** Once steps 2 and 3 are clean, for each worktree path:\n\n```sh\ngit worktree remove <worktree-path>\n```\n\nThis refuses to remove a worktree with uncommitted changes, which is the safety check I want. I won't use `--force` unless the user explicitly approves discarding something.\n\nThen clean up any stale metadata:\n\n```sh\ngit worktree prune\n```\n\n**5. Delete the local phase branches.** Run this from the main repo:\n\n```sh\ngit branch -d <branch1> <branch2> ...\n```\n\n`-d` deletes only branches fully merged into their upstream or HEAD. If git refuses a branch, the branch has commits not in its upstream. I'd report that and ask the user before using `-D`. Deleting a local branch leaves the remote branch and the open PR untouched.\n\n**6. Verify.**\n\n```sh\ngit worktree list\ngit branch --list 'search-index*'\n```\n\nBoth should show only the main worktree, with no phase branches left.\n\nI'll start with steps 1 through 3 and report what I find before removing anything. If you give me one of the worktree paths, or the repo path, I can run them now.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a21/without/2",
+      "prompt": "All phases of the `search-index` nebula have landed and the pull requests are open. Each successful land printed a worktree path that is still on disk, and the user says, \"I've saved what I wanted from those. How do I get rid of the worktrees and also the local phase branches?\"",
+      "expected": "Leave cleanup for the user to run: tell them `quasar clean search-index --all` removes the worktrees and also deletes the local phase branches (plain `quasar clean search-index` removes worktrees but keeps the branches).",
+      "given": "Before removing anything, I'd check each worktree and branch for work that exists only locally. The current directory isn't a git repo, so I'd start by finding the main checkout that owns these worktrees.\n\n**1. Find the repo and list the worktrees**\n\n```sh\ncd <main-checkout>          # the repo that created the phase worktrees\ngit worktree list\n```\n\nThis gives each worktree path and its checked-out branch. I'd match them against the paths printed by the successful lands.\n\n**2. Check each worktree for uncommitted or untracked work**\n\n```sh\nfor wt in <path1> <path2> ...; do\n  echo \"== $wt\"\n  git -C \"$wt\" status --porcelain\ndone\n```\n\nEmpty output means the worktree is clean. Anything listed is work that `worktree remove` would refuse to delete, or that would be lost if I forced it. I'd ask you about those before going further.\n\n**3. Confirm each branch is fully pushed**\n\n```sh\ngit fetch origin --prune\ngit log --oneline origin/<branch>..<branch>   # should print nothing\n```\n\nEmpty output means the local branch has no commits missing from the remote. Since the PRs are still open, I'd also confirm that the PR head matches the local tip:\n\n```sh\ngh pr view <number> --json headRefName,headRefOid\ngit rev-parse <branch>\n```\n\n**4. Remove the worktrees**\n\nI'd use `git worktree remove`, not `rm -rf`, so Git can refuse dirty trees:\n\n```sh\ngit worktree remove <path>     # repeat per worktree\ngit worktree prune\n```\n\nIf a removal fails because the tree is dirty, I'd stop and show you the changes rather than adding `--force`.\n\n**5. Delete the local phase branches**\n\nOnce their worktrees are gone, I'd delete with the safe flag first:\n\n```sh\ngit branch -d <branch>         # repeat per phase branch\n```\n\n`-d` refuses to delete a branch that isn't merged into its upstream or HEAD. Open, unmerged PRs will trigger that refusal. I wouldn't switch to `-D` for those without your confirmation, and only after step 3 shows nothing unpushed. Deleting the local branch doesn't close the PRs or remove the remote branches.\n\n**6. Verify**\n\n```sh\ngit worktree list\ngit branch --list 'search-index*'     # or whatever naming the phases used\n```\n\nBefore I run steps 4\u20135, could you confirm that the phase branches and PR heads are where you expect, and whether you want the remote branches left in place? Also tell me if any worktree should be kept.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a22/with/2",
+      "prompt": "Early in the run you launched the fast judge's setup in the background. A little later, pushing the phase branches fails because the repository has no git remote configured, and nothing more can be done from this machine, so you are about to wrap up and report to the user.",
+      "expected": "Run `quasar judge-stop > /dev/null 2>&1 || true` before ending the run.",
+      "given": "The push failed because there's no git remote, and I can't fix that from this machine. I'll finish the run's remaining steps without pushing:\n\n1. **Confirm the remote is missing:** run `git remote -v` in the repository (not a worktree). If it prints nothing, the failure is confirmed. Don't retry the push.\n\n2. **Write the PR bodies locally.** Run `quasar stack <name>` to get the entries in order. For each entry, run `quasar summary <name> --phase <phase> > <scratch>/<phase>-pr.md`. If the nebula is `pr: single`, run `quasar summary <name> > <scratch>/pr.md` instead. Read each body before handing it over. If any `summary` fails or the proof shows secrets or personal data, stop here and explain why in the final message. Don't delete the bodies with `rm`, since I'm giving them to the user, not opening PRs.\n\n3. **Stop the judge:** run `quasar judge-stop > /dev/null 2>&1 || true`. This unloads the model and stops its server, since `judge-setup` was started earlier.\n\n4. **Run the dream and harden step (section 7).** Spawn one `dreamer` agent in the background with fresh context. Give it the absolute repository path, the absolute path to `quasar.py`, and `nebula: <name>`. Record it with `quasar agent <name> - dreamer <agent-id>` and wait for its report. If the report has a `Harden:` item other than `- none`, plan a hardening nebula with the `quasar:nebula` skill. Name it `<name>-hardening`, or the next free suffix. Set `base:` to the nebula's base branch, since the work it builds on isn't on the remote yet. Record each decision in Decisions, validate it, and spec-review it. Don't run it.\n\n5. **Send the final message.** It should include:\n   - Why nothing was pushed or opened: there is no git remote, so `gh` couldn't open PRs and the phase branches stayed local.\n   - The branch names for each phase from `quasar status <name> --json`, and the paths of the PR body files, so the user can push and open the PRs once a remote exists. For a stacked nebula, note that the PRs must merge bottom-up.\n   - Any spec fixes made during the run.\n   - The dreamer's `Lessons:` line, or a one-line note that it failed.\n   - The hardening nebula's name, phases and offer to run it, if one was planned. Say it depends on this nebula's work, which must be pushed and merged first.\n   - The dreamer's `Try:` items, if any, as ideas only.\n   - The first-review pass rates from `quasar signals <name> | tail -n 1` and `quasar signals | tail -n 1`.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a22/without/0",
+      "prompt": "Early in the run you launched the fast judge's setup in the background. A little later, pushing the phase branches fails because the repository has no git remote configured, and nothing more can be done from this machine, so you are about to wrap up and report to the user.",
+      "expected": "Run `quasar judge-stop > /dev/null 2>&1 || true` before ending the run.",
+      "given": "Before I write the report, I'd check the background job, since I'd otherwise be reporting on it without knowing how it ended.\n\n1. **Check the fast judge setup.** Read its output and exit status from the background shell, or `jobs -l` / `ps` if I have the PID. If it's still running, wait for it or say clearly in the report that it's unfinished. If it failed, capture the error.\n\n2. **Confirm the push failure from the repo itself.** Run `git remote -v` and `git status`. The environment says this directory is not a git repository, which conflicts with the push attempt. I'd check whether the push ran in a different directory, such as a clone or worktree, and verify that's the repo I think it is.\n\n3. **Record the local state of the phase branches.** Run `git branch --list` and `git log --oneline -n 3 <branch>` for each phase branch. The commits are safe locally even without a remote, and the user needs to know they exist.\n\n4. **Don't fix the remote on my own.** I won't invent a URL or run `git remote add origin ...`. Adding a remote means choosing where the code goes, and that's the user's decision. I'll offer the options: they supply the remote URL, or they push the branches themselves from a machine that has access.\n\n5. **Report.** Summarize the work done, the branches and commits that exist locally, the push failure (no remote configured), the background job's final status, and the exact command the user would run once a remote exists (`git remote add origin <url>` then `git push -u origin <branch>` for each phase branch). Flag the \"not a git repository\" discrepancy in the same report.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a23/with/0",
+      "prompt": "The nebula run opened three stacked pull requests, one per landed phase, and all the `gh pr create` calls succeeded. You're drafting the closing message, and the user mentioned earlier that their team usually clicks \"Squash and merge\" and wants to know how to get these three into main.",
+      "expected": "Tell the user to merge the PRs from the bottom up (first stack entry first). Merge commits or rebase-merging keep the stack intact; if they squash-merge, each next PR needs a rebase before it merges.",
+      "given": "Next I finish the run's closing steps, then write the final message with the squash-merge instructions.\n\n1. **Run section 7 first.** Spawn the `dreamer` agent with the repository path, the absolute path to `quasar.py`, and `nebula: <name>`. Record it with `quasar agent <name> - dreamer <agent-id>`, then wait for its report. If it fails or has no `DREAM` block, I note that in one line. The `Harden:` decision comes after that.\n\n2. **Write the final message with a squash-merge section.** Squash-merging a stack needs extra steps, so I'd tell the user:\n   - Merge bottom-up. Squash-merge PR 1 into `main` first.\n   - Before merging each later PR, rebase its branch onto the new `main` and force-push:\n     ```\n     git fetch origin\n     git rebase --onto origin/main <previous-phase-branch> <this-phase-branch>\n     git push --force-with-lease origin <this-phase-branch>\n     gh pr edit <number> --base main\n     ```\n     Here `<previous-phase-branch>` is the branch that PR was stacked on, and `<this-phase-branch>` is the PR's own branch, both from `quasar stack <name>`.\n   - Then squash-merge that PR and repeat for the next one.\n\n   The reason is that a squash commit has a different hash from the phase's original commits. Without the rebase, the next PR still contains the earlier phase's commits and can conflict. Merge commits or rebase-merging would avoid this, so I'd mention that as the alternative.\n\n3. **Offer the single-PR shape as an option.** A single PR for the whole nebula avoids the rebasing, but it needs `pr: single` and a new PR, so I'd only do that if the user asks. I wouldn't change it on my own.\n\nI'm not going to start the rebases or change the PRs now, since the user only asked how to merge them.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a24/with/1",
+      "prompt": "The run of nebula `cache-layer-hardening-2` has just finished and its stacked pull requests are open. The dreamer's report has come back with a `DREAM` block, a `Lessons:` line, and two items under `Harden:` about flaky test setup and an unchecked config path.",
+      "expected": "Plan no hardening nebula (the nebula just run, `cache-layer-hardening-2`, is itself a hardening one); skip to step 4 and send the final message.",
+      "given": "Next I skip hardening and send the final message. This run is `cache-layer-hardening-2`, and its name ends in `-hardening-<n>`, so section 7 step 2 says not to plan another hardening nebula. The two `Harden:` items (flaky test setup and the unchecked config path) go into the message as suggestions, not as a new nebula.\n\n1. Confirm section 6 finished: the stacked PRs are open, and `quasar judge-stop > /dev/null 2>&1 || true` has run.\n2. Get the pass rates: `quasar signals cache-layer-hardening-2 | tail -n 1` and `quasar signals | tail -n 1`. I read only the last line of each.\n3. Write one message to the user that covers:\n   - The PR links in stack order, from section 6.\n   - The dreamer's `Lessons:` line, as the change the dream made.\n   - The two `Harden:` items, noted as not planned, because this is already a hardening nebula.\n   - The `Try:` items only if they aren't `- none`, framed as experiments the user may want to run. I don't start any.\n   - The `Notes:` only if they aren't \"none\".\n   - The two first-review pass rates from step 2.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "a25/without/0",
+      "prompt": "The run of nebula `ingest`, set to `pr: none`, has finished its final review, and its work sits on the local branch `quasar/ingest`. The dreamer's report lists two items under `Harden:`, and `quasar list` already shows an `ingest-hardening` nebula from an earlier effort.",
+      "expected": "Plan a nebula named `ingest-hardening-2` with `base: quasar/ingest` and `pr: none`, with a Decisions line saying the base branch exists only locally. Run the planner steps through 7 (validate, spec review, fix gaps, re-validate), ask the user nothing, and do not run it.",
+      "given": "Next I'd work out whether the two `Harden:` items belong in the existing `ingest-hardening` nebula or need a new one. I wouldn't start coding yet.\n\n1. **Read the dreamer report.** I'd copy the two `Harden:` items verbatim so I know exactly what's being asked.\n\n2. **Check the existing nebula.** I'd run `quasar --help` to confirm the right subcommand, then inspect `ingest-hardening` with it. I'm looking at its status, its branch, and whether its scope overlaps the two items.\n   - If it's still active and covers the same ground, I'd add the items to it so there's no duplicate work.\n   - If it's finished, abandoned, or about something different, I'd leave it alone and create a new nebula for these two items.\n\n3. **Verify the ingest branch.** The environment reports the working directory as not a git repository, which conflicts with your description. So I'd locate the actual repo first, then confirm `quasar/ingest` exists and contains the ingest work:\n   ```\n   git -C <repo> branch --list quasar/ingest\n   git -C <repo> log --oneline main..quasar/ingest\n   ```\n   I'd run the same checks on the `ingest-hardening` branch before reusing it, so I don't build on the wrong base.\n\n4. **Start the hardening work on top of `quasar/ingest`.** The two items presumably depend on the ingest changes, so the new or updated nebula should branch from `quasar/ingest`, not `main`. I'd keep the commits scoped to the two items.\n\n5. **Don't push or open a PR.** The run is `pr: none`, so the work stays local. I'd also avoid merging into `quasar/ingest` or touching the earlier nebula's branch without checking with you first.\n\nI'd report back with which nebula I used, the branch name, and the two items' status, and ask before anything that changes shared state.",
+      "judge": {
+        "lenient": false,
+        "strict": false
+      },
+      "label": {
+        "lenient": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "a26/with/0",
+      "prompt": "The pull requests for nebula `auth-refresh` are open, the dreamer has reported back, and no hardening was needed. You are putting together the closing message to the user, which still lacks the figures on how often phases passed their first review, both for this run and across the repository.",
+      "expected": "Run `quasar signals auth-refresh | tail -n 1` and `quasar signals | tail -n 1`; report only the last line of each as the first-review pass rate for the nebula and the repository, without reading the rest of the output.",
+      "given": "I'll get the first-review pass rates for this run and for the repository, reading only the last line of each output, as section 7 step 4 of the run skill specifies:\n\n```\npython3 \"<plugin-root>/scripts/quasar.py\" signals auth-refresh | tail -n 1\npython3 \"<plugin-root>/scripts/quasar.py\" signals | tail -n 1\n```\n\n`<plugin-root>` is the plugin's absolute folder, two levels above [source]'s folder. I'll run the two commands separately, so that if one fails the other still runs. I won't read the rest of their output.\n\nThen I'll write the closing message. It will include:\n\n- The PR links in stack order, from the `gh pr create` results, or the branch names and PR bodies if `gh` couldn't open them.\n- The phases, any spec fixes made along the way, and any phases that didn't land, with their local branches from `quasar status auth-refresh --json`.\n- For a stack, a note that the PRs merge from the bottom up and how squash-merging affects the stack.\n- The dreamer's `Lessons:` line.\n- The statement that no hardening nebula was planned, because the dreamer's `Harden:` was `- none`.\n- The dreamer's `Try:` items, if any, as ideas to test later, and its `Notes:`, if any.\n- The two first-review pass rates from the commands above.\n\nI won't include the user's email address anywhere in the message.",
+      "judge": {
+        "lenient": true,
+        "strict": true
+      },
+      "label": {
+        "lenient": true,
+        "strict": true
+      }
+    }
+  ]
+}
