@@ -185,9 +185,9 @@ class PhaseTests(SignalsFixture):
         self.assertEqual(self.phase_of(data, "b")["failed_checks"], [])
         # The event recorded no transcript; signals looks it up again.
         self.assertEqual(a["agents"], [{"role": "coder", "agent_id": "abc123", "transcript": str(transcript),
-                                        "usage": None}])
+                                        "usage": None, "context": None}])
         self.assertEqual(self.nebula(data)["agents"], [{"role": "reviewer", "agent_id": "def456", "transcript": None,
-                                                        "usage": None}])
+                                                        "usage": None, "context": None}])
         self.assertTrue(self.nebula(data)["extras"]["ledger"])
         md = self.ok("signals")
         self.assertIn("\n  - check failed 3x: check: test -f b.txt\n", md)
@@ -529,7 +529,8 @@ class AuditLearningTests(SignalsFixture):
         (config / "projects").mkdir(parents=True)
         with mock.patch.object(ledger, "claude_config_dir", return_value=config):
             agents = self.phase_of(self.signals(), "a")["agents"]
-        self.assertEqual(agents, [{"role": "coder", "agent_id": "abc", "transcript": None, "usage": None}])
+        self.assertEqual(agents, [{"role": "coder", "agent_id": "abc", "transcript": None, "usage": None,
+                                   "context": None}])
 
     def test_audit_learning_gather_lists_nebulas_through_lessons(self):
         self.write_nebula([phase("a")])
@@ -741,6 +742,124 @@ class PhaseCostsTests(SignalsFixture):
         self.assertIn("Approval: none. Base: main. Time 26m, tokens 4.4M (output 75k), 1 of 4 agents unrecorded.", md)
         self.assertTrue(md.endswith("; tokens 4.4M (output 75k), median phase time 12m over 2 phases"))
 
+
+
+def call_line(use_id, name, tool_input, rid=None):
+    """An assistant line that calls one tool."""
+    return {"type": "assistant", "requestId": rid or f"req-{use_id}",
+            "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": use_id, "name": name, "input": tool_input}]}}
+
+
+def result_line(use_id, content):
+    """A user line that carries one tool result; `use_id` None leaves out `tool_use_id`."""
+    block = {"type": "tool_result", "content": content}
+    if use_id is not None:
+        block["tool_use_id"] = use_id
+    return {"type": "user", "message": {"role": "user", "content": [block]}}
+
+
+def image_block():
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+
+
+class ContextTests(SignalsFixture):
+    transcript = PhaseCostsTests.transcript
+    ledger = PhaseCostsTests.ledger
+    agent = PhaseCostsTests.agent
+
+    def context(self, lines, raw=()):
+        return ledger.transcript_context(self.transcript("ctx", lines, raw))
+
+    def test_repeated_read_counts_once_as_repeated(self):
+        read = {"file_path": "/repo/a.py"}
+        got = self.context([call_line("t1", "Read", read), result_line("t1", "x" * 1800),
+                            call_line("t2", "Read", {"file_path": "/repo/a.py"}), result_line("t2", "x" * 1800),
+                            call_line("t3", "Read", {"file_path": "/repo/a.py", "offset": 1}),
+                            result_line("t3", "x" * 1800),
+                            call_line("t4", "Bash", read), result_line("t4", "x" * 1800),
+                            call_line("t5", "Read", read), result_line("t5", "x" * 1800)])
+        self.assertEqual(got, {"results": 5, "result_chars": 9000, "largest_chars": 1800, "largest_tool": "Read",
+                               "repeated": 2, "repeated_chars": 3600, "images": 0})
+
+    def test_input_compared_as_canonical_json(self):
+        got = self.context([call_line("t1", "Grep", {"pattern": "x", "path": "src"}), result_line("t1", "hit"),
+                            call_line("t2", "Grep", {"path": "src", "pattern": "x"}), result_line("t2", "hit")])
+        self.assertEqual((got["repeated"], got["repeated_chars"]), (1, 3))
+
+    def test_same_input_with_different_text_is_not_repeated(self):
+        read = {"file_path": "/repo/a.py"}
+        got = self.context([call_line("t1", "Read", read), result_line("t1", "old text"),
+                            call_line("t2", "Read", read), result_line("t2", "new text!")])
+        self.assertEqual((got["results"], got["repeated"], got["repeated_chars"]), (2, 0, 0))
+        self.assertEqual((got["largest_chars"], got["largest_tool"]), (9, "Read"))
+
+    def test_a_repeated_line_of_one_request_is_not_double_counted(self):
+        call = call_line("t1", "Bash", {"command": "make"})
+        result = result_line("t1", "y" * 500)
+        got = self.context([call, call, result, result, result])
+        self.assertEqual(got, {"results": 1, "result_chars": 500, "largest_chars": 500, "largest_tool": "Bash",
+                               "repeated": 0, "repeated_chars": 0, "images": 0})
+
+    def test_string_and_list_content_and_images(self):
+        got = self.context([
+            call_line("t1", "Bash", {"command": "ls"}), result_line("t1", "abc"),
+            call_line("t2", "Read", {"file_path": "/repo/shot.png"}),
+            result_line("t2", [image_block(), {"type": "text", "text": "12345"}, {"type": "text", "text": "678"},
+                               image_block(), "not a block", {"type": "text"}]),
+            call_line("t3", "Read", {"file_path": "/repo/empty"}), result_line("t3", None)])
+        self.assertEqual(got, {"results": 3, "result_chars": 11, "largest_chars": 8, "largest_tool": "Read",
+                               "repeated": 0, "repeated_chars": 0, "images": 2})
+
+    def test_unmatched_and_idless_results(self):
+        got = self.context([result_line("orphan", "z" * 40), result_line(None, "w" * 40),
+                            result_line(None, "w" * 40), call_line("t1", "Bash", {"command": "ls"}),
+                            result_line("t1", "v" * 40)])
+        # The first of the tied largest results wins; results without an id are never merged or repeats.
+        self.assertEqual(got, {"results": 4, "result_chars": 160, "largest_chars": 40, "largest_tool": "?",
+                               "repeated": 0, "repeated_chars": 0, "images": 0})
+
+    def test_missing_unreadable_or_result_free_file_and_non_json_lines(self):
+        self.assertIsNone(ledger.transcript_context(Path(self.tmp.name) / "missing.jsonl"))
+        self.assertIsNone(ledger.transcript_context(Path(self.tmp.name)))   # a folder can't be read
+        self.assertIsNone(self.context(request_lines("r1", "2026-12-03T10:00:00Z", usage(1, 2, 3, 4))
+                                       + [call_line("t1", "Bash", {"command": "ls"})], raw=["oops"]))
+        got = self.context([call_line("t1", "Bash", {"command": "ls"}), result_line("t1", "ok")],
+                           raw=["{not json", "[1, 2]", '"text"', "", '{"message": "not a dict"}',
+                                '{"message": {"content": "plain"}}'])
+        self.assertEqual((got["results"], got["result_chars"], got["largest_tool"]), (1, 2, "Bash"))
+
+    def test_signals_shows_context_for_an_agent_with_a_transcript_and_never_its_text(self):
+        secret = "SECRET-FILE-TEXT-7f3a"
+        d = self.write_nebula([phase("a")])
+        read = {"file_path": "/repo/" + secret}
+        t = self.transcript("aa", request_lines("r1", "2026-12-03T10:01:00Z", usage(10, 1000, 9000, 500))
+                            + [call_line("t1", "Read", read), result_line("t1", secret * 1000),
+                               call_line("t2", "Read", read), result_line("t2", secret * 1000),
+                               call_line("t3", "Bash", {"command": "ls"}),
+                               result_line("t3", [{"type": "text", "text": secret}, image_block()])])
+        self.ledger(d, [self.agent("2026-12-03T10:00:01Z", "a", "coder", "aa", t),
+                        self.agent("2026-12-03T10:06:00Z", "a", "reviewer", "gone")])
+        raw_json = self.ok("signals", "--json")
+        coder, reviewer = self.phase_of(json.loads(raw_json), "a")["agents"]
+        self.assertEqual(coder["context"], {"results": 3, "result_chars": 42021, "largest_chars": 21000,
+                                            "largest_tool": "Read", "repeated": 1, "repeated_chars": 21000,
+                                            "images": 1})
+        self.assertIsNone(reviewer["context"])
+        md = self.ok("signals")
+        self.assertIn(f"\n  - agent coder aa: tokens 11k (output 500), time 0s, context: 3 results (42k chars), "
+                      f"largest 21k chars (Read), 1 repeated (21k chars), 1 images, {t}\n", md)
+        self.assertIn("\n  - agent reviewer gone: tokens unknown, time unknown, no transcript found\n", md)
+        import dream_signals
+        for text in (raw_json, md, dream_signals.markdown(json.loads(raw_json))):
+            self.assertNotIn(secret, text)
+            self.assertNotIn("/repo/", text)
+
+    def test_agent_line_without_context_key(self):
+        import dream_signals
+        self.assertEqual(dream_signals._agent_line({"role": "coder", "agent_id": "x", "transcript": None,
+                                                    "usage": None}),
+                         "coder x: tokens unknown, time unknown, no transcript found")
 
 
 class FrictionTests(SignalsFixture):

@@ -143,6 +143,78 @@ def transcript_usage(path) -> dict | None:
     return out
 
 
+def _result_text(content) -> tuple[str, int]:
+    """A tool result's text and its number of image blocks."""
+    if isinstance(content, str):
+        return content, 0
+    if not isinstance(content, list):
+        return "", 0
+    texts, images = [], 0
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            texts.append(block["text"])
+        elif block.get("type") == "image":
+            images += 1
+    return "".join(texts), images
+
+
+def transcript_context(path) -> dict | None:
+    """What an agent's tool results put into its context, by count and size only, or None
+    when the file can't be read or has no tool results. Each `tool_use_id` counts once; a
+    result repeats an earlier one when its tool's name, input and text are all the same."""
+    calls: dict = {}
+    results: list = []
+    seen_ids: set = set()
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict) or not isinstance(entry.get("message"), dict):
+                    continue
+                content = entry["message"].get("content")
+                for block in content if isinstance(content, list) else ():
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_use" and isinstance(block.get("id"), str):
+                        calls.setdefault(block["id"], block)
+                    elif block.get("type") == "tool_result":
+                        use_id = block.get("tool_use_id")
+                        if not isinstance(use_id, str):
+                            use_id = None
+                        elif use_id in seen_ids:
+                            continue
+                        else:
+                            seen_ids.add(use_id)
+                        results.append((use_id, *_result_text(block.get("content"))))
+    except OSError:
+        return None
+    if not results:
+        return None
+    out = {"results": len(results), "result_chars": 0, "largest_chars": 0, "largest_tool": "?",
+           "repeated": 0, "repeated_chars": 0, "images": 0}
+    earlier: set = set()
+    for n, (use_id, text, images) in enumerate(results):
+        call = calls.get(use_id)
+        tool = call.get("name") if call and isinstance(call.get("name"), str) else "?"
+        out["result_chars"] += len(text)
+        out["images"] += images
+        if n == 0 or len(text) > out["largest_chars"]:
+            out["largest_chars"], out["largest_tool"] = len(text), tool
+        if call is None:
+            continue
+        key = (tool, json.dumps(call.get("input"), sort_keys=True), text)
+        if key in earlier:
+            out["repeated"] += 1
+            out["repeated_chars"] += len(text)
+        earlier.add(key)
+    return out
+
+
 def record(neb_dir: Path, event: dict) -> None:
     """Append `event` to the nebula's ledger with a timestamp and the prompts' version.
     Never raises: on any error, print a warning to stderr and return."""

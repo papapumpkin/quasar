@@ -159,7 +159,8 @@ def agents(events: list[dict], phase: str) -> list[dict]:
             found = ledger.find_transcript(agent_id)
             transcript = str(found) if found else None
         out.append({"role": str(e.get("role", "")), "agent_id": agent_id, "transcript": transcript,
-                    "usage": ledger.transcript_usage(transcript) if transcript else None})
+                    "usage": ledger.transcript_usage(transcript) if transcript else None,
+                    "context": ledger.transcript_context(transcript) if transcript else None})
     return out
 
 
@@ -509,6 +510,11 @@ def _agent_line(a: dict) -> str:
     u = a["usage"]
     cost = (f"tokens {count(sum(u[k] for k in TOKEN_FIELDS.values()))} (output {count(u['output_tokens'])}), "
             f"time {duration(u['active_seconds'])}") if u else "tokens unknown, time unknown"
+    c = a.get("context")
+    if c is not None:
+        cost += (f", context: {c['results']} results ({count(c['result_chars'])} chars), "
+                 f"largest {count(c['largest_chars'])} chars ({c['largest_tool']}), "
+                 f"{c['repeated']} repeated ({count(c['repeated_chars'])} chars), {c['images']} images")
     return f"{a['role']} {a['agent_id']}: {cost}, " + (a["transcript"] or "no transcript found")
 
 
