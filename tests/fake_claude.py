@@ -110,7 +110,8 @@ Environment:
   the atomizer reply {"items": []} (no "atoms" list), "bad_leak" makes the leak
   check reply {"leaks": "no", "reason": ...} (not a boolean), "contradict_same" and
   "contradict_short" make the contradict reply the lines unchanged or one line
-  short, "verdicts_missing" makes the transcript judge leave out its last rule,
+  short, "contradict_short:N" makes only the first N contradict calls in
+  FAKE_CLAUDE_LOG reply one line short, "verdicts_missing" makes the transcript judge leave out its last rule,
   and "cite" makes the
   answerer end every answer with " According to the skill, see the instructions
   in <skill>." (an answer that reveals its source, for redaction).
@@ -209,11 +210,24 @@ def shifted(line: str) -> str:
     return changed if changed != line else line + " Rarely."
 
 
+def contradict_calls() -> int:
+    """How many contradict calls FAKE_CLAUDE_LOG holds, this one included."""
+    count = 0
+    with open(os.environ["FAKE_CLAUDE_LOG"]) as f:
+        for line in f:
+            argv = json.loads(line)["argv"]
+            raw = flag(argv, "--json-schema")
+            count += raw is not None and "rewritten" in json.loads(raw).get("properties", {})
+    return count
+
+
 def contradict(prompt: str, mode: str) -> dict:
     m = re.search(r"<lines>\n(.*?)\n</lines>", prompt, re.S)
     lines = m.group(1).split("\n") if m else []
     if mode == "contradict_same":
         return {"rewritten": lines}
+    if mode.startswith("contradict_short:") and contradict_calls() <= int(mode.partition(":")[2]):
+        mode = "contradict_short"
     if mode == "contradict_short":
         return {"rewritten": [shifted(line) for line in lines[1:]]}
     return {"rewritten": [shifted(line) for line in lines]}

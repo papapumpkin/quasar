@@ -194,6 +194,10 @@ class ModelError(Exception):
         self.cost_usd = cost_usd
 
 
+class RejectedReply(ModelError):
+    """A model replied and call_model's validate callback rejected the reply."""
+
+
 def default_cache_dir() -> Path:
     env = os.environ.get("QUASAR_SKILLEVAL_CACHE")
     return Path(env) if env else Path.home() / ".cache" / "quasar-skilleval"
@@ -296,8 +300,8 @@ def call_model(model: str, system: str, prompt: str, schema: dict | None = None,
     Returns {"text", "data", "cost_usd", "cached"}; data is the structured output when
     schema is given, else None. A cached call costs 0.0. Raises ModelError on failure.
     validate, when given, is called with data and raises ModelError for a reply that
-    fails validation: such a reply is never cached, and a cached one is asked again. That
-    ModelError's cost_usd is what the call spent.
+    fails validation: such a reply is never cached, and a cached one is asked again. The
+    rejection is raised as RejectedReply, whose cost_usd is what the call spent.
     """
     path = None
     if cache_dir is not None:
@@ -314,11 +318,38 @@ def call_model(model: str, system: str, prompt: str, schema: dict | None = None,
         try:
             validate(result["data"])
         except ModelError as e:
-            e.cost_usd = result["cost_usd"]
-            raise
+            raise RejectedReply(str(e), result["cost_usd"]) from None
     if path is not None:
         write_atomic(path, json.dumps(result))
     return {**result, "cached": False}
+
+
+def call_model_retry(model: str, system: str, prompt: str, schema: dict | None = None, *,
+                     cache_dir: Path | None = None, sample: int = 0, validate, attempts: int = 5) -> dict:
+    """call_model, asked again with the identical call while validate rejects the reply, up
+    to attempts requests in all.
+
+    Returns call_model's result for the first accepted reply, with cost_usd summed over
+    every request made. When every request is rejected, raises the last RejectedReply with
+    the summed cost_usd and the number of requests in its message. Any other ModelError is
+    not retried and carries the cost of the rejected replies before it.
+    """
+    spent = 0.0
+    for request in range(1, attempts + 1):
+        try:
+            reply = call_model(model, system, prompt, schema, cache_dir=cache_dir, sample=sample,
+                               validate=validate)
+        except RejectedReply as e:
+            spent += e.cost_usd
+            if request == attempts:
+                raise RejectedReply(f"{e} ({attempts} request(s) made, every reply rejected)",
+                                    spent) from None
+        except ModelError as e:
+            e.cost_usd += spent
+            raise
+        else:
+            return {**reply, "cost_usd": reply["cost_usd"] + spent}
+    raise ValueError(f"attempts is {attempts}, not a positive number")
 
 
 def _valid(validate, data) -> bool:
@@ -1302,7 +1333,8 @@ def mutate_bury(text: str, atom: dict, *, filler, model, cache_dir) -> tuple[str
 
 
 def mutate_contradict(text: str, atom: dict, *, filler, model, cache_dir) -> tuple[str, float]:
-    """The skill with only the atom's lines rewritten by a model to state a wrong rule, same count."""
+    """The skill with only the atom's lines rewritten by a model to state a wrong rule, same count.
+    A rewrite that fails check is asked for again (see call_model_retry)."""
     before, inside, after = split_atom(text, atom)
     old = [line.rstrip("\r\n") for line in inside]
 
@@ -1318,8 +1350,8 @@ def mutate_contradict(text: str, atom: dict, *, filler, model, cache_dir) -> tup
         if new == old:
             raise ModelError("the rewrite leaves the lines unchanged")
 
-    reply = call_model(model, CONTRADICT_SYSTEM, contradict_prompt(text, atom, old), CONTRADICT_SCHEMA,
-                       cache_dir=cache_dir, validate=check)
+    reply = call_model_retry(model, CONTRADICT_SYSTEM, contradict_prompt(text, atom, old), CONTRADICT_SCHEMA,
+                             cache_dir=cache_dir, validate=check)
     rewritten = [new + line[len(o):] for new, line, o in zip(reply["data"]["rewritten"], inside, old)]
     return "".join(before + rewritten + after), reply["cost_usd"]
 
@@ -2913,7 +2945,10 @@ ATOMS_JSON) broken in one way, to ask whether an eval would notice. Kinds:
   contradict  a model (--model) rewrites only the atom's lines to state a
               plausible but wrong rule, keeping their number; everything else
               is byte-identical. An empty, unchanged or wrongly sized rewrite
-              is an error and is not cached.
+              is rejected, never cached, and asked for again with the same
+              request, up to 5 requests in all; the first accepted one is
+              used. When all 5 are rejected the command exits 1. cost_usd
+              includes the rejected replies.
 
 Probe the mutant with the original atoms (`probe MUTANT --atoms ATOMS_JSON`)
 and compare it with the original's results. Exits 2 if SKILL's hash differs
@@ -2944,7 +2979,10 @@ Test the eval: probe SKILL, pick --count of its catchable atoms by --seed (those
 whose with-skill arm passes strict, by strict majority of samples), make one
 mutant of each in every kind of --kinds (see `mutate --help`), probe every
 mutant with the original atoms and the same probe options, and count what the
-probe noticed. A mutant identical to the original is skipped and counted.
+probe noticed. A mutant identical to the original is skipped and counted. A
+contradict rewrite that is rejected (empty, unchanged or wrongly sized) is asked
+for again, up to 5 requests in all, and the run exits 1 only when all 5 are
+rejected; cost_usd includes the rejected replies.
 
   caught      the mutated atom's with-skill arm passes strict on the original
               and fails it on the mutant

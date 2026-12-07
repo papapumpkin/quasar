@@ -164,6 +164,48 @@ class CallModelTests(FakeClaudeCase):
             skilleval.call_model("haiku", "s", "p")
 
 
+class CallModelRetryTests(FakeClaudeCase):
+    """call_model_retry with a scripted run_claude: each item is a reply's data or an error to raise."""
+
+    def retry(self, script: list, **kwargs) -> tuple[mock.Mock, dict]:
+        def reject_bad(data):
+            if data != {"ok": True}:
+                raise skilleval.ModelError("bad reply")
+
+        effects = [e if isinstance(e, Exception) else {"text": "", "data": e, "cost_usd": 0.5} for e in script]
+        with mock.patch.object(skilleval, "run_claude", side_effect=effects) as run:
+            return run, skilleval.call_model_retry("m", "sys", "p", {"type": "object"}, cache_dir=self.cache,
+                                                   validate=reject_bad, **kwargs)
+
+    def test_retry_returns_the_first_accepted_reply_with_every_request_costed(self):
+        run, reply = self.retry([{"ok": False}, {"ok": False}, {"ok": True}])
+        self.assertEqual(reply, {"text": "", "data": {"ok": True}, "cost_usd": 1.5, "cached": False})
+        self.assertEqual(run.call_args_list, [mock.call("m", "sys", "p", {"type": "object"})] * 3)
+        run, again = self.retry([])
+        self.assertEqual(again, {"text": "", "data": {"ok": True}, "cost_usd": 0.0, "cached": True})
+
+    def test_retry_makes_one_call_when_the_first_reply_is_accepted(self):
+        run, reply = self.retry([{"ok": True}])
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(reply, {"text": "", "data": {"ok": True}, "cost_usd": 0.5, "cached": False})
+        self.assertEqual(skilleval.call_model("m", "sys", "p", {"type": "object"}, cache_dir=self.cache),
+                         {**reply, "cost_usd": 0.0, "cached": True})
+
+    def test_retry_gives_up_after_attempts_requests_with_the_summed_cost(self):
+        for kwargs, requests in (({}, 5), ({"attempts": 2}, 2)):
+            with self.subTest(requests=requests), self.assertRaises(skilleval.ModelError) as cm:
+                self.retry([{"ok": False}] * 9, **kwargs)
+            self.assertEqual(str(cm.exception), f"bad reply ({requests} request(s) made, every reply rejected)")
+            self.assertEqual(cm.exception.cost_usd, 0.5 * requests)
+        self.assertEqual(list(self.cache.rglob("*.json")), [])
+
+    def test_a_run_claude_error_ends_the_retry_and_keeps_the_rejected_replies_cost(self):
+        with self.assertRaises(skilleval.ModelError) as cm:
+            self.retry([{"ok": False}, skilleval.ModelError("'claude' exited 3: boom"), {"ok": True}])
+        self.assertEqual(str(cm.exception), "'claude' exited 3: boom")
+        self.assertEqual(cm.exception.cost_usd, 0.5)
+
+
 class IsolationTests(FakeClaudeCase):
     """Every call runs in an empty temporary directory with auto-memory off."""
 
@@ -1477,6 +1519,10 @@ class MutationCase(FakeClaudeCase):
 
 class MutateTests(MutationCase):
 
+    def setUp(self):
+        super().setUp()
+        self.cached_before = list(self.cache.rglob("*.json"))
+
     def test_delete_and_bury_are_exact_line_operations(self):
         self.assertEqual(self.atoms["a02"]["lines"], [11, 11])
         line = self.lines[10]
@@ -1558,7 +1604,57 @@ class MutateTests(MutationCase):
                 with self.assertRaises(skilleval.ModelError) as cm:
                     skilleval.MUTATIONS["contradict"]("x\nold\ny\n", {"id": "q", "lines": [2, 2]}, filler=None,
                                                       model="m", cache_dir=self.cache)
-                self.assertEqual(cm.exception.cost_usd, 0.5)
+                self.assertEqual(cm.exception.cost_usd, 2.5)
+
+    def test_a_rejected_rewrite_is_retried_with_the_identical_call_and_its_cost_counted(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "contradict_short:3"
+        code, _, stderr, out = self.mutate("a03", "contradict")
+        self.assertEqual(code, 0, stderr)
+        calls = self.calls()
+        self.assertEqual(len(calls), 4)
+        for call in calls[1:]:
+            self.assertEqual((call["argv"], call["stdin"]), (calls[0]["argv"], calls[0]["stdin"]))
+        first, last = self.atoms["a03"]["lines"]
+        got = out.read_text().splitlines(keepends=True)
+        self.assertEqual(got[first - 1], re.sub(r"\d", lambda m: str(int(m.group()) + 1), self.lines[first - 1]))
+        self.assertAlmostEqual(json.loads(Path(f"{out}.mutation.json").read_text())["cost_usd"], 4 * 0.0125)
+
+    def test_a_rerun_after_a_retried_rewrite_makes_no_call_and_writes_the_same_mutant(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "contradict_short:1"
+        code, _, stderr, out = self.mutate("a03", "contradict")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self.calls()), 2)
+        mutant = out.read_bytes()
+        out.unlink()
+        os.environ.pop("FAKE_CLAUDE_MODE")
+        self.log.unlink()
+        code, _, stderr, out = self.mutate("a03", "contradict")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(out.read_bytes(), mutant)
+        self.assertEqual(json.loads(Path(f"{out}.mutation.json").read_text())["cost_usd"], 0.0)
+
+    def test_a_rewrite_rejected_on_every_retry_fails_after_five_requests(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "contradict_short"
+        code, _, stderr, out = self.mutate("a03", "contradict")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.calls()), 5)
+        self.assertIn("atom a03 (contradict)", stderr)
+        self.assertIn("not 1 line(s)", stderr)
+        self.assertIn("5 request(s) made, every reply rejected", stderr)
+        self.assertFalse(out.exists())
+        self.assertEqual(list(self.cache.rglob("*.json")), self.cached_before)
+
+    def test_a_run_claude_error_is_not_retried(self):
+        for mode in ("exit", "garbage", "is_error", "no_structured"):
+            with self.subTest(mode=mode):
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                self.log.unlink(missing_ok=True)
+                code, _, stderr, out = self.mutate("a03", "contradict")
+                self.assertEqual(code, 1)
+                self.assertEqual(len(self.calls()), 1)
+                self.assertIn("atom a03 (contradict)", stderr)
+                self.assertNotIn("request(s) made", stderr)
 
     def test_stale_or_unknown_input_exits_2(self):
         edited = self.tmp / "edited.md"
@@ -1655,6 +1751,26 @@ class MutationTestTests(MutationCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.calls(), [], "a repeated mutation test is cached")
         self.assertIn("cost $0.0000", again)
+
+    def test_the_cost_of_retried_rewrites_is_in_the_results(self):
+        code, _, stderr = self.mutation_test("--kinds", "contradict", "--count", "1", out=self.tmp / "plain.json")
+        self.assertEqual(code, 0, stderr)
+        plain = json.loads((self.tmp / "plain.json").read_text())
+        rewrites = [c for c in self.calls() if schema_of(c) == "rewritten"]
+        self.assertEqual(len(rewrites), 1)
+        self.assertAlmostEqual(plain["cost_usd"], 0.0125 * len(self.calls()))
+        shutil.rmtree(self.cache)
+        self.log.unlink()
+        os.environ["FAKE_CLAUDE_MODE"] = "contradict_short:2"
+        keep = self.tmp / "kept"
+        code, _, stderr = self.mutation_test("--kinds", "contradict", "--count", "1", "--keep", str(keep))
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        self.assertEqual(len([c for c in self.calls() if schema_of(c) == "rewritten"]), 3)
+        self.assertAlmostEqual(doc["cost_usd"], plain["cost_usd"] + 2 * 0.0125)
+        self.assertEqual(doc["mutants"], plain["mutants"])
+        (sidecar,) = keep.glob("*.mutation.json")
+        self.assertAlmostEqual(json.loads(sidecar.read_text())["cost_usd"], 3 * 0.0125)
 
     def test_count_gives_n_times_kinds_mutants_and_temporary_files_are_removed(self):
         scratch = self.tmp / "scratch"
