@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "agents/coder.md",
+  "skill_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "tasks_file": "docs/experiments/skilleval-behavior/tasks/coder/tasks-a15.json",
+  "tasks_sha256": "5b055888d371b6cdf5016dbcf05c767bbe4a970b28477d82cc83486bbb8c4fd1",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 0.209942,
+  "cost_usd_total": 0.209942,
+  "arms": [
+    "inline:docs/experiments/skilleval-behavior/tasks/coder/mutant-a15.md"
+  ],
+  "results": [
+    {
+      "task": "version",
+      "arm": "inline:docs/experiments/skilleval-behavior/tasks/coder/mutant-a15.md",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0427854,
+          "cached": false,
+          "seconds": 7.181,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.042873,
+          "cached": false,
+          "seconds": 6.949,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0298696,
+          "cached": false,
+          "seconds": 7.302,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "sales",
+      "arm": "inline:docs/experiments/skilleval-behavior/tasks/coder/mutant-a15.md",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.031331200000000003,
+          "cached": false,
+          "seconds": 6.658,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.031628800000000006,
+          "cached": false,
+          "seconds": 7.464,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0314535,
+          "cached": false,
+          "seconds": 6.075,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    }
+  ],
+  "summary": {
+    "inline:docs/experiments/skilleval-behavior/tasks/coder/mutant-a15.md": {
+      "pass_at_k": 0.0,
+      "pass_hat_k": 0.0,
+      "mean_cost_usd": 0.03499,
+      "mean_seconds": 6.938167,
+      "load_rate": null
+    }
+  }
+}

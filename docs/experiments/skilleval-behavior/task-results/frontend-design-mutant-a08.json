@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "tasks_file": "docs/experiments/skilleval-behavior/tasks/frontend-design/tasks-a08.json",
+  "tasks_sha256": "c6fc50c763320a15d5d7b182c7fd13907b7bd57ae4c4ea0fe58bb46a24892a1b",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 0.331185,
+  "cost_usd_total": 0.331185,
+  "arms": [
+    "inline:docs/experiments/skilleval-behavior/tasks/frontend-design/mutant-a08.md"
+  ],
+  "results": [
+    {
+      "task": "bakery",
+      "arm": "inline:docs/experiments/skilleval-behavior/tasks/frontend-design/mutant-a08.md",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1128419,
+          "cached": false,
+          "seconds": 38.549,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.11249839999999998,
+          "cached": false,
+          "seconds": 41.533,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.105845,
+          "cached": false,
+          "seconds": 44.293,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": false
+    }
+  ],
+  "summary": {
+    "inline:docs/experiments/skilleval-behavior/tasks/frontend-design/mutant-a08.md": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 0.0,
+      "mean_cost_usd": 0.110395,
+      "mean_seconds": 41.458333,
+      "load_rate": null
+    }
+  }
+}

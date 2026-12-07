@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "tasks_file": "docs/experiments/skilleval-behavior/tasks/frontend-design/tasks.json",
+  "tasks_sha256": "b976513d136c7e1d36738f4d6778c3a41da0224edba041b6eb5201cc7f670071",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 2.975874,
+  "cost_usd_total": 2.975874,
+  "arms": [
+    "without",
+    "installed",
+    "inline"
+  ],
+  "results": [
+    {
+      "task": "signup",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0564014,
+          "cached": false,
+          "seconds": 15.669,
+          "turns": 7,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0503524,
+          "cached": false,
+          "seconds": 12.223,
+          "turns": 6,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.052188200000000004,
+          "cached": false,
+          "seconds": 14.896,
+          "turns": 7,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "signup",
+      "arm": "installed",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.049678700000000006,
+          "cached": false,
+          "seconds": 13.313,
+          "turns": 6,
+          "skill_loaded": false
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.052498,
+          "cached": false,
+          "seconds": 14.843,
+          "turns": 6,
+          "skill_loaded": false
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.050588100000000004,
+          "cached": false,
+          "seconds": 14.116,
+          "turns": 6,
+          "skill_loaded": false
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "signup",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0735847,
+          "cached": false,
+          "seconds": 17.847,
+          "turns": 8,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.057039099999999995,
+          "cached": false,
+          "seconds": 16.52,
+          "turns": 7,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0573419,
+          "cached": false,
+          "seconds": 16.538,
+          "turns": 8,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "bakery",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.073189,
+          "cached": false,
+          "seconds": 24.559,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0664552,
+          "cached": false,
+          "seconds": 23.48,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0625862,
+          "cached": false,
+          "seconds": 19.316,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "bakery",
+      "arm": "installed",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.09363940000000001,
+          "cached": false,
+          "seconds": 35.062,
+          "turns": 5,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.09864230000000002,
+          "cached": false,
+          "seconds": 37.278,
+          "turns": 5,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0963567,
+          "cached": false,
+          "seconds": 35.904,
+          "turns": 5,
+          "skill_loaded": true
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "bakery",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0988248,
+          "cached": false,
+          "seconds": 39.207,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1003543,
+          "cached": false,
+          "seconds": 40.299,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.10356009999999999,
+          "cached": false,
+          "seconds": 42.324,
+          "turns": 5,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": false
+    },
+    {
+      "task": "features",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0479155,
+          "cached": false,
+          "seconds": 15.1,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0483865,
+          "cached": false,
+          "seconds": 13.818,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0503097,
+          "cached": false,
+          "seconds": 15.133,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "features",
+      "arm": "installed",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0914276,
+          "cached": false,
+          "seconds": 31.84,
+          "turns": 5,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.089092,
+          "cached": false,
+          "seconds": 31.445,
+          "turns": 5,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0964885,
+          "cached": false,
+          "seconds": 35.734,
+          "turns": 5,
+          "skill_loaded": true
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "features",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.113021,
+          "cached": false,
+          "seconds": 46.06,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.09210280000000001,
+          "cached": false,
+          "seconds": 36.581,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1243283,
+          "cached": false,
+          "seconds": 52.677,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "studio",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0694594,
+          "cached": false,
+          "seconds": 24.016,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.06553010000000001,
+          "cached": false,
+          "seconds": 22.899,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.06635859999999999,
+          "cached": false,
+          "seconds": 22.644,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": false
+    },
+    {
+      "task": "studio",
+      "arm": "installed",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1046577,
+          "cached": false,
+          "seconds": 41.923,
+          "turns": 5,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.135855,
+          "cached": false,
+          "seconds": 57.124,
+          "turns": 9,
+          "skill_loaded": true
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1262903,
+          "cached": false,
+          "seconds": 52.864,
+          "turns": 9,
+          "skill_loaded": true
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "studio",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1138828,
+          "cached": false,
+          "seconds": 50.12,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1293645,
+          "cached": false,
+          "seconds": 55.324,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1181233,
+          "cached": false,
+          "seconds": 53.37,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    }
+  ],
+  "summary": {
+    "without": {
+      "pass_at_k": 0.75,
+      "pass_hat_k": 0.5,
+      "mean_cost_usd": 0.059094,
+      "mean_seconds": 18.646083,
+      "load_rate": null
+    },
+    "installed": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 1.0,
+      "mean_cost_usd": 0.090435,
+      "mean_seconds": 33.453833,
+      "load_rate": 0.75
+    },
+    "inline": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 0.75,
+      "mean_cost_usd": 0.098461,
+      "mean_seconds": 38.905583,
+      "load_rate": null
+    }
+  }
+}

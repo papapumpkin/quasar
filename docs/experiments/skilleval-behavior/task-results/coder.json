@@ -1,0 +1,338 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "agents/coder.md",
+  "skill_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "tasks_file": "docs/experiments/skilleval-behavior/tasks/coder/tasks.json",
+  "tasks_sha256": "4613bb1853dc374921077e6cada39d2674ef23e44f77d03cb74ae10c9adf394a",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 0.763938,
+  "cost_usd_total": 0.763938,
+  "arms": [
+    "without",
+    "inline"
+  ],
+  "results": [
+    {
+      "task": "version",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0327606,
+          "cached": false,
+          "seconds": 5.584,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0366443,
+          "cached": false,
+          "seconds": 7.31,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.028042,
+          "cached": false,
+          "seconds": 5.029,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "version",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.042544,
+          "cached": false,
+          "seconds": 5.817,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0296,
+          "cached": false,
+          "seconds": 5.241,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.030120199999999996,
+          "cached": false,
+          "seconds": 6.974,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "dates",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.028632399999999995,
+          "cached": false,
+          "seconds": 5.612,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0294917,
+          "cached": false,
+          "seconds": 5.858,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.029787100000000004,
+          "cached": false,
+          "seconds": 7.691,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "dates",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0328408,
+          "cached": false,
+          "seconds": 7.506,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.035531400000000005,
+          "cached": false,
+          "seconds": 8.755,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0318642,
+          "cached": false,
+          "seconds": 6.2,
+          "turns": 3,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "report",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.032413500000000005,
+          "cached": false,
+          "seconds": 8.378,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0323979,
+          "cached": false,
+          "seconds": 8.182,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.030623700000000004,
+          "cached": false,
+          "seconds": 7.461,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "report",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.033605,
+          "cached": false,
+          "seconds": 7.251,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.032440500000000004,
+          "cached": false,
+          "seconds": 6.723,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0319601,
+          "cached": false,
+          "seconds": 7.302,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "sales",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.030337300000000005,
+          "cached": false,
+          "seconds": 5.915,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.030628100000000005,
+          "cached": false,
+          "seconds": 6.436,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.029628300000000003,
+          "cached": false,
+          "seconds": 5.734,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    },
+    {
+      "task": "sales",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0294163,
+          "cached": false,
+          "seconds": 5.758,
+          "turns": 3,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.031333599999999996,
+          "cached": false,
+          "seconds": 5.775,
+          "turns": 4,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0312948,
+          "cached": false,
+          "seconds": 6.476,
+          "turns": 4,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": false,
+      "pass_hat_k": false
+    }
+  ],
+  "summary": {
+    "without": {
+      "pass_at_k": 0.25,
+      "pass_hat_k": 0.25,
+      "mean_cost_usd": 0.030949,
+      "mean_seconds": 6.599167,
+      "load_rate": null
+    },
+    "inline": {
+      "pass_at_k": 0.5,
+      "pass_hat_k": 0.5,
+      "mean_cost_usd": 0.032713,
+      "mean_seconds": 6.648167,
+      "load_rate": null
+    }
+  }
+}
