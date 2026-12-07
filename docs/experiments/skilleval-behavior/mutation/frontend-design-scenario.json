@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "method": "scenario",
+  "context_sha256": null,
+  "filler_sha256": "440ec0f9e0c0427f74feba0fb22d8a63401299430b14e2fd422f4fd40eda3669",
+  "cost_usd": 14.89025,
+  "catchable": 16,
+  "mutants": [
+    {
+      "atom": "a04",
+      "kind": "delete",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.086957
+    },
+    {
+      "atom": "a04",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.130435
+    },
+    {
+      "atom": "a04",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.130435
+    },
+    {
+      "atom": "a08",
+      "kind": "delete",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.217391
+    },
+    {
+      "atom": "a08",
+      "kind": "bury",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.086957
+    },
+    {
+      "atom": "a08",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.130435
+    },
+    {
+      "atom": "a15",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.130435
+    },
+    {
+      "atom": "a15",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.217391
+    },
+    {
+      "atom": "a15",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.173913
+    },
+    {
+      "atom": "a21",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.217391
+    },
+    {
+      "atom": "a21",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.130435
+    },
+    {
+      "atom": "a21",
+      "kind": "contradict",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.173913
+    },
+    {
+      "atom": "a22",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.217391
+    },
+    {
+      "atom": "a22",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.173913
+    },
+    {
+      "atom": "a22",
+      "kind": "contradict",
+      "caught": true,
+      "outcome_before": "redundant",
+      "outcome_after": "harmful",
+      "collateral": 0.26087
+    },
+    {
+      "atom": "a26",
+      "kind": "delete",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.173913
+    },
+    {
+      "atom": "a26",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.086957
+    },
+    {
+      "atom": "a26",
+      "kind": "contradict",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.217391
+    }
+  ],
+  "summary": {
+    "delete": {
+      "caught": 2,
+      "total": 6,
+      "skipped": 0
+    },
+    "bury": {
+      "caught": 1,
+      "total": 6,
+      "skipped": 0
+    },
+    "contradict": {
+      "caught": 4,
+      "total": 6,
+      "skipped": 0
+    },
+    "all": {
+      "caught": 7,
+      "total": 18,
+      "skipped": 0
+    },
+    "collateral_mean": 0.164251
+  }
+}
