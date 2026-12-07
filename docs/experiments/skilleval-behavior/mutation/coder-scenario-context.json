@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "skill": "agents/coder.md",
+  "skill_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "method": "scenario",
+  "context_sha256": "532f5385372e00ec2afbbaa151c43ff5e3b77bf540a6d4878ca0ac79f8f8be15",
+  "filler_sha256": "532f5385372e00ec2afbbaa151c43ff5e3b77bf540a6d4878ca0ac79f8f8be15",
+  "cost_usd": 5.519422,
+  "catchable": 21,
+  "mutants": [
+    {
+      "atom": "a05",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.25
+    },
+    {
+      "atom": "a06",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "redundant",
+      "outcome_after": "redundant",
+      "collateral": 0.166667
+    },
+    {
+      "atom": "a07",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.166667
+    },
+    {
+      "atom": "a15",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.166667
+    },
+    {
+      "atom": "a22",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.166667
+    },
+    {
+      "atom": "a25",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.125
+    }
+  ],
+  "summary": {
+    "bury": {
+      "caught": 0,
+      "total": 6,
+      "skipped": 0
+    },
+    "all": {
+      "caught": 0,
+      "total": 6,
+      "skipped": 0
+    },
+    "collateral_mean": 0.173611
+  }
+}

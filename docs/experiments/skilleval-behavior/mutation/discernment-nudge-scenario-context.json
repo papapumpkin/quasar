@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "skill": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "skill_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "method": "scenario",
+  "context_sha256": "e9d2d9ab92b2453a5e97ac718d161477f273b474b72223e61c97d6f14a51d95e",
+  "filler_sha256": "e9d2d9ab92b2453a5e97ac718d161477f273b474b72223e61c97d6f14a51d95e",
+  "cost_usd": 4.35877,
+  "catchable": 5,
+  "mutants": [
+    {
+      "atom": "a04",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.25
+    },
+    {
+      "atom": "a08",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.15
+    },
+    {
+      "atom": "a17",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.05
+    },
+    {
+      "atom": "a20",
+      "kind": "bury",
+      "caught": true,
+      "outcome_before": "novel",
+      "outcome_after": "ineffective",
+      "collateral": 0.15
+    },
+    {
+      "atom": "a23",
+      "kind": "bury",
+      "caught": false,
+      "outcome_before": "novel",
+      "outcome_after": "novel",
+      "collateral": 0.15
+    }
+  ],
+  "summary": {
+    "bury": {
+      "caught": 1,
+      "total": 5,
+      "skipped": 0
+    },
+    "all": {
+      "caught": 1,
+      "total": 5,
+      "skipped": 0
+    },
+    "collateral_mean": 0.15
+  }
+}
