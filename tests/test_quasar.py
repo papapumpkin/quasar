@@ -3239,7 +3239,7 @@ class CommentsAskTests(ServerFixture):
     @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
     def test_page_highlights_the_asked_quote(self):
         self.assertEqual(self.ask("phase-a-done-when", "the run command works", "Which run command?")[0], 0)
-        live = LivePage(self, self.serve() + "/#tab=phase-a")
+        live = LivePage(self.serve() + "/#tab=phase-a", cleanup=self.addCleanup)
         live.wait_for("typeof ranges !== 'undefined' && !!ranges.c1")
         self.assertEqual(live.eval("ranges.c1.toString()"), "the run command works")
         self.assertEqual(live.eval("sectionNode(ranges.c1.startContainer).id"), "phase-a-done-when")
