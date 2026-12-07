@@ -1999,6 +1999,34 @@ class MutationTestTests(MutationCase):
         (sidecar,) = keep.glob("*.mutation.json")
         self.assertAlmostEqual(json.loads(sidecar.read_text())["cost_usd"], 3 * 0.0125)
 
+    def test_restated_checks_add_only_their_own_calls_and_fields_to_a_mutation_test(self):
+        argv = ("--kinds", "delete,contradict", "--count", "2", "--seed", "3")
+        code, _, stderr = self.mutation_test(*argv, out=self.tmp / "plain.json")
+        self.assertEqual(code, 0, stderr)
+        plain = json.loads((self.tmp / "plain.json").read_text())
+        plain_calls = sorted((c["argv"], c["stdin"]) for c in self.calls())
+        self.assertNotIn("restated", {schema_of(c) for c in self.calls()})
+        shutil.rmtree(self.cache)
+        self.log.unlink()
+        code, _, stderr = self.mutation_test(*argv, "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        doc = json.loads((self.tmp / "mt.json").read_text())
+        checks = [c for c in self.calls() if schema_of(c) == "restated"]
+        self.assertEqual(len(checks), 2)
+        self.assertEqual(sorted((c["argv"], c["stdin"]) for c in self.calls() if schema_of(c) != "restated"),
+                         plain_calls)
+        deletes = [m for m in doc["mutants"] if m["kind"] == "delete"]
+        self.assertEqual([(m["restated"], m["restated_lines"]) for m in deletes], [(False, [])] * 2)
+        self.assertEqual(doc["summary"]["delete_unrestated"],
+                         {"caught": sum(m["caught"] for m in deletes), "total": 2})
+        self.assertAlmostEqual(doc["cost_usd"], plain["cost_usd"] + 2 * 0.0125)
+        for m in doc["mutants"]:
+            if m["kind"] == "delete":
+                del m["restated"], m["restated_lines"]
+            self.assertNotIn("restated", m)
+        del doc["summary"]["delete_unrestated"]
+        self.assertEqual({**doc, "cost_usd": plain["cost_usd"]}, plain)
+
     def test_count_gives_n_times_kinds_mutants_and_temporary_files_are_removed(self):
         scratch = self.tmp / "scratch"
         scratch.mkdir()
@@ -2090,7 +2118,7 @@ class MutationTestTests(MutationCase):
         self.assertEqual(self.mutate("a02", "shout")[0], 2)
 
 
-class ScriptedMutationTests(FakeClaudeCase):
+class ScriptedMutationCase(FakeClaudeCase):
     """mutation-test's numbers against scripted verdicts: no fake answers, known expected values."""
 
     SKILL = "rule one\nrule two\nrule three\nrule four\nrule five\nrule six\n"
@@ -2103,6 +2131,7 @@ class ScriptedMutationTests(FakeClaudeCase):
         ("b2", "bury"): {"b1": True, "b2": False, "b3": False, "b4": True},
         ("b4", "delete"): {"b1": True, "b2": True, "b3": True, "b4": True},
     }
+    ANSWERS: dict[str, str] = {}
 
     def setUp(self):
         super().setUp()
@@ -2113,8 +2142,8 @@ class ScriptedMutationTests(FakeClaudeCase):
     def atoms_file(self, ids_lines: dict) -> Path:
         doc = good_atoms_doc()
         doc["skill_sha256"] = skilleval.sha256_file(self.skill)
-        doc["atoms"] = [{"id": i, "kind": "proposition", "lines": [n, n], "question": f"q {i}", "answer": "x"}
-                        for i, n in ids_lines.items()]
+        doc["atoms"] = [{"id": i, "kind": "proposition", "lines": [n, n], "question": f"q {i}",
+                         "answer": self.ANSWERS.get(i, "x")} for i, n in ids_lines.items()]
         path = self.tmp / f"atoms-{len(ids_lines)}.json"
         path.write_text(json.dumps(doc))
         return path
@@ -2138,6 +2167,9 @@ class ScriptedMutationTests(FakeClaudeCase):
             code, stdout, stderr = self.run_main("mutation-test", str(self.skill), "--atoms", str(atoms),
                                                  "--out", str(out), *extra)
         return code, stdout, stderr, json.loads(out.read_text()) if out.exists() else None
+
+
+class ScriptedMutationTests(ScriptedMutationCase):
 
     def test_caught_catchable_catch_rate_and_collateral(self):
         atoms = self.atoms_file({"b1": 1, "b2": 2, "b3": 3, "b4": 6})
@@ -2193,6 +2225,256 @@ class ScriptedMutationTests(FakeClaudeCase):
         self.assertEqual(code, 1)
         self.assertIn("no atom passes strict", stderr)
         self.assertIsNone(doc)
+
+
+RESTATED_LIVE = FIXTURES / "restated-live"
+
+
+def help_of(command: str) -> str:
+    """A command's --help text with every run of whitespace as one space."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        skilleval.main([command, "--help"])
+    return " ".join(out.getvalue().split())
+
+
+class RestatedMutationTests(ScriptedMutationCase):
+    """The restated check: deleting b4 (line 6, "rule six") leaves its rule on line 4; b1 and b2
+    are stated once."""
+
+    SKILL = "rule one\nrule two\nrule three\nrule six again\nrule five\nrule six\n"
+    ANSWERS = {"b1": "rule one", "b2": "rule two", "b3": "rule three", "b4": "rule six"}
+    REJECTED = {"restated_past_end": "cites line(s) 6, which the mutant (5 line(s)) does not have",
+                "restated_no_lines": "says the rule is restated but cites no line",
+                "restated_false_lines": "says the rule is not restated but cites lines"}
+
+    def setUp(self):
+        super().setUp()
+        self.atoms = self.atoms_file({"b1": 1, "b2": 2, "b3": 3, "b4": 6})
+
+    def mutate(self, atom: str, kind: str, *extra) -> tuple[int, str, str, Path]:
+        out = self.tmp / f"m-{atom}-{kind}.md"
+        out.unlink(missing_ok=True)
+        code, stdout, stderr = self.run_main("mutate", str(self.skill), "--atoms", str(self.atoms),
+                                             "--atom", atom, "--kind", kind, "--out", str(out), *extra)
+        return code, stdout, stderr, out
+
+    def sidecar(self, out: Path) -> dict:
+        return json.loads(Path(f"{out}.mutation.json").read_text())
+
+    def test_mutate_records_a_restated_rule_and_writes_the_same_mutant(self):
+        code, stdout, stderr, out = self.mutate("b4", "delete")
+        self.assertEqual(code, 0, stderr)
+        plain_mutant, plain = out.read_bytes(), self.sidecar(out)
+        self.assertEqual(self.calls(), [], "without the flag a delete calls no model")
+        self.assertNotIn("restated", plain)
+        self.assertNotIn("restated", stdout)
+        code, stdout, stderr, out = self.mutate("b4", "delete", "--check-restated", "--model", "checker")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(out.read_bytes(), plain_mutant)
+        self.assertEqual(self.sidecar(out), {**plain, "cost_usd": 0.0125, "restated": True, "restated_lines": [4]})
+        self.assertIn("restated: yes, on line(s) 4 of the mutant", stdout)
+        (call,) = self.calls()
+        self.assertEqual(schema_of(call), "restated")
+        self.assertEqual(call["argv"][call["argv"].index("--model") + 1], "checker")
+        self.assertEqual(system_of(call), skilleval.RESTATED_SYSTEM)
+        self.assertIn("<file>\n   1 | rule one\n", call["stdin"])
+        self.assertIn("   4 | rule six again\n   5 | rule five\n</file>", call["stdin"])
+        self.assertIn("Question: q b4\nAnswer: rule six\n", call["stdin"])
+        code, _, stderr, out = self.mutate("b4", "delete", "--check-restated", "--model", "checker")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(len(self.calls()), 1, "an unchanged restated check is cached")
+        self.assertEqual(self.sidecar(out), {**plain, "restated": True, "restated_lines": [4]})
+
+    def test_mutate_records_a_rule_that_is_not_restated(self):
+        code, stdout, stderr, out = self.mutate("b1", "delete", "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        sidecar = self.sidecar(out)
+        self.assertEqual((sidecar["restated"], sidecar["restated_lines"], sidecar["cost_usd"]), (False, [], 0.0125))
+        self.assertIn("restated: no", stdout)
+
+    def test_the_restated_flag_changes_nothing_for_other_kinds(self):
+        for kind in ("bury", "contradict"):
+            with self.subTest(kind=kind):
+                code, _, stderr, out = self.mutate("b1", kind)
+                self.assertEqual(code, 0, stderr)
+                plain_mutant, plain = out.read_bytes(), self.sidecar(out)
+                shutil.rmtree(self.cache, ignore_errors=True)
+                code, stdout, stderr, out = self.mutate("b1", kind, "--check-restated")
+                self.assertEqual(code, 0, stderr)
+                self.assertEqual((out.read_bytes(), self.sidecar(out)), (plain_mutant, plain))
+                self.assertNotIn("restated", stdout)
+        self.assertEqual([schema_of(c) for c in self.calls()], ["rewritten", "rewritten"])
+        self.log.unlink()
+        code, plain_stdout, stderr, plain = self.run_scripted(self.atoms, "--kinds", "bury", "--count", "3")
+        self.assertEqual(code, 0, stderr)
+        code, stdout, stderr, doc = self.run_scripted(self.atoms, "--kinds", "bury", "--count", "3",
+                                                      "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual((doc, stdout), (plain, plain_stdout))
+        self.assertNotIn("delete_unrestated", doc["summary"])
+        self.assertNotIn("not restated", stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_each_rejected_restated_reply_is_asked_for_again_with_the_identical_call(self):
+        for mode in self.REJECTED:
+            with self.subTest(mode=mode):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.log.unlink(missing_ok=True)
+                os.environ["FAKE_CLAUDE_MODE"] = f"{mode}:2"
+                code, _, stderr, out = self.mutate("b4", "delete", "--check-restated")
+                self.assertEqual(code, 0, stderr)
+                calls = self.calls()
+                self.assertEqual(len(calls), 3)
+                for call in calls[1:]:
+                    self.assertEqual((call["argv"], call["stdin"]), (calls[0]["argv"], calls[0]["stdin"]))
+                sidecar = self.sidecar(out)
+                self.assertEqual((sidecar["restated"], sidecar["restated_lines"]), (True, [4]))
+                self.assertAlmostEqual(sidecar["cost_usd"], 3 * 0.0125)
+
+    def test_a_restated_reply_rejected_on_every_request_fails_naming_the_atom(self):
+        for mode, message in self.REJECTED.items():
+            with self.subTest(mode=mode):
+                self.log.unlink(missing_ok=True)
+                os.environ["FAKE_CLAUDE_MODE"] = mode
+                code, _, stderr, out = self.mutate("b4", "delete", "--check-restated")
+                self.assertEqual(code, 1)
+                self.assertEqual(len(self.calls()), 5)
+                self.assertIn("atom b4 (restated check)", stderr)
+                self.assertIn(message, stderr)
+                self.assertIn("5 request(s) made, every reply rejected", stderr)
+                self.assertFalse(out.exists())
+                self.assertFalse(Path(f"{out}.mutation.json").exists())
+                self.assertEqual(list(self.cache.rglob("*.json")), [], "a rejected reply must not be cached")
+
+    def test_a_malformed_restated_reply_is_rejected(self):
+        for reply in ({}, {"restated": "yes", "lines": [4]}, {"restated": True, "lines": "4"},
+                      {"restated": True, "lines": [True]}, {"restated": True, "lines": [0]}):
+            with self.subTest(reply=reply), mock.patch.object(skilleval, "run_claude",
+                                                              return_value={"text": "", "data": reply,
+                                                                            "cost_usd": 0.5}):
+                with self.assertRaises(skilleval.ModelError) as cm:
+                    skilleval.restated_check("one\ntwo\n", {"id": "q", "question": "?", "answer": "two"},
+                                             model="m", cache_dir=self.cache)
+                self.assertEqual(cm.exception.cost_usd, 2.5)
+                self.assertIn("atom q (restated check)", str(cm.exception))
+
+    def test_mutation_test_marks_restated_deletes_and_counts_the_rest(self):
+        code, plain_stdout, stderr, plain = self.run_scripted(self.atoms, "--kinds", "delete,bury", "--count", "3")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.calls(), [], "without the flag no restated check is made")
+        self.assertNotIn("restated", json.dumps(plain))
+        self.assertNotIn("restated", plain_stdout)
+        self.probed.clear()
+        keep = self.tmp / "kept"
+        code, stdout, stderr, doc = self.run_scripted(self.atoms, "--kinds", "delete,bury", "--count", "3",
+                                                      "--check-restated", "--model", "checker", "--keep", str(keep))
+        self.assertEqual(code, 0, stderr)
+        calls = self.calls()
+        self.assertEqual([schema_of(c) for c in calls], ["restated"] * 3)
+        self.assertEqual({c["argv"][c["argv"].index("--model") + 1] for c in calls}, {"checker"})
+        self.assertEqual([(m["atom"], m["kind"], m.get("restated"), m.get("restated_lines")) for m in doc["mutants"]], [
+            ("b1", "delete", False, []),
+            ("b1", "bury", None, None),
+            ("b2", "delete", False, []),
+            ("b2", "bury", None, None),
+            ("b4", "delete", True, [4]),
+        ])
+        self.assertEqual(doc["summary"]["delete_unrestated"], {"caught": 2, "total": 2})
+        self.assertEqual(doc["summary"]["delete"], {"caught": 2, "total": 3, "skipped": 0})
+        self.assertAlmostEqual(doc["cost_usd"], plain["cost_usd"] + 3 * 0.0125)
+        unflagged = json.loads(json.dumps(doc))
+        del unflagged["summary"]["delete_unrestated"]
+        for m in unflagged["mutants"]:
+            m.pop("restated", None)
+            m.pop("restated_lines", None)
+        self.assertEqual({**unflagged, "cost_usd": plain["cost_usd"]}, plain)
+        self.assertEqual(doc["version"], 1)
+        self.assertRegex(stdout, r"(?m)^delete\s+2\s+3\s+0\s+67%$")
+        self.assertRegex(stdout, r"(?m)^delete \(not restated\)\s+2\s+2\s+-\s+100%$")
+        self.assertRegex(stdout, r"(?m)^all\s+3\s+5\s+1\s+60%$")
+        self.assertEqual([line.split("  ")[0] for line in stdout.splitlines()[1:6]],
+                         ["kind", "delete", "delete (not restated)", "bury", "all"])
+
+    def test_kept_delete_sidecars_carry_the_restated_fields(self):
+        keep = self.tmp / "kept"
+        code, _, stderr, _ = self.run_scripted(self.atoms, "--kinds", "delete,bury", "--count", "3",
+                                               "--check-restated", "--keep", str(keep))
+        self.assertEqual(code, 0, stderr)
+        code, _, stderr, out = self.mutate("b4", "delete", "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        kept = self.sidecar(keep / "b4-delete.md")
+        self.assertEqual((kept["restated"], kept["restated_lines"], kept["cost_usd"]), (True, [4], 0.0125))
+        self.assertEqual({**kept, "cost_usd": 0.0}, self.sidecar(out), "as mutate's sidecar, here from the cache")
+        gone = self.sidecar(keep / "b1-delete.md")
+        self.assertEqual((gone["restated"], gone["restated_lines"]), (False, []))
+        self.assertNotIn("restated", self.sidecar(keep / "b1-bury.md"))
+
+    def test_each_restated_check_runs_before_its_mutant_is_probed(self):
+        check = skilleval.restated_check
+
+        def logged(mutant, atom, **options):
+            self.probed.append(("check", atom["id"]))
+            return check(mutant, atom, **options)
+        with mock.patch.object(skilleval, "restated_check", logged):
+            code, _, stderr, _ = self.run_scripted(self.atoms, "--kinds", "delete", "--count", "3",
+                                                   "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.probed, [None, ("check", "b1"), ("b1", "delete"), ("check", "b2"), ("b2", "delete"),
+                                       ("check", "b4"), ("b4", "delete")])
+
+    def test_a_failed_restated_check_ends_the_run_before_its_mutant_is_probed(self):
+        os.environ["FAKE_CLAUDE_MODE"] = "restated_no_lines"
+        keep = self.tmp / "kept"
+        code, _, stderr, doc = self.run_scripted(self.atoms, "--kinds", "delete", "--count", "3",
+                                                 "--check-restated", "--keep", str(keep))
+        self.assertEqual(code, 1)
+        self.assertIn("atom b1 (restated check)", stderr)
+        self.assertIn("5 request(s) made, every reply rejected", stderr)
+        self.assertEqual(self.probed, [None], "only the original was probed")
+        self.assertEqual(sorted(f.name for f in keep.iterdir()), ["original.results.json"])
+        self.assertIsNone(doc)
+
+    def test_no_delete_left_unrestated_prints_n_a(self):
+        lone = self.atoms_file({"b4": 6})
+        code, stdout, stderr, doc = self.run_scripted(lone, "--kinds", "delete", "--check-restated")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(doc["summary"]["delete_unrestated"], {"caught": 0, "total": 0})
+        self.assertEqual(doc["summary"]["delete"], {"caught": 0, "total": 1, "skipped": 0})
+        self.assertRegex(stdout, r"(?m)^delete \(not restated\)\s+0\s+0\s+-\s+n/a$")
+
+    def test_the_restated_check_of_the_real_model_got_the_three_known_cases_right(self):
+        got = {}
+        for atom in ("a04", "a16", "a19"):
+            sidecar = json.loads((RESTATED_LIVE / f"{atom}.mutation.json").read_text())
+            self.assertEqual((sidecar["version"], sidecar["atom"], sidecar["kind"]), (1, atom, "delete"))
+            self.assertEqual(sidecar["original"], "evals/external/anthropics-skills/discernment-nudge/SKILL.md")
+            self.assertEqual(sidecar["original_sha256"], skilleval.sha256_file(ROOT / sidecar["original"]))
+            got[atom] = (sidecar["restated"], sidecar["restated_lines"])
+        self.assertIs(got["a04"][0], True)
+        self.assertIn(12, got["a04"][1])
+        self.assertIs(got["a16"][0], True)
+        self.assertIn(9, got["a16"][1])
+        self.assertEqual(got["a19"], (False, []))
+
+    def test_help_describes_the_restated_check(self):
+        meaning = ("still states the atom's answer in substance: the rule the answer gives (its value, limit, "
+                   "name, command or condition), in any wording and even with less detail")
+        for command, parts in (
+                ("mutate", ("--check-restated", '"restated": bool', '"restated_lines": [int]', meaning,
+                            "only mentions the topic without giving the rule does not count",
+                            "model that rewrites lines for contradict and makes the --check-restated check",
+                            "for other kinds the flag changes nothing", "cost_usd includes the check")),
+                ("mutation-test", ("--check-restated", '"restated": bool, "restated_lines": [int]', meaning,
+                                   "only mentions the topic without giving the rule does not count",
+                                   '"delete_unrestated": {"caught": int, "total": int}',
+                                   '"delete (not restated)"', "n/a when total is 0",
+                                   "model that rewrites lines for contradict and makes the --check-restated checks",
+                                   "cost_usd includes the checks"))):
+            with self.subTest(command=command):
+                text = help_of(command)
+                for part in parts:
+                    self.assertIn(part, text)
 
 
 SESSIONS = FIXTURES / "sessions"

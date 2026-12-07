@@ -44,6 +44,11 @@ What it answers is chosen by the top-level property of the --json-schema:
   The prompt holds the lines to rewrite between "<lines>" and "</lines>". The
   fake returns each line with its digits shifted by one (9 becomes 0), or with
   " Rarely." added when it has none, so every line changes and the count holds.
+- "restated" (the restated check of a delete mutant, one call per mutant). Schema:
+    {"restated": bool, "lines": [int]}
+  The prompt holds the numbered lines of the mutant ("   7 | text") and an
+  "Answer: ..." line. The fake cites every line that contains the answer (case
+  ignored) and says restated when there is one.
 
 With no --json-schema the call is the probe's answerer. It answers
 "[with skill] ..." when its --system-prompt holds a "<skill>" block, else
@@ -111,7 +116,10 @@ Environment:
   check reply {"leaks": "no", "reason": ...} (not a boolean), "contradict_same" and
   "contradict_short" make the contradict reply the lines unchanged or one line
   short, "contradict_short:N" makes only the first N contradict calls in
-  FAKE_CLAUDE_LOG reply one line short, "verdicts_missing" makes the transcript judge leave out its last rule,
+  FAKE_CLAUDE_LOG reply one line short, "restated_past_end", "restated_no_lines" and
+  "restated_false_lines" make the restated check cite a line after the mutant's last,
+  say restated with no lines, or say not restated with a line (each also takes ":N",
+  for only the first N restated calls in FAKE_CLAUDE_LOG), "verdicts_missing" makes the transcript judge leave out its last rule,
   and "cite" makes the
   answerer end every answer with " According to the skill, see the instructions
   in <skill>." (an answer that reveals its source, for redaction).
@@ -210,15 +218,23 @@ def shifted(line: str) -> str:
     return changed if changed != line else line + " Rarely."
 
 
-def contradict_calls() -> int:
-    """How many contradict calls FAKE_CLAUDE_LOG holds, this one included."""
+def calls_for(prop: str) -> int:
+    """How many calls whose schema has the property FAKE_CLAUDE_LOG holds, this one included."""
     count = 0
     with open(os.environ["FAKE_CLAUDE_LOG"]) as f:
         for line in f:
             argv = json.loads(line)["argv"]
             raw = flag(argv, "--json-schema")
-            count += raw is not None and "rewritten" in json.loads(raw).get("properties", {})
+            count += raw is not None and prop in json.loads(raw).get("properties", {})
     return count
+
+
+def limited(mode: str, prop: str) -> str:
+    """A mode "name:N" as "name" for the first N calls whose schema has the property, then ""."""
+    name, colon, n = mode.partition(":")
+    if not colon:
+        return mode
+    return name if calls_for(prop) <= int(n) else ""
 
 
 def contradict(prompt: str, mode: str) -> dict:
@@ -226,11 +242,26 @@ def contradict(prompt: str, mode: str) -> dict:
     lines = m.group(1).split("\n") if m else []
     if mode == "contradict_same":
         return {"rewritten": lines}
-    if mode.startswith("contradict_short:") and contradict_calls() <= int(mode.partition(":")[2]):
-        mode = "contradict_short"
+    if mode.startswith("contradict_short:"):
+        mode = limited(mode, "rewritten")
     if mode == "contradict_short":
         return {"rewritten": [shifted(line) for line in lines[1:]]}
     return {"rewritten": [shifted(line) for line in lines]}
+
+
+def restated(prompt: str, mode: str) -> dict:
+    lines = [(int(n), text) for n, text in re.findall(r"^\s*(\d+) \| (.*)$", prompt, re.M)]
+    a = re.search(r"^Answer: (.*)$", prompt, re.M)
+    cited = [n for n, text in lines if a and a.group(1).strip().lower() in text.lower()]
+    if mode.startswith("restated_"):
+        mode = limited(mode, "restated")
+    if mode == "restated_past_end":
+        return {"restated": True, "lines": cited + [len(lines) + 1]}
+    if mode == "restated_no_lines":
+        return {"restated": True, "lines": []}
+    if mode == "restated_false_lines":
+        return {"restated": False, "lines": [1]}
+    return {"restated": bool(cited), "lines": cited}
 
 
 def transcript_verdicts(prompt: str, mode: str) -> dict:
@@ -396,6 +427,8 @@ def main() -> int:
             data = judge(prompt, mode)
         elif "rewritten" in props:
             data = contradict(prompt, mode)
+        elif "restated" in props:
+            data = restated(prompt, mode)
         elif "verdicts" in props:
             data = transcript_verdicts(prompt, mode)
         else:

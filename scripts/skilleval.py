@@ -1511,6 +1511,73 @@ def make_mutant(text: str, atom: dict, kind: str, *, filler: str | None, model: 
         raise ModelError(f"atom {atom['id']} ({kind}): {e}", e.cost_usd) from None
 
 
+RESTATED_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "restated": {"type": "boolean"},
+        "lines": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["restated", "lines"],
+}
+
+RESTATED_SYSTEM = """\
+You check whether a file of instructions written for an AI agent states one rule. You are given
+the file, each line starting with its line number and ' | ', and the rule as a question and its
+answer. Read every line, the frontmatter and any description at the top included. Decide whether
+the file states the answer in substance: the rule the answer gives (its value, limit, name,
+command or condition), in any wording and even with less detail. So "append 2-3 short follow-up
+questions" states an answer of "two or three, never more". Text that only mentions the topic
+without giving the rule does not count, and neither does a rule you could only guess from
+examples. Set restated to true and list the numbers of the lines that state the rule, or set it
+to false and leave lines empty."""
+
+
+def restated_prompt(mutant: str, atom: dict) -> str:
+    return (f"The file:\n\n<file>\n{numbered(mutant)}\n</file>\n\n"
+            f"The rule:\nQuestion: {atom['question']}\nAnswer: {atom['answer']}\n")
+
+
+def restated_check(mutant: str, atom: dict, *, model: str, cache_dir: Path | None) -> tuple[dict, float]:
+    """Whether a delete mutant still states the atom's rule, by a model's judgement:
+    ({"restated": bool, "restated_lines": the mutant's line numbers that state it}, cost_usd).
+    A reply that fails check is asked for again (see call_model_retry)."""
+    line_count = len(mutant.splitlines())
+
+    def check(data: dict) -> None:
+        restated, lines = data.get("restated"), data.get("lines")
+        if (not isinstance(restated, bool) or not isinstance(lines, list)
+                or not all(isinstance(n, int) and not isinstance(n, bool) for n in lines)):
+            raise ModelError("the reply has no boolean 'restated' and list of line numbers 'lines': "
+                             f"{json.dumps(data)[:200]}")
+        missing = sorted({n for n in lines if not 1 <= n <= line_count})
+        if missing:
+            raise ModelError(f"the reply cites line(s) {', '.join(map(str, missing))}, which the mutant "
+                             f"({line_count} line(s)) does not have")
+        if restated and not lines:
+            raise ModelError("the reply says the rule is restated but cites no line")
+        if not restated and lines:
+            raise ModelError("the reply says the rule is not restated but cites lines")
+
+    try:
+        reply = call_model_retry(model, RESTATED_SYSTEM, restated_prompt(mutant, atom), RESTATED_SCHEMA,
+                                 cache_dir=cache_dir, validate=check)
+    except ModelError as e:
+        raise ModelError(f"atom {atom['id']} (restated check): {e}", e.cost_usd) from None
+    data = reply["data"]
+    return {"restated": data["restated"], "restated_lines": sorted(set(data["lines"]))}, reply["cost_usd"]
+
+
+def checked_mutant(text: str, atom: dict, kind: str, *, filler: str | None, model: str,
+                   cache_dir: Path | None, check_restated: bool) -> tuple[str, float, dict]:
+    """make_mutant, and for a delete mutant when check_restated is set, restated_check:
+    (mutant text, cost_usd of both, restated_check's fields or {} when it did not run)."""
+    mutant, cost = make_mutant(text, atom, kind, filler=filler, model=model, cache_dir=cache_dir)
+    if not (check_restated and kind == "delete"):
+        return mutant, cost, {}
+    fields, spent = restated_check(mutant, atom, model=model, cache_dir=cache_dir)
+    return mutant, cost + spent, fields
+
+
 def write_mutant(out: Path, mutant: str, sidecar: dict) -> None:
     write_atomic(out, mutant)
     write_atomic(Path(f"{out}.mutation.json"), json.dumps(sidecar, indent=2) + "\n")
@@ -1541,14 +1608,19 @@ def cmd_mutate(args) -> int:
         raise InputError(f"no atom {args.atom!r} in {atoms_path}")
     filler_path = None if args.filler is None else Path(args.filler)
     filler = None if filler_path is None else filler_path.read_text()
-    mutant, cost = make_mutant(text, atom, args.kind, filler=filler, model=args.model,
-                               cache_dir=Path(args.cache))
+    mutant, cost, restated = checked_mutant(text, atom, args.kind, filler=filler, model=args.model,
+                                            cache_dir=Path(args.cache), check_restated=args.check_restated)
     out = Path(args.out)
-    write_mutant(out, mutant, mutation_sidecar(skill, atoms_path, atom["id"], args.kind, filler_path, cost))
+    write_mutant(out, mutant, {**mutation_sidecar(skill, atoms_path, atom["id"], args.kind, filler_path, cost),
+                               **restated})
     first, last = atom["lines"]
     same = " (identical to the original)" if mutant == text else ""
     print(f"mutate: {args.kind} {atom['id']} (lines {first}-{last}) -> {stored_path(out)}{same}, "
           f"cost ${cost:.4f}")
+    if restated:
+        cited = ", ".join(map(str, restated["restated_lines"]))
+        print(f"restated: yes, on line(s) {cited} of the mutant" if restated["restated"]
+              else "restated: no, the mutant no longer states the rule")
     return 0
 
 
@@ -1558,9 +1630,11 @@ def with_passes(results: dict) -> dict[str, bool]:
 
 
 def mutation_test(skill: Path, atoms_path: Path, *, kinds: list[str], count: int, seed: int,
-                  filler_path: Path | None, model: str, keep: Path | None, probe_options: dict) -> dict:
+                  filler_path: Path | None, model: str, keep: Path | None, probe_options: dict,
+                  check_restated: bool = False) -> dict:
     """Probe the skill, mutate `count` catchable atoms in every kind, probe each mutant; the summary
-    document. Raises InputError on stale or malformed input."""
+    document. With check_restated, each delete mutant is first checked for still stating its rule
+    (restated_check). Raises InputError on stale or malformed input."""
     doc, text = mutation_inputs(skill, atoms_path, kinds)
     scenarios_path = probe_options.get("scenarios_path")
     if scenarios_path is not None and load_scenarios(scenarios_path)["atoms_sha256"] != sha256_file(atoms_path):
@@ -1585,14 +1659,15 @@ def mutation_test(skill: Path, atoms_path: Path, *, kinds: list[str], count: int
         summary = {kind: {"caught": 0, "total": 0, "skipped": 0} for kind in kinds}
         for atom_id in picked:
             for kind in kinds:
-                mutant, spent = make_mutant(text, by_id[atom_id], kind, filler=filler, model=model,
-                                            cache_dir=cache_dir)
+                mutant, spent, restated = checked_mutant(text, by_id[atom_id], kind, filler=filler, model=model,
+                                                         cache_dir=cache_dir, check_restated=check_restated)
                 cost += spent
                 if mutant == text:
                     summary[kind]["skipped"] += 1
                     continue
                 path = work / f"{atom_id}-{kind}{skill.suffix}"
-                write_mutant(path, mutant, mutation_sidecar(skill, atoms_path, atom_id, kind, filler_path, spent))
+                write_mutant(path, mutant, {**mutation_sidecar(skill, atoms_path, atom_id, kind, filler_path, spent),
+                                            **restated})
                 results = probe(path, atoms_path, **probe_options)
                 write_atomic(work / f"{atom_id}-{kind}.results.json", json.dumps(results, indent=2) + "\n")
                 cost += results["cost_usd"]
@@ -1608,10 +1683,14 @@ def mutation_test(skill: Path, atoms_path: Path, *, kinds: list[str], count: int
                     "outcome_after": next(atom_outcomes(a)["strict"] for a in results["atoms"]
                                           if a["id"] == atom_id),
                     "collateral": round(flips / len(others), 6) if others else None,
+                    **restated,
                 })
                 summary[kind]["total"] += 1
                 summary[kind]["caught"] += caught
     summary["all"] = {field: sum(summary[k][field] for k in kinds) for field in ("caught", "total", "skipped")}
+    if check_restated and "delete" in kinds:
+        gone = [m for m in mutants if m["kind"] == "delete" and not m["restated"]]
+        summary["delete_unrestated"] = {"caught": sum(m["caught"] for m in gone), "total": len(gone)}
     collateral = [m["collateral"] for m in mutants if m["collateral"] is not None]
     summary["collateral_mean"] = round(sum(collateral) / len(collateral), 6) if collateral else None
     return {
@@ -1634,6 +1713,10 @@ def mutation_table(doc: dict, kinds: list[str]) -> str:
         s = doc["summary"][kind]
         rate = f"{100 * s['caught'] / s['total']:.0f}%" if s["total"] else "-"
         rows.append((kind, str(s["caught"]), str(s["total"]), str(s["skipped"]), rate))
+        gone = doc["summary"].get("delete_unrestated") if kind == "delete" else None
+        if gone is not None:
+            rate = f"{100 * gone['caught'] / gone['total']:.0f}%" if gone["total"] else "n/a"
+            rows.append(("delete (not restated)", str(gone["caught"]), str(gone["total"]), "-", rate))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     lines = ["  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(r, widths))).rstrip()
              for r in rows]
@@ -1658,7 +1741,8 @@ def cmd_mutation_test(args) -> int:
     }
     doc = mutation_test(skill, atoms_path, kinds=kinds, count=args.count, seed=args.seed,
                         filler_path=None if args.filler is None else Path(args.filler), model=args.model,
-                        keep=None if args.keep is None else Path(args.keep), probe_options=probe_options)
+                        keep=None if args.keep is None else Path(args.keep), probe_options=probe_options,
+                        check_restated=args.check_restated)
     if not doc["catchable"]:
         print(f"error: no atom passes strict in the with-skill arm of {stored_path(skill)}, so no "
               "mutation can be caught", file=sys.stderr)
@@ -3126,6 +3210,24 @@ FILE.mutation.json:
   {"version": 1, "original": str, "original_sha256": str, "atoms_sha256": str,
    "atom": str, "kind": str, "filler_sha256": str | null, "cost_usd": float}
 
+Deleting an atom's lines does not remove its rule when the file states the rule
+a second time elsewhere. With --check-restated and --kind delete, a model
+(--model) reads the mutant and says whether it still states the atom's rule,
+and the sidecar gains two fields (for other kinds the flag changes nothing):
+
+  "restated": bool            the mutant still states the atom's rule
+  "restated_lines": [int]     the mutant's line numbers that state it; empty
+                              when restated is false
+
+Restated means the mutant still states the atom's answer in substance: the rule
+the answer gives (its value, limit, name, command or condition), in any wording
+and even with less detail. Text that only mentions the topic without giving the
+rule does not count. A reply that cites a line the mutant does not have, says
+restated with no lines, or not restated with lines, is rejected, never cached
+and asked for again, up to 5 requests in all; when all 5 are rejected the
+command exits 1 naming the atom. cost_usd includes the check and its rejected
+replies.
+
 Paths are stored as given when relative and as ~/... when under the home
 directory."""
     sp.add_argument("skill", metavar="SKILL", help="the skill file the atoms were made from")
@@ -3133,7 +3235,12 @@ directory."""
     sp.add_argument("--atom", required=True, metavar="ID", help="the id of the atom to break")
     sp.add_argument("--kind", required=True, metavar="KIND", help="delete, bury or contradict")
     sp.add_argument("--filler", metavar="FILE", help="text to bury the atom's lines under (kind bury)")
-    sp.add_argument("--model", default="sonnet", help="model that rewrites lines for contradict (default sonnet)")
+    sp.add_argument("--model", default="sonnet",
+                    help="model that rewrites lines for contradict and makes the --check-restated check "
+                         "(default sonnet)")
+    sp.add_argument("--check-restated", action="store_true",
+                    help="for kind delete, ask --model whether the mutant still states the atom's rule "
+                         "and record restated and restated_lines in the sidecar")
     sp.add_argument("--out", required=True, metavar="FILE", help="the mutant file to write")
     sp.add_argument("--cache", default=str(default_cache_dir()), metavar="DIR",
                     help="model-call cache (default: $QUASAR_SKILLEVAL_CACHE or ~/.cache/quasar-skilleval)")
@@ -3173,7 +3280,31 @@ kind is unknown or an input is malformed. Writes JSON:
                "collateral_mean": float | null}}
 
 catchable is the number of catchable atoms; outcome_before and outcome_after are
-the atom's strict outcomes. With --keep DIR, the original's probe
+the atom's strict outcomes.
+
+A deleted rule the file states a second time elsewhere is still taught, so a
+probe that does not catch that mutant is right, not blind. With
+--check-restated, before each delete mutant is probed a model (--model) reads
+it and says whether it still states the atom's rule. Restated means the mutant
+still states the atom's answer in substance: the rule the answer gives (its
+value, limit, name, command or condition), in any wording and even with less
+detail; text that only mentions the topic without giving the rule does not
+count. A malformed reply is rejected and asked for again as `mutate --help`
+says; when every request is rejected the run exits 1 naming the atom, before
+that mutant is probed. Every delete mutant in "mutants", and its kept sidecar, then also has
+
+  "restated": bool, "restated_lines": [int]
+
+and when delete is among --kinds, "summary" also has
+
+  "delete_unrestated": {"caught": int, "total": int}
+
+the delete mutants whose restated is false and how many of those were caught,
+printed as the row "delete (not restated)" (catch rate n/a when total is 0).
+The delete and all rows still count every delete mutant, cost_usd includes the
+checks, and the flag changes nothing for other kinds.
+
+With --keep DIR, the original's probe
 (original.results.json), each mutant (<atom>-<kind> plus SKILL's suffix), its
 sidecar and its probe (<atom>-<kind>.results.json) are kept in DIR; otherwise
 they go to a temporary directory that is removed. Paths are stored as given when
@@ -3187,7 +3318,12 @@ relative and as ~/... when under the home directory."""
                     help="catchable atoms to mutate in every kind (default 6; all when fewer)")
     sp.add_argument("--seed", type=int, default=0, help="seed that picks the atoms (default 0)")
     sp.add_argument("--filler", metavar="FILE", help="text to bury atoms' lines under (kind bury)")
-    sp.add_argument("--model", default="sonnet", help="model that rewrites lines for contradict (default sonnet)")
+    sp.add_argument("--model", default="sonnet",
+                    help="model that rewrites lines for contradict and makes the --check-restated checks "
+                         "(default sonnet)")
+    sp.add_argument("--check-restated", action="store_true",
+                    help="ask --model whether each delete mutant still states its atom's rule, and "
+                         "report the catch rate of those that do not")
     sp.add_argument("--keep", metavar="DIR", help="keep the mutants, their sidecars and all probe results here")
     sp.add_argument("--answerer", default="haiku", help="probe answerer model (default haiku)")
     sp.add_argument("--judge", default="sonnet", help="probe judge model (default sonnet)")
