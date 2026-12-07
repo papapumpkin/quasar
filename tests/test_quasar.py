@@ -7,7 +7,6 @@ import io
 import json
 import os
 import re
-import select
 import shlex
 import shutil
 import signal
@@ -28,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from browser import CHROME, LivePage  # noqa: E402
 import fake_judge_server  # noqa: E402
 import guard  # noqa: E402
 import judge  # noqa: E402
@@ -2798,16 +2798,6 @@ class ViewTests(ServerFixture):
         self.assertIsNone(view.running(self.neb))
 
 
-def find_chrome():
-    """Chrome for the page tests: $QUASAR_CHROME, then one on PATH, then the macOS app."""
-    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    candidates = [os.environ.get("QUASAR_CHROME")] + [shutil.which(name) for name in (
-        "google-chrome", "chromium", "chromium-browser")] + [mac]
-    return next((c for c in candidates if c and os.access(c, os.X_OK)), None)
-
-
-CHROME = find_chrome()
-
 REVIEW = """\
 VERDICT: PASS
 Criteria:
@@ -2843,81 +2833,6 @@ exit 0
 3
 ````
 """
-
-
-# Starts a program with the two pipe ends it was given as fds 3 and 4, where Chrome's
-# --remote-debugging-pipe reads commands and writes answers.
-PIPE_LAUNCHER = ("import fcntl, os, sys; r, w = (fcntl.fcntl(int(f), fcntl.F_DUPFD, 10) for f in sys.argv[1:3]); "
-                 "os.dup2(r, 3); os.dup2(w, 4); os.execv(sys.argv[3], sys.argv[3:])")
-
-
-class LivePage:
-    """A page open in headless Chrome, driven over the DevTools pipe, for tests that
-    must click: --dump-dom can't."""
-
-    def __init__(self, test, url):
-        commands, self.out = os.pipe()     # we write commands, Chrome reads them
-        self.answers, answer_end = os.pipe()
-        profile = tempfile.mkdtemp()
-        test.addCleanup(shutil.rmtree, profile, True)
-        self.proc = subprocess.Popen(
-            [sys.executable, "-c", PIPE_LAUNCHER, str(commands), str(answer_end), CHROME, "--headless=new",
-             "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", "--remote-debugging-pipe",
-             "about:blank"],
-            pass_fds=(commands, answer_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
-        os.close(commands)
-        os.close(answer_end)
-        test.addCleanup(self.close)
-        self.buffer, self.n, self.session = b"", 0, None
-        target = self.send("Target.createTarget", {"url": url})["targetId"]
-        self.session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-
-    def send(self, method, params=None):
-        self.n += 1
-        message = {"id": self.n, "method": method, "params": params or {}}
-        if self.session:
-            message["sessionId"] = self.session
-        os.write(self.out, json.dumps(message).encode() + b"\0")
-        deadline = time.monotonic() + 30
-        while True:
-            while b"\0" not in self.buffer:
-                if not select.select([self.answers], [], [], max(0, deadline - time.monotonic()))[0]:
-                    raise AssertionError(f"Chrome did not answer {method}")
-                chunk = os.read(self.answers, 1 << 16)
-                if not chunk:
-                    raise AssertionError("Chrome closed its DevTools pipe")
-                self.buffer += chunk
-            raw, self.buffer = self.buffer.split(b"\0", 1)
-            reply = json.loads(raw)
-            if reply.get("id") == self.n:
-                if "error" in reply:
-                    raise AssertionError(f"{method}: {reply['error']}")
-                return reply["result"]
-
-    def eval(self, expression):
-        result = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True,
-                                                "returnByValue": True})
-        if "exceptionDetails" in result:
-            raise AssertionError(f"{expression}: {result['exceptionDetails']}")
-        return result["result"].get("value")
-
-    def wait_for(self, expression, limit=20):
-        deadline = time.monotonic() + limit
-        while not self.eval(expression):
-            if time.monotonic() > deadline:
-                raise AssertionError(f"still false after {limit}s: {expression}")
-            time.sleep(0.1)
-
-    def close(self):
-        if self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait(timeout=10)
-        for fd in (self.out, self.answers):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
 
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
@@ -3105,7 +3020,7 @@ class BrowserTests(ServerFixture):
                          ["phase-c-done-when", "phase-c-goal"])
 
     def test_audit_page_safety_approve_button_sends_the_spec_on_screen(self):
-        live = LivePage(self, self.serve() + "/")
+        live = LivePage(self.serve() + "/", cleanup=self.addCleanup)
         approve = "document.querySelector('#overview .approval button')"
         live.wait_for(f"!!{approve}")
         self.assertEqual(live.eval("page.fingerprint"), self.neb.fingerprint())
