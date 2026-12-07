@@ -114,7 +114,13 @@ from. Scaling the remaining estimates by the same 1.65 gives about $83 for
 `tasks`: about $205 in total with the $11.64 already spent, which the old cap
 left no room for. Nothing else in the plan changed. Stages run in priority order
 and stop at the cap; a method left unmeasured gets `experimental: not measured
-within the $250 cap`. If usage runs out, the same commands are rerun later; the cache means
+within the $250 cap`.
+
+The repository's owner then lifted the cap altogether while the `mutation` stage
+was running, when one of its eight results (`run`, question) had been seen and
+about $21 was spent. From then on every planned stage runs to the end whatever
+it costs. The planned runs, seeds, counts and the decision rule are unchanged;
+only the stopping point is. If usage runs out, the same commands are rerun later; the cache means
 only missing calls are paid for. Seeds, counts and runs are not changed after
 any result.
 
