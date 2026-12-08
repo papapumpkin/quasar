@@ -5206,8 +5206,11 @@ class JudgeSetupStateTests(JudgeSetupCase):
 
     def test_server_never_answers(self):
         m = self.machine(ollama="0.40.19", models=NIMBLE)
-        (m.bin / "ollama").write_text((m.bin / "ollama").read_text().replace(
-            'rm -f "$D/server-down"', ':'))
+        binary = m.bin / "ollama"
+        text = binary.read_text().replace('rm -f "$D/server-down"', ':')
+        binary.unlink()   # a link to the shared, read-only fake
+        binary.write_text(text)
+        binary.chmod(0o755)
         code, out = self.quasar(self.env(m, wait=0.5), "judge-setup")
         self.assertEqual(code, 1, out)
         self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])
