@@ -99,8 +99,9 @@ def main(argv=None):
             results.append((test.id(), "error", text, 0.0))
 
     ctx = multiprocessing.get_context("spawn")
-    with ctx.Pool(args.jobs, initializer=init_worker, initargs=(args.nice,),
-                  maxtasksperchild=50) as pool:
+    # Workers live for the whole run: on GitHub's macOS runners each new process
+    # pays a one-off ~35s stall, so recycling them costs minutes.
+    with ctx.Pool(args.jobs, initializer=init_worker, initargs=(args.nice,)) as pool:
         for done, res in enumerate(pool.imap_unordered(run_one, ids), 1):
             results.append(res)
             test_id, status, _, secs = res
