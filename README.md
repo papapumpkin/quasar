@@ -174,6 +174,20 @@ an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
 `/quasar:audit` looks for bugs in any repository's code and reproduces them (see
 [Auditing](#auditing)).
 
+When the planner validates a nebula (`quasar.py validate`), it also lints the
+`checks:` and `proof:` commands for weaknesses visible in their text:
+`cannot-fail` (a check ending in `|| true`, `; exit 0`, `|| echo ...` and the
+like), `unpiped-status` (a pipeline ending in `tail`, `head`, `wc` or another
+filter without `set -o pipefail`, so its status ignores the command feeding it),
+`short-pattern` (a check's `grep` pattern shorter than 15 characters),
+`only-negative` (a phase check whose every part asserts absence, which a phase
+that did nothing passes) and `silent-proof` (a proof sending its standard output
+to `/dev/null`). Findings are warnings, never errors: validation still passes, and
+they show on the review page with the other warnings. To keep a command as it is,
+end it with the shell comment `# quasar-lint: allow <rule>[,<rule>...]` (in a
+`- ` list item, inside the quotes if the item is quoted); it silences only the
+rules it names.
+
 `/quasar:show` opens the whole nebula in your browser as one page, written for
 you first. It opens on an overview: what the nebula is for, what was asked (its
 Request, when it has one), a status chip for each phase with what it depends on,
@@ -1025,6 +1039,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
 | `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
 | `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
