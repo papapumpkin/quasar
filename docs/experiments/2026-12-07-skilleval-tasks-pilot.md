@@ -198,10 +198,206 @@ not; unscreened candidates; an unrun target and an unrun control.
 
 ## Result
 
+All 12 candidates were screened and all three discriminating tasks got a
+target and a control run: 90 agent runs, none errored, nothing dropped, and
+the spending cap never came near ($9.00 of $40 at the end). Every number below
+is what `python3 docs/experiments/skilleval-tasks-pilot/summarize.py` prints.
+
+### Screening and mutants, per task
+
+Trial outcomes are in run order, P for a passed check and F for a failed one.
+A task is discriminating when `without` has no P and `inline` has no F.
+
+| subject | task | atom | without | inline | discriminating | target | control |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| coder | dedupe | a13 | PPP | PPP | no | | |
+| coder | initials | a16 | PPP | PPF | no | | |
+| coder | rename | a06 | PFP | PPP | no | | |
+| coder | sizes | a11 | FPP | FPF | no | | |
+| coder | status | a18 | PPP | PFP | no | | |
+| coder | truncate | a02 | PPP | PFF | no | | |
+| frontend-design | helpdoc | a06 | FFF | PFP | no | | |
+| frontend-design | library | a16 | FFF | PPP | yes | FFF, caught | PFP, false alarm |
+| frontend-design | roastery | a12 | FFF | PPP | yes | FFF, caught | PPP, no false alarm |
+| frontend-design | settings | a26 | PPP | PPP | no | | |
+| frontend-design | tides | a15 | FPF | FPP | no | | |
+| frontend-design | wheelers | a14 | FFF | PPP | yes | FFF, caught | PPP, no false alarm |
+
+No coder task is discriminating. All six pass without the skill in at least
+two of three trials, and on four (initials, sizes, status, truncate) the
+intact skill passed fewer trials than no skill did. Of the six frontend-design
+tasks three are discriminating, `helpdoc` missed by one inline trial,
+`settings` passes in every run of both arms, and `tides` is mixed in both.
+
+### Control atoms
+
+The control is the first atom, going up from the target's id, that no pilot
+candidate exercises, whose lines do not overlap the target's, whose strict
+outcome is `novel` or `redundant` and whose delete mutant is not restated.
+
+| task | target (lines) | atom considered (lines) | exercised by a candidate | overlaps the target | strict | restated | result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| library | a16 (50) | a17 (53) | no | no | novel | false | control |
+| roastery | a12 (39-41) | a13 (45) | no | no | novel | false | control |
+| wheelers | a14 (47-51) | a15 (48) | yes, `tides` | yes | novel | false | passed over |
+| wheelers | a14 (47-51) | a16 (50) | yes, `library` | yes | novel | false | passed over |
+| wheelers | a14 (47-51) | a17 (53) | no | no | novel | false | control |
+
+`library` and `wheelers` share the one mutant file
+`mutants/frontend-design/a17-delete.md`. Two control mutants were made, a13
+and a17, each with `mutate --kind delete --check-restated`, each once, and no
+atom was passed over as restated.
+
+### Numbers of the decision rule
+
+- C, candidates: 12
+- D, discriminating: 3
+- yield, D / C: 3 of 12 (25%)
+- K, targets caught: 3 of 3
+- F, control false alarms: 1 of 3
+- m, mean cost of a finished run: $0.0972 over 90 runs
+- projected cost of the larger experiment: $139.96 = m x (ceil(40 x 12 / 3) x 6
+  + 40 x 4 x 3) = m x 1440 runs
+
+| condition | value | |
+| --- | --- | --- |
+| 1, D is at least 4 | 3 | not met |
+| 2, K / D is at least 2/3 | 3/3 | met |
+| 3, F / D is at most 1/3 | 1/3 | met |
+| 4, the projected cost is at most $200 | $139.96 | met |
+
+### Errored runs and reruns
+
+No run of any of the 18 `tasks` commands has `passed` null, so each command
+was run exactly once and none was rerun. `results/interrupted-spend.json` has
+an empty list. No task was dropped, so there is no `results/dropped.json`.
+
+### How the runs were made
+
+Every `tasks` command ran from the repository root with relative paths, with
+no variable whose name starts with `QUASAR_` set, and with the run cache at
+`$HOME/.cache/agent-runs`, so nothing in the environment or a path told the
+agent it was being measured. The model was the default, `sonnet`, 3 trials,
+two runs at a time.
+
+### Decision
+
+- larger tasks experiment: no-go: 3 of 12 candidates discriminating, 3 of 3 targets caught, 1 of 3 control false alarms, $0.0972 a run, projected cost $139.96; not met: 1 (at least 4 discriminating)
+
 ## Conclusion
+
+No-go: the larger paired-tasks experiment should not be run as it is defined
+here. One condition failed, the first: the pilot needed at least 4
+discriminating tasks out of 12 and got 3.
+
+The part of the method that the earlier experiment could not judge looks
+sound on this small sample. On every task that needs the skill, deleting the
+task's own rule was noticed (3 of 3, each failing all three trials), and
+deleting an unrelated rule was noticed falsely once in three (`library`, one
+failed trial of three), which is at the limit the rule allows. The cost is
+not the obstacle either: $139.96 projected against a limit of $200.
+
+What failed is writing tasks that need the skill. Tasks written on purpose to
+need one rule each, from atoms the question probe calls `novel`, came out
+discriminating one time in four, and not at all for `coder`. There an agent
+with no skill did what the rule asks in most runs, so `novel` in the question
+probe (the model cannot state the rule unprompted) did not predict that an
+agent would break the rule unprompted. With the intact coder prompt inline,
+four tasks passed less often than with nothing, which the pilot did not
+investigate. At this yield a 40-task experiment would have to write and
+screen about 160 candidates, two thirds of its projected runs.
+
+This suggests the next step is not a larger run of the same design but a
+cheaper way to find tasks that fail without the skill: screening the
+`without` arm alone before a task is finished, or choosing rules by what
+agents are seen to do and not by the question probe. The three tasks that did
+discriminate all check for something the skill names concretely that an agent
+would not produce on its own (a wireframe in the plan, the four parts of the
+plan, avoiding three listed looks).
 
 ## Known limits
 
+- Sample size: 12 candidates, 3 discriminating tasks, so K and F are counts
+  out of 3 and one task decides a condition. D was one short of the bar, and
+  `helpdoc` missed being discriminating by one inline trial of three.
+- A single draw: one set of tasks, one run of 3 trials per arm, one model.
+  Run-to-run spread is not measured; several arms were mixed (P and F in the
+  same arm), so a second draw could change which tasks discriminate.
+- The tasks, fixtures and checks were written by an agent, not a person, and
+  reviewed before any run. Their checks were verified only on hand-made
+  attempts.
+- No task was dropped. A task is dropped only on a named run showing its check
+  wrong, and no run was inspected: the trial directories are removed after
+  each run, so whether the coder tasks' inline failures are the agent's or
+  the check's is not known. They count as measured.
+- The agents ran inside a coder session's environment: the commands were
+  started by an agent session that quasar started, and the agents under test
+  inherit its environment apart from the `QUASAR_` variables (none was set).
+  `tasks` isolates them from plugins, MCP servers, settings and memory.
+- Controls measure only one unrelated deletion per task, the next eligible
+  atom by id, which is often a neighbouring line of the same section
+  (a17 is three lines below a16). F says little about deletions elsewhere in
+  the file. Two tasks share the control a17.
+- All three discriminating tasks are from one subject, and two of them
+  (`library`, `wheelers`) have the same shape, a plan and then a page.
+- The limits written under Method before any run still stand.
+
 ## How to rerun
 
+From the repository root, with `python3`, `git` and the `claude` CLI on
+`PATH`. Screening, then the two control mutants, then targets and controls:
+
+```
+for v in $(env | sed -n 's/^\(QUASAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+P=docs/experiments/skilleval-tasks-pilot
+FD=evals/external/anthropics-skills/frontend-design/SKILL.md
+for t in dedupe initials rename sizes status truncate; do
+    python3 scripts/skilleval.py tasks $P/tasks/coder/$t.json --skill agents/coder.md \
+        --arms without,inline --trials 3 --cache "$HOME/.cache/agent-runs" \
+        --out $P/results/screen/coder-$t.json
+done
+for t in helpdoc library roastery settings tides wheelers; do
+    python3 scripts/skilleval.py tasks $P/tasks/frontend-design/$t.json --skill $FD \
+        --arms without,inline --trials 3 --cache "$HOME/.cache/agent-runs" \
+        --out $P/results/screen/frontend-design-$t.json
+done
+for a in a13 a17; do
+    python3 scripts/skilleval.py mutate $FD \
+        --atoms docs/experiments/skilleval-behavior/subjects/frontend-design/atoms.json \
+        --atom $a --kind delete --check-restated --out $P/mutants/frontend-design/$a-delete.md
+done
+for pair in library:target:a16 library:control:a17 roastery:target:a12 \
+        roastery:control:a13 wheelers:target:a14 wheelers:control:a17; do
+    t=${pair%%:*}; rest=${pair#*:}; kind=${rest%%:*}; a=${rest#*:}
+    python3 scripts/skilleval.py tasks $P/tasks/frontend-design/$t.json --skill $FD \
+        --arms inline:$P/mutants/frontend-design/$a-delete.md --trials 3 \
+        --cache "$HOME/.cache/agent-runs" --out $P/results/mutant/frontend-design-$t-$kind.json
+done
+python3 $P/summarize.py --check docs/experiments/2026-12-07-skilleval-tasks-pilot.md
+```
+
+Which tasks get mutant runs and which atoms are controls follow from the
+screening by Method's rules; the lists above are what this draw gave. Agent
+runs are cached in `~/.cache/agent-runs`, and a rerun on the same machine
+returns them with their original cost. `mutate` is cached in
+`~/.cache/quasar-skilleval` and a second run writes a sidecar with `cost_usd`
+0: restore the committed sidecars with `git checkout` and do not commit a
+zeroed one. On another machine every run is new and a different draw.
+
 ## Total spend
+
+$9.00 of model cost against the cap of $40, each run counted once from
+committed files (rows are rounded):
+
+| what | source | cost |
+| --- | --- | --- |
+| restatement checks before the pilot, 14 mutants | `mutants/*/*.mutation.json` `cost_usd` | $0.22 |
+| control mutants a13 and a17 | `mutants/frontend-design/a13-delete.md.mutation.json`, `a17-...` `cost_usd` | $0.03 |
+| screening, 12 files, 72 runs | `results/screen/*.json` `cost_usd_total` | $6.09 |
+| targets and controls, 6 files, 18 runs | `results/mutant/*.json` `cost_usd_total` | $2.66 |
+| interrupted runs, none | `results/interrupted-spend.json` | $0.00 |
+| total | | $9.00 |
+
+The exact sum is $8.995995. No run was served from the cache, so every
+results file's `cost_usd` equals its `cost_usd_total`, and no sidecar has a
+zeroed cost.

@@ -600,6 +600,8 @@ written up in [docs/experiments/](docs/experiments/):
   Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
 - [2026-12-03: Does a stronger answerer change what a prompt eval finds?](docs/experiments/2026-12-03-skilleval-answerer.md)
   Barely: Haiku, Opus and Fable differed on one atom of 41, so Haiku stays the default answerer.
+- [2026-12-07: Is a larger paired-tasks experiment worth running?](docs/experiments/2026-12-07-skilleval-tasks-pilot.md)
+  No-go: 3 of 12 tasks written to need the skill did, one short of the bar; all 3 noticed their rule deleted.
 
 Run it from the root of any repository:
 
