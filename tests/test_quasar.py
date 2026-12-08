@@ -2608,7 +2608,8 @@ class ViewTests(ServerFixture):
         self.assertEqual((doc["name"], doc["title"]), ("demo", "Demo nebula"))
         self.assertEqual(doc["approval"], {"status": "none", "at": None})
         by_id = {s["id"]: s for s in doc["sections"]}
-        self.assertEqual([s["id"] for s in doc["sections"]][:4], ["overview", "needs-you", "goal", "decisions"])
+        self.assertEqual([s["id"] for s in doc["sections"]][:6],
+                         ["overview", "needs-you", "goal", "delivers", "decided", "commands"])
         self.assertIn("<h1>Demo nebula</h1>", by_id["overview"]["html"])
         self.assertNotIn("chips", by_id["overview"]["html"])     # the page's graph lists the phases
         self.assertEqual(doc["phases"][1]["deps"], ["a"])
@@ -2660,7 +2661,7 @@ class ViewTests(ServerFixture):
 
     def test_needs_you_leaves_every_section_hash_unchanged(self):
         view.add_comment(self.neb, "Why?", "Demonstrate", "Goal", section_id="goal")
-        data = quasar.nebula_page(self.neb, 1)
+        data = quasar.nebula_page(self.neb, view.load_comments(self.neb))
         self.assertTrue(data["needs_you"])
         without = {k: v for k, v in data.items() if k != "needs_you"}
         hashes = [[s["hash"] for s in view.build_doc(lambda n, d=d: d, [])["sections"]] for d in (data, without)]
@@ -2673,8 +2674,8 @@ class ViewTests(ServerFixture):
                                                  "demonstrate things\n\n## Background\nSome history.\n\n## Goal"))
         doc = json.loads(self.call(self.serve() + "/api/doc")[1])
         ids = [s["id"] for s in doc["sections"]]
-        self.assertEqual(ids[:6], ["overview", "needs-you", "goal", "decisions", "request", "background"])
-        request = doc["sections"][4]
+        self.assertEqual(ids[:7], ["overview", "needs-you", "goal", "delivers", "decided", "request", "background"])
+        request = doc["sections"][5]
         self.assertEqual({k: request[k] for k in ("kind", "parent", "path", "label")},
                          {"kind": "agent", "parent": None, "path": "Request", "label": "request"})
         self.assertIn("make it demonstrate things", request["html"])
@@ -2959,9 +2960,9 @@ class BrowserTests(ServerFixture):
         agent = re.findall(r'<details class="agent"[^>]*>', dom)
         self.assertEqual(len(agent), 4)              # the nebula's and each phase's
         self.assertTrue(all(" open" not in tag for tag in re.findall(r"<details[^>]*>", dom)))
-        self.assertIn("Agent details: 1 check", boxes)
-        self.assertIn("Agent details: context, contracts, deliverables, 1 check, 2 proof commands", boxes)
-        self.assertIn("Agent details: context, contracts, deliverables, rollout notes, 1 proof command", boxes)
+        self.assertIn("Agent details: 1 check, decisions", boxes)
+        self.assertIn("Agent details: context, contracts, out of scope, 1 check, 2 proof commands", boxes)
+        self.assertIn("Agent details: context, contracts, rollout notes, out of scope, 1 proof command", boxes)
         # the unknown section and the commands are inside the phase's agent details
         card = dom[dom.index('id="phase-b"'):dom.index('id="phase-c"')]
         detail = card[card.index('<details class="agent"'):]
@@ -3168,7 +3169,7 @@ class BrowserTests(ServerFixture):
         self.assertEqual(live.eval("sectionNode(ranges.c2.startContainer).id"), "request")
         box = "document.querySelector('#request').closest('details')"
         self.assertEqual(live.eval(f"[{box}.className, {box}.open, {box}.querySelector('summary').textContent]"),
-                         ["agent", False, "Agent details: request, 1 check"])
+                         ["agent", False, "Agent details: request, 1 check, decisions"])
         live.eval("document.querySelector('.card[data-id=\"c2\"] .quote.jump').click()")
         self.assertTrue(live.eval(f"{box}.open"))
         self.assertNotIn("show its work", live.eval("document.querySelector('#overview').textContent"))
@@ -3327,6 +3328,344 @@ class CommentsAskTests(ServerFixture):
         live.wait_for("typeof ranges !== 'undefined' && !!ranges.c1")
         self.assertEqual(live.eval("ranges.c1.toString()"), "the run command works")
         self.assertEqual(live.eval("sectionNode(ranges.c1.startContainer).id"), "phase-a-done-when")
+
+
+PLAN_NEBULA_MD = """\
+---
+title: Plan nebula
+---
+## Goal
+Show the plan.
+
+## Out of scope
+Anything else.
+
+## Constraints
+- Keep it small.
+
+## Decisions
+- 2026-01-01: Keep `a` small.
+- 2026-01-02: Both `a` and `b` read one config
+  file, written once by `a`.
+- 2026-01-03: The page opens dark.
+- 2026-01-04: Applied lesson L1: `a` goes first.
+- 2026-01-05: Went against lesson L2: no experiment.
+- 2026-01-06: Use a red button on `b`.
+- 2026-01-07: "Use a red button" is superseded: the button is blue.
+"""
+
+
+class PlanViewTests(ServerFixture):
+    """Phase tabs and the Overview as a plan to check before approving."""
+
+    def setUp(self):
+        super().setUp()
+        a = phase("a").replace("- New: a works", "- New: a works\n- You'll notice: a banner\n- Moved: the old flag")
+        b = phase("b", deps=("a",)).replace("- New: b works", "- Changed: b's output\n- Removed: the b cache")
+        c = phase("c", deps=("a",)).replace("## Deliverables\n- New: c works\n\n", "")
+        self.d = self.write_nebula([a, b, c])
+        (self.d / "nebula.md").write_text(PLAN_NEBULA_MD)
+        self.neb = quasar.Nebula("demo")
+
+    def sections(self, comments=()):
+        doc = view.build_doc(lambda open_comments: quasar.nebula_page(self.neb, open_comments), list(comments))
+        return doc, {s["id"]: s for s in doc["sections"]}
+
+    def entries(self, section):
+        return [view.visible_text(li) for li in re.findall(r"(?s)<li>(.*?)</li>", section["html"])]
+
+    def test_overview_order_whatever_the_heading_order(self):
+        doc, _ = self.sections()
+        top = [s["id"] for s in doc["sections"] if not s["parent"]]
+        self.assertEqual(top, ["overview", "needs-you", "goal", "constraints", "delivers", "decided", "out-of-scope",
+                               "warnings", "decisions", "phase-a", "phase-b", "phase-c"])
+        kinds = {s["id"]: s["kind"] for s in doc["sections"]}
+        self.assertEqual([kinds[i] for i in top[:7]], ["human"] * 7)
+        self.assertEqual((kinds["warnings"], kinds["decisions"]), ("agent", "agent"))
+
+    def test_phase_sections_in_order_with_out_of_scope_under_agent_details(self):
+        doc, by_id = self.sections()
+        children = [(s["id"], s["kind"]) for s in doc["sections"] if s["parent"] == "phase-a"]
+        self.assertEqual(children, [("phase-a-goal", "human"), ("phase-a-deliverables", "human"),
+                                    ("phase-a-decided", "human"), ("phase-a-done-when", "human"),
+                                    ("phase-a-context", "agent"), ("phase-a-contracts", "agent"),
+                                    ("phase-a-out-of-scope", "agent"), ("phase-a-proof-commands", "agent")])
+        # a phase without Deliverables shows none, and nothing names it in Decisions
+        self.assertEqual([s["id"] for s in doc["sections"] if s["parent"] == "phase-c" and s["kind"] == "human"],
+                         ["phase-c-goal", "phase-c-done-when"])
+        # the card's facts line counts the deliverables
+        self.assertIn("· 3 deliverables", view.visible_text(by_id["phase-a"]["html"]))
+        self.assertNotIn("deliverable", view.visible_text(by_id["phase-c"]["html"]))
+
+    def test_deliverables_show_kind_labels_and_text_as_written(self):
+        _, by_id = self.sections()
+        html_ = by_id["phase-a-deliverables"]["html"]
+        items = re.findall(r'<li data-kind="([^"]+)"><span class="kind">([^<]+)</span> (.*?)</li>', html_)
+        self.assertEqual([(k, html.unescape(label), text) for k, label, text in items],
+                         [("new", "New", "a works"), ("notice", "You'll notice", "a banner"),
+                          ("moved", "Moved", "the old flag")])
+        self.assertEqual(by_id["phase-a-deliverables"]["path"], "Phase 1: Phase a › Deliverables")
+
+    def test_what_this_nebula_delivers_lists_every_phase_notice_last(self):
+        _, by_id = self.sections()
+        items = [view.visible_text(li) for li in re.findall(r"(?s)<li[^>]*>(.*?)</li>", by_id["delivers"]["html"])]
+        self.assertEqual(items, ["New Phase 1 a works", "Moved Phase 1 the old flag", "Changed Phase 2 b's output",
+                                 "Removed Phase 2 the b cache", "You'll notice Phase 1 a banner"])
+        self.assertIn('data-kind="notice"', by_id["delivers"]["html"].split("</li>")[-2])
+
+    def test_what_this_nebula_delivers_is_absent_without_deliverables(self):
+        for path in (self.d / "phases").glob("*.md"):
+            text = path.read_text()
+            path.write_text(re.sub(r"## Deliverables\n(?:- .*\n)+\n", "", text))
+        _, by_id = self.sections()
+        self.assertNotIn("delivers", by_id)
+        self.assertNotIn("phase-a-deliverables", by_id)
+
+    def test_decided_for_you_by_phase_and_on_the_overview(self):
+        _, by_id = self.sections()
+        self.assertEqual(self.entries(by_id["phase-a-decided"]),
+                         ["2026-01-01: Keep a small.",
+                          "2026-01-02: Both a and b read one config file, written once by a."])
+        self.assertEqual(self.entries(by_id["phase-b-decided"]),       # named by two phases: on both
+                         ["2026-01-02: Both a and b read one config file, written once by a."])
+        self.assertNotIn("phase-c-decided", by_id)
+        self.assertEqual(self.entries(by_id["decided"]),
+                         ["2026-01-03: The page opens dark.",
+                          '2026-01-07: "Use a red button" is superseded: the button is blue.'])
+        self.assertEqual(by_id["phase-a-decided"]["path"], "Phase 1: Phase a › Decided for you")
+        self.assertEqual(by_id["decided"]["path"], "Decided for you")
+        # the full log keeps every entry, folded under Agent details
+        self.assertEqual(len(self.entries(by_id["decisions"])), 7)
+        self.assertEqual((by_id["decisions"]["kind"], by_id["decisions"]["parent"]), ("agent", None))
+
+    def test_decided_for_you_rules(self):
+        entries = quasar.decided_for_you(textwrap.dedent("""\
+            Some prose first.
+            - 2026-02-01: A multi-line entry about `x`
+              and its second line,
+            with a lazy third.
+            - 2026-02-02: Applied lesson L3: about `x`.
+            - Went against lesson L4.
+            - 2026-02-03: The “first plan” is about `y`.
+            - 2026-02-04 (late): Opening words "The “first plan”" are superseded here.
+            - 2026-02-05: "Applied lesson" in quotes is not about planning.
+            """), ["x", "y"])
+        self.assertEqual(entries, [
+            ("- 2026-02-01: A multi-line entry about `x`\n  and its second line,\nwith a lazy third.", {"x"}),
+            ('- 2026-02-04 (late): Opening words "The “first plan”" are superseded here.', set()),
+            ('- 2026-02-05: "Applied lesson" in quotes is not about planning.', set())])
+        self.assertEqual(quasar.decided_for_you("", ["x"]), [])
+
+    def test_new_ids_never_take_an_existing_one(self):
+        path = self.d / "nebula.md"
+        path.write_text(path.read_text().replace("## Decisions", "## Decided\nBy hand.\n\n## Decisions"))
+        phase_a = self.d / "phases" / "01-a.md"
+        phase_a.write_text(phase_a.read_text().replace("## Out of scope", "## Decided\nMine.\n\n## Out of scope"))
+        _, by_id = self.sections()
+        self.assertEqual((by_id["decided"]["kind"], by_id["decided"]["path"]), ("agent", "Decided"))
+        self.assertEqual((by_id["decided-2"]["kind"], by_id["decided-2"]["path"]), ("human", "Decided for you"))
+        self.assertEqual((by_id["phase-a-decided"]["kind"], by_id["phase-a-decided"]["path"]),
+                         ("agent", "Phase 1: Phase a › Decided"))
+        self.assertEqual((by_id["phase-a-decided-2"]["kind"], by_id["phase-a-decided-2"]["path"]),
+                         ("human", "Phase 1: Phase a › Decided for you"))
+
+    def test_existing_sections_keep_their_html(self):
+        _, by_id = self.sections()
+        for sid, parts in (("phase-a-goal", ["### Goal", "Do a."]), ("phase-a-done-when", ["### Done when", "- it works"]),
+                           ("phase-a-out-of-scope", ["### Out of scope", "Everything else."]),
+                           ("out-of-scope", ["## Out of scope", "Anything else."]),
+                           ("decisions", ["## Decisions", quasar.sections(PLAN_NEBULA_MD)["decisions"]])):
+            self.assertEqual(by_id[sid]["html"], "\n".join(view.md_to_html(p) for p in parts), sid)
+
+    def test_planner_questions_come_first_in_needs_you(self):
+        view.ask(self.neb, quasar.viewer_hooks(self.neb, view)[0], "phase-a-goal", "Do a.", "Which a?\nMore detail.")
+        view.add_comment(self.neb, "Why?", "Show the plan.", "Goal", section_id="goal")
+        doc, by_id = self.sections(view.load_comments(self.neb))
+        self.assertEqual(doc["needs_you"], ["1 question from the planner", "approve the nebula", "1 open comment"])
+        needs = by_id["needs-you"]["html"]
+        self.assertTrue(view.visible_text(needs).startswith(
+            "Needs you The planner asks on Phase 1: Phase a › Goal: Which a? Answer it "), needs)
+        self.assertIn('<a href="#comment=c1"', needs)
+        self.assertIn("1 open comment.", view.visible_text(needs))
+        view.ask(self.neb, quasar.viewer_hooks(self.neb, view)[0], "goal", "Show the plan.", "Whose plan?")
+        self.assertEqual(self.sections(view.load_comments(self.neb))[0]["needs_you"][0], "2 questions from the planner")
+        # once the person answers, it waits for the agent like any open comment
+        view.add_reply(self.neb, "c1", "The first one.")
+        view.set_resolved(self.neb, "c3", True)
+        doc, by_id = self.sections(view.load_comments(self.neb))
+        self.assertEqual(doc["needs_you"], ["approve the nebula", "2 open comments"])
+        self.assertNotIn("planner asks", by_id["needs-you"]["html"])
+
+    def live(self, tab=""):
+        live = LivePage(self.serve() + "/" + (f"#tab={tab}" if tab else ""), cleanup=self.addCleanup)
+        live.wait_for("typeof page !== 'undefined' && page.sections.length > 0 && !!document.querySelector('#overview')")
+        return live
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_phase_tab_is_the_plan_in_order(self):
+        live = self.live("phase-a")
+        shown = live.eval("""[...document.querySelectorAll('#phase-a > :not(details)')].filter(n => n.offsetParent)
+                               .map(n => n.id || n.tagName.toLowerCase() + '.' + n.className)""")
+        self.assertEqual(shown, ["h2.", "ul.chips", "phase-a-goal", "phase-a-deliverables", "phase-a-decided",
+                                 "phase-a-done-when"])
+        agent = live.eval("[...document.querySelectorAll('#phase-a > details.agent > section')].map(n => n.id)")
+        self.assertEqual(agent, ["phase-a-context", "phase-a-contracts", "phase-a-out-of-scope", "phase-a-proof-commands"])
+        self.assertFalse(live.eval("document.querySelector('#phase-a > details.agent').open"))
+        items = live.eval("[...document.querySelectorAll('#phase-a-deliverables li')].map(li => "
+                          "[li.dataset.kind, li.querySelector('.kind').textContent, li.textContent])")
+        self.assertEqual(items, [["new", "New", "New a works"], ["notice", "You'll notice", "You'll notice a banner"],
+                                 ["moved", "Moved", "Moved the old flag"]])
+        # a You'll notice item looks different from the others
+        look = live.eval("[...document.querySelectorAll('#phase-a-deliverables li')].map(li => "
+                         "getComputedStyle(li).backgroundColor + getComputedStyle(li.firstChild).backgroundColor)")
+        self.assertNotEqual(look[1], look[0])
+        self.assertEqual(look[0], look[2])
+        decided = live.eval("[...document.querySelectorAll('#phase-a-decided li')].map(li => li.textContent)")
+        self.assertEqual(len(decided), 2)
+        self.assertIn("Done when", live.eval("document.querySelector('#phase-a-done-when').textContent"))
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_overview_order_and_decisions_folded(self):
+        live = self.live()
+        shown = live.eval("""[...document.querySelectorAll('#doc > *')].filter(n => n.offsetParent)
+                               .map(n => n.id || n.className)""")
+        self.assertEqual(shown, ["overview", "goal", "constraints", "delivers", "decided", "graph", "out-of-scope",
+                                 "agent"])
+        self.assertEqual(live.eval("document.querySelector('#decisions').closest('details').dataset.key"),
+                         "agent-nebula")
+        decided = live.eval("document.querySelector('#decided').textContent")
+        self.assertIn("The page opens dark.", decided)
+        self.assertNotIn("2026-01-06", decided)            # superseded
+        self.assertNotIn("Applied lesson", decided)
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_planner_question_link_opens_the_thread(self):
+        view.ask(self.neb, quasar.viewer_hooks(self.neb, view)[0], "phase-b-goal", "Do b.", "Which b?")
+        live = self.live()
+        live.wait_for("!!document.querySelector('#needs-you a[href=\"#comment=c1\"]') && !!ranges.c1")
+        first = live.eval("document.querySelector('#needs-you li').textContent")
+        self.assertEqual(first, "The planner asks on Phase 2: Phase b › Goal: Which b? Answer it")
+        live.eval("document.querySelector('#needs-you a[href=\"#comment=c1\"]').click()")
+        self.assertEqual(live.eval("[active, tab, location.hash, activeMark.has(ranges.c1), "
+                                   "document.querySelector('.card[data-id=\"c1\"]').classList.contains('active')]"),
+                         ["c1", "phase-b", "#tab=phase-b", True, True])
+
+
+def past_nebula(folder, runs):
+    """A finished nebula in `folder`: one landed phase per (Done-when items, minutes,
+    reviews) in `runs`, with its phase file and ledger events."""
+    (folder / "phases").mkdir(parents=True)
+    lines, clock = [], 1_767_000_000
+
+    def stamp(at):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+    for i, (items, minutes, reviews) in enumerate(runs, 1):
+        pid = f"p{i}"
+        (folder / "phases" / f"{i:02d}-{pid}.md").write_text(
+            phase(pid, done="\n".join(f"- check {n}" for n in range(items))).replace("Phase p", "Secret phase p"))
+        lines.append({"ts": stamp(clock), "event": "start", "phase": pid})
+        lines += [{"ts": stamp(clock + 60), "event": "review", "phase": pid, "verdict": "fail"}] * reviews
+        lines.append({"ts": stamp(clock + 120), "event": "start", "phase": pid})   # a restart
+        lines.append({"ts": stamp(clock + int(minutes * 60)), "event": "land", "phase": pid, "outcome": "landed"})
+        clock += 100_000
+    (folder / "ledger.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines) + "not json\n")
+
+
+class EffortTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        quasar._effort_cache.clear()
+        self.write_nebula([phase("a", done="- one\n- two"), phase("b", deps=("a",), done="- one\n- two\n- three\n- four")])
+        self.neb = quasar.Nebula("demo")
+        self.root = self.neb.dir.parent
+
+    def facts(self, pid):
+        page = quasar.nebula_page(self.neb)
+        card = next(s for s in page["sections"] if s["id"] == f"phase-{pid}")
+        return card["parts"][1]["chips"][0]["text"]
+
+    def test_median_time_and_reviews_of_the_size_group(self):
+        past_nebula(self.root / "secret-project", [(2, 30, 1), (3, 40, 1), (1, 52, 2), (2, 60, 3), (3, 70, 2)])
+        self.assertTrue(self.facts("a").endswith("· about 50 min and 2 review rounds, going by 5 past phases here"))
+        self.assertNotIn("about", self.facts("b"))              # 4 Done-when items: no past phase that size
+
+    def test_size_groups(self):
+        past_nebula(self.root / "small", [(3, 10, 0)] * 5)
+        past_nebula(self.root / "medium", [(4, 100, 1), (6, 100, 1), (5, 100, 1), (4, 100, 1), (6, 100, 1)])
+        past_nebula(self.root / "large", [(7, 300, 4)] * 5)
+        groups = quasar.past_runs(self.neb)
+        self.assertEqual({g: len(runs) for g, runs in groups.items()}, {"1-3": 5, "4-6": 5, "7+": 5})
+        self.assertIn("about 10 min and 0 review rounds", self.facts("a"))
+        self.assertIn("about 1 h 30 min and 1 review round,", self.facts("b"))
+        self.assertEqual([quasar.size_group(n) for n in (0, 1, 3, 4, 6, 7, 30)],
+                         ["1-3", "1-3", "1-3", "4-6", "4-6", "7+", "7+"])
+
+    def test_nothing_below_five_past_phases(self):
+        past_nebula(self.root / "first", [(2, 30, 1)] * 4)
+        self.assertNotIn("about", self.facts("a"))
+        self.assertNotIn("past phases", json.dumps(quasar.nebula_page(self.neb)))
+        past_nebula(self.root / "second", [(2, 30, 1)])
+        self.assertIn("going by 5 past phases here", self.facts("a"))
+
+    def test_unreadable_phase_files_and_this_nebula_are_skipped(self):
+        past_nebula(self.root / "other", [(2, 30, 1)] * 6)
+        (self.root / "other" / "phases" / "01-p1.md").write_bytes(b"\xff\xfe not text")
+        (self.root / "other" / "phases" / "02-p2.md").write_text("---\nid: p2\n")    # no closing fence
+        self.assertEqual(len(quasar.past_runs(self.neb)["1-3"]), 4)
+        self.assertNotIn("about", self.facts("a"))
+        # the nebula's own landed phases never count
+        past_nebula(self.root / "mine", [(2, 30, 1)])
+        (self.neb.dir / "ledger.jsonl").write_text((self.root / "mine" / "ledger.jsonl").read_text().replace("p1", "a"))
+        shutil.rmtree(self.root / "mine")
+        self.assertNotIn("about", self.facts("a"))
+        past_nebula(self.root / "more", [(2, 30, 1)])
+        self.assertIn("going by 5 past phases here", self.facts("a"))
+
+    def test_rounding(self):
+        cases = [(52, 1, "about 50 min and 1 review round"), (55, 1.5, "about 1 h and 2 review rounds"),
+                 (100, 2.4, "about 1 h 30 min and 2 review rounds"), (3, 0.5, "about 10 min and 1 review round"),
+                 (44.9, 2.5, "about 40 min and 3 review rounds"), (134, 0, "about 2 h and 0 review rounds"),
+                 (136, 1, "about 2 h 30 min and 1 review round")]
+        for minutes, reviews, text in cases:
+            self.assertEqual(quasar.effort_text(minutes * 60, reviews, 7), f"{text}, going by 7 past phases here")
+        self.assertEqual(quasar.effort_text(3000, 1), "about 50 min and 1 review round, going by past phases here")
+
+    def test_overview_total_rounds_once_and_only_when_every_phase_has_one(self):
+        past_nebula(self.root / "past", [(2, 52, 1), (2, 52, 2)] * 3 + [(5, 52, 1), (5, 52, 2)] * 3)
+        delivers = next(s for s in quasar.nebula_page(self.neb)["sections"] if s["id"] == "delivers")
+        # each phase: 52 min and 1.5 reviews; shown alone that's "about 50 min and 2 review rounds"
+        self.assertIn("about 50 min and 2 review rounds", self.facts("a"))
+        self.assertEqual(delivers["parts"][1], {"live": "2 phases · about 1 h 30 min and 3 review rounds, "
+                                                        "going by past phases here"})
+        quasar._effort_cache.clear()
+        shutil.rmtree(self.root / "past")
+        past_nebula(self.root / "past", [(2, 52, 1)] * 5)
+        delivers = next(s for s in quasar.nebula_page(self.neb)["sections"] if s["id"] == "delivers")
+        self.assertFalse([p for p in delivers["parts"] if isinstance(p, dict) and "live" in p])
+
+    def test_never_names_another_nebula_and_is_never_hashed(self):
+        before = view.build_doc(lambda c: quasar.nebula_page(self.neb, c), [])
+        past_nebula(self.root / "secret-project", [(2, 30, 1)] * 5 + [(5, 30, 1)] * 5)
+        after = view.build_doc(lambda c: quasar.nebula_page(self.neb, c), [])
+        self.assertIn("past phases here", json.dumps(after))
+        self.assertNotIn("secret", json.dumps(after).lower())
+        self.assertEqual([s["hash"] for s in before["sections"]], [s["hash"] for s in after["sections"]])
+        self.assertNotEqual(before["hash"], after["hash"])
+
+    def test_the_scan_is_kept_until_a_ledger_changes(self):
+        past_nebula(self.root / "past", [(2, 30, 1)] * 5)
+        with unittest.mock.patch.object(quasar, "_landed_runs", wraps=quasar._landed_runs) as scan:
+            for _ in range(3):
+                self.assertIn("going by 5 past phases", self.facts("a"))
+            self.assertEqual(scan.call_count, 1)
+            ledger = self.root / "past" / "ledger.jsonl"
+            events = ledger.read_text().splitlines()
+            more = [json.loads(e) for e in events[-5:-1]]
+            ledger.write_text("\n".join(events) + "\n" + "\n".join(json.dumps({**e, "phase": "p6"}) for e in more) + "\n")
+            os.utime(ledger, ns=(time.time_ns(), time.time_ns() + 10**9))
+            (self.root / "past" / "phases" / "06-p6.md").write_text(phase("p6", done="- one"))
+            self.assertIn("going by 6 past phases", self.facts("a"))
+            self.assertEqual(scan.call_count, 2)
 
 
 class GuardTests(unittest.TestCase):

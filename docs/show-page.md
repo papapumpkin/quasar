@@ -92,6 +92,8 @@ scheme (the person prefers it); light must be just as finished.
 | `--mark`, `--mark-edge` | Comments: highlighted quotes, the active comment, comment counts, "Needs you". |
 | `--added`, `--removed` | Words added and removed since you last looked. |
 | `--shadow` | The floating Comment button's shadow. |
+| `--kind-new`, `--kind-changed`, `--kind-moved`, `--kind-removed` | A deliverable's kind label (text on `--code-bg`). |
+| `--notice`, `--notice-bg` | A "You'll notice" deliverable: its filled label, and the item's own background. |
 | `--quasar-red-outer`, `--quasar-red` | The motif's receding (left) side: outer and inner. |
 | `--quasar-blue`, `--quasar-blue-outer` | The motif's approaching (right) side: inner and outer. |
 | `--quasar-core` | The motif's two cores (`@`), gold. |
@@ -208,6 +210,7 @@ with `overflow=` above 0 is a page wider than the window: fix it.
 | `defect` | A phase stopped as a spec defect, with a multi-paragraph report. |
 | `done` | Every phase passed; a resolved comment. |
 | `changed` | The spec was edited after the person last looked: change marks and word diffs. |
+| `planned` | Before approving, as the person checks the plan: deliverables (with `You'll notice` items), Decisions entries naming phases and one naming none, a question from the planner, and time estimates from past runs in the same repository. |
 
 A new state is one entry in `STATES` in `tests/show_shots.py`; add one when a change makes a
 state the page could not show before.

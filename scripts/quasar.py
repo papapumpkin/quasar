@@ -19,11 +19,13 @@ import functools
 import hashlib
 import importlib
 import json
+import math
 import os
 import re
 import shutil
 import signal
 import stat
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -200,6 +202,49 @@ def deliverables(body: str) -> list[tuple[str, str]]:
     [] when there is none. Lines that aren't valid items are left out."""
     return [(kind, text) for verdict, kind, text in
             deliverable_lines(sections(body).get("deliverables", "")) if verdict == "item"]
+
+
+TOP_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s")
+
+
+def list_items(text: str) -> list[str]:
+    """The top-level list items of a section's text, each with its continuation lines.
+    Text before the first item is left out."""
+    items: list[list[str]] = []
+    for line, code in code_marked(text):
+        if not code and TOP_ITEM.match(line):
+            items.append([line])
+        elif items:
+            items[-1].append(line)
+    return ["\n".join(item).rstrip() for item in items]
+
+
+DECISION_DATE = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+(?:\d{4}-\d{2}-\d{2}[^:\n]{0,40}:\s*)?")
+UNQUOTED = str.maketrans("", "", "\"“”‘’'")
+
+
+def _opening(text: str) -> str:
+    return " ".join(text.translate(UNQUOTED).split()).casefold()
+
+
+def decided_for_you(decisions: str, phase_ids) -> list[tuple[str, set[str]]]:
+    """The Decisions entries the person should see as made on their behalf, in file
+    order, each as (the entry's markdown, the phase ids it names in backticks). Left
+    out: entries about planning ("Applied lesson", "Went against lesson" after the date),
+    and an entry that a later one marks superseded by quoting its opening words."""
+    entries = list_items(decisions)
+    texts = [DECISION_DATE.sub("", entry, count=1) for entry in entries]
+    hidden = set()
+    for i, text in enumerate(texts):
+        if not re.search(r"supersede[sd]", text, re.I):
+            continue
+        flat = " ".join(text.split())
+        quotes = [_opening(q) for q in re.findall(r'"([^"]+)"', flat) + re.findall(r"“([^”]+)”", flat)]
+        hidden |= {j for j in range(i) if any(q and _opening(texts[j]).startswith(q) for q in quotes)}
+    ids = set(phase_ids)
+    return [(entry, set(re.findall(r"`([^`\n]+)`", entry)) & ids)
+            for i, (entry, text) in enumerate(zip(entries, texts))
+            if i not in hidden and not text.startswith(("Applied lesson", "Went against lesson"))]
 
 
 def as_list(value) -> list[str]:
@@ -1853,8 +1898,12 @@ def _nebula_commands(meta: dict) -> str:
 # Review page: the human layer first, agent detail collapsed
 # --------------------------------------------------------------------------
 
-HUMAN_NEBULA = ("goal", "constraints", "out of scope", "decisions")
-HUMAN_PHASE = ("goal", "done when", "out of scope")
+HUMAN_NEBULA = ("goal", "constraints", "out of scope")
+HUMAN_PHASE = ("goal", "deliverables", "done when")
+# The headings whose sections were the human layer when ids were first given out. Their
+# ids are still reserved first, so that a nebula's existing comments stay anchored.
+FIRST_NEBULA = ("goal", "constraints", "out of scope", "decisions")
+FIRST_PHASE = ("goal", "done when", "out of scope")
 MARKS = {"pass": "✓", "fail": "✗"}
 
 
@@ -2089,31 +2138,133 @@ def _judge_parts(text: str) -> list | None:
         "body": "\n".join(low) or 'No question was answered "no".'}]
 
 
-def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
+EFFORT_MIN_PHASES = 5   # past phases of a size before the page shows an estimate for it
+_effort_cache: dict = {}
+
+
+def done_when_count(body: str) -> int:
+    return len(list_items(sections(body).get("done when", "")))
+
+
+def size_group(items: int) -> str:
+    """The size a phase is estimated by: its number of Done-when items, in three groups."""
+    return "1-3" if items <= 3 else "4-6" if items <= 6 else "7+"
+
+
+def _phase_sizes(folder: Path) -> dict[str, int]:
+    """The Done-when item count of each readable phase file in a nebula folder, by id."""
+    sizes: dict[str, int] = {}
+    for path in sorted((folder / "phases").glob("*.md")):
+        try:
+            meta, body = parse_frontmatter(path.read_text())
+        except (OSError, UnicodeDecodeError, QuasarError):
+            continue
+        if isinstance(meta.get("id"), str):
+            sizes.setdefault(meta["id"], done_when_count(body))
+    return sizes
+
+
+def _landed_runs(folder: Path) -> dict[str, tuple[float, int]]:
+    """For each phase the nebula in `folder` landed, by id: the seconds from its first
+    start to its landing, and how many reviews it had by then."""
+    ledger = _ledger()
+    started: dict = {}
+    reviews: dict[str, int] = {}
+    landed: dict[str, tuple[float, int]] = {}
+    for event in ledger.read_ledger(folder):
+        pid, kind = event.get("phase"), event.get("event")
+        if not isinstance(pid, str) or pid in landed:
+            continue
+        if kind == "start":
+            started.setdefault(pid, ledger.parse_time(event.get("ts")))
+        elif kind == "review":
+            reviews[pid] = reviews.get(pid, 0) + 1
+        elif kind == "land" and event.get("outcome") == "landed":
+            end = ledger.parse_time(event.get("ts"))
+            if started.get(pid) and end:
+                landed[pid] = ((end - started[pid]).total_seconds(), reviews.get(pid, 0))
+    return landed
+
+
+def past_runs(neb: Nebula) -> dict[str, list[tuple[float, int]]]:
+    """The phases this repository's other nebulas landed, as (seconds, reviews), by
+    size group. Kept until one of their ledgers changes, since the page asks every
+    few seconds."""
+    root = quasar_home() / repo_key(neb.repo)
+    ledger_file = _ledger().LEDGER_FILE
+    stamps = []
+    for folder in nebula_dirs(root):
+        if folder.name != neb.name:
+            with contextlib.suppress(OSError):
+                stamps.append((folder, (folder / ledger_file).stat().st_mtime_ns))
+    key = tuple((folder.name, stamp) for folder, stamp in stamps)
+    cached = _effort_cache.get((root, neb.name))
+    if cached and cached[0] == key:
+        return cached[1]
+    groups: dict[str, list[tuple[float, int]]] = {}
+    for folder, _ in stamps:
+        landed = _landed_runs(folder)
+        sizes = _phase_sizes(folder) if landed else {}
+        for pid, run in landed.items():
+            if pid in sizes:
+                groups.setdefault(size_group(sizes[pid]), []).append(run)
+    _effort_cache[(root, neb.name)] = (key, groups)
+    return groups
+
+
+def phase_effort(groups: dict[str, list[tuple[float, int]]], body: str) -> tuple[float, float, int] | None:
+    """(median seconds, median reviews, past phases) for a phase of this body's size,
+    or None when fewer than EFFORT_MIN_PHASES past phases had that size."""
+    runs = groups.get(size_group(done_when_count(body)), [])
+    if len(runs) < EFFORT_MIN_PHASES:
+        return None
+    return (statistics.median(s for s, _ in runs), statistics.median(r for _, r in runs), len(runs))
+
+
+def effort_text(seconds: float, reviews: float, past: int | None = None) -> str:
+    """"about 40 min and 2 review rounds, going by 23 past phases here": the time to
+    10 minutes below an hour and to the half hour above, reviews to a whole number."""
+    minutes = seconds / 60
+    rounded = max(10, math.floor(minutes / 10 + .5) * 10) if minutes < 60 else math.floor(minutes / 30 + .5) * 30
+    hours, mins = divmod(int(rounded), 60)
+    time_ = " ".join(filter(None, [hours and f"{hours} h", mins and f"{mins} min"]))
+    by = f"{past} past phases" if past else "past phases"
+    return f"about {time_} and {_plural(math.floor(reviews + .5), 'review round')}, going by {by} here"
+
+
+def _deliverable_items(items) -> dict:
+    """A {"deliverables"} part: (kind, text) items, or (kind, text, phase number)."""
+    return {"deliverables": [{"kind": item[0], "text": item[1], "phase": item[2] if len(item) > 2 else None}
+                             for item in items]}
+
+
+def nebula_page(neb: Nebula, open_comments=()) -> dict:
     """The review page as a flat list of sections in page order. Each has a stable
     `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
     section's id or None, the comment `path` ("Phase 2: Title › Done when"), a
     short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
-    collapsed, or {"chips": [{status, label, text}]}. `fingerprint` is the spec's,
-    taken before it is read, so an edit made while the page is built can't be
-    approved unseen. `needs_you` holds a short reason for each item in the Needs
-    you section, and is empty when nothing needs the person."""
+    collapsed, {"chips": [{status, label, text}]}, {"live": markdown} or
+    {"deliverables": [{kind, text, phase}]}. `open_comments` are the open comment
+    threads. `fingerprint` is the spec's, taken before it is read, so an edit made
+    while the page is built can't be approved unseen. `needs_you` holds a short reason
+    for each item in the Needs you section, and is empty when nothing needs the person."""
     fingerprint = neb.fingerprint()
     nb = load_nebula(neb)
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
     approval = {"status": approval_status(neb, state), "at": (state.get("approval") or {}).get("at")}
-    out: list[dict] = []
+    out: list[dict] = []   # in the order ids are reserved; sorted by `at` into page order at the end
     cards = {f"phase-{pid}" for pid in order}   # view.html finds each card by this exact id
 
     def add(sid: str, kind: str, path: str, parts: list, parent: str | None = None,
-            label: str = "", card: bool = False) -> None:
+            label: str = "", card: bool = False, at: tuple = ()) -> dict:
         taken = {s["id"] for s in out} | (set() if card else cards)
         unique, n = sid, 2
         while unique in taken:
             unique, n = f"{sid}-{n}", n + 1
         out.append({"id": unique, "kind": kind, "parent": parent, "path": path,
                     "label": label or path.split(" › ")[-1].lower(),
-                    "parts": [p for p in parts if p]})
+                    "parts": [p for p in parts if p], "at": at})
+        return out[-1]
 
     def slug(text: str) -> str:
         return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
@@ -2128,9 +2279,15 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
     facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
     add("overview", "human", "Overview", [
         f"# {nb['title']}\n\n{facts}",
-        next((text for heading, text in nebula_secs if not heading), "")])
+        next((text for heading, text in nebula_secs if not heading), "")], at=(0,))
 
+    # Questions the planner asked, until the person answers them, come first.
+    asks = [c for c in open_comments if c["thread"][0]["author"] == "agent"
+            and c["thread"][-1]["author"] == "agent"]
+    others = len(open_comments) - len(asks)
     needs, reasons = [], []
+    if asks:
+        reasons.append(_plural(len(asks), "question") + " from the planner")
     if approval["status"] == "none":
         reasons.append("approve the nebula")
         needs.append("- **Approve the nebula.** Nobody has approved it yet; read it, then use "
@@ -2143,9 +2300,9 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         reasons.append("fix validate errors")
         needs.append("- **`validate` found errors** to fix before it can run:\n"
                      + "\n".join(f"  - {e}" for e in nb["errors"]))
-    if open_comments:
-        reasons.append(_plural(open_comments, "open comment"))
-        needs.append(f"- **{_plural(open_comments, 'open comment')}.** Send them to your agent "
+    if others:
+        reasons.append(_plural(others, "open comment"))
+        needs.append(f"- **{_plural(others, 'open comment')}.** Send them to your agent "
                      "with the button beside them, or ask it to address them.")
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
@@ -2163,33 +2320,62 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             else:
                 needs.append(f"- **{names[pid]} is a spec defect.** "
                              + (phases[pid]["run"].get("note") or "No note was left."))
+    asked = asks and {"live": "\n".join(
+        f"- **The planner asks on {c['section'] or 'the nebula'}:** "
+        f"{(c['thread'][0]['body'].strip().splitlines() or [''])[0]} [Answer it](#comment={c['id']})"
+        for c in asks)}
     add("needs-you", "human", "Needs you",
-        ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
+        ["## Needs you", asked, "\n".join(needs) or (not asks and "Nothing needs you right now.")], at=(1,))
     out[-1]["live"] = True
 
+    decided = decided_for_you(next((text for heading, text in nebula_secs if heading.lower() == "decisions"), ""),
+                              order)
+    places = {"goal": 0, "constraints": 1, "out of scope": 4}   # delivers 2 and decided 3 go between
     titled = [s for s in nebula_secs if s[0] and s[0].lower() != "request"]
-    for heading, text in (s for s in titled if s[0].lower() in HUMAN_NEBULA):
-        add(slug(heading), "human", heading, [f"## {heading}", text])
+    for i, (heading, text) in enumerate(titled):
+        if heading.lower() in FIRST_NEBULA:
+            human = heading.lower() in HUMAN_NEBULA
+            add(slug(heading), "human" if human else "agent", heading, [f"## {heading}", text],
+                at=(2, places[heading.lower()]) if human else (3, 4))
     if request:
-        add("request", "agent", "Request", ["## Request", request])
-    for heading, text in (s for s in titled if s[0].lower() not in HUMAN_NEBULA):
-        add(slug(heading), "agent", heading, [f"## {heading}", text])
+        add("request", "agent", "Request", ["## Request", request], at=(3, 0))
+    for heading, text in titled:
+        if heading.lower() not in FIRST_NEBULA:
+            add(slug(heading), "agent", heading, [f"## {heading}", text], at=(3, 1))
     commands = _nebula_commands(meta)
     if commands:
         label = ", ".join(filter(None, [
             as_list(meta.get("setup")) and _plural(len(as_list(meta.get("setup"))), "setup command"),
             as_list(meta.get("checks")) and _plural(len(as_list(meta.get("checks"))), "check"),
             meta.get("timeout") and "timeout"]))
-        add("commands", "agent", "Commands", ["## Commands", commands], label=label)
+        add("commands", "agent", "Commands", ["## Commands", commands], label=label, at=(3, 2))
     if nb["warnings"]:
         add("warnings", "agent", "Validation warnings",
             ["## Validation warnings", "\n".join(f"- {w}" for w in nb["warnings"])],
-            label=_plural(len(nb["warnings"]), "validation warning"))
+            label=_plural(len(nb["warnings"]), "validation warning"), at=(3, 3))
 
-    for pid in order:
+    groups = past_runs(neb)
+    efforts = {pid: phase_effort(groups, phases[pid]["body"]) for pid in order}
+    delivered = [(kind, text, n) for n, pid in enumerate(order, 1) for kind, text in deliverables(phases[pid]["body"])]
+    if delivered:
+        total = order and all(efforts.values()) and {"live": f"{_plural(len(order), 'phase')} · " + effort_text(
+            sum(e[0] for e in efforts.values()), sum(e[1] for e in efforts.values()))}
+        add("delivers", "human", "What this nebula delivers", [
+            "## What this nebula delivers", total,
+            _deliverable_items(sorted(delivered, key=lambda item: item[0] == "You'll notice"))], at=(2, 2))
+    general = [entry for entry, named in decided if not named]
+    if general:
+        add("decided", "human", "Decided for you", ["## Decided for you", "\n".join(general)], at=(2, 3))
+
+    for n, pid in enumerate(order, 1):
         ph, run, card = phases[pid], phases[pid]["run"], f"phase-{pid}"
         secs = section_list(ph["body"])
+        items = deliverables(ph["body"])
         facts = [f"`{pid}`", f"depends on {_deps(ph)}"]
+        if items:
+            facts.append(_plural(len(items), "deliverable"))
+        if efforts[pid]:
+            facts.append(effort_text(*efforts[pid]))
         if not ph["lands"]:
             facts.append("does not land (throwaway work, kept out of the pull requests)")
         if run.get("commit"):
@@ -2197,15 +2383,29 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
         counts = run.get("counts") or {}
         kind = {"passed": "Handoff", "spec-defect": "Spec defect"}.get(ph["status"], "Note")
         note = run.get("note") and {"live": f"**{kind}:** {run['note']}"}
-        add(card, "human", names[pid], card=True, parts=[
+        add(card, "human", names[pid], card=True, at=(4 + n, 0), parts=[
             f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
             next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
             any(counts.values()) and {"live": "So far: " + ", ".join(
                 _plural(counts.get(k, 0), k.replace("_", " ").rstrip("s")) for k in COUNTS)}])
-        humans = [s for s in secs if s[0].lower() in HUMAN_PHASE]
-        for heading, text in humans:
-            add(f"{card}-{slug(heading)}", "human", f"{names[pid]} › {heading}",
-                [f"### {heading}", _demote_headings(text)], card)
+
+        def heading_section(i: int, heading: str, text: str) -> None:
+            key = heading.lower()
+            path = f"{names[pid]} › {heading}"
+            if key == "deliverables" and items:
+                parts = [f"### {heading}", _deliverable_items(items)]
+            else:
+                parts = [f"### {heading}", _demote_headings(text)]
+            if key in HUMAN_PHASE and (key != "deliverables" or items):
+                add(f"{card}-{slug(heading)}", "human", path, parts, card,
+                    at=(4 + n, {"goal": 1, "deliverables": 2, "done when": 4}[key], i))
+            else:
+                add(f"{card}-{slug(heading)}", "agent", path, parts, card, at=(4 + n, 6, i))
+
+        titled = [(i, heading, text) for i, (heading, text) in enumerate(secs) if heading]
+        for i, heading, text in titled:
+            if heading.lower() in FIRST_PHASE:
+                heading_section(i, heading, text)
         for name, reader in (("review", _review_parts), ("judge", _judge_parts),
                              ("proof", _proof_parts)):
             path = {"review": neb.reviews_dir / f"{pid}.md", "judge": neb.judgements_dir / f"{pid}.jsonl",
@@ -2219,16 +2419,20 @@ def nebula_page(neb: Nebula, open_comments: int = 0) -> dict:
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()
-                add(f"{card}-{name}", "human", f"{names[pid]} › {title}", parts, card)
-        for heading, text in secs:
-            if heading and (heading, text) not in humans:
-                add(f"{card}-{slug(heading)}", "agent", f"{names[pid]} › {heading}",
-                    [f"### {heading}", _demote_headings(text)], card)
+                add(f"{card}-{name}", "human", f"{names[pid]} › {title}", parts, card, at=(4 + n, 5))
+        for i, heading, text in titled:
+            if heading.lower() not in FIRST_PHASE:
+                heading_section(i, heading, text)
         for key, title, word in (("checks", "Checks", "check"),
                                  ("proof", "Proof commands", "proof command")):
             if ph[key]:
                 add(f"{card}-{slug(title)}", "agent", f"{names[pid]} › {title}",
-                    [f"### {title}", _fenced(ph[key], "bash")], card, _plural(len(ph[key]), word))
+                    [f"### {title}", _fenced(ph[key], "bash")], card, _plural(len(ph[key]), word), at=(4 + n, 7))
+        mine = [entry for entry, named in decided if pid in named]
+        if mine:
+            add(f"{card}-decided", "human", f"{names[pid]} › Decided for you",
+                ["### Decided for you", "\n".join(mine)], card, at=(4 + n, 3))
+    out.sort(key=lambda s: s.pop("at"))
     graph = [{"id": pid, "n": i, "title": phases[pid]["title"], "status": phases[pid]["status"],
               "label": STATUS_LABELS[phases[pid]["status"]], "deps": phases[pid]["depends_on"],
               "lands": phases[pid]["lands"]} for i, pid in enumerate(order, 1)]
@@ -2282,8 +2486,8 @@ def _viewer(neb: Nebula):
 
 
 def viewer_hooks(neb: Nebula, view) -> tuple:
-    """What the review page's server calls: the page builder, given the number of
-    open comments, and the Approve button's action, given the fingerprint the page
+    """What the review page's server calls: the page builder, given the open comment
+    threads, and the Approve button's action, given the fingerprint the page
     showed."""
     def approve(seen: str) -> dict:
         try:

@@ -14,16 +14,19 @@ person first:
   one page. Each tab shows its status, its open comments and whether it changed.
 - **Overview:** the title, a line of progress, what needs the user with an
   **Approve nebula** button, and a graph of the phases and their dependencies.
-- **Needs you:** only what needs the user: approving the nebula (or approving it
-  again after the spec changed), `validate` errors, open comments and phases
-  marked spec defect. Otherwise it says nothing needs them.
-- The nebula's Goal, Constraints, Out of scope and Decisions, then a card for
-  each phase with its status, Goal, Done when, Out of scope, handoff or defect
+- **Needs you:** only what needs the user: the planner's questions to them
+  (`quasar comments <name> --ask`) first, then approving the nebula (or approving it again after
+  the spec changed), `validate` errors, open comments and phases marked spec
+  defect. Otherwise it says nothing needs them.
+- The nebula's Goal and Constraints, what the whole nebula delivers, the
+  Decisions entries that name no phase ("Decided for you") and Out of scope, then
+  a card for each phase with its status, a rough estimate from past runs, Goal,
+  Deliverables, the Decisions entries that name it, Done when, handoff or defect
   note, counts, the latest review with its pass and fail marks, and its proof
   results.
-- Everything written for agents (Background, commands, and each phase's
-  Context, Contracts, Hints, checks and proof commands) is on the same page,
-  collapsed under "Agent details".
+- Everything written for agents (the Request, Background, the full Decisions log,
+  commands, and each phase's Context, Contracts, Out of scope, Hints, checks and
+  proof commands) is on the same page, collapsed under "Agent details".
 
 The user selects text on the page to comment on it, the way they would in a
 shared document, then presses **Send to agent**. The comments are saved in the

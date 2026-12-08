@@ -50,6 +50,13 @@ PAIRS = [(fg, bg, 4.5) for fg in ("--fg", "--muted") for bg in ("--bg", "--surfa
     ("--accent", "--bg", 4.5),          # the "← Overview" link
     ("--warn", "--surface", 4.5),       # "changed" banner and badges
     ("--warn", "--bg", 4.5),
+    ("--kind-new", "--code-bg", 4.5),   # deliverable kind labels
+    ("--kind-changed", "--code-bg", 4.5),
+    ("--kind-moved", "--code-bg", 4.5),
+    ("--kind-removed", "--code-bg", 4.5),
+    ("--on-status", "--notice", 4.5),   # the "You'll notice" label
+    ("--fg", "--notice-bg", 4.5),       # a "You'll notice" item
+    ("--muted", "--notice-bg", 4.5),    # its phase number on the Overview
     ("--quasar-red-outer", "--bg", 4.5),    # the quasar motif
     ("--quasar-red", "--bg", 4.5),
     ("--quasar-blue", "--bg", 4.5),

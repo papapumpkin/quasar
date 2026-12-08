@@ -179,11 +179,16 @@ you first. It opens on an overview whose first screen says how far the nebula
 has got and whether it needs you: a "Needs you" list that shows only what needs
 you (approving, with the **Approve nebula** button beside it, `validate` errors,
 open comments, spec defects, with the coder's full report when one was kept).
-Below it come what the nebula is for and a graph of the phases with their status
-and what each depends on; what was asked (its Request) is kept for the agents
-under "Agent details". Every other tab starts with a link back to the overview.
+Questions the planner asked you come first in that list. Below it come the
+nebula's goal and constraints, everything it delivers (with what you'll notice
+after it merges), the decisions made for you, a graph of the phases with their
+status and what each depends on, and what is out of scope; what was asked (its
+Request) and the full Decisions log are kept for the agents under "Agent
+details". Every other tab starts with a link back to the overview.
 Each phase is a
-card with its goal, its Done when items, its latest review with pass and fail
+card with a rough time and review-round estimate once this repository has enough
+past runs, its goal, its deliverables, the decisions that name it, its Done when
+items, its latest review with pass and fail
 marks, the fast judge's latest shadow verdict (when you recorded one) and whether
 it agrees with the reviewer, and its proof results. Everything written for the agents (background,
 context, contracts, hints, commands) stays on the page, collapsed under "Agent

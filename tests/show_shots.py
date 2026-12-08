@@ -22,6 +22,7 @@ A new state is one entry in STATES: a function that writes a nebula into the
 import argparse
 import base64
 import contextlib
+import json
 import os
 import subprocess
 import sys
@@ -360,6 +361,59 @@ def changed(neb):
         md.write_text(md.read_text().replace("The list works offline.",
                                              "The list works offline and keeps the cook's own order."))
     return State(["overview", "phase-merge-items"], after_seen=edit)
+
+
+def past_nebula(neb, name, runs):
+    """A finished nebula beside `neb` in its repository's folder, so the page can estimate
+    from it: one landed phase per (Done-when items, minutes, review rounds) in `runs`."""
+    folder = neb.dir.parent / name
+    (folder / "phases").mkdir(parents=True)
+    events, clock = [], 1_767_000_000
+    for i, (items, minutes, reviews) in enumerate(runs, 1):
+        pid = f"part-{i}"
+        (folder / "phases" / f"{i:02d}-{pid}.md").write_text(
+            phase_md(pid, f"Part {i}", "Do it.", [f"Check {n}." for n in range(1, items + 1)]))
+        stamps = [clock + k * minutes * 60 // (reviews + 1) for k in range(reviews + 2)]
+        events.append({"event": "start", "phase": pid, "ts": stamps[0]})
+        events += [{"event": "review", "phase": pid, "verdict": "pass", "ts": at} for at in stamps[1:-1]]
+        events.append({"event": "land", "phase": pid, "outcome": "landed", "ts": stamps[-1]})
+        clock = stamps[-1] + 600
+    with open(folder / "ledger.jsonl", "w") as f:
+        for event in events:
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(event["ts"]))
+            f.write(json.dumps({**event, "ts": stamp}) + "\n")
+
+
+@state("planned")
+def planned(neb):
+    """Planned and waiting for approval, as the person reads it before approving: what each
+    phase delivers, what was decided for them, a question from the planner, and estimates
+    from past runs in the same repository."""
+    write_spec(neb, nebula_md(
+        "Let cooks edit recipes offline", "Edits made without a signal are kept and synced later, so a cook "
+        "never loses what they typed.", REQUEST[:1] + REQUEST[2:], CONSTRAINTS,
+        ["2026-03-02: Conflicts open a merge screen.",
+         "2026-03-03: Sync runs in the background; no manual sync button.",
+         "2026-03-03: `conflict-spike` does not land; its comparison decides the rule `sync-engine` builds.",
+         "2026-03-03: Edits are queued per recipe, not per field, so `storage` stays small\n"
+         "  and a conflict is always about one whole recipe.",
+         "2026-03-03: Applied lesson L2: the version goes up once, in the last phase.",
+         "2026-03-04: \"Conflicts open a merge screen\" is superseded: after the user's note, `sync-engine` "
+         "keeps both cooks' edits as versions of the recipe and shows the newer one."],
+        ["Real-time collaborative editing.", "Syncing photos."]),
+        recipe_phases()[:5] + [phase_md(
+            "offline-banner", "Show quietly that edits are waiting",
+            "Tell the cook, without a dialog, that their edits are saved and waiting to sync.",
+            ["The banner appears within a second of going offline and leaves once everything synced."],
+            deps=["sync-engine"], deliverables=[
+                "New: A one-line banner while edits wait to sync",
+                "You'll notice: A thin line under the title bar whenever the phone is offline"])])
+    past_nebula(neb, "earlier-work", [(2, 35, 1), (3, 48, 2), (1, 52, 1), (2, 41, 1), (3, 63, 3), (2, 39, 2)])
+    view.ask(neb, lambda open_comments: quasar.nebula_page(neb, open_comments), "phase-api-goal",
+             "Let the server take a batch of queued edits in one request",
+             "Should a batch have a size limit? A cook offline for a week could queue hundreds of edits.\n"
+             "I would cap it at 500 and send the rest in the next request.")
+    return State(["overview", "phase-sync-engine"])
 
 
 # --------------------------------------------------------------------------
