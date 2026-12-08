@@ -8,6 +8,7 @@ Run: python3 tests/run.py -v test_run
 
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -32,10 +33,11 @@ class RunnerTests(unittest.TestCase):
                                              "OUT = os.environ['RUN_TEST_OUT']\n\n"
                                              + textwrap.dedent(source))
 
-    def run_tests(self, *names, jobs=1, nice=0):
-        """Run the runner with -v; return its exit status, output, and the
-        reported tests as [(status, short test id)] in the order they finished."""
-        env = dict(os.environ, PYTHONPATH=str(self.dir), RUN_TEST_OUT=str(self.dir))
+    def run_tests(self, *names, jobs=1, nice=0, env=None):
+        """Run the runner with -v, with env added to its environment; return its
+        exit status, output, and the reported tests as [(status, short test id)]
+        in the order they finished."""
+        env = dict(os.environ, PYTHONPATH=str(self.dir), RUN_TEST_OUT=str(self.dir), **(env or {}))
         proc = subprocess.run(
             [sys.executable, str(RUNNER), "-v", "-j", str(jobs), "--nice", str(nice), *names],
             env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
@@ -322,6 +324,57 @@ class RunnerTests(unittest.TestCase):
 
         self.assertEqual(status, 0, output)
         self.assertEqual(self.lines("niceness"), [str(min(os.nice(0) + 3, 19))])
+
+    def test_with_a_missing_compiler_workers_get_no_fake_claude_client(self):
+        self.write_module("sample_no_cc", """
+            import fake_claude
+
+            class NoClient(unittest.TestCase):
+                def test_records_what_it_sees(self):
+                    with open(os.path.join(OUT, "seen"), "w") as f:
+                        for name in ("QUASAR_TEST_FAKE_CLAUDE", "FAKE_CLAUDE_SOCKET"):
+                            f.write(f"{name}={os.environ.get(name, 'unset')}\\n")
+                        f.write(fake_claude.executable() + "\\n")
+        """)
+
+        status, output, _ = self.run_tests("sample_no_cc", env={
+            "CC": "/nonexistent/cc", "QUASAR_TEST_FAKE_CLAUDE": "/inherited/fake-claude",
+            "FAKE_CLAUDE_SOCKET": "/inherited/claude.sock"})
+
+        self.assertEqual(status, 0, output)
+        self.assertIn("tests use the Python fake", output)
+        self.assertEqual(self.lines("seen"), ["QUASAR_TEST_FAKE_CLAUDE=unset", "FAKE_CLAUDE_SOCKET=unset",
+                                              str(RUNNER.parent / "fake_claude.py")])
+
+    def test_the_built_client_and_its_socket_are_removed_when_the_run_ends(self):
+        # A stand-in compiler, given with an argument as $CC may be: it writes the
+        # file named by -o.
+        (self.dir / "fake_cc.py").write_text(textwrap.dedent("""
+            import sys
+            with open(sys.argv[sys.argv.index("-o") + 1], "w") as f:
+                f.write("built")
+        """))
+        self.write_module("sample_client", """
+            import fake_claude
+
+            class Client(unittest.TestCase):
+                def test_records_its_client_and_socket(self):
+                    client = os.environ["QUASAR_TEST_FAKE_CLAUDE"]
+                    self.assertEqual(fake_claude.executable(), client)
+                    socket = os.environ["FAKE_CLAUDE_SOCKET"]
+                    self.assertTrue(os.path.exists(client) and os.path.exists(socket))
+                    with open(os.path.join(OUT, "made"), "w") as f:
+                        f.write(f"{client}\\n{socket}\\n")
+        """)
+
+        status, output, _ = self.run_tests("sample_client", env={
+            "CC": shlex.join([sys.executable, str(self.dir / "fake_cc.py")])})
+
+        self.assertEqual(status, 0, output)
+        made = self.lines("made")
+        self.assertEqual(len(made), 2, output)
+        for path in made:
+            self.assertFalse(os.path.exists(path), path)
 
 
 if __name__ == "__main__":

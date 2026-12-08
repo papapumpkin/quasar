@@ -16,13 +16,21 @@ only if it fails. The exit status is 0 only when every test passes.
 Workers are plain child processes that exit normally when the run ends, so what
 a test module registers with atexit (a template folder, a server thread's
 socket) is cleaned up then.
+
+While it collects the tests, the runner compiles the test helpers written in C
+(tests/fake_claude_client.c) with $CC, or cc on PATH, into a temporary folder it
+removes when the run ends. A helper that doesn't build is left out, and tests
+use the Python one instead.
 """
 import argparse
 import json
 import os
 import selectors
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import unittest
@@ -181,6 +189,37 @@ def worker(tasks_fd, results_fd):
             emit(None)
 
 
+def build_tools(folder):
+    """Start compiling the C fake claude client into folder. Returns a function
+    that waits for the build and, when it succeeded, sets QUASAR_TEST_FAKE_CLAUDE
+    to the client for the workers. Any it inherited (from a run whose worker
+    started this one) is dropped, with the server socket it pointed to."""
+    for name in ("QUASAR_TEST_FAKE_CLAUDE", "FAKE_CLAUDE_SOCKET"):
+        os.environ.pop(name, None)
+    cc = shlex.split(os.environ["CC"]) if os.environ.get("CC") else [shutil.which("cc")]
+    if not cc or not cc[0]:
+        return lambda: None
+    client = os.path.join(folder, "fake-claude")
+    script = os.path.join(TESTS, "fake_claude.py")
+    try:
+        build = subprocess.Popen(
+            [*cc, "-O1", "-o", client, f"-DFAKE_CLAUDE_SCRIPT={json.dumps(script)}",
+             os.path.join(TESTS, "fake_claude_client.c")],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except OSError as e:
+        message = f"tests/run.py: can't build the C fake claude client ({e}); tests use the Python fake"
+        return lambda: print(message, file=sys.stderr)
+
+    def built():
+        _, err = build.communicate()
+        if build.returncode == 0:
+            os.environ["QUASAR_TEST_FAKE_CLAUDE"] = client
+        else:
+            print(f"tests/run.py: can't build the C fake claude client ({cc[0]} exited {build.returncode});"
+                  f" tests use the Python fake\n{err}", file=sys.stderr)
+    return built
+
+
 class Worker:
     """A worker process, fed batches on one pipe and answering on another."""
 
@@ -284,6 +323,8 @@ def main(argv=None):
     if args.nice:
         os.nice(args.nice)
     sys.path.insert(0, TESTS)
+    tools = tempfile.TemporaryDirectory(prefix="quasar-tests-")
+    built = build_tools(tools.name)
     tests, broken = collect(args.names)
     began = time.monotonic()
     results = []
@@ -303,8 +344,10 @@ def main(argv=None):
         elif len(results) % 50 == 0:
             print(".", end="", flush=True)
 
-    if tests:
-        run_all(batches(tests), args.jobs, report)
+    with tools:
+        built()
+        if tests:
+            run_all(batches(tests), args.jobs, report)
 
     elapsed = time.monotonic() - began
     bad = [r for r in results if r[1] in ("fail", "error")]
