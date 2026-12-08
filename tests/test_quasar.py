@@ -5396,7 +5396,7 @@ class JudgePageTests(JudgeShadowEnv, Fixture):
         ids = [s["id"] for s in self.sections() if s["parent"] == "phase-a"]
         # no review yet: the judge takes the review's place, after the human sections
         self.assertEqual(ids[ids.index("phase-a-judge") - 1:ids.index("phase-a-judge") + 2],
-                         ["phase-a-out-of-scope", "phase-a-judge", "phase-a-proof"])
+                         ["phase-a-done-when", "phase-a-judge", "phase-a-proof"])
         self.neb.reviews_dir.mkdir()
         (self.neb.reviews_dir / "a.md").write_text(f"Verdict: pass at {self.SHA}\n\nVERDICT: PASS\n")
         ids = [s["id"] for s in self.sections() if s["parent"] == "phase-a"]
@@ -6162,7 +6162,8 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertEqual({k: by_id["request"][k] for k in ("kind", "parent", "label")},
                          {"kind": "agent", "parent": None, "label": "request"})
         self.assertEqual(by_id["request"]["parts"], ["## Request", REQUEST.strip()])
-        self.assertEqual([s["id"] for s in sections][:5], ["overview", "needs-you", "goal", "decisions", "request"])
+        self.assertEqual([s["id"] for s in sections][:6],
+                         ["overview", "needs-you", "goal", "delivers", "decided", "request"])
         doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
         html_by_id = {s["id"]: s["html"] for s in doc["sections"]}
         self.assertIn("<h2>Request</h2>\n<blockquote>\n<p>(2026-12-02, the user) make it fasterr, "
