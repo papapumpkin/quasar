@@ -1033,6 +1033,19 @@ def cmd_check(args) -> int:
                     print("no command checks defined")
             if not failed:
                 proof, failed = run_proof(phase, checkout, head, timeout, args.tail, env)
+    start_check = None
+    if not frozen and proof is not None and phase["checks"] and started["start_sha"] != head:
+        if mode == "sbx":
+            print("note: phase checks were not run at the start commit: "
+                  "the sbx runtime returns only exit statuses")
+        else:
+            start_check = checks_at_start(neb, args.phase, started, as_list(meta.get("setup")),
+                                          phase["checks"], timeout, env)
+            proof += start_check_section(start_check)
+            if start_check["passed"]:
+                print(f"note: {len(start_check['passed'])} of {len(phase['checks'])} phase checks "
+                      f"already passed at the start commit {start_check['sha'][:10]}; "
+                      "the proof lists them")
     if frozen:
         with neb.lock():
             _, phases, current = neb.require_valid()
@@ -1059,6 +1072,9 @@ def cmd_check(args) -> int:
         count(ph, "checks")
         event = {"event": "check", "phase": args.phase, "sha": head, "ok": proof is not None,
                  "failed": failed, "seconds": seconds}
+        if start_check is not None:
+            ph["start_check"] = start_check
+            event["passed_at_start"] = start_check["passed"]
         if proof is None:
             ph.pop("sbx_verification", None)
             ph.pop("checked_sha", None)
@@ -1121,6 +1137,45 @@ def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int,
         failed.append({"scope": "proof", "command": "(moved the checkout)"})
         print("FAIL [proof] setup, check or proof commands moved the checkout to another commit")
     return (None if failed else "\n".join(parts)), failed
+
+
+def checks_at_start(neb: Nebula, pid: str, started: dict, setup: list[str], checks: list[str],
+                    timeout: int, env: dict[str, str]) -> dict:
+    """Which of the phase's checks pass in a clean checkout of the commit the phase
+    started from, after `setup`. Quiet: nothing is printed. Reuses the result cached
+    in the phase's state while the start commit and the checks are unchanged."""
+    sha = started["start_sha"]
+    cached = started.get("start_check")
+    if cached and cached["sha"] == sha and cached["checks"] == checks:
+        return cached
+    passed, error = [], None
+    try:
+        with clean_checkout(neb, pid, sha) as checkout:
+            for command in setup:
+                code, _ = run_shell(command, checkout, timeout, env)
+                if code != 0:
+                    reason = f"timed out after {timeout}s" if code is None else f"exit {code}"
+                    error = f"setup command `{command}` failed ({reason})"
+                    break
+            else:
+                passed = [c for c in checks if run_shell(c, checkout, timeout, env)[0] == 0]
+    except QuasarError as e:
+        error = f"could not check out the start commit ({error_text(e).strip().splitlines()[-1]})"
+    return {"sha": sha, "checks": checks, "passed": passed, "error": error}
+
+
+def start_check_section(result: dict) -> str:
+    """The proof's closing section: which phase checks already passed at the start commit."""
+    if result["error"]:
+        body = [f"Could not run the phase checks there: {result['error']}."]
+    elif result["passed"]:
+        body = ["These phase checks already passed there, so they don't test this phase's "
+                "change (they may still be useful guards):", "",
+                *(f"- `{c}`" for c in result["passed"])]
+    else:
+        body = ["Every phase check failed there, so each one tests this phase's change."]
+    return "\n".join(["", "## Phase checks at the start commit", "",
+                      f"Start commit: `{result['sha']}`", "", *body, ""])
 
 
 def verified_proof(neb: Nebula, pid: str, ph: dict, sha: str) -> str:

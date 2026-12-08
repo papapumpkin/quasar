@@ -4,6 +4,7 @@ Run: python3 -m unittest -v tests/test_phase_start.py
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -28,6 +29,7 @@ COMPARE = ('d=$(mktemp -d) && git worktree add -q --detach "$d/start" "$QUASAR_P
            '&& git worktree remove --force "$d/start" && rmdir "$d" '
            '&& echo "data.txt lines: $before at start, $after now" && test "$after" -gt "$before"')
 FOREIGN = "f" * 40
+SECTION = "## Phase checks at the start commit"
 
 
 def item(command):
@@ -129,6 +131,137 @@ class Default(Fixture):
         code, output = self.check("a")
         self.assertEqual(code, 0, output)
         self.assertEqual(self.phase_state(self.directory, "a")["start_sha"], self.start_sha)
+
+    # After a passing check, the phase's own checks rerun at the start commit and the proof says which passed.
+
+    def recorded_check(self, pid="p"):
+        """Runs `check`; returns its exit code, its output and the commands run in a checkout of each commit."""
+        runs = {}
+        paths = {}
+        real_checkout, real_shell = quasar.clean_checkout, quasar.run_shell
+
+        @contextlib.contextmanager
+        def checkout(neb, phase, sha):
+            with real_checkout(neb, phase, sha) as path:
+                paths[path] = sha
+                runs.setdefault(sha, [])
+                yield path
+
+        def shell(command, cwd, timeout, env):
+            runs[paths[cwd]].append(command)
+            return real_shell(command, cwd, timeout, env)
+
+        with mock.patch.object(quasar, "clean_checkout", checkout), \
+                mock.patch.object(quasar, "run_shell", shell):
+            code, output = self.check(pid)
+        return code, output, runs
+
+    def proof(self, pid="p"):
+        return (self.directory / "proofs" / f"{pid}.md").read_text()
+
+    def check_events(self):
+        return [event for event in map(json.loads, (self.directory / "ledger.jsonl").read_text().splitlines())
+                if event["event"] == "check"]
+
+    def test_passing_check_is_listed_and_failing_check_is_not(self):
+        self.plan("test -f frozen.txt", "test -f new.txt")
+        sha = self.commit_in(self.start("p")["worktree"], "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runs[self.start_sha], ["test -f frozen.txt", "test -f new.txt"])
+        self.assertTrue(self.proof().endswith(
+            f"{SECTION}\n\nStart commit: `{self.start_sha}`\n\n"
+            "These phase checks already passed there, so they don't test this phase's change "
+            "(they may still be useful guards):\n\n- `test -f frozen.txt`\n"), self.proof())
+        lines = output.splitlines()
+        note = (f"note: 1 of 2 phase checks already passed at the start commit {self.start_sha[:10]}; "
+                "the proof lists them")
+        self.assertEqual(lines[lines.index(note) + 1], f"ok: all checks pass and proof captured at {sha[:10]}")
+        self.assertEqual(self.phase_state(self.directory, "p")["start_check"],
+                         {"sha": self.start_sha, "checks": ["test -f frozen.txt", "test -f new.txt"],
+                          "passed": ["test -f frozen.txt"], "error": None})
+        self.assertEqual(self.check_events()[-1]["passed_at_start"], ["test -f frozen.txt"])
+
+    def test_a_check_failing_at_the_start_prints_no_failure(self):
+        self.plan("test -f new.txt")
+        self.commit_in(self.start("p")["worktree"], "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runs[self.start_sha], ["test -f new.txt"])
+        self.assertNotIn("FAIL", output)
+        self.assertNotIn("note:", output)
+        self.assertTrue(self.proof().endswith(
+            f"{SECTION}\n\nStart commit: `{self.start_sha}`\n\n"
+            "Every phase check failed there, so each one tests this phase's change.\n"), self.proof())
+        self.assertEqual(self.check_events()[-1]["passed_at_start"], [])
+
+    def test_nebula_checks_are_never_run_at_the_start(self):
+        self.plan("test -f new.txt")
+        self.commit_in(self.start("p")["worktree"], "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertIn("pass [nebula] test -f README.md", output)
+        self.assertNotIn("test -f README.md", runs[self.start_sha])
+
+    def test_phase_without_its_own_checks_gets_no_start_run(self):
+        self.plan()
+        self.commit_in(self.start("p")["worktree"], "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertNotIn(self.start_sha, runs)
+        self.assertNotIn(SECTION, self.proof())
+        self.assertNotIn("start_check", self.phase_state(self.directory, "p"))
+        self.assertNotIn("passed_at_start", self.check_events()[-1])
+
+    def test_failing_check_or_proof_triggers_no_start_run(self):
+        self.directory = self.write_nebula([phase_file("p", ["test -f new.txt"], ["test -f proof.txt"])])
+        worktree = self.start("p")["worktree"]
+        self.commit_in(worktree, "other.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertNotIn(self.start_sha, runs)
+        self.commit_in(worktree, "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertIn("FAIL [proof] test -f proof.txt", output)
+        self.assertNotIn(self.start_sha, runs)
+        self.assertNotIn("start_check", self.phase_state(self.directory, "p"))
+        self.assertFalse(any("passed_at_start" in event for event in self.check_events()))
+
+    def test_second_check_with_the_same_start_and_checks_reuses_the_result(self):
+        self.plan("test -f frozen.txt", "test -f new.txt")
+        worktree = self.start("p")["worktree"]
+        self.commit_in(worktree, "new.txt")
+        self.assertEqual(self.recorded_check()[0], 0)
+        cached = self.phase_state(self.directory, "p")["start_check"]
+        sha = self.commit_in(worktree, "more.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(list(runs), [sha])
+        self.assertIn("note: 1 of 2 phase checks already passed", output)
+        self.assertTrue(self.proof().endswith("- `test -f frozen.txt`\n"), self.proof())
+        self.assertEqual(self.phase_state(self.directory, "p")["start_check"], cached)
+        self.assertEqual([event["passed_at_start"] for event in self.check_events()],
+                         [["test -f frozen.txt"], ["test -f frozen.txt"]])
+
+    def test_setup_failing_at_the_start_is_reported_and_the_check_still_passes(self):
+        self.plan("test -f frozen.txt")
+        (self.directory / "nebula.md").write_text(
+            "---\ntitle: Demo nebula\nsetup:\n  - test -f new.txt\n---\n## Goal\nDemonstrate.\n")
+        sha = self.commit_in(self.start("p")["worktree"], "new.txt")
+        code, output, runs = self.recorded_check()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(runs[self.start_sha], ["test -f new.txt"])
+        self.assertNotIn("FAIL", output)
+        self.assertNotIn("note:", output)
+        self.assertEqual(output.splitlines()[-2], f"ok: all checks pass and proof captured at {sha[:10]}")
+        error = "setup command `test -f new.txt` failed (exit 1)"
+        self.assertTrue(self.proof().endswith(
+            f"{SECTION}\n\nStart commit: `{self.start_sha}`\n\n"
+            f"Could not run the phase checks there: {error}.\n"), self.proof())
+        self.assertEqual(self.phase_state(self.directory, "p")["start_check"],
+                         {"sha": self.start_sha, "checks": ["test -f frozen.txt"], "passed": [], "error": error})
+        self.assertEqual(self.check_events()[-1]["passed_at_start"], [])
 
 
 class Sandbox(test_sbx.IsolatedFixture):
@@ -264,6 +397,27 @@ class Sandbox(test_sbx.IsolatedFixture):
         self.assertEqual(self.runtime.guest_git(guest, "rev-list", "--all").split(), [sha])
         self.assertEqual((self.root / guest / "work" / ".git" / "shallow").read_text().split(), [sha])
         self.assertNotEqual(self.runtime.guest_git(guest, "for-each-ref"), "")
+
+    SKIPPED = ("note: phase checks were not run at the start commit: "
+               "the sbx runtime returns only exit statuses")
+
+    def test_passing_check_says_the_start_run_was_skipped_and_runs_nothing_there(self):
+        self.plan("true")
+        self.edit("data.txt", "one\ntwo\n")
+        with mock.patch.object(quasar, "clean_checkout") as checkout:
+            code, output = self.cli("check", test_sbx.PHASE)
+        self.assertEqual(code, 0, output)
+        checkout.assert_not_called()
+        self.assertEqual([line for line in output.splitlines() if line.startswith("note:")], [self.SKIPPED])
+        self.assertNotIn(SECTION, (self.neb.proofs_dir / f"{test_sbx.PHASE}.md").read_text())
+        self.assertNotIn("start_check", self.neb.load_state()["phases"][test_sbx.PHASE])
+
+    def test_recheck_of_a_passed_phase_prints_no_skipped_start_run_note(self):
+        self.plan("true")
+        self.passed()
+        code, output, _ = self.recheck()
+        self.assertEqual(code, 0, output)
+        self.assertNotIn(self.SKIPPED, output)
 
     def test_history_pack_over_the_limit_fails_at_the_isolation_boundary(self):
         limit = 64 * 1024
