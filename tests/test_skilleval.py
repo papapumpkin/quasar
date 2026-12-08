@@ -3006,19 +3006,22 @@ class JudgeSampleProbeTests(ScenarioCase):
                 self.log.unlink(missing_ok=True)
                 code, stdout, stderr = self.sample(results, "--count", "6", "--labeler", "opus")
                 self.assertEqual(code, 0, stderr)
-                self.assertIn("labelled by opus, cost $0.0750", stdout)
                 doc = json.loads(self.labels.read_text())
                 self.assertEqual(doc["labeler"], "opus")
                 reasons = {r for a in json.loads(results.read_text())["atoms"]
                            for arm in ("without", "with") for r in a[arm]["reasons"]}
-                calls = self.calls()
-                self.assertEqual(len(calls), 6)
                 expected_prompt = skilleval.judge_prompt if prefix == "Question: " else skilleval.scenario_judge_prompt
                 prompts = set()
                 for item in doc["items"]:
                     target = ({"question": item["prompt"], "answer": item["expected"]} if prefix == "Question: "
                               else {"situation": item["prompt"], "action": item["expected"]})
                     prompts.add(expected_prompt(target, item["given"]))
+                # The seed-0 draw holds two items with the same prompt (both samples gave the same
+                # answer): they share one call, whatever order the parallel calls finish in.
+                self.assertEqual((len(doc["items"]), len(prompts)), (6, 5))
+                calls = self.calls()
+                self.assertEqual(len(calls), 5)
+                self.assertIn("labelled by opus, cost $0.0625", stdout)
                 for c in calls:
                     self.assertEqual(schema_of(c), "label")
                     self.assertEqual(system_of(c), system)

@@ -2380,9 +2380,14 @@ def judge_sample(results_path: Path, *, chunks_path: Path | None, count: int, se
                                   cache_dir=cache_dir, validate=labeller_reply(judged))
             except ModelError as e:
                 raise ModelError(f"item {item['key']}: {e}", e.cost_usd) from None
-        replies = parallel(ask, items, jobs)
-        labels = [judged.label(r["data"]["label"]) for r in replies]
-        cost = sum(r["cost_usd"] for r in replies)
+        # Items whose prompts are identical get one call between them. Asked in parallel, they
+        # would race the cache: sometimes both paid, sometimes one got the other's stored reply.
+        first = {}
+        for item in items:
+            first.setdefault(judged.prompt(item), item)
+        asked = dict(zip(first, parallel(ask, list(first.values()), jobs)))
+        labels = [judged.label(asked[judged.prompt(item)]["data"]["label"]) for item in items]
+        cost = sum(r["cost_usd"] for r in asked.values())
     doc = {
         "version": LABELS_VERSION,
         "results_file": stored_path(results_path),
