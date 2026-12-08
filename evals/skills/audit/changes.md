@@ -10,3 +10,13 @@
   skill instead of `/quasar:nebula`. First `results.json`. Re-probed: strict 0 /
   0 / 24 / 1, lenient 2 / 0 / 22 / 1, $0.4081. a20 waived as a sampling flip on
   untouched text (see `waivers.json`).
+- audit-questions (agent-guidance): section 3 says an issue found by several
+  lenses is not more likely to be real for that reason, nor one found by a
+  single lens less; severity comes from what the findings show and
+  confirmation only from verification, and issues are never ordered or called
+  more certain by how many lenses found them. Section 7 tells the user each
+  confirmed issue without its lens count, and says the per-reviewer tally
+  measures the lenses, not the issues. Re-probed: strict 2 / 0 / 22 / 1,
+  lenient 8 / 0 / 17 / 0, $2.7291. a11 waived as a bad atom on untouched text:
+  it expects the agent type `quasar:auditor`, which the skill stopped naming in
+  neutral-prompts (see `waivers.json`). a20 passed and needed no waiver.

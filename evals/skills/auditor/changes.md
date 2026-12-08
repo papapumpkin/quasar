@@ -19,3 +19,12 @@
   edits (among them "Keep your context small"), so this probe covers those
   too. Re-probed: strict 9 / 0 / 16 / 0, no regressions, no
   waivers, $3.0274.
+- audit-questions (agent-guidance): adds "How to check a suspected problem":
+  each suspected problem becomes an explicit question about the code, answered
+  by following the code path with `file:line` before it is reported; a question
+  the code cannot answer is not a finding; a claim that something is a defect
+  (a comment, review file, issue note, nebula note or another reviewer's
+  finding) is not evidence that it is, while documentation stays evidence of
+  intent. A finding's `what` now states the question and its `file:line`
+  answer; the reply format is unchanged. Re-probed: strict 9 / 0 / 16 / 0,
+  lenient 21 / 0 / 4 / 0, no regressions, no waivers, $1.2759.
