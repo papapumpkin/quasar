@@ -311,7 +311,12 @@ how many of those only it found.
      phase's `start_sha` (`quasar.py status <nebula> --json` shows it). That commit
      and the ones after it are present wherever the commands run, sandbox guest
      included, so a check can diff start and finish (`git diff --quiet
-     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both;
+     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both. Once everything
+     passes, `check` also runs the phase's own checks at that start commit, and the
+     proof ends by listing those that already passed there: a check that passed
+     before the phase changed anything does not test the change (though it may be a
+     useful guard), and the reviewer sees that plainly. This only informs, it never
+     fails a check, and the sandbox runtime skips it;
    - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
      goes back to the same coder, which keeps its context. After 5 failed reviews
@@ -343,7 +348,8 @@ how many of those only it found.
      `--json` gives the same rounds, pass rounds included, for agents.
    - every run command (`start`, `check`, `review`, `land`, `set`) appends one
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
-     failed and how long it took (its `seconds` field, rounded to 0.1 s), each
+     failed and how long it took (its `seconds` field, rounded to 0.1 s), which
+     phase checks already passed at the start commit (`passed_at_start`), each
      review's round, how each land ended, and which version of quasar's
      prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
