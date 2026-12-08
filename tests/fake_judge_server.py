@@ -242,7 +242,15 @@ serve)
   echo $$ > "$D/serve-pid"
   exec "$D/libexec/ollama" 600 ;;
 pull)
+  # Like a real pull, it fails once its server is down: server-down appears,
+  # or the `ollama serve` running when it began ends (a zombie has ended).
+  running() { ps -p "$1" -o stat= | grep -qv '^Z'; }
+  serve=$(cat "$D/serve-pid" 2>/dev/null)
+  [ -n "$serve" ] && running "$serve" || serve=
   for p in 0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100; do
+    if [ -e "$D/server-down" ] || { [ -n "$serve" ] && ! running "$serve"; }; then
+      printf '\nError: could not connect to ollama server\n'; exit 1
+    fi
     printf 'pulling 8a1f: %s%%\r' "$p"
     sleep "$(cat "$D/pull-delay")"
   done
