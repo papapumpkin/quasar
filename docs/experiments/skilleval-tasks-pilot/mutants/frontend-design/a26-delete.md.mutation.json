@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "original": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "original_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "atoms_sha256": "67dd5c8b106ddecf82e07b96f5596c9975133127d115c8cee40d76b3d45eb61b",
+  "atom": "a26",
+  "kind": "delete",
+  "filler_sha256": null,
+  "cost_usd": 0.017471,
+  "restated": false,
+  "restated_lines": []
+}

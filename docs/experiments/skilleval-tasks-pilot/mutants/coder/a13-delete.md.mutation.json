@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "original": "agents/coder.md",
+  "original_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "atoms_sha256": "31af55799676bb8f0d29154e48bfec5239a7b717b766e9b51a5b1c455fe22810",
+  "atom": "a13",
+  "kind": "delete",
+  "filler_sha256": null,
+  "cost_usd": 0.015273,
+  "restated": false,
+  "restated_lines": []
+}
