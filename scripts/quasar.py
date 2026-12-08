@@ -208,13 +208,112 @@ def git_common_dir(worktree: str | Path) -> Path:
     return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=worktree))
 
 
+# repo_root's answers, by real start folder, with the .git entry walking up from
+# there reaches first. An answer is kept only when git found its repository
+# through that entry and it is the parent of a common directory named .git; while
+# the entry is unchanged the answer is too, so asking again costs a few stats
+# instead of a git process.
+_repo_roots: dict[str, tuple[tuple, Path]] = {}
+# Environment variables that steer git's discovery or what it takes for a git
+# directory; while any is set the cache is not used.
+DISCOVERY_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES",
+                 "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY")
+
+
+def _git_directory_state(path: str) -> tuple:
+    """What git reads to decide whether `path` is a git directory (its
+    is_git_directory) and which common directory it belongs to: whether HEAD is a
+    valid symbolic ref or object ID, the text of a commondir file (None without
+    one), the real path of the common directory (`path` without one), the
+    identity of its config file (a format version or extension git does not know
+    makes git refuse the repository), and whether its objects and refs folders
+    can be entered."""
+    head = os.path.join(path, "HEAD")
+    try:
+        if os.path.islink(head):
+            head_valid = os.readlink(head).startswith("refs/")
+        else:
+            with open(head, "rb") as f:
+                text = f.read(255)
+            head_valid = ((text.startswith(b"ref:") and text[4:].lstrip().startswith(b"refs/"))
+                          or re.match(rb"[0-9a-fA-F]{40}", text) is not None)
+    except OSError:
+        head_valid = False
+    try:
+        with open(os.path.join(path, "commondir"), "rb") as f:
+            commondir = f.read()
+        common = os.path.join(path, commondir.decode().strip())
+    except FileNotFoundError:
+        commondir, common = None, path
+    except (OSError, UnicodeDecodeError):
+        return head_valid, b"", None, None, False, False
+    try:
+        config = os.stat(os.path.join(common, "config"))
+        config_id = config.st_dev, config.st_ino, config.st_size, config.st_mtime_ns
+    except OSError:
+        config_id = None
+    return (head_valid, commondir, os.path.realpath(common), config_id,
+            os.access(os.path.join(common, "objects"), os.X_OK),
+            os.access(os.path.join(common, "refs"), os.X_OK))
+
+
+def _first_git_entry(start: str) -> tuple | None:
+    """What identifies the first .git walking up from the real folder `start`:
+    the real path of the git directory it names, what decides whether git takes
+    that directory for one and its common directory (`_git_directory_state`; git
+    passes by a .git folder that fails it), and for a .git folder its device and
+    inode, for a .git
+    file (a worktree or submodule) the file's path and text and the git
+    directory's device and inode. None when there is no .git above, when a folder
+    on the way could itself be a git directory (git would stop there), or when the
+    entry cannot be read."""
+    folder = start
+    while True:
+        path = os.path.join(folder, ".git")
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            if os.path.lexists(os.path.join(folder, "HEAD")):
+                return None
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                return None
+            folder = parent
+            continue
+        except OSError:
+            return None
+        if stat.S_ISDIR(st.st_mode):
+            return path, _git_directory_state(path), st.st_dev, st.st_ino
+        try:
+            with open(path, "rb") as f:
+                text = f.read()
+            target = os.path.realpath(os.path.join(folder, text.removeprefix(b"gitdir:").strip().decode()))
+            target_st = os.stat(target)
+        except (OSError, UnicodeDecodeError):
+            return None
+        return target, _git_directory_state(target), path, text, target_st.st_dev, target_st.st_ino
+
+
 def repo_root(start: str | Path) -> Path:
     """Main working tree of the repository containing `start` (also from a worktree)."""
-    common_path = git_common_dir(start)
+    key = os.path.realpath(start)
+    steered = any(name in os.environ for name in DISCOVERY_ENV)
+    entry = None if steered or not os.path.isdir(key) else _first_git_entry(key)
+    cached = _repo_roots.get(key)
+    if entry is not None and cached is not None and cached[0] == entry:
+        return cached[1]
+    git_dir, common_dir = git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir",
+                              cwd=start).splitlines()
+    common_path = Path(common_dir)
     if common_path.name == ".git":
-        return common_path.parent
-    # bare repo or unusual layout: fall back to the toplevel of `start`
-    return Path(git("rev-parse", "--show-toplevel", cwd=start))
+        root = common_path.parent
+    else:
+        # bare repo or unusual layout: fall back to the toplevel of `start`
+        root = Path(git("rev-parse", "--show-toplevel", cwd=start))
+    if (entry is not None and common_path.name == ".git" and os.path.realpath(git_dir) == entry[0]
+            and os.path.realpath(common_dir) == entry[1][2]):
+        _repo_roots[key] = (entry, root)
+    return root
 
 
 def branch_ref(branch: str) -> str:
