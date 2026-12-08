@@ -8,3 +8,12 @@
   the spec with `## Request` and reports unasked-for work, asked-for work no
   phase does, and ambiguous parts with no Decisions reading. Re-probed: strict 1
   / 0 / 24 / 0, no regressions, no waivers, $0.4400.
+- check-guidance (check-quality): "One phase" gains a **Weak checks:** bullet:
+  model-written checks are usually too weak (the 76% from one audit of 14,601
+  generated tasks); name each weak check's kind (too weak, answer leak,
+  mismatch, ambiguous); check coverage both ways; flag a check that already
+  passes on the start commit unless the phase calls it a guard, and one that
+  reads a local copy or the agent's own report instead of where the state
+  lives; treat a `quasar validate` lint warning as a gap unless the command
+  carries an allow comment with a reason. Re-probed: strict 1 / 0 / 24 / 0, no
+  regressions, no waivers, $0.9149.

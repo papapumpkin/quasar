@@ -54,6 +54,23 @@ Pretend you must implement it with only these files and the code:
 - **Checks:** do the `checks:` commands exist in this repo and test the right
   thing? Read the build files to confirm; don't run long builds. They run in a
   clean checkout, so flag anything untracked they need that `setup:` doesn't create.
+- **Weak checks:** model-written checks are usually too weak (76% in an audit of
+  14,601 generated tasks). Name each weak check's kind: *too weak* (it passes
+  without testing the end state the phase asks for), *answer leak* (the expected
+  output or answer is already in the repository or a fixture the coder can
+  copy), *mismatch* (a check tests something the text doesn't ask for, or the
+  text asks for an outcome no check, proof or judgeable Done when item covers)
+  or *ambiguous*. Check coverage both ways: every Done when item is decided by a
+  check, the proof or the code, and every exact name, path, schema or output a
+  check expects is stated in the phase text, not only implied by an example.
+  Flag a check that would already pass on the start commit, unless the text
+  calls it a guard, and a check of removing, stopping or changing something that
+  reads a local copy or the agent's own report, not where the state lives. A
+  `quasar validate` lint warning (a check ending in `|| true`, a pipe into
+  `tail` without `pipefail`, a grep pattern under 15 characters, a phase check
+  asserting only absence, a proof discarding its output) is a gap unless the
+  command ends in `# quasar-lint: allow <rule>` and the phase text or Decisions
+  gives a reason.
 - **Proof:** would the `proof:` output convince a skeptical reader that this
   phase's Goal works, specifically? Flag proof that only shows something
   generic ("all tests pass"), that can't run without things the phase never
