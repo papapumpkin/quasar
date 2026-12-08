@@ -512,5 +512,42 @@ class TestLoopPromptTests(unittest.TestCase):
             self.assertNotIn("nice -n", text, f"{rel}: `nice` is this repository's convention, not a prompt rule")
 
 
+class CoderWorkingMemoryTests(unittest.TestCase):
+    """The coder keeps private notes in its worktree's git dir, never paraphrases its
+    spec, leaves no process running when it reports, and backs a spec defect with the
+    commands that show it."""
+
+    coder = (ROOT / "agents/coder.md").read_text()
+
+    def test_coder_notes_live_in_the_git_dir_with_fixed_sections(self):
+        notes = flat(section(self.coder, "## Working notes"))
+        for needle in ('`"$(git rev-parse --git-dir)/quasar-notes.md"`', "never committed",
+                       "`cat >> \"$(git rev-parse --git-dir)/quasar-notes.md\" <<'EOF'`",
+                       "`## Verified`", "`## Dead ends`", "`## Untried ideas`", "priority order",
+                       "`## Open findings`", "only at a round boundary",
+                       "Never rewrite it in the middle of a round", "re-read your notes",
+                       "Never put a summary or paraphrase of the spec",
+                       "notes you didn't write", "re-check each against the code"):
+            self.assertIn(needle, notes, f"agents/coder.md, Working notes must say {needle!r}")
+
+    def test_coder_confirms_its_processes_finished_before_every_report(self):
+        loop = section(self.coder, "## The loop")
+        step5 = flat(re.search(r"^5\. (.*?)^6\. ", loop, re.M | re.S).group(1))
+        rebase = flat(loop[loop.index("When asked to **rebase**"):])
+        reports = flat(section(self.coder, "## Reports"))
+        for where, text in (("The loop, step 5", step5), ("the rebase instructions", rebase),
+                            ("Reports", reports)):
+            self.assertIn("every process you started has finished or been stopped", text,
+                          f"agents/coder.md, {where} must confirm every process has finished")
+
+    def test_coder_spec_defect_report_carries_evidence(self):
+        reports = section(self.coder, "## Reports")
+        defect = reports.split("```\nSPEC-DEFECT", 1)[1].split("```", 1)[0].strip().splitlines()
+        self.assertEqual([line.split(":", 1)[0] for line in defect],
+                         ["Criterion", "Why", "Evidence", "Suggested fix"])
+        self.assertIn("without the exact commands, paths and output in Evidence is incomplete",
+                      flat(reports))
+
+
 if __name__ == "__main__":
     unittest.main()

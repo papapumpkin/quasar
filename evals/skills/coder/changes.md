@@ -34,3 +34,15 @@
   edits (among them "Keep your context small"), so this probe covers those
   too. Re-probed: strict 4 / 0 / 23 / 0, no regressions, no
   waivers, $3.6461.
+- coder-working-notes (agent-guidance): a new "Working notes" section has the
+  coder keep private notes in `"$(git rev-parse --git-dir)/quasar-notes.md"`,
+  never committed, written with `cat >>` and a quoted heredoc, with sections
+  Verified (each fact with its command or `file:line`), Dead ends, Untried ideas
+  in priority order and Open findings; facts are appended as found and the file
+  is rewritten only at round boundaries, re-read when resumed, never holds a
+  paraphrase of the spec, and a predecessor's notes are claims to re-check. A
+  new loop step 5, also named in the rebase and Reports text, confirms every
+  process the coder started has finished or been stopped before any report.
+  The SPEC-DEFECT report gains an `Evidence:` line with the exact commands,
+  paths and output, without which it is incomplete. Re-probed: strict
+  4 / 0 / 23 / 0, no regressions, no waivers, $1.5495.
