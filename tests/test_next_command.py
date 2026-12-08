@@ -297,11 +297,13 @@ class NextCommandCliTests(Fixture):
         return {str(p.relative_to(d)): (p.read_bytes(), p.stat().st_mtime_ns)
                 if p.is_file() else (None, None) for p in sorted(d.rglob("*"))}
 
+    def cli(self, *argv, code=0):
+        actual, out = self.run_cli(*argv)
+        self.assertEqual(actual, code, out)
+        return out
+
     def test_audit_run_recovery(self):
-        def cli(*argv, code=0):
-            actual, out = self.run_cli(*argv)
-            self.assertEqual(actual, code, out)
-            return out
+        cli = self.cli
 
         def next_text():
             return cli("next", "demo")
@@ -405,6 +407,9 @@ class NextCommandCliTests(Fixture):
         self.assertEqual(next_text(), final)
         print(final.strip())
 
+    def test_audit_run_recovery_after_an_interrupted_rebase(self):
+        cli = self.cli
+
         for backend in ("merge", "apply"):
             with self.subTest(rebase_backend=backend):
                 name = f"interrupted-rebase-{backend}"
@@ -464,6 +469,9 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual(rebase_snapshot(), before)
                 print(f"rebase --{backend}: handoff left worktree, index and ledger untouched, "
                       "then rebase --continue restored the phase branch. Unrelated detached states refused.")
+
+    def test_audit_run_recovery_counts_failed_reviews_across_restarts(self):
+        cli = self.cli
 
         for label, legacy, edit, missing in (
             ("new shared-spec change", False, "shared", ()),
@@ -528,6 +536,9 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual((action, fails), expected)
                 self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
                 print(f"{label}: wait -> {action}, failed reviews={fails}")
+
+    def test_audit_run_recovery_of_a_legacy_accepted_shared_edit(self):
+        cli = self.cli
 
         # The old CLI accepted a shared edit and saved the reset in phase state,
         # but its start event recorded only the unchanged phase hash.

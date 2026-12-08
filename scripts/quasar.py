@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -1019,16 +1020,20 @@ def run_shell(command: str, cwd: Path, timeout: int, env: dict[str, str]) -> tup
         proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=out,
                                 stderr=subprocess.STDOUT, start_new_session=True)
+        # Popen.wait(timeout) polls with sleeps of up to 50ms; a thread blocked
+        # in wait() returns the moment the command exits.
+        waiter = threading.Thread(target=proc.wait)
+        waiter.start()
         try:
-            code = proc.wait(timeout)
-        except subprocess.TimeoutExpired:
-            code = None
+            waiter.join(timeout)
+            code = None if waiter.is_alive() else proc.returncode
         finally:
             # macOS can raise PermissionError when the group is already gone.
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.kill()
             proc.wait()
+            waiter.join()
         out.seek(0)
         return code, out.read().decode(errors="replace")
 

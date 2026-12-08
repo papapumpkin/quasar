@@ -2270,14 +2270,22 @@ class FlowTests(Fixture):
                 self.assertIn("timed out after 1s", out)
                 self.assertIn("    started", out)
 
+    def assert_processes_end(self, pids: Path) -> None:
+        """Every process whose pid is listed in `pids` ends within 15s."""
+        listed = [int(p) for p in pids.read_text().split()]
+        self.assertEqual(len(listed), 2, listed)
+        deadline = time.monotonic() + 15
+        while (alive := [p for p in listed if is_running(p)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(alive, [], "processes the stopped command started are still running")
+
     def test_timeout_kills_everything_the_command_started(self):
-        marker = Path(self.tmp.name).resolve() / "survived"
-        d = self.write_nebula([phase("a", checks=[f"(sleep 4; touch '{marker}') & wait"])])
+        pids = Path(self.tmp.name).resolve() / "pids"
+        d = self.write_nebula([phase("a", checks=[f"sleep 20 & echo $$ $! > '{pids}'; wait"])])
         self.set_nebula(d, "timeout: 1")
         self.start("a")
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
-        time.sleep(4)
-        self.assertFalse(marker.exists())
+        self.assert_processes_end(pids)
 
     def test_timeout_is_validated(self):
         d = self.write_nebula([phase("a")])
@@ -2325,9 +2333,9 @@ class FlowTests(Fixture):
 
     def test_stopping_check_stops_its_commands_and_cleans_up(self):
         base = Path(self.tmp.name).resolve()
-        started, survived = base / "started", base / "survived"
+        started, pids = base / "started", base / "pids"
         d = self.write_nebula([phase("a", checks=[
-            f"touch '{started}'; sleep 4; touch '{survived}'"])])
+            f"sleep 20 & echo $$ $! > '{pids}'; touch '{started}'; wait"])])
         self.start("a")
         proc = subprocess.Popen(shlex.split(self.cli_command("check", "demo", "a")),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2338,8 +2346,7 @@ class FlowTests(Fixture):
         proc.terminate()
         self.assertNotEqual(proc.wait(timeout=15), 0)
         self.assertEqual(list((d / "checkouts").iterdir()), [])
-        time.sleep(4)
-        self.assertFalse(survived.exists())
+        self.assert_processes_end(pids)
 
     def test_script_runs_directly_from_a_path_with_spaces(self):
         # Agents run the script as one quoted path, which works the same in bash and zsh.
@@ -2719,7 +2726,9 @@ class ServerFixture(Fixture):
 
     def serve(self):
         server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        # shutdown() waits for the loop's next poll: 0.5s at the default interval
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                                  daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
         return f"http://127.0.0.1:{server.server_port}"
