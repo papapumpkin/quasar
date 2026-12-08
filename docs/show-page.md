@@ -114,8 +114,9 @@ into that list with the change that introduces it.
   for everything the person reads; the system monospace (`--mono`) for ids, commands, code
   and the motif. Headings: the title 1.9rem (1.5rem on phones), section headings 1.3rem,
   phase section labels .8rem uppercase with wide tracking in `--muted`. Small text (chips,
-  badges, metadata) stays between .7rem and .9rem. No web fonts. A number stays on the line
-  with the word it counts ("2 deliverables", "40 min").
+  badges, metadata) stays between .7rem and .9rem, on phones too (a test checks the floor; the
+  mark's own letters are motif and exempt). No web fonts. A number stays on the line with the
+  word it counts ("2 deliverables", "40 min").
 - **Spacing.** A reading column of at most 46rem, the comment rail of 21rem beside it, 2.5rem
   between them. Sections are separated by about 2.2rem; inside a card, 1.2rem by 1.4rem of
   padding; small gaps between controls are .4rem to .7rem.
@@ -301,8 +302,9 @@ still works.
 9. **Deliverables lost their column on a phone.** 390 only, `planned` and `running` Overview and
    `planned` and `fresh` phase tabs, both schemes. The kind label became inline, so each item's
    second line wrapped back under the label and the list read as a ragged paragraph. Phones now
-   keep the label in its own narrower column with the text hanging beside it. Serves: type and
-   spacing (a list whose items line up).
+   keep the label, at its usual .72rem, in its own narrower column with the text hanging beside
+   it. Serves: type and spacing (a list whose items line up). The small-text floor (.7rem) is now
+   a check in `tests/test_show_standards.py`.
 10. **Graph nodes padded to the tallest title in the graph.** 390 only (all states with a graph;
     worst in `planned` and `running`), both schemes. At 390 one long title ran to five lines, so
     every node was five lines tall, and "1 · Define the offline record schema" floated over three

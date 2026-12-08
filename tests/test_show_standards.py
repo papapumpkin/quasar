@@ -244,6 +244,34 @@ class ContrastTests(unittest.TestCase):
         self.assertAlmostEqual(contrast("#777", "#fff"), 4.48, places=2)
 
 
+def small_type_problems(page):
+    """Rem font sizes below the small-text floor (.7rem) in the page's CSS. The mark's own
+    nodes (`.mark-*`) are the motif, drawn rather than read, and are left out."""
+    css = "\n".join(re.findall(r"(?s)<style>(.*?)</style>", page))
+    problems = []
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        if ".mark-" in selector:
+            continue
+        for decl in re.findall(r"font(?:-size)?\s*:\s*([^;]+)", body):
+            for size in re.findall(r"(?<![\w.-])(\d*\.?\d+)rem\b", decl):
+                if float(size) < .7:
+                    problems.append(f"{selector.strip()}: {size}rem is below the .7rem floor for small text "
+                                    "(docs/show-page.md, Type, spacing and shape)")
+    return problems
+
+
+class TypeSizeTests(unittest.TestCase):
+    def test_small_text_stays_at_or_above_the_floor(self):
+        problems = small_type_problems(VIEW.read_text())
+        self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_the_check_finds_text_below_the_floor(self):
+        self.assertEqual(len(small_type_problems("<style>@media (x) { .kind { font-size: .68rem; } }</style>")), 1)
+        self.assertEqual(len(small_type_problems("<style>.a { font: 600 .6rem var(--sans); }</style>")), 1)
+        self.assertEqual(small_type_problems("<style>.a { font-size: .7rem; } .mark-word { font: .66rem x; }</style>"),
+                         [])
+
+
 class MotionTests(unittest.TestCase):
     def test_motion_can_be_turned_off(self):
         problems = motion_problems(VIEW.read_text())
