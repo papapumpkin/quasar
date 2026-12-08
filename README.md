@@ -348,7 +348,8 @@ how many of those only it found.
      `--json` gives the same rounds, pass rounds included, for agents.
    - every run command (`start`, `check`, `review`, `land`, `set`) appends one
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
-     failed and how long it took (its `seconds` field, rounded to 0.1 s), each
+     failed and how long it took (its `seconds` field, rounded to 0.1 s), which
+     phase checks already passed at the start commit (`passed_at_start`), each
      review's round, how each land ended, and which version of quasar's
      prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so

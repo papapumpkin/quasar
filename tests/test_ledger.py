@@ -113,6 +113,9 @@ class FlowTests(LedgerFixture):
             if e["event"] == "check" and e["ok"]:
                 fields |= {"proof_hash"}
                 self.assertRegex(e["proof_hash"], r"^[0-9a-f]{64}$")
+            if e["event"] == "check" and e["ok"] and e["phase"] == "a":   # b has no phase checks
+                fields |= {"passed_at_start"}
+                self.assertEqual(e["passed_at_start"], [])
             self.assertEqual(set(e), fields, e)
             self.assertRegex(e["ts"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
             self.assertEqual(e["version"], ledger.plugin_version())
