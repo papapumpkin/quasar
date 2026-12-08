@@ -3013,49 +3013,112 @@ PIPE_LAUNCHER = ("import fcntl, os, sys; r, w = (fcntl.fcntl(int(f), fcntl.F_DUP
                  "os.dup2(r, 3); os.dup2(w, 4); os.execv(sys.argv[3], sys.argv[3:])")
 
 
-class LivePage:
-    """A page open in headless Chrome, driven over the DevTools pipe, for tests that
-    must click: --dump-dom can't."""
+class Chrome:
+    """Headless Chrome driven over its DevTools pipe. A test class starts one and
+    opens each page in a browser context, which starts with no storage, as a fresh
+    profile would."""
 
-    def __init__(self, test, url):
+    def __init__(self):
         commands, self.out = os.pipe()     # we write commands, Chrome reads them
         self.answers, answer_end = os.pipe()
-        profile = tempfile.mkdtemp()
-        test.addCleanup(shutil.rmtree, profile, True)
+        self.profile = tempfile.mkdtemp()
         self.proc = subprocess.Popen(
             [sys.executable, "-c", PIPE_LAUNCHER, str(commands), str(answer_end), CHROME, "--headless=new",
-             "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}", "--remote-debugging-pipe",
+             "--disable-gpu", "--no-first-run", f"--user-data-dir={self.profile}", "--remote-debugging-pipe",
              "about:blank"],
             pass_fds=(commands, answer_end), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL)
         os.close(commands)
         os.close(answer_end)
-        test.addCleanup(self.close)
-        self.buffer, self.n, self.session = b"", 0, None
-        target = self.send("Target.createTarget", {"url": url})["targetId"]
-        self.session = self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        # events someone waits for, by (method, session id): None until it arrives
+        self.buffer, self.n, self.expected = b"", 0, {}
 
-    def send(self, method, params=None):
+    def _read(self, deadline, what):
+        """Chrome's next message. An event in self.expected is kept there; others are dropped."""
+        while b"\0" not in self.buffer:
+            if not select.select([self.answers], [], [], max(0, deadline - time.monotonic()))[0]:
+                raise AssertionError(f"Chrome did not answer {what}")
+            chunk = os.read(self.answers, 1 << 16)
+            if not chunk:
+                raise AssertionError("Chrome closed its DevTools pipe")
+            self.buffer += chunk
+        raw, self.buffer = self.buffer.split(b"\0", 1)
+        message = json.loads(raw)
+        key = (message.get("method"), message.get("sessionId"))
+        if key in self.expected:
+            self.expected[key] = message
+        return message
+
+    def send(self, method, params=None, session=None):
         self.n += 1
         message = {"id": self.n, "method": method, "params": params or {}}
-        if self.session:
-            message["sessionId"] = self.session
+        if session:
+            message["sessionId"] = session
         os.write(self.out, json.dumps(message).encode() + b"\0")
         deadline = time.monotonic() + 30
         while True:
-            while b"\0" not in self.buffer:
-                if not select.select([self.answers], [], [], max(0, deadline - time.monotonic()))[0]:
-                    raise AssertionError(f"Chrome did not answer {method}")
-                chunk = os.read(self.answers, 1 << 16)
-                if not chunk:
-                    raise AssertionError("Chrome closed its DevTools pipe")
-                self.buffer += chunk
-            raw, self.buffer = self.buffer.split(b"\0", 1)
-            reply = json.loads(raw)
+            reply = self._read(deadline, method)
             if reply.get("id") == self.n:
                 if "error" in reply:
                     raise AssertionError(f"{method}: {reply['error']}")
                 return reply["result"]
+
+    def open(self, context, url="about:blank"):
+        """A new page in `context`: (target id, session id)."""
+        target = self.send("Target.createTarget", {"url": url, "browserContextId": context})["targetId"]
+        return target, self.send("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+
+    def dump_dom(self, url, context, budget=4000):
+        """The page's DOM once its scripts have run for `budget` ms of virtual time,
+        as `chrome --dump-dom --virtual-time-budget=<budget>` prints it."""
+        target, session = self.open(context)
+        expired = ("Emulation.virtualTimeBudgetExpired", session)
+        self.expected[expired] = None
+        try:
+            self.send("Emulation.setVirtualTimePolicy", {"policy": "pause"}, session)
+            self.send("Page.navigate", {"url": url}, session)
+            self.send("Emulation.setVirtualTimePolicy", {"policy": "pauseIfNetworkFetchesPending",
+                                                         "budget": budget}, session)
+            deadline = time.monotonic() + 30
+            while self.expected[expired] is None:
+                self._read(deadline, expired[0])
+            dom = self.send("Runtime.evaluate", {"returnByValue": True, "expression": (
+                "(document.doctype ? new XMLSerializer().serializeToString(document.doctype) + '\\n' : '')"
+                " + document.documentElement.outerHTML")}, session)["result"]["value"]
+        finally:
+            del self.expected[expired]
+        self.send("Target.closeTarget", {"targetId": target})
+        return dom
+
+    def context(self, test):
+        """A browser context of its own for `test`, closed when the test ends."""
+        context = self.send("Target.createBrowserContext")["browserContextId"]
+        test.addCleanup(self.send, "Target.disposeBrowserContext", {"browserContextId": context})
+        return context
+
+    def close(self):
+        """Ask Chrome to quit, so it stops its own helper processes; kill it if it won't."""
+        try:
+            os.write(self.out, json.dumps({"id": self.n + 1, "method": "Browser.close"}).encode() + b"\0")
+            self.proc.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+        for fd in (self.out, self.answers):
+            os.close(fd)
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+
+class LivePage:
+    """A page open in the test class's headless Chrome, in a context of its own, for
+    tests that must click: a DOM dump can't."""
+
+    def __init__(self, test, url):
+        self.chrome = test.chrome
+        _, self.session = self.chrome.open(self.chrome.context(test), url)
+
+    def send(self, method, params=None):
+        return self.chrome.send(method, params, self.session)
 
     def eval(self, expression):
         result = self.send("Runtime.evaluate", {"expression": expression, "awaitPromise": True,
@@ -3071,21 +3134,12 @@ class LivePage:
                 raise AssertionError(f"still false after {limit}s: {expression}")
             time.sleep(0.1)
 
-    def close(self):
-        if self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait(timeout=10)
-        for fd in (self.out, self.answers):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
 class BrowserTests(ServerFixture):
-    """The real page in headless Chrome. --dump-dom prints the DOM once the page's
-    scripts have run; it can't click, so state changes go through the API or files."""
+    """The real page in headless Chrome, one Chrome for the class. load() takes the
+    DOM once the page's scripts have run; it can't click, so state changes go through
+    the API or files (LivePage clicks)."""
 
     def setUp(self):
         super().setUp()
@@ -3109,18 +3163,20 @@ class BrowserTests(ServerFixture):
         (self.neb.proofs_dir / "a.md").write_text(PROOF.format(sha="1234567890" * 4))
         view.add_comment(self.neb, "Is this enough?", "Do a.", "Phase 1: Phase a › Goal")
 
+    @classmethod
+    def setUpClass(cls):
+        cls.chrome = Chrome()
+        cls.addClassCleanup(cls.chrome.close)
+
     def load(self, base=None, profile=None):
         """The page's DOM after its scripts ran, and its text without tags. Pass a
-        Chrome profile folder to keep localStorage between loads."""
+        profile from self.chrome.context(self) to keep localStorage between loads;
+        without one, each load starts with no storage."""
         base = base or self.serve()
-        with tempfile.TemporaryDirectory() as fresh:
-            proc = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", "--no-first-run",
-                 f"--user-data-dir={profile or fresh}", "--virtual-time-budget=4000", "--dump-dom", base + "/"],
-                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-        self.assertIn('id="overview"', proc.stdout, proc.stderr[-2000:])
-        text = html.unescape(re.sub(r"<[^>]+>", " ", self.body(proc.stdout)))
-        return proc.stdout, re.sub(r"\s+", " ", text)
+        dom = self.chrome.dump_dom(base + "/", profile or self.chrome.context(self))
+        self.assertIn('id="overview"', dom)
+        text = html.unescape(re.sub(r"<[^>]+>", " ", self.body(dom)))
+        return dom, re.sub(r"\s+", " ", text)
 
     def body(self, dom):
         """The DOM without the page's own scripts and styles."""
@@ -3238,12 +3294,12 @@ class BrowserTests(ServerFixture):
 
     def test_edited_section_is_marked_on_the_next_visit(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            dom, _ = self.load(base, profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        dom, _ = self.load(base, profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+        dom, text = self.load(base, profile)
         dom = self.body(dom)
         marked = re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)
         self.assertEqual(marked, ["phase-c-done-when"])
@@ -3254,12 +3310,12 @@ class BrowserTests(ServerFixture):
 
     def test_edits_are_shown_in_place_and_one_bar_per_card(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            self.load(base, profile)
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is tried", "it is shipped").replace(
-                "Do c.", "Do c carefully."))
-            dom, _ = self.load(base, profile)
+        profile = self.chrome.context(self)
+        self.load(base, profile)
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is tried", "it is shipped").replace(
+            "Do c.", "Do c carefully."))
+        dom, _ = self.load(base, profile)
         dom = self.body(dom)
         self.assertIn('<del class="removed" title="Removed since you last looked">tried</del>', dom)
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bhas-changes\b', dom), ["phase-c"])
@@ -3292,22 +3348,23 @@ class BrowserTests(ServerFixture):
     def test_audit_page_safety_change_marks_survive_a_viewer_restart(self):
         def start():
             server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                                      daemon=True)
             thread.start()
             return server, thread
 
-        with tempfile.TemporaryDirectory() as profile:
-            first, thread = start()
-            dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            self.assertTrue((self.neb.dir / "seen.json").exists())
-            first.shutdown(), first.server_close(), thread.join()
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
-            second, thread = start()
-            self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
-            self.assertNotEqual(second.server_port, first.server_port)
-            dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
+        profile = self.chrome.context(self)
+        first, thread = start()
+        dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertTrue((self.neb.dir / "seen.json").exists())
+        first.shutdown(), first.server_close(), thread.join()
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+        second, thread = start()
+        self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
+        self.assertNotEqual(second.server_port, first.server_port)
+        dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
         dom = self.body(dom)
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom),
                          ["phase-c-done-when"])
@@ -3315,15 +3372,15 @@ class BrowserTests(ServerFixture):
 
     def test_audit_page_safety_own_approve_and_comment_mark_nothing(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            dom, _ = self.load(base, profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            self.assertEqual(self.approve(base)[0], 200)
-            self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
-                                                               "section": "Phase 3: Phase c › Goal"})[0], 200)
-            self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
-            self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        dom, _ = self.load(base, profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertEqual(self.approve(base)[0], 200)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
+                                                           "section": "Phase 3: Phase c › Goal"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
+        dom, text = self.load(base, profile)
         self.assertIn("✓ Approved", text)
         self.assertIn("1 open comment.", text)
         self.assertNotIn("changed-mark", self.body(dom))
@@ -3331,13 +3388,13 @@ class BrowserTests(ServerFixture):
 
     def test_a_running_nebula_does_not_look_edited(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            self.load(base, profile)
-            self.assertEqual(self.run_cli("set", "demo", "b", "running")[0], 0)
-            state = self.neb.load_state()
-            state["phases"]["a"]["counts"]["checks"] = 9
-            self.neb.save_state(state)
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        self.load(base, profile)
+        self.assertEqual(self.run_cli("set", "demo", "b", "running")[0], 0)
+        state = self.neb.load_state()
+        state["phases"]["a"]["counts"]["checks"] = 9
+        self.neb.save_state(state)
+        dom, text = self.load(base, profile)
         self.assertNotIn("changed-mark", self.body(dom))
         self.assertIn("So far: 9 checks", text)
 
@@ -3368,6 +3425,28 @@ class BrowserTests(ServerFixture):
         self.assertIn("This text has changed since you commented", text)
         self.assertIn("Resolved (1)", text)
         self.assertIn("Fixed already", text)
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class ChromeTests(unittest.TestCase):
+    """The Chrome the browser tests share."""
+
+    def test_chrome_and_its_helpers_are_gone_after_close(self):
+        def processes(profile):
+            listing = subprocess.run(["ps", "-ww", "-A", "-o", "command="], capture_output=True, text=True,
+                                     check=True, stdin=subprocess.DEVNULL).stdout
+            return [line for line in listing.splitlines() if profile in line]
+
+        chrome = Chrome()
+        try:
+            context = chrome.send("Target.createBrowserContext")["browserContextId"]
+            page = "data:text/html,<p id=late></p><script>setTimeout(() => late.textContent = 'ran', 3000)</script>"
+            self.assertIn('<p id="late">ran</p>', chrome.dump_dom(page, context))
+            self.assertGreater(len(processes(chrome.profile)), 1)   # Chrome and its helpers
+        finally:
+            chrome.close()
+        self.assertEqual(processes(chrome.profile), [])
+        self.assertFalse(os.path.exists(chrome.profile))
 
 
 class AgentEventTests(ServerFixture):
