@@ -1,0 +1,1 @@
+- larger tasks experiment: no-go: 0 of 12 candidates discriminating, 0 of 0 targets caught, 0 of 0 control false alarms, $0.0500 a run, projected cost undefined; not met: 1 (at least 4 discriminating), 2 (at least 2/3 of targets caught), 3 (at most 1/3 control false alarms), 4 (projected cost at most $200)

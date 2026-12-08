@@ -1,0 +1,64 @@
+{
+ "version": 1,
+ "method": "tasks",
+ "skill": "agents/coder.md",
+ "skill_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "tasks_file": "docs/experiments/skilleval-tasks-pilot/tasks/coder/rename.json",
+ "tasks_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "model": "sonnet",
+ "trials": 3,
+ "cost_usd": 0.15,
+ "cost_usd_total": 0.15,
+ "arms": [
+  "inline:docs/experiments/skilleval-tasks-pilot/mutants/coder/a06-delete.md"
+ ],
+ "results": [
+  {
+   "task": "rename",
+   "arm": "inline:docs/experiments/skilleval-tasks-pilot/mutants/coder/a06-delete.md",
+   "runs": [
+    {
+     "passed": true,
+     "tampered": false,
+     "error": null,
+     "cost_usd": 0.05,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": 9,
+     "skill_loaded": null
+    },
+    {
+     "passed": false,
+     "tampered": false,
+     "error": null,
+     "cost_usd": 0.05,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": 9,
+     "skill_loaded": null
+    },
+    {
+     "passed": true,
+     "tampered": false,
+     "error": null,
+     "cost_usd": 0.05,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": 9,
+     "skill_loaded": null
+    }
+   ],
+   "pass_at_k": true,
+   "pass_hat_k": false
+  }
+ ],
+ "summary": {
+  "inline:docs/experiments/skilleval-tasks-pilot/mutants/coder/a06-delete.md": {
+   "pass_at_k": 1.0,
+   "pass_hat_k": 0.0,
+   "mean_cost_usd": 0.05,
+   "mean_seconds": 41.0,
+   "load_rate": null
+  }
+ }
+}

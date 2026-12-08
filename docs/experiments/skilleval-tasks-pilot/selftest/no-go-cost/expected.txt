@@ -1,0 +1,1 @@
+- larger tasks experiment: no-go: 6 of 12 candidates discriminating, 6 of 6 targets caught, 0 of 6 control false alarms, $0.2500 a run, projected cost $240.00; not met: 4 (projected cost at most $200)

@@ -1,0 +1,1 @@
+- larger tasks experiment: go: 6 of 12 candidates discriminating, 5 of 6 targets caught, 1 of 6 control false alarms, $0.0600 a run, projected cost $57.60

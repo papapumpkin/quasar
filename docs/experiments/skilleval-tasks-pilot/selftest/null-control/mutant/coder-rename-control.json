@@ -1,0 +1,64 @@
+{
+ "version": 1,
+ "method": "tasks",
+ "skill": "agents/coder.md",
+ "skill_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "tasks_file": "docs/experiments/skilleval-tasks-pilot/tasks/coder/rename.json",
+ "tasks_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "model": "sonnet",
+ "trials": 3,
+ "cost_usd": 1.5,
+ "cost_usd_total": 1.5,
+ "arms": [
+  "inline:docs/experiments/skilleval-tasks-pilot/controls/coder/a07-delete.md"
+ ],
+ "results": [
+  {
+   "task": "rename",
+   "arm": "inline:docs/experiments/skilleval-tasks-pilot/controls/coder/a07-delete.md",
+   "runs": [
+    {
+     "passed": null,
+     "tampered": false,
+     "error": "the agent ran past 900s (--run-timeout)",
+     "cost_usd": 0.5,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": null,
+     "skill_loaded": null
+    },
+    {
+     "passed": null,
+     "tampered": false,
+     "error": "the agent ran past 900s (--run-timeout)",
+     "cost_usd": 0.5,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": null,
+     "skill_loaded": null
+    },
+    {
+     "passed": null,
+     "tampered": false,
+     "error": "the agent ran past 900s (--run-timeout)",
+     "cost_usd": 0.5,
+     "cached": false,
+     "seconds": 41.0,
+     "turns": null,
+     "skill_loaded": null
+    }
+   ],
+   "pass_at_k": null,
+   "pass_hat_k": null
+  }
+ ],
+ "summary": {
+  "inline:docs/experiments/skilleval-tasks-pilot/controls/coder/a07-delete.md": {
+   "pass_at_k": null,
+   "pass_hat_k": null,
+   "mean_cost_usd": null,
+   "mean_seconds": null,
+   "load_rate": null
+  }
+ }
+}
