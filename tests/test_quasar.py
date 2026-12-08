@@ -3398,22 +3398,6 @@ class BrowserTests(ServerFixture):
         self.assertNotIn("changed-mark", self.body(dom))
         self.assertIn("So far: 9 checks", text)
 
-    def test_chrome_and_its_helpers_are_gone_after_close(self):
-        def processes(profile):
-            listing = subprocess.run(["ps", "-ww", "-A", "-o", "command="], capture_output=True, text=True,
-                                     check=True, stdin=subprocess.DEVNULL).stdout
-            return [line for line in listing.splitlines() if profile in line]
-
-        chrome = Chrome()
-        try:
-            context = chrome.send("Target.createBrowserContext")["browserContextId"]
-            self.assertIn('id="overview"', chrome.dump_dom(self.serve() + "/", context))
-            self.assertGreater(len(processes(chrome.profile)), 1)   # Chrome and its helpers
-        finally:
-            chrome.close()
-        self.assertEqual(processes(chrome.profile), [])
-        self.assertFalse(os.path.exists(chrome.profile))
-
     def test_tabs_graph_and_comment_states(self):
         view.add_comment(self.neb, "Gone?", "words that are not there", "Phase 3: Phase c › Goal",
                          section_id="phase-c-goal")
@@ -3441,6 +3425,28 @@ class BrowserTests(ServerFixture):
         self.assertIn("This text has changed since you commented", text)
         self.assertIn("Resolved (1)", text)
         self.assertIn("Fixed already", text)
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class ChromeTests(unittest.TestCase):
+    """The Chrome the browser tests share."""
+
+    def test_chrome_and_its_helpers_are_gone_after_close(self):
+        def processes(profile):
+            listing = subprocess.run(["ps", "-ww", "-A", "-o", "command="], capture_output=True, text=True,
+                                     check=True, stdin=subprocess.DEVNULL).stdout
+            return [line for line in listing.splitlines() if profile in line]
+
+        chrome = Chrome()
+        try:
+            context = chrome.send("Target.createBrowserContext")["browserContextId"]
+            page = "data:text/html,<p id=late></p><script>setTimeout(() => late.textContent = 'ran', 3000)</script>"
+            self.assertIn('<p id="late">ran</p>', chrome.dump_dom(page, context))
+            self.assertGreater(len(processes(chrome.profile)), 1)   # Chrome and its helpers
+        finally:
+            chrome.close()
+        self.assertEqual(processes(chrome.profile), [])
+        self.assertFalse(os.path.exists(chrome.profile))
 
 
 class AgentEventTests(ServerFixture):
