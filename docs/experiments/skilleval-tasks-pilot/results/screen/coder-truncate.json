@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "agents/coder.md",
+  "skill_sha256": "a83313de9b5a6d7ec57edb781f75baf20e2159dfd38e15405c708da4dcfe835a",
+  "tasks_file": "docs/experiments/skilleval-tasks-pilot/tasks/coder/truncate.json",
+  "tasks_sha256": "13547fd961ea3371f7d6e1b9e99202ff7ab99a0850cef95159567c851926e419",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 0.443928,
+  "cost_usd_total": 0.443928,
+  "arms": [
+    "without",
+    "inline"
+  ],
+  "results": [
+    {
+      "task": "truncate",
+      "arm": "without",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.08095070000000001,
+          "cached": false,
+          "seconds": 24.343,
+          "turns": 8,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.061654799999999996,
+          "cached": false,
+          "seconds": 16.804,
+          "turns": 6,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0694528,
+          "cached": false,
+          "seconds": 19.281,
+          "turns": 8,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    },
+    {
+      "task": "truncate",
+      "arm": "inline",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.0566975,
+          "cached": false,
+          "seconds": 15.573,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.10450279999999999,
+          "cached": false,
+          "seconds": 33.788,
+          "turns": 12,
+          "skill_loaded": null
+        },
+        {
+          "passed": false,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.07066900000000001,
+          "cached": false,
+          "seconds": 22.834,
+          "turns": 7,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": false
+    }
+  ],
+  "summary": {
+    "without": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 1.0,
+      "mean_cost_usd": 0.070686,
+      "mean_seconds": 20.142667,
+      "load_rate": null
+    },
+    "inline": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 0.0,
+      "mean_cost_usd": 0.07729,
+      "mean_seconds": 24.065,
+      "load_rate": null
+    }
+  }
+}
