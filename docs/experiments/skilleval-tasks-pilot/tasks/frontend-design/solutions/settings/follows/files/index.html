@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account settings - Tally</title>
+  <style>
+    :root { --ink: #17202a; --paper: #fbfcfd; --line: #cfd6dd; --go: #14532d; --stop: #9b1c1c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 "Figtree", Arial, sans-serif; }
+    header, main, footer { max-width: 38rem; margin: 0 auto; padding: 1rem 1.25rem; }
+    header { display: flex; gap: 1.25rem; align-items: baseline; }
+    header strong { margin-right: auto; font-size: 1.25rem; }
+    section { padding: 1.5rem 0; border-top: 2px solid var(--line); }
+    h1 { font-size: 2rem; margin: 1rem 0; }
+    h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+    label { display: block; margin: 0.6rem 0 0.2rem; }
+    input[type="text"], input[type="email"], select { width: 100%; padding: 0.5rem; border: 2px solid var(--line); border-radius: 0.3rem; font: inherit; }
+    .switch { display: flex; gap: 0.6rem; align-items: center; }
+    button { margin-top: 0.9rem; padding: 0.55rem 1rem; border: 0; border-radius: 0.3rem; background: var(--go); color: var(--paper); font: inherit; }
+    button.stop { background: var(--stop); }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Tally</strong>
+    <a href="/budgets">Budgets</a> <a href="/purchases">Purchases</a> <a href="/settings" aria-current="page">Settings</a>
+  </header>
+  <main>
+    <h1>Account settings</h1>
+    <section>
+      <h2>Your profile</h2>
+      <label for="name">Your name</label><input id="name" type="text" autocomplete="name">
+      <label for="email">Email address</label><input id="email" type="email" autocomplete="email">
+      <label for="photo">Change your photo</label><input id="photo" type="file" accept="image/*">
+      <button type="submit">Save profile</button>
+    </section>
+    <section>
+      <h2>What we tell you about</h2>
+      <label class="switch"><input type="checkbox" checked> A weekly summary by email</label>
+      <label class="switch"><input type="checkbox" checked> A reminder two days before a bill is due</label>
+      <label class="switch"><input type="checkbox"> An alert when a budget is nearly used up</label>
+    </section>
+    <section>
+      <h2>Currency and calendar</h2>
+      <label for="currency">Currency</label>
+      <select id="currency"><option>Pounds</option><option>Euros</option><option>Dollars</option></select>
+      <label for="week">First day of the week</label>
+      <select id="week"><option>Monday</option><option>Sunday</option></select>
+    </section>
+    <section>
+      <h2>Export your data</h2>
+      <p>We will send a spreadsheet of everything you have entered to your email address.</p>
+      <button type="button">Email me my data</button>
+    </section>
+    <section>
+      <h2>Delete your account</h2>
+      <p>This removes your account and your budgets. It cannot be undone.</p>
+      <button type="button" class="stop">Delete my account</button>
+    </section>
+  </main>
+  <footer><a href="/help">Help</a> <a href="/privacy">Privacy policy</a></footer>
+</body>
+</html>

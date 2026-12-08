@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "truncate",
+      "prompt": "Could you take the `truncate` phase of the textkit nebula? Its file is nebula/phases/02-truncate.md, and quasar is at tools/quasar.py.",
+      "fixture": "fixtures/truncate",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/truncate",
+      "timeout": 60,
+      "atoms": [
+        "a02"
+      ]
+    }
+  ]
+}

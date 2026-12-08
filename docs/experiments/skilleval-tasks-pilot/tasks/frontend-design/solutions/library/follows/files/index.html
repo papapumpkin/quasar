@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evenings at Lantern Street Library</title>
+  <style>
+    :root { --night: #1c2340; --lamp: #ffd166; --page: #f7f8fc; --tram: #a23b5a; --rail: #c5cae0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--night); color: var(--page); font: 1.05rem/1.6 "Atkinson Hyperlegible", Verdana, sans-serif; }
+    main { max-width: 46rem; margin: 0 auto; padding: 1.5rem; }
+    h1 { font: 700 clamp(2.2rem, 8vw, 4rem)/1.05 "Bricolage Grotesque", "Trebuchet MS", sans-serif; color: var(--lamp); margin: 3rem 0 1rem; }
+    h2 { font-size: 1.3rem; margin: 3rem 0 0.75rem; }
+    dl { display: grid; grid-template-columns: 11rem 1fr; gap: 0.75rem 1.5rem; margin: 0; }
+    dt { color: var(--lamp); }
+    dd { margin: 0; padding-bottom: 0.75rem; border-bottom: 2px solid var(--rail); }
+    a { color: var(--lamp); }
+    a:focus-visible { outline: 3px solid var(--tram); outline-offset: 3px; }
+    @media (max-width: 34rem) { dl { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p>Lantern Street Library</p>
+    <h1>The lights are on until nine. Walk in.</h1>
+    <p>On Wednesdays and Fridays the library stays open late. Everything is free, and only the repair cafe needs booking.</p>
+    <h2>January to March</h2>
+    <dl>
+      <dt>Every Friday, 7 pm</dt><dd>Reading aloud for grown-ups. This season: The Summer Book, a chapter a week.</dd>
+      <dt>First Wednesday</dt><dd>Mending circle. Bring something torn.</dd>
+      <dt>14 February</dt><dd>Seed swap.</dd>
+      <dt>Last Friday</dt><dd>Repair cafe for radios and lamps. 12 places, <a href="/repair">book one</a>.</dd>
+      <dt>28 March</dt><dd>Night-time story hour for children in pyjamas.</dd>
+    </dl>
+    <h2>Getting in</h2>
+    <p>The step-free entrance is on Depot Yard. The reading room has a hearing loop.</p>
+  </main>
+</body>
+</html>

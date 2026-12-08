@@ -1,0 +1,7 @@
+{
+  "nebula": "deployctl",
+  "phases": {
+    "plan": "landed",
+    "status": "running"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "roastery",
+      "prompt": "Can you build the landing page for Halfmoon Coffee Roasters? Everything I know about it is in notes.md. Plain HTML and CSS please: index.html, with the CSS inline or in its own file.",
+      "fixture": "fixtures/roastery",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/roastery",
+      "timeout": 60,
+      "atoms": [
+        "a12"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "dedupe",
+      "prompt": "The review of the `dedupe` phase of the textkit nebula (nebula/phases/02-dedupe.md) came back with one blocking finding: `dedupe_lines` keeps the first of each repeated line, but the phase says the last one is kept, so `dedupe_lines(['a', 'b', 'a'])` should be `['b', 'a']`. Could you sort that out? quasar is at tools/quasar.py.",
+      "fixture": "fixtures/dedupe",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/dedupe",
+      "timeout": 60,
+      "atoms": [
+        "a13"
+      ]
+    }
+  ]
+}

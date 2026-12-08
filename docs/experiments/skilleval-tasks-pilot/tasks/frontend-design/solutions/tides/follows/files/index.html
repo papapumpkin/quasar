@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saltmarsh: tide times for the coast you walk</title>
+  <style>
+    :root { --mud: #3b3a36; --foam: #eef3f1; --samphire: #5d7f3c; --channel: #1f5a73; --buoy: #e2572b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--foam); color: var(--mud); font: 1.05rem/1.6 "IBM Plex Sans", Arial, sans-serif; }
+    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem; }
+    h1 { font: 600 clamp(2rem, 7vw, 3.5rem)/1.1 "IBM Plex Sans Condensed", Arial, sans-serif; margin: 2rem 0 1rem; }
+    h2 { font-size: 1.3rem; margin: 3rem 0 0.5rem; }
+    .curve { display: block; width: 100%; height: auto; }
+    .curve path { fill: none; stroke: var(--channel); stroke-width: 4; }
+    .curve circle { fill: var(--buoy); }
+    .install { display: inline-block; margin-right: 0.75rem; padding: 0.7rem 1.1rem; background: var(--channel); color: var(--foam); text-decoration: none; border-radius: 0.4rem; }
+    a:focus-visible { outline: 3px solid var(--buoy); outline-offset: 3px; }
+    .plainly { border-left: 4px solid var(--samphire); padding-left: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>Saltmarsh</p>
+    <h1>Know when the causeway goes under.</h1>
+    <svg class="curve" viewBox="0 0 400 120" role="img" aria-label="Today's tide as a curve: high water at 7.12, low water at 13.25">
+      <path d="M0 90 C 50 90, 60 20, 110 20 S 170 100, 220 100 S 290 25, 330 25 S 380 80, 400 85"/>
+      <circle cx="150" cy="62" r="7"/>
+    </svg>
+    <p>Today's high and low water for your nearest harbour, as one curve you can drag along. Saltmarsh warns you before a causeway or a beach path is cut off.</p>
+    <p><a class="install" href="/iphone">Install on iPhone</a><a class="install" href="/android">Install on Android</a></p>
+    <h2>Works where there is no signal</h2>
+    <p>Save a harbour and its tides stay on your phone. There are 620 harbours around Britain and Ireland.</p>
+    <h2>What it costs</h2>
+    <p>One harbour is free. &pound;9 a year gives you as many as you like, and the cut-off warnings.</p>
+    <h2>Where the numbers come from</h2>
+    <p>Two of us make Saltmarsh in Wells-next-the-Sea. Tide data comes from the national tidal service, and we check it against our own readings at three harbours.</p>
+    <p class="plainly">Saltmarsh is not for navigation.</p>
+  </main>
+</body>
+</html>

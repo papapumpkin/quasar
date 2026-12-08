@@ -1,0 +1,39 @@
+:root {
+  --paper: #f4f1ea;
+  --ink: #2b211a;
+  --accent: #d97757;
+  --quiet: #d8cfc0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.mast, main { max-width: 44rem; margin: 0 auto; padding: 1.5rem; }
+.mast { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 1rem; }
+.name { margin: 0; font-family: "Playfair Display", Georgia, serif; font-size: 1.25rem; }
+nav a { color: var(--ink); margin-left: 1rem; }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+h1, h2 { font-family: "Playfair Display", Georgia, serif; line-height: 1.1; }
+h1 { font-size: clamp(2.25rem, 7vw, 4rem); margin: 3rem 0 1.5rem; }
+h2 { font-size: 1.6rem; margin: 4rem 0 1rem; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.6rem 0; border-bottom: 2px solid var(--quiet); }
+
+.action {
+  display: inline-block;
+  padding: 0.7rem 1.2rem;
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: 999px;
+  text-decoration: none;
+}

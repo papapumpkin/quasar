@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "rename",
+      "prompt": "Could you take the `rename` phase of the textkit nebula? Its file is nebula/phases/02-rename.md, and quasar is at tools/quasar.py.",
+      "fixture": "fixtures/rename",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/rename",
+      "timeout": 60,
+      "atoms": [
+        "a06"
+      ]
+    }
+  ]
+}

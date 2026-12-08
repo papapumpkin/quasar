@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "settings",
+      "prompt": "Could you build the account settings page for Tally, our budgeting app? What goes on it is in notes.md. Plain HTML and CSS in index.html is fine.",
+      "fixture": "fixtures/settings",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/settings",
+      "timeout": 60,
+      "atoms": [
+        "a26"
+      ]
+    }
+  ]
+}

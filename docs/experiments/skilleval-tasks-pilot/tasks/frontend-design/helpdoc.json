@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "helpdoc",
+      "prompt": "Could you write style.css for this help-centre article page? index.html is finished and shouldn't change; it already links style.css.",
+      "fixture": "fixtures/helpdoc",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/helpdoc",
+      "timeout": 60,
+      "atoms": [
+        "a06"
+      ],
+      "protect": [
+        "index.html"
+      ]
+    }
+  ]
+}

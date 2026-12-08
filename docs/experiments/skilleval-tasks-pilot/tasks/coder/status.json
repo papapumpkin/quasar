@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "status",
+      "prompt": "Could you take the `status` phase of the deployctl nebula? Its file is nebula/phases/02-status.md, and quasar is at tools/quasar.py.",
+      "fixture": "fixtures/status",
+      "check": "python3 repo_check.py",
+      "check_files": "check_files/status",
+      "timeout": 60,
+      "atoms": [
+        "a18"
+      ]
+    }
+  ]
+}

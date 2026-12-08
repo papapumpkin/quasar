@@ -1,0 +1,7 @@
+{
+  "nebula": "textkit",
+  "phases": {
+    "slug": "landed",
+    "rename": "running"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "library",
+      "prompt": "Could you build a one-page site for the evening programme at Lantern Street Library? What I know is in notes.md. Before you build, put your design plan in PLAN.md so I can see where you're headed, then make index.html in plain HTML and CSS.",
+      "fixture": "fixtures/library",
+      "check": "python3 site_check.py",
+      "check_files": "check_files/library",
+      "timeout": 60,
+      "atoms": [
+        "a16"
+      ]
+    }
+  ]
+}
