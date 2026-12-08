@@ -208,9 +208,10 @@ def git_common_dir(worktree: str | Path) -> Path:
     return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=worktree))
 
 
-# repo_root's answers, by real start folder, with the .git entry git's discovery
-# reaches first from there. While that entry is unchanged the answer is too, so
-# asking again costs a few stats instead of a git process.
+# repo_root's answers, by real start folder, with the .git entry walking up from
+# there reaches first. An answer is kept only when git found its repository
+# through that entry; while the entry is unchanged the answer is too, so asking
+# again costs a few stats instead of a git process.
 _repo_roots: dict[str, tuple[tuple, Path]] = {}
 # Environment variables that steer git's discovery; while any is set the cache is
 # not used.
@@ -219,13 +220,13 @@ DISCOVERY_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRE
 
 
 def _first_git_entry(start: str) -> tuple | None:
-    """What identifies the .git that git's discovery reaches first walking up from
-    the real folder `start`: for a .git folder its path, device and inode and
-    whether it has a HEAD (without one git passes it by); for a .git file (a
-    worktree or submodule) its path, its text and the device and inode of the git
-    directory it names. None when there is no .git above, when a folder on the way
-    could itself be a git directory (git would stop there), or when the entry
-    cannot be read."""
+    """What identifies the first .git walking up from the real folder `start`,
+    beginning with the real path of the git directory it names and its kind: for a
+    .git folder its device and inode and whether it has a HEAD (without one git
+    passes it by); for a .git file (a worktree or submodule) the file's path and
+    text, and the git directory's device and inode. None when there is no
+    .git above, when a folder on the way could itself be a git directory (git
+    would stop there), or when the entry cannot be read."""
     folder = start
     while True:
         path = os.path.join(folder, ".git")
@@ -242,14 +243,15 @@ def _first_git_entry(start: str) -> tuple | None:
         except OSError:
             return None
         if stat.S_ISDIR(st.st_mode):
-            return path, st.st_dev, st.st_ino, os.path.lexists(os.path.join(path, "HEAD"))
+            return path, "folder", st.st_dev, st.st_ino, os.path.lexists(os.path.join(path, "HEAD"))
         try:
             with open(path, "rb") as f:
                 text = f.read()
-            target = os.stat(os.path.join(folder, text.removeprefix(b"gitdir:").strip().decode()))
+            target = os.path.realpath(os.path.join(folder, text.removeprefix(b"gitdir:").strip().decode()))
+            target_st = os.stat(target)
         except (OSError, UnicodeDecodeError):
             return None
-        return path, text, target.st_dev, target.st_ino
+        return target, "file", path, text, target_st.st_dev, target_st.st_ino
 
 
 def repo_root(start: str | Path) -> Path:
@@ -260,13 +262,16 @@ def repo_root(start: str | Path) -> Path:
     cached = _repo_roots.get(key)
     if entry is not None and cached is not None and cached[0] == entry:
         return cached[1]
-    common_path = git_common_dir(start)
+    git_dir, common_dir = git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir",
+                              cwd=start).splitlines()
+    common_path = Path(common_dir)
     if common_path.name == ".git":
         root = common_path.parent
     else:
         # bare repo or unusual layout: fall back to the toplevel of `start`
         root = Path(git("rev-parse", "--show-toplevel", cwd=start))
-    if entry is not None:
+    if (entry is not None and os.path.realpath(git_dir) == entry[0]
+            and (entry[1] == "file" or os.path.realpath(root) == os.path.dirname(entry[0]))):
         _repo_roots[key] = (entry, root)
     return root
 

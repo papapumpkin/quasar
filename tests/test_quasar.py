@@ -319,6 +319,19 @@ class RepoRootTests(Fixture):
         shutil.rmtree(inner / ".git")
         self.assertEqual(quasar.repo_root(inner), outer)
 
+    def test_invalid_git_folder_nested_in_a_removed_repository_raises(self):
+        for name, contents in (("empty", ()), ("head-only", ("HEAD",))):
+            with self.subTest(name):
+                outer = self.clone(name)
+                inner = outer / "inner"
+                (inner / ".git").mkdir(parents=True)
+                for file in contents:
+                    (inner / ".git" / file).write_text("ref: refs/heads/main\n")
+                self.assertEqual(quasar.repo_root(inner), outer)
+                shutil.rmtree(outer / ".git")
+                with self.assertRaises(quasar.QuasarError):
+                    quasar.repo_root(inner)
+
     def test_repository_removed_with_none_above_raises(self):
         solo = self.clone("solo")
         self.assertEqual(quasar.repo_root(solo), solo)
