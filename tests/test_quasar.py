@@ -298,6 +298,73 @@ class RunGitTests(Fixture):
         self.assertEqual(fast.exception.filename, plain.exception.filename)
 
 
+class RepoRootTests(Fixture):
+    """quasar.repo_root remembers its answer for a folder, and asks git again as
+    soon as the repository git would find from there is a different one."""
+
+    def setUp(self):
+        super().setUp()
+        self.base = Path(os.path.realpath(self.tmp.name))
+
+    def clone(self, name):
+        """A repository of its own at `name` in the test's folder, by its real path."""
+        path = self.base / name
+        shutil.copytree(template_repo(), path, symlinks=True)
+        return path
+
+    def test_nested_repository_removed_gives_the_outer_one(self):
+        outer = self.base / "repo"
+        inner = self.clone("repo/inner")
+        self.assertEqual(quasar.repo_root(inner), inner)
+        shutil.rmtree(inner / ".git")
+        self.assertEqual(quasar.repo_root(inner), outer)
+
+    def test_repository_removed_with_none_above_raises(self):
+        solo = self.clone("solo")
+        self.assertEqual(quasar.repo_root(solo), solo)
+        shutil.rmtree(solo / ".git")
+        with self.assertRaises(quasar.QuasarError):
+            quasar.repo_root(solo)
+
+    def test_worktree_replaced_by_another_repositorys_gives_that_repository(self):
+        a, b, wt = self.base / "repo", self.clone("b"), self.base / "wt"
+        sh("git", "worktree", "add", "-q", "--detach", str(wt), cwd=a)
+        self.assertEqual(quasar.repo_root(wt), a)
+        sh("git", "worktree", "remove", str(wt), cwd=a)
+        sh("git", "worktree", "add", "-q", "--detach", str(wt), cwd=b)
+        self.assertEqual(quasar.repo_root(wt), b)
+
+    def test_git_dir_set_is_followed(self):
+        a, b = self.base / "repo", self.clone("b")
+        self.assertEqual(quasar.repo_root(a), a)
+        with unittest.mock.patch.dict(os.environ, {"GIT_DIR": str(b / ".git")}):
+            self.assertEqual(Path(os.path.realpath(quasar.repo_root(a))), b)
+
+    def test_unchanged_repository_starts_no_git(self):
+        sub = self.base / "repo" / "sub"
+        sub.mkdir()
+        first = quasar.repo_root(sub)
+        with unittest.mock.patch.object(quasar, "run_git", wraps=quasar.run_git) as run_git:
+            self.assertEqual(quasar.repo_root(sub), first)
+            self.assertEqual(quasar.repo_root(str(sub)), first)
+        self.assertEqual(run_git.call_count, 0, run_git.call_args_list)
+        self.assertEqual(first, self.base / "repo")
+
+    def test_symlinked_folder_gives_the_real_paths_answer_and_stays_fresh(self):
+        solo = self.clone("solo")
+        sub = solo / "sub"
+        sub.mkdir()
+        link = self.base / "link"
+        link.symlink_to(sub)
+        self.assertEqual(quasar.repo_root(link), quasar.repo_root(sub))
+        self.assertEqual(quasar.repo_root(link), solo)
+        shutil.rmtree(solo / ".git")
+        with self.assertRaises(quasar.QuasarError):
+            quasar.repo_root(link)
+        with self.assertRaises(quasar.QuasarError):
+            quasar.repo_root(sub)
+
+
 class AuditLearningLoaderTests(Fixture):
     def test_audit_learning_loaders_share_the_running_module(self):
         script = Path(self.tmp.name) / "loaders.py"
