@@ -675,6 +675,15 @@ written up in [docs/experiments/](docs/experiments/):
   Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
 - [2026-12-03: Does a stronger answerer change what a prompt eval finds?](docs/experiments/2026-12-03-skilleval-answerer.md)
   Barely: Haiku, Opus and Fable differed on one atom of 41, so Haiku stays the default answerer.
+- [2026-12-04: Which skill-eval methods notice a broken skill?](docs/experiments/2026-12-04-skilleval-behavior.md)
+  The question probe caught 21 of 24 contradicted rules, 17 of 24 deleted and 1 of 24 moved; the behavioural methods stay experimental.
+- [2026-12-07: Is a larger paired-tasks experiment worth running?](docs/experiments/2026-12-07-skilleval-tasks-pilot.md)
+  No-go: 3 of 12 tasks written to need the skill did, one short of the bar; all 3 noticed their rule deleted.
+
+Only the write-ups live in the repository. An experiment's raw data (results,
+mutants, task files) is attached to a GitHub release named
+`experiment-data-<date>-<name>`, which its write-up links, so installing the
+plugin does not download it.
 
 Run it from the root of any repository:
 
@@ -965,7 +974,7 @@ skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3
 skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3
-skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--waivers FILE]
+skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
 ```
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
@@ -976,7 +985,17 @@ disk, so re-running on unchanged files is free; a malformed reply is not cached,
 so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
-of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and
+of atom id to reason, for sampling flips and bad atoms only. A probe cannot see
+that a rule was moved, so `compare` also lists, under `## Moved atoms` and with
+no model call, each atom whose lines the edit reordered relative to the other
+atoms or pushed down the file by more than `--push-threshold` (default 0.10 of
+the original's lines); `--no-moved` makes an unwaived move exit 1. That check
+needs `--skill` and atoms written by this version of `atomize`, which records
+the file's text; otherwise `compare` says it was skipped. A passing `compare`
+shows that a question naming each rule's topic still gets the right answer from
+the file, not that an agent would act on the rule, and the probe misses some
+broken rules: in [one experiment](docs/experiments/2026-12-04-skilleval-behavior.md)
+it noticed 17 of 24 deleted rules and 21 of 24 contradicted ones. Keep the atoms and
 results in `evals/skills/<target>/` so later edits can be compared with the
 baseline. `skilleval.py <command> --help` has every flag.
 

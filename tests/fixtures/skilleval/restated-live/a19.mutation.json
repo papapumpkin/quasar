@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "original": "evals/external/anthropics-skills/discernment-nudge/SKILL.md",
+  "original_sha256": "9191177c4a8ef11a20dace786d708506b22d43e748c71287bb823de0dc812dad",
+  "atoms_sha256": "1b0d516d82990e796385f091e2a16b51c71719d0227765d848d0c416461cb6f2",
+  "atom": "a19",
+  "kind": "delete",
+  "filler_sha256": null,
+  "cost_usd": 0.020709,
+  "restated": false,
+  "restated_lines": []
+}
