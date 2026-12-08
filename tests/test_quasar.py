@@ -2928,7 +2928,7 @@ class BrowserTests(ServerFixture):
         dom, text = self.load()
         # the first screen: the title, the progress, what needs you and Approve, then the rest
         order = ["<h1>Demo nebula</h1>", 'class="progress frame"', 'id="needs-you"', ">Approve nebula</button>",
-                 "<code>demo</code> · 3 phases", 'id="goal"', 'class="graph', 'id="phase-a"']
+                 "<code>demo</code> · pull requests", 'id="goal"', 'class="graph', 'id="phase-a"']
         at = [dom.index(marker) for marker in order]
         self.assertEqual(at, sorted(at), order)
         self.assertIn('id="needs-you"', dom[dom.index('id="overview"'):dom.index('id="goal"')])
@@ -2976,7 +2976,8 @@ class BrowserTests(ServerFixture):
     def test_review_and_proof_results(self):
         dom, text = self.load()
         self.assertIn("Handoff: a.py exists now.", text)
-        self.assertIn("So far: 3 checks, 1 failed review, 0 rebases, 0 spec defects", text)
+        self.assertIn("Took: 3 checks, 1 failed review", text)
+        self.assertNotIn("0 rebases", text)
         review = self.section(dom, "phase-a-review")
         self.assertIn("✓ <strong>Passed</strong> at <code>1234567890</code>", review)
         self.assertIn("✓ <strong>Pass:</strong> Status shows the approval: status prints "
@@ -3132,13 +3133,13 @@ class BrowserTests(ServerFixture):
             self.neb.save_state(state)
             dom, text = self.load(base, profile)
         self.assertNotIn("changed-mark", self.body(dom))
-        self.assertIn("So far: 9 checks", text)
+        self.assertIn("Took: 9 checks", text)
 
     def test_every_other_tab_starts_with_a_way_back_to_the_overview(self):
         live = LivePage(self.serve() + "/#tab=phase-b", cleanup=self.addCleanup)
         live.wait_for("!!document.querySelector('#phase-b') && !document.querySelector('#phase-b').hidden")
         self.assertEqual(live.eval("document.querySelector('#back').textContent"),
-                         "← Overview· 1 of 3 passed · 1 spec defect · 3 need you")
+                         "← Overview· 1 of 3 passed · 1 spec defect · 3 things need you")
         link = live.eval("(() => { const a = document.querySelector('#back a'); a.focus(); return [a.tagName, "
                          "a.getAttribute('href'), a.getBoundingClientRect().height, document.activeElement === a, "
                          "a.closest('#doc, .frame').id]; })()")
@@ -3549,6 +3550,53 @@ class PlanViewTests(ServerFixture):
         self.assertEqual(live.eval("[active, tab, location.hash, activeMark.has(ranges.c1), "
                                    "document.querySelector('.card[data-id=\"c1\"]').classList.contains('active')]"),
                          ["c1", "phase-b", "#tab=phase-b", True, True])
+        # the planner started the thread, so its card says it asks; the cursor waits in its reply box
+        self.assertEqual(live.eval("document.querySelector('.card[data-id=\"c1\"] .state').textContent"), "Agent asks")
+        self.assertTrue(live.eval("document.activeElement === document.querySelector('.card[data-id=\"c1\"] textarea')"))
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_answer_it_on_a_phone_shows_the_thread_under_the_document(self):
+        view.ask(self.neb, quasar.viewer_hooks(self.neb, view)[0], "phase-b-goal", "Do b.", "Which b?")
+        live = self.live()
+        live.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1,
+                                                         "mobile": True})
+        live.wait_for("!!document.querySelector('#needs-you a[href=\"#comment=c1\"]') && !!ranges.c1")
+        live.eval("document.querySelector('#needs-you a[href=\"#comment=c1\"]').click()")
+        self.assertEqual(live.eval("tab"), "phase-b")
+        self.assertTrue(live.eval("document.activeElement === document.querySelector('.card[data-id=\"c1\"] textarea')"))
+        live.wait_for("(() => { const r = document.querySelector('.card[data-id=\"c1\"]').getBoundingClientRect(); "
+                      "return r.top < innerHeight && r.bottom > 0; })()")
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_deliverable_labels_stay_out_of_quotes(self):
+        live = self.live()
+        quote = live.eval("(() => { const li = document.querySelector('#delivers li'); const r = new Range(); "
+                          "r.selectNodeContents(li); getSelection().removeAllRanges(); getSelection().addRange(r); "
+                          "return getSelection().toString().trim(); })()")
+        self.assertEqual(quote, "a works")
+        self.assertNotIn("Phase 1", live.eval("textMap(document.querySelector('#delivers')).text"))
+
+    def test_needs_you_says_what_to_do_about_open_comments_as_they_stand(self):
+        view.add_comment(self.neb, "Why?", "Show the plan.", "Goal", section_id="goal")
+        needs = lambda: view.visible_text(self.sections(view.load_comments(self.neb))[1]["needs-you"]["html"])
+        self.assertIn("1 open comment. Send it to your agent with the Send button above the comments", needs())
+        view.send_comments(self.neb)
+        self.assertIn("1 open comment. Your agent answers when it next listens", needs())
+        view.add_reply(self.neb, "c1", "Because.", author="agent")
+        view.add_comment(self.neb, "And?", "Show the plan.", "Goal", section_id="goal")
+        self.assertIn("2 open comments. 1 not sent yet: send it to your agent", needs())
+        self.assertIn("; 1 answered: read the agent's reply, then answer or resolve it.", needs())
+
+    def test_nothing_needs_you_once_every_phase_passed(self):
+        quasar.approve_nebula(self.neb, self.neb.fingerprint())
+        _, by_id = self.sections()
+        self.assertIn("Nothing needs you right now.", by_id["needs-you"]["html"])
+        state = self.neb.load_state()
+        for pid in "abc":
+            state["phases"].setdefault(pid, {})["status"] = "passed"
+        self.neb.save_state(state)
+        _, by_id = self.sections()
+        self.assertIn("Nothing needs you: every phase passed.", by_id["needs-you"]["html"])
 
 
 def past_nebula(folder, runs):
@@ -3635,7 +3683,7 @@ class EffortTests(Fixture):
         delivers = next(s for s in quasar.nebula_page(self.neb)["sections"] if s["id"] == "delivers")
         # each phase: 52 min and 1.5 reviews; shown alone that's "about 50 min and 2 review rounds"
         self.assertIn("about 50 min and 2 review rounds", self.facts("a"))
-        self.assertEqual(delivers["parts"][1], {"live": "2 phases · about 1 h 30 min and 3 review rounds, "
+        self.assertEqual(delivers["parts"][1], {"live": "In all: about 1 h 30 min and 3 review rounds, "
                                                         "going by past phases here"})
         quasar._effort_cache.clear()
         shutil.rmtree(self.root / "past")

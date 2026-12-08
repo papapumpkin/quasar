@@ -219,6 +219,11 @@ def _deliverable(item: dict) -> str:
             f'{phase}{inline(item["text"])}</li>')
 
 
+def _keep_numbers(text: str) -> str:
+    """Keeps a number on the same line as the word it counts ("2 deliverables", "40 min")."""
+    return re.sub(r"(?<=\d) (?=[a-z])", "\u00a0", text)
+
+
 def _part(part, key: str) -> str:
     """HTML for one part of a section: markdown, a collapsed {summary, body}, chips,
     {"live": markdown}, or {"deliverables": [{kind, text, phase}]} as labelled items."""
@@ -231,7 +236,7 @@ def _part(part, key: str) -> str:
     if "chips" in part:
         return '<ul class="chips">\n' + "\n".join(
             f'<li><span class="chip" data-status="{html.escape(c["status"])}">'
-            f'{html.escape(c["label"])}</span> {inline(c["text"])}</li>' for c in part["chips"]) + "\n</ul>"
+            f'{html.escape(c["label"])}</span> {_keep_numbers(inline(c["text"]))}</li>' for c in part["chips"]) + "\n</ul>"
     return (f'<details data-key="{html.escape(key)}"><summary>{inline(part["summary"])}</summary>\n'
             f'{md_to_html(part["body"])}\n</details>')
 

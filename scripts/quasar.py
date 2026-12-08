@@ -2232,6 +2232,23 @@ def effort_text(seconds: float, reviews: float, past: int | None = None) -> str:
     return f"about {time_} and {_plural(math.floor(reviews + .5), 'review round')}, going by {by} here"
 
 
+def _open_comments_advice(comments: list[dict]) -> str:
+    """What the person can do about their open comments, by where each one stands:
+    not sent yet, sent and waiting for the agent, or answered by it."""
+    replied = [c for c in comments if c["thread"][-1]["author"] == "agent"]
+    unsent = [c for c in comments if c not in replied and c.get("sent", 0) < len(c["thread"])]
+    waiting = len(comments) - len(replied) - len(unsent)
+    them = lambda n: "it" if n == 1 else "them"
+    advice = [(len(unsent), "not sent yet", f"send {them(len(unsent))} to your agent with the Send button "
+                                            "above the comments, or ask it in chat"),
+              (waiting, "sent", "your agent answers when it next listens, or ask it in chat"),
+              (len(replied), "answered", f"read the agent's reply, then answer or resolve {them(len(replied))}")]
+    advice = [a for a in advice if a[0]]
+    if len(advice) == 1:
+        return advice[0][2][0].upper() + advice[0][2][1:] + "."
+    return "; ".join(f"{n} {state}: {what}" for n, state, what in advice) + "."
+
+
 def _deliverable_items(items) -> dict:
     """A {"deliverables"} part: (kind, text) items, or (kind, text, phase number)."""
     return {"deliverables": [{"kind": item[0], "text": item[1], "phase": item[2] if len(item) > 2 else None}
@@ -2276,7 +2293,7 @@ def nebula_page(neb: Nebula, open_comments=()) -> dict:
     names = {pid: f"Phase {i}: {phases[pid]['title']}" for i, pid in enumerate(order, 1)}
     nebula_secs = section_list(nb["body"])
     request = next((text for heading, text in nebula_secs if heading.lower() == "request"), "")
-    facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
+    facts = f"`{neb.name}` · pull requests: {meta.get('pr', 'stacked')}"
     add("overview", "human", "Overview", [
         f"# {nb['title']}\n\n{facts}",
         next((text for heading, text in nebula_secs if not heading), "")], at=(0,))
@@ -2302,8 +2319,8 @@ def nebula_page(neb: Nebula, open_comments=()) -> dict:
                      + "\n".join(f"  - {e}" for e in nb["errors"]))
     if others:
         reasons.append(_plural(others, "open comment"))
-        needs.append(f"- **{_plural(others, 'open comment')}.** Send them to your agent "
-                     "with the button beside them, or ask it to address them.")
+        needs.append(f"- **{_plural(others, 'open comment')}.** " + _open_comments_advice(
+            [c for c in open_comments if c not in asks]))
     for pid in order:
         if phases[pid]["status"] == "spec-defect":
             reasons.append(f"{names[pid]} is a spec defect")
@@ -2325,7 +2342,9 @@ def nebula_page(neb: Nebula, open_comments=()) -> dict:
         f"{(c['thread'][0]['body'].strip().splitlines() or [''])[0]} [Answer it](#comment={c['id']})"
         for c in asks)}
     add("needs-you", "human", "Needs you",
-        ["## Needs you", asked, "\n".join(needs) or (not asks and "Nothing needs you right now.")], at=(1,))
+        ["## Needs you", asked, "\n".join(needs) or (not asks and (
+            "Nothing needs you: every phase passed." if order and all(phases[p]["status"] == "passed" for p in order)
+            else "Nothing needs you right now."))], at=(1,))
     out[-1]["live"] = True
 
     decided = decided_for_you(next((text for heading, text in nebula_secs if heading.lower() == "decisions"), ""),
@@ -2358,7 +2377,7 @@ def nebula_page(neb: Nebula, open_comments=()) -> dict:
     efforts = {pid: phase_effort(groups, phases[pid]["body"]) for pid in order}
     delivered = [(kind, text, n) for n, pid in enumerate(order, 1) for kind, text in deliverables(phases[pid]["body"])]
     if delivered:
-        total = order and all(efforts.values()) and {"live": f"{_plural(len(order), 'phase')} · " + effort_text(
+        total = order and all(efforts.values()) and {"live": "In all: " + effort_text(
             sum(e[0] for e in efforts.values()), sum(e[1] for e in efforts.values()))}
         add("delivers", "human", "What this nebula delivers", [
             "## What this nebula delivers", total,
@@ -2386,8 +2405,8 @@ def nebula_page(neb: Nebula, open_comments=()) -> dict:
         add(card, "human", names[pid], card=True, at=(4 + n, 0), parts=[
             f"## {names[pid]}", {"chips": [chip(pid, " · ".join(facts))]},
             next((_demote_headings(text) for heading, text in secs if not heading), ""), note,
-            any(counts.values()) and {"live": "So far: " + ", ".join(
-                _plural(counts.get(k, 0), k.replace("_", " ").rstrip("s")) for k in COUNTS)}])
+            any(counts.values()) and {"live": ("Took: " if ph["status"] == "passed" else "So far: ") + ", ".join(
+                _plural(counts[k], k.replace("_", " ").rstrip("s")) for k in COUNTS if counts.get(k))}])
 
         def heading_section(i: int, heading: str, text: str) -> None:
             key = heading.lower()

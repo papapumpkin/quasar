@@ -121,6 +121,7 @@ del.removed { background: var(--removed); color: var(--muted); text-decoration: 
 #doc .deliverables [data-kind="notice"] .kind { left: .5rem; top: .65rem; background: var(--notice);
                                                 color: var(--on-status); }
 #doc .deliverables .ph { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+#doc .deliverables :is(.kind, .ph) { user-select: none; -webkit-user-select: none; }
 #doc .deliverables .ph::after { content: " ·"; }
 #doc #delivers > .live p { margin: -.4rem 0 .8rem; color: var(--muted); font-size: .9rem; }
 #needs-you a[href^="#comment="] { color: var(--accent); font-weight: 600; text-decoration: none; }
@@ -130,7 +131,9 @@ del.removed { background: var(--removed); color: var(--muted); text-decoration: 
                 letter-spacing: .04em; text-transform: uppercase; color: var(--warn); border: 1px solid var(--warn);
                 border-radius: 999px; padding: 0 .45rem; user-select: none; }
 /* One bar per block: a top-level section, or a phase card with a change anywhere inside. */
-#doc > section.changed:not(.card), #doc section.card.has-changes { box-shadow: -4px 0 0 var(--warn); }
+#doc section.card.has-changes { box-shadow: -4px 0 0 var(--warn); }
+#doc > section.changed:not(.card) { margin-left: -.75rem; padding-left: calc(.75rem - 4px);
+                                    border-left: 4px solid var(--warn); }
 .seen { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
          margin: 0 0 1rem; padding: .5rem .8rem; background: var(--surface); border: 1px solid var(--warn);
          border-radius: 8px; color: var(--warn); font-size: .9rem; }
@@ -172,6 +175,7 @@ del.removed { background: var(--removed); color: var(--muted); text-decoration: 
 .tab-label { max-width: 9.5rem; overflow: hidden; text-overflow: ellipsis; }
 .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
 .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); flex: none; }
+.dot[data-status="pending"] { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .dot[data-status="running"] { background: var(--accent); }
 .dot[data-status="passed"] { background: var(--ok); }
 .dot[data-status="spec-defect"] { background: var(--bad); }
@@ -210,7 +214,7 @@ aside .card { background: var(--surface); border: 1px solid var(--line); border-
 #cards .card.elsewhere { opacity: .72; }
 .state { align-self: flex-start; font-size: .7rem; font-weight: 600; border-radius: 999px; padding: 0 .5rem;
          background: var(--code-bg); color: var(--muted); }
-.state[data-state="replied"] { background: var(--accent); color: var(--accent-fg); }
+.state:is([data-state="replied"], [data-state="asks"]) { background: var(--accent); color: var(--accent-fg); }
 .state[data-state="working"] { background: var(--ok); color: var(--on-status); }
 .agent-bar { display: flex; flex-direction: column; gap: .5rem; margin: 0 0 .8rem; }
 .listen { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--muted); }
@@ -248,10 +252,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   #doc h1 { font-size: 1.5rem; }
   #doc .card { padding: .9rem .9rem; margin: 1.4rem 0; }
   .chip { min-width: 0; }
-  #doc .deliverables li, #doc .deliverables li[data-kind="notice"] { padding-left: 0; }
-  #doc .deliverables li[data-kind="notice"] { padding-left: .7rem; }
-  #doc .deliverables .kind { position: static; display: inline-block; width: auto; padding: 0 .55rem;
-                             margin-right: .35rem; }
+  #doc .deliverables li { padding-left: 5.4rem; }
+  #doc .deliverables li[data-kind="notice"] { padding-left: 5.9rem; }
+  #doc .deliverables .kind { width: 4.9rem; font-size: .68rem; }
   #doc th, #doc td { padding-right: .5rem; }
 }
 </style>
@@ -320,7 +323,7 @@ function svg(tag, attrs, ...children) {
 }
 
 const squash = text => text.replace(/\s+/g, " ").trim();
-const NOT_TEXT = ".changed-mark, .changed-note, .seen, del.removed, .graph, .frame";   // .frame: the page's own
+const NOT_TEXT = ".changed-mark, .changed-note, .seen, del.removed, .graph, .frame, .deliverables .kind, .deliverables .ph";   // .frame: the page's own
 const RUN_STATE = ".chips, .live";   // changes as the nebula runs; never shown as an edit
 
 // The document's text with whitespace collapsed, and where each character lives.
@@ -479,15 +482,17 @@ function progress() {
   return box;
 }
 
-// "← Overview · 2 of 7 passed · 1 running · 1 needs you" above every other tab.
+// "← Overview · 2 of 7 passed · 1 running · 1 thing needs you" above every other tab.
 function drawBack() {
   backBar.hidden = tab === "overview";
   if (backBar.hidden) return;
   const {phases, passed, running, defects} = counts(), needs = (page.needs_you || []).length;
-  $("#back-progress").textContent = [`${passed.length} of ${phases.length} passed`,
+  const started = passed.length || running.length || defects.length;
+  $("#back-progress").textContent = [started ? `${passed.length} of ${phases.length} passed`
+      : `${phases.length} phase${phases.length > 1 ? "s" : ""}, none run yet`,
     running.length && `${running.length} running`,
     defects.length && `${defects.length} spec defect${defects.length > 1 ? "s" : ""}`,
-    needs && `${needs} need${needs > 1 ? "" : "s"} you`].filter(Boolean).map(x => "· " + x).join(" ");
+    needs && (needs > 1 ? `${needs} things need you` : "1 thing needs you")].filter(Boolean).map(x => "· " + x).join(" ");
 }
 $("#back-link").addEventListener("click", event => { event.preventDefault(); setTab("overview"); });
 
@@ -606,26 +611,28 @@ function graph() {
   ctx.font = `400 11px ${getComputedStyle(doc).fontFamily}`;
   const subs = Object.fromEntries(phases.map(p => [p.id, p.lands ? [p.label]
     : fits(`${p.label} · does not land`) ? [`${p.label} · does not land`] : [p.label, "does not land"]]));
-  const lines = list => Math.max(...Object.values(list).map(t => t.length));
-  const H = 2 * PAD + lines(titles) * LH + lines(subs) * 14;
+  // every node in a row is as tall as that row's longest title needs
+  const lines = (row, list) => Math.max(...row.map(p => list[p.id].length));
   const width = cols * (W + GX) - GX, at = {};
-  rows.forEach((row, y) => {
-    const x0 = (width - (row.length * (W + GX) - GX)) / 2;
-    row.forEach((p, i) => { at[p.id] = {x: x0 + i * (W + GX), y: y * (H + GY)}; });
-  });
-  const height = rows.length * (H + GY) - GY;
+  let top = 0;
+  for (const row of rows) {
+    const x0 = (width - (row.length * (W + GX) - GX)) / 2, h = 2 * PAD + lines(row, titles) * LH + lines(row, subs) * 14;
+    row.forEach((p, i) => { at[p.id] = {x: x0 + i * (W + GX), y: top, h}; });
+    top += h + GY;
+  }
+  const height = top - GY;
   const box = svg("svg", {viewBox: `-2 -2 ${width + 4} ${height + 4}`, width: width + 4, height: height + 4,
                           role: "img", "aria-label": "Phases and their dependencies"});
   for (const p of phases) for (const d of p.deps) {
     if (!at[d]) continue;
-    const a = at[d], b = at[p.id], x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y, mid = (y1 + y2) / 2;
+    const a = at[d], b = at[p.id], x1 = a.x + W / 2, y1 = a.y + a.h, x2 = b.x + W / 2, y2 = b.y, mid = (y1 + y2) / 2;
     box.append(svg("path", {class: "edge", d: `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2 - 4}`,
                             "marker-end": "url(#arrow)"}));
   }
   box.prepend(svg("defs", null, svg("marker", {id: "arrow", viewBox: "0 0 8 8", refX: 4, refY: 4, markerWidth: 7,
     markerHeight: 7, orient: "auto"}, svg("path", {d: "M0,1 L7,4 L0,7 z", fill: "currentColor", opacity: .6}))));
   for (const p of phases) {
-    const {x, y} = at[p.id], id = "phase-" + p.id;
+    const {x, y, h: H} = at[p.id], id = "phase-" + p.id;
     const changed = [...changedIds].some(c => tabFor(document.getElementById(c)) === id);
     const node = svg("g", {class: "node" + (p.lands ? "" : " nolands") + (changed ? " changed" : ""),
                            "data-status": p.status, tabindex: 0, role: "link"},
@@ -685,6 +692,15 @@ function activate(id, toText) {
   }
 }
 
+// "Answer it": shows the question's text beside its thread, or, when the comments sit under
+// the document, the thread itself, and puts the cursor in its reply box.
+function answer(id) {
+  const stacked = matchMedia("(max-width: 62rem)").matches, at = ranges[id]?.startContainer.parentElement;
+  if (stacked && at && tab !== "all" && tabFor(at) !== tab) setTab(tabFor(at), true);
+  activate(id, !stacked);
+  cards.querySelector(`.card[data-id="${id}"] textarea`)?.focus({preventScroll: true});
+}
+
 // The open comment whose highlighted text is under the point, if any.
 function commentAt(x, y) {
   const caret = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) :
@@ -716,6 +732,7 @@ function lastEvent(id) {
 const unsent = c => !c.resolved && c.thread.at(-1).author !== "agent" && (c.sent || 0) < c.thread.length;
 
 function commentState(c) {
+  if (c.thread.every(e => e.author === "agent")) return ["asks", "Agent asks"];
   if (c.thread.at(-1).author === "agent") return ["replied", "Agent replied"];
   if (unsent(c)) return ["unsent", "Not sent"];
   const e = lastEvent(c.id);
@@ -931,7 +948,7 @@ function draw() {
 const diffKey = "quasar-show-changes";
 function sectionText(html) {
   const box = el("div", {innerHTML: html});
-  box.querySelectorAll(RUN_STATE).forEach(n => n.remove());
+  box.querySelectorAll(RUN_STATE + ", " + NOT_TEXT).forEach(n => n.remove());
   return squash(box.textContent);
 }
 const currentSeen = () => Object.fromEntries(page.sections.map(s => [s.id, {h: s.hash, t: sectionText(s.html)}]));
@@ -1092,7 +1109,7 @@ addButton.addEventListener("click", () => {
 
 doc.addEventListener("click", event => {
   const ask = event.target.closest?.('a[href^="#comment="]');   // "The planner asks": open its thread
-  if (ask) { event.preventDefault(); activate(ask.getAttribute("href").slice(9), true); return; }
+  if (ask) { event.preventDefault(); answer(ask.getAttribute("href").slice(9)); return; }
   if (!window.getSelection().isCollapsed) return;   // a selection opens the comment form instead
   const id = commentAt(event.clientX, event.clientY);
   if (id) activate(id, false);

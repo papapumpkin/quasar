@@ -101,7 +101,8 @@ scheme (the person prefers it); light must be just as finished.
 
 Status colours mean one thing each, everywhere: chip, tab dot, graph node and any later
 badge use the same token for the same status. Pending is never coloured; it is `--muted` on
-`--code-bg`.
+`--code-bg`, and a pending dot is a hollow ring in `--muted`, so it reads as "not started" on
+either scheme instead of vanishing into the page.
 
 Every text and background pair the page uses meets WCAG AA (4.5:1) in both schemes, and
 the motif's dust meets 3:1. `tests/test_show_standards.py` lists the pairs; a new pair goes
@@ -113,7 +114,8 @@ into that list with the change that introduces it.
   for everything the person reads; the system monospace (`--mono`) for ids, commands, code
   and the motif. Headings: the title 1.9rem (1.5rem on phones), section headings 1.3rem,
   phase section labels .8rem uppercase with wide tracking in `--muted`. Small text (chips,
-  badges, metadata) stays between .7rem and .9rem. No web fonts.
+  badges, metadata) stays between .7rem and .9rem. No web fonts. A number stays on the line
+  with the word it counts ("2 deliverables", "40 min").
 - **Spacing.** A reading column of at most 46rem, the comment rail of 21rem beside it, 2.5rem
   between them. Sections are separated by about 2.2rem; inside a card, 1.2rem by 1.4rem of
   padding; small gaps between controls are .4rem to .7rem.
@@ -126,7 +128,9 @@ Welcome: the quasar mark, the browser tab's title and icon, empty states ("nothi
 you" can sound like a person wrote it), the moment of approval, small touches that show
 someone cared (a tab title that says what needs you; a progress line that reads like a
 sentence). Never: the spec text, comment quotes, the diff marks, or anything the person
-selects to comment on. That text is the contract; it is shown exactly as written.
+selects to comment on. That text is the contract; it is shown exactly as written. Labels the
+page adds inside the document (a deliverable's kind and phase number) are frame too: they
+cannot be selected and are left out of quotes and change diffs, like the mark.
 
 ## The quasar motif
 
@@ -232,3 +236,98 @@ Look at dark first, then light, then the phone width. Ask of each screenshot:
 
 Done is not the same as good: if a screenshot answers any of these badly, the change is not
 finished, whatever the tests say.
+
+## Editor's log
+
+Each pass records what it saw and fixed, newest first, so the next editor learns the standard
+from examples. "Before" and "after" are `tests/show_shots.py` screenshots of the same state, tab,
+scheme and width.
+
+### 2026-12-08: the `show-ui` editor's pass
+
+Looked at every `show_shots` state (fresh, running, defect, done, changed, planned) on each of its
+tabs, dark first, then light, at 1440 and 390, the All tab of `running`, and walked the page by
+hand in headless Chrome. The walk: selected text and commented, sent it to the agent, approved
+with an open comment (the confirm names it), resolved and reopened a thread, switched tabs,
+followed a graph node, used Hide edits, Show edits and Mark all seen, and followed a planner's
+"Answer it". Features covered by tests rather than by hand: the "agent is listening" bar
+(`test_wait_prints_the_next_event_and_shows_as_listening`), the approval fingerprint check
+(`test_audit_page_safety_approve_button_sends_the_spec_on_screen`), Agent details collapsed
+(`test_nothing_is_missing_and_agent_detail_is_collapsed`), dark mode and the narrow layout
+(`tests/test_show_standards.py`). Everything listed in nebula.md's "Things that must keep working"
+still works.
+
+1. **Planner's question labelled as a reply.** Rail, `planned`, every tab, dark and light, both
+   widths. A question the planner asked (`quasar comments --ask`) wore "Agent replied", though
+   nobody had said anything to reply to. Its card now says "Agent asks". Serves: the frame speaks
+   when the person must act, and says what is true.
+2. **"Answer it" left the person hunting for the reply box.** Interaction, `planned`, Needs you,
+   both widths. The link switched tabs and highlighted the question's text, but the cursor went
+   nowhere, and at 390 the thread sat at the bottom of the page, out of sight. Now the cursor goes
+   into that thread's reply box; on a stacked layout the page scrolls to the thread instead of the
+   text. Covered by `test_browser_planner_question_link_opens_the_thread` and
+   `test_browser_answer_it_on_a_phone_shows_the_thread_under_the_document`. Serves: Hierarchy
+   ("Does it need me?" with what to do).
+3. **Needs you gave the wrong advice once a comment was sent.** Interaction (comment, then Send to
+   agent), `fresh`, Overview, both widths; also `running` before sending. It always said "Send
+   them to your agent with the button beside them": "them" for one comment, "send" for comments
+   already sent, and "beside" at 390, where the button is below the whole document. It now says
+   what each open comment needs: not sent yet (send it with the Send button above the comments),
+   sent (your agent answers when it next listens), or answered (read the reply, then answer or
+   resolve it). Covered by `test_needs_you_says_what_to_do_about_open_comments_as_they_stand`.
+   Serves: Hierarchy item 2 ("each with what to do").
+4. **The phase count three times on one screen.** Overview, every state, dark and light, both
+   widths. The progress line said "6 phases, none run yet", the facts line under Needs you
+   "6 phases", and What this nebula delivers "6 phases · about 4 h 30 min...". The facts line is
+   now the nebula's id and pull request shape, and the estimate reads "In all: about 4 h 30 min
+   and 9 review rounds...". Serves: "shows the same fact twice on one screen". Existing nebulas'
+   Overview shows "changed" once, because its text changed.
+5. **Zeros in a phase's counts.** Phase tabs, `running` (Phase 1 on the All tab), `defect`,
+   `done`, dark and light, both widths. "So far: 3 checks, 1 failed review, 0 rebases, 0 spec
+   defects" listed what never happened. It now lists only what did, and a passed phase says
+   "Took:" rather than "So far:". Serves: nothing to read that supports no decision.
+6. **The way back said "0 of 6 passed" before anything ran.** Phase tabs, `fresh`, `planned`,
+   `changed`, dark and light, both widths. The Overview's progress says "6 phases, none run
+   yet"; the back link's progress on every other tab said "0 of 6 passed", which reads like six
+   failures. It now uses the Overview's words until a phase starts. Serves: status means the same
+   thing everywhere.
+7. **"2 need you".** Phase tabs, `planned`, `fresh`, `defect`, `running`, both schemes and
+   widths. The back link's count read like two people. It now says "2 things need you" or
+   "1 thing needs you". Serves: the frame reads like a sentence.
+8. **The changed bar touched the heading.** `changed`, Overview (Constraints), dark and light,
+   both widths. The bar beside a changed top-level section was drawn flush against the text, so
+   "Constraints" and its bullets sat against it. The bar now sits in the margin, .75rem left of
+   the text, and the text does not move. Serves: Checklist 7 (alignment, a stray border).
+9. **Deliverables lost their column on a phone.** 390 only, `planned` and `running` Overview and
+   `planned` and `fresh` phase tabs, both schemes. The kind label became inline, so each item's
+   second line wrapped back under the label and the list read as a ragged paragraph. Phones now
+   keep the label in its own narrower column with the text hanging beside it. Serves: type and
+   spacing (a list whose items line up).
+10. **Graph nodes padded to the tallest title in the graph.** 390 only (all states with a graph;
+    worst in `planned` and `running`), both schemes. At 390 one long title ran to five lines, so
+    every node was five lines tall, and "1 · Define the offline record schema" floated over three
+    blank lines. Each row of the graph is now as tall as its own titles need. Serves: Checklist 7
+    (spacing rhythm).
+11. **A number split from its word.** 390 only, `planned` phase tab (Phase 5), both schemes. The
+    phase card's facts broke as "· 2" / "deliverables" and could split "40" / "min". Numbers
+    in the facts line now keep their word. The standard gained the rule (Type, spacing and
+    shape).
+12. **Pending dots nearly invisible in light.** Light (both widths), every state with a pending
+    phase: the progress line and the tab bar. Pending dots were `--line` (#e2e1ea) on #fbfbfd,
+    so "4 phases, none run yet" and most tabs had a blank where the dot should be. Pending is now
+    a hollow `--muted` ring in both schemes; running, passed and spec-defect dots are unchanged.
+    The colour standard now says so.
+13. **Deliverable labels went into comment quotes.** Interaction, `planned` and `fresh`
+    Overview, What this nebula delivers. Selecting an item quoted "New Phase 1 · A versioned
+    record..." with the page's own label and phase number. They can no longer be selected, and
+    are left out of quotes and change diffs like the mark. Covered by
+    `test_browser_deliverable_labels_stay_out_of_quotes`. The standard ("Where personality goes")
+    now names them. A comment someone already made with the labels in its quote is shown as
+    "text has changed" and jumps to its section.
+14. **A finished nebula said only "Nothing needs you right now."** `done`, Overview, dark and
+    light, both widths: the same words as a nebula mid-run, as if it were a leftover of the busy
+    state. Once every phase passed it says "Nothing needs you: every phase passed." Serves:
+    Checklist 6 (finished states feel cared for).
+
+`skills/show/SKILL.md` and `README.md` still describe the page truly, so neither changed, and
+`evals/skills/show/` is untouched.
