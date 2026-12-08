@@ -52,6 +52,18 @@ class UnpipedStatusTests(unittest.TestCase):
                 self.assertEqual(rules(command, scope="nebula"), ["unpiped-status"])
                 self.assertEqual(rules(command, kind="proof"), ["unpiped-status"])
 
+    def test_head_fix_swaps_in_sed_so_pipefail_cannot_fail_on_sigpipe(self):
+        for stage, sed in (("head -80", "sed -n 1,80p"), ("head -n 5", "sed -n 1,5p"),
+                           ("head -n5", "sed -n 1,5p"), ("head", "sed -n 1,10p")):
+            with self.subTest(stage=stage):
+                (warning,) = check_lint.warnings("p.md", "proof", [f"git diff x | {stage}"], "phase")
+                self.assertIn(f"replace `{stage}` with `{sed}`", warning)
+        for stage in ("tail -40", "head -c 100"):
+            with self.subTest(stage=stage):
+                (warning,) = check_lint.warnings("p.md", "proof", [f"git diff x | {stage}"], "phase")
+                self.assertIn("start the command with `set -o pipefail;`", warning)
+                self.assertNotIn("sed -n", warning)
+
     def test_quiet_with_pipefail(self):
         self.assertEqual(rules("set -o pipefail; python3 -m unittest 2>&1 | tail -40"), [])
         self.assertEqual(rules("set -o pipefail; python3 -m unittest 2>&1 | tail -40",

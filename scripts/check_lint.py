@@ -224,10 +224,18 @@ def unpiped_status(p: Parsed):
     stages = [s for s in p.split(LIST_OPS + ("|",)) if start <= s[0] < end]
     words = p.words(stages[-1]) if len(stages) > 1 else None
     if words and os.path.basename(words[0]) in STATUS_HIDERS:
+        advice = "start the command with `set -o pipefail;`"
+        if os.path.basename(words[0]) == "head" and not any(w.startswith(("-c", "--bytes")) for w in words[1:]):
+            # head exits once it has its lines, so under pipefail the command feeding it can die
+            # of SIGPIPE and fail a command that worked; sed -n reads to the end instead.
+            count = next((w.lstrip("-n") for w in words[1:] if w.lstrip("-n").isdigit()), "10")
+            advice += (f" and replace `{p.piece(stages[-1])}` with `sed -n 1,{count}p`, which prints "
+                       "the same lines but reads all its input, so pipefail can't fail the command "
+                       "feeding it when head stops reading early")
         yield ("unpiped-status",
                f"its status is that of `{p.piece(stages[-1])}`, the last stage of its pipeline, "
                "not that of the command feeding it",
-               _fix("unpiped-status", "start the command with `set -o pipefail;`"))
+               _fix("unpiped-status", advice))
 
 
 def short_pattern(p: Parsed):
