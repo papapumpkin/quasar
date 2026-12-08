@@ -36,8 +36,15 @@ import quasar  # noqa: E402
 import view  # noqa: E402
 
 
-def sh(*args, cwd):
-    subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
+def sh(*args, cwd, env=None) -> str:
+    """Run a command in cwd, git through quasar.run_git; raise CalledProcessError
+    if it fails, else return its stripped stdout."""
+    if args[0] == "git":
+        proc = quasar.run_git(*args[1:], cwd=cwd, env=env, capture_output=True, text=True)
+        proc.check_returncode()
+    else:
+        proc = subprocess.run(args, cwd=cwd, env=env, check=True, capture_output=True, text=True)
+    return proc.stdout.strip()
 
 
 NEBULA_MD = """\
@@ -165,8 +172,7 @@ class Fixture(unittest.TestCase):
         Path(worktree, filename).write_text(content)
         sh("git", "add", ".", cwd=worktree)
         sh("git", "commit", "-qm", f"add {filename}", cwd=worktree)
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True,
-                              text=True, check=True).stdout.strip()
+        return sh("git", "rev-parse", "HEAD", cwd=worktree)
 
 
 LOADERS_SCRIPT = r"""
@@ -219,6 +225,77 @@ print(json.dumps({
     "path_entries": sys.path.count(str(__import__("pathlib").Path(path).parent)),
 }))
 """
+
+
+class RunGitTests(Fixture):
+    """quasar.run_git behaves as subprocess.run(["git", ...], cwd=...), started
+    by absolute path with -C so Python can use posix_spawn."""
+
+    def both(self, *args, **kwargs):
+        return (quasar.run_git(*args, cwd=self.repo, capture_output=True, **kwargs),
+                subprocess.run(["git", *args], cwd=self.repo, capture_output=True, **kwargs))
+
+    def assertSameResult(self, *args, **kwargs):
+        fast, plain = self.both(*args, **kwargs)
+        self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
+                         (plain.returncode, plain.stdout, plain.stderr))
+        return fast
+
+    def test_output_matches_subprocess_run(self):
+        sha = self.assertSameResult("rev-parse", "HEAD", text=True).stdout.strip()
+        self.assertRegex(sha, r"^[0-9a-f]{40}$")
+        self.assertSameResult("log", "--format=%s %ae")
+        self.assertSameResult("show", "HEAD:README.md", text=True)
+        self.assertSameResult("show-ref", "--verify", "--quiet", "refs/heads/missing")
+        self.assertSameResult("rev-parse", "--verify", "no-such-ref", text=True)
+
+    def test_relative_paths_resolve_from_the_folder(self):
+        (self.repo / "sub").mkdir()
+        (self.repo / "sub" / "f.txt").write_text("f\n")
+        os.chdir(Path(self.tmp.name))
+        fast = quasar.run_git("add", "sub/f.txt", cwd=self.repo)
+        self.assertEqual(fast.returncode, 0)
+        self.assertSameResult("ls-files", "--", "sub", text=True)
+        self.assertSameResult("rev-parse", "--show-prefix", text=True)
+        self.assertEqual(quasar.run_git("rev-parse", "--show-prefix", cwd=self.repo / "sub",
+                                        capture_output=True, text=True).stdout, "sub/\n")
+
+    def test_input_env_and_check_pass_through(self):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "Someone Else"}
+        fast, plain = self.both("hash-object", "--stdin", input=b"blob\n")
+        self.assertEqual(fast.stdout, plain.stdout)
+        fast, plain = self.both("var", "GIT_AUTHOR_IDENT", env=env, text=True)
+        self.assertTrue(fast.stdout.startswith("Someone Else <"), fast.stdout)
+        self.assertEqual(fast.stdout.split(">")[0], plain.stdout.split(">")[0])
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            quasar.run_git("rev-parse", "--verify", "no-such-ref", cwd=self.repo,
+                           capture_output=True, check=True)
+        self.assertEqual(raised.exception.returncode, 128)
+
+    def test_runs_git_by_absolute_path_with_the_folder(self):
+        proc = quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+        self.assertEqual(proc.args[0], shutil.which("git"))
+        self.assertEqual(proc.args[1:], ["-C", str(self.repo), "rev-parse", "HEAD"])
+        with unittest.mock.patch.object(os, "posix_spawn", wraps=os.posix_spawn) as spawn:
+            quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+        self.assertEqual(spawn.called, subprocess._USE_POSIX_SPAWN)
+
+    def test_missing_folder_raises_as_subprocess_run(self):
+        missing = Path(self.tmp.name) / "missing"
+        with self.assertRaises(FileNotFoundError) as plain:
+            subprocess.run(["git", "status"], cwd=missing, capture_output=True)
+        with self.assertRaises(FileNotFoundError) as fast:
+            quasar.run_git("status", cwd=missing, capture_output=True)
+        self.assertEqual((fast.exception.errno, fast.exception.filename),
+                         (plain.exception.errno, plain.exception.filename))
+
+    def test_git_missing_from_path_raises_as_subprocess_run(self):
+        env = {**os.environ, "PATH": str(Path(self.tmp.name) / "empty")}
+        with self.assertRaises(FileNotFoundError) as plain:
+            subprocess.run(["git", "status"], cwd=self.repo, env=env, capture_output=True)
+        with self.assertRaises(FileNotFoundError) as fast:
+            quasar.run_git("status", cwd=self.repo, env=env, capture_output=True)
+        self.assertEqual(fast.exception.filename, plain.exception.filename)
 
 
 class AuditLearningLoaderTests(Fixture):
@@ -307,6 +384,16 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a"), phase("b"), phase("c", ["a", "b"])])
         code, out = self.run_cli("ready", "demo")
         self.assertEqual(out.split(), ["a", "b"])
+
+    def test_start_lists_the_branches_once(self):
+        self.write_nebula([phase("a")])
+        for attempt in ("first", "again"):
+            with self.subTest(attempt), \
+                    unittest.mock.patch.object(quasar, "run_git", wraps=quasar.run_git) as run_git:
+                self.start("a")
+            asked = [call.args for call in run_git.call_args_list
+                     if {"for-each-ref", "show-ref"} & set(call.args)]
+            self.assertEqual(asked, [("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")])
 
     def test_full_phase_lifecycle(self):
         self.write_nebula([phase("a", checks=["test -f a.txt"]), phase("b", ["a"])])
@@ -1695,8 +1782,7 @@ class FlowTests(Fixture):
     # -- regressions found in the first live run
 
     def out(self, *args, cwd=None):
-        return subprocess.run(args, cwd=cwd or self.repo, check=True, capture_output=True,
-                              text=True).stdout.strip()
+        return sh(*args, cwd=cwd or self.repo)
 
     def set_nebula(self, d, line):
         (d / "nebula.md").write_text(NEBULA_MD.replace("checks:\n", line + "\nchecks:\n", 1))

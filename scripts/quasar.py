@@ -179,10 +179,26 @@ def as_list(value) -> list[str]:
 # Git helpers
 # --------------------------------------------------------------------------
 
+def run_git(*args: str, cwd: str | Path, env: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run(["git", *args], cwd=cwd, env=env, **kwargs), started with
+    posix_spawn instead of fork when it can be. Python forks for a child given a
+    cwd or found by bare name, and forking a large process costs more than git
+    itself, so git gets its folder with -C and its absolute path from the PATH
+    subprocess.run would search. posix_spawn also needs close_fds=False: Python
+    makes its file descriptors non-inheritable, so git still inherits only those
+    made inheritable on purpose. A missing folder, or no git on that PATH, takes
+    plain subprocess.run, which raises or fails as it always did."""
+    exe = next((path for folder in os.get_exec_path(env)
+                if os.path.isfile(path := os.path.join(folder, "git")) and os.access(path, os.X_OK)),
+               None)
+    if exe is None or not os.path.isdir(cwd):
+        return subprocess.run(["git", *args], cwd=cwd, env=env, **kwargs)
+    return subprocess.run([exe, "-C", os.fspath(cwd), *args], env=env, close_fds=False, **kwargs)
+
+
 def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None,
         stdin: str | None = None) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, input=stdin,
-                          capture_output=True, text=True)
+    proc = run_git(*args, cwd=cwd, env=env, input=stdin, capture_output=True, text=True)
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -205,13 +221,18 @@ def branch_ref(branch: str) -> str:
     return f"refs/heads/{branch}"
 
 
+def branch_names(repo: Path) -> set[str]:
+    """Every local branch, from one git process, for a command that asks about
+    several before it changes any."""
+    return set(git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/", cwd=repo).splitlines())
+
+
 def branch_exists(repo: Path, branch: str) -> bool:
-    return subprocess.run(["git", "show-ref", "--verify", "--quiet", branch_ref(branch)],
-                          cwd=repo).returncode == 0
+    return run_git("show-ref", "--verify", "--quiet", branch_ref(branch), cwd=repo).returncode == 0
 
 
 def is_ancestor(repo: Path, a: str, b: str) -> bool:
-    return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=repo).returncode == 0
+    return run_git("merge-base", "--is-ancestor", a, b, cwd=repo).returncode == 0
 
 
 # --------------------------------------------------------------------------
@@ -417,7 +438,10 @@ class Nebula:
         return claims
 
     def require_branch_owner(self, claims: dict, branch: str, pid: str | None = None,
-                             *, allow_new: bool = False) -> None:
+                             *, allow_new: bool = False, branches: set[str] | None = None) -> None:
+        """Raise unless `branch` is recorded as this nebula's (phase `pid`'s), or,
+        with allow_new, it has no owner and is not among `branches`, the
+        repository's local branches (from branch_names, required with allow_new)."""
         owners = claims.get(branch, [])
         if owners == [(self.name, pid)]:
             return
@@ -426,7 +450,7 @@ class Nebula:
                                for name, phase in owners)
             raise QuasarError(f"branch {branch} has conflicting ownership (recorded: {labels}); "
                               "resolve the branch ownership records before retrying")
-        if not allow_new or branch_exists(self.repo, branch):
+        if not allow_new or branch in branches:
             raise QuasarError(f"branch {branch} has no recorded owner; "
                               "verify its history and recover the ownership record before retrying")
 
@@ -641,16 +665,17 @@ def cmd_status(args) -> int:
     return 0
 
 
-def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | None) -> str:
+def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | None,
+                     branches: set[str]) -> str:
     if state.get("base_sha"):
-        if not branch_exists(neb.repo, neb.branch):
+        if neb.branch not in branches:
             raise QuasarError(f"recorded integration branch {neb.branch} is missing; "
                               "restore it from the last known integration commit before retrying")
         return git("rev-parse", "--verify", branch_ref(neb.branch), cwd=neb.repo)
     base = base_override or meta.get("base") or git("rev-parse", "--abbrev-ref", "HEAD", cwd=neb.repo)
     if base == "HEAD":
         raise QuasarError("repository is on a detached HEAD; pass --base or set `base:` in nebula.md")
-    base_ref = branch_ref(base) if branch_exists(neb.repo, base) else base
+    base_ref = branch_ref(base) if base in branches else base
     base_sha = git("rev-parse", "--verify", f"{base_ref}^{{commit}}", cwd=neb.repo)
     state["base"] = base
     state["base_sha"] = base_sha
@@ -725,14 +750,15 @@ def cmd_start(args) -> int:
     if unmet:
         raise QuasarError(f"phase {pid} depends on phases that have not passed: {', '.join(unmet)}")
     claims = neb.branch_claims()
-    neb.require_branch_owner(claims, neb.branch, allow_new=not state.get("base_sha"))
+    branches = branch_names(neb.repo)
+    neb.require_branch_owner(claims, neb.branch, allow_new=not state.get("base_sha"), branches=branches)
     recorded = ph.get("branch")
     branch = recorded or neb.phase_branch(pid)
-    neb.require_branch_owner(claims, branch, pid, allow_new=not recorded)
+    neb.require_branch_owner(claims, branch, pid, allow_new=not recorded, branches=branches)
     worktree = Path(ph.get("worktree") or neb.worktrees_dir / pid)
     recreate = bool(recorded and ph.get("cleaned_branch") == recorded)
     if recorded:
-        exists = branch_exists(neb.repo, branch)
+        exists = branch in branches
         if recreate and exists:
             raise QuasarError(f"cleaned phase branch {branch} already exists; "
                               "verify its history and remove the conflicting ref before retrying")
@@ -741,7 +767,7 @@ def cmd_start(args) -> int:
                               "restore it from the last known phase commit before running `start` again")
     else:
         legacy = f"quasar/{neb.name}--{pid}"
-        if legacy not in claims and branch_exists(neb.repo, legacy):
+        if legacy not in claims and legacy in branches:
             neb.require_branch_owner(claims, legacy, pid)
     if mode == "sbx" and worktree.exists():
         raise QuasarError("isolated phase unexpectedly has a host worktree")
@@ -751,7 +777,7 @@ def cmd_start(args) -> int:
             raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
                               "recover the phase worktree before running `start` again")
     initialized = state.get("base_sha")
-    tip = _integration_tip(neb, meta, state, args.base)
+    tip = _integration_tip(neb, meta, state, args.base, branches)
     new_refs = {}
     if not initialized:
         new_refs[branch_ref(neb.branch)] = tip
@@ -1132,12 +1158,11 @@ def phase_changes(neb: Nebula, sha: str) -> bytes:
     files, modes, whitespace and binary content stay exact. `git patch-id` isn't used
     because by default it ignores whitespace, which can change what code does."""
     base = git("merge-base", branch_ref(neb.branch), sha, cwd=neb.repo)
-    proc = subprocess.run(
-        ["git", "diff", "--binary", "--full-index", "--no-renames", "--no-color",
-         "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
-         "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
-         "--src-prefix=a/", "--dst-prefix=b/", base, sha],
-        cwd=neb.repo, capture_output=True)
+    proc = run_git(
+        "diff", "--binary", "--full-index", "--no-renames", "--no-color",
+        "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
+        "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
+        "--src-prefix=a/", "--dst-prefix=b/", base, sha, cwd=neb.repo, capture_output=True)
     if proc.returncode != 0:
         raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
     # Lines of file content start with ' ', '+' or '-', so these match only headers.
@@ -1151,8 +1176,8 @@ def phase_diff(neb: Nebula, sha: str) -> tuple[str, str]:
     base = git("merge-base", branch_ref(neb.branch), sha, cwd=neb.repo)
     out = []
     for extra in ([], ["--name-status", "-z"]):
-        proc = subprocess.run(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff",
-                               *extra, base, sha], cwd=neb.repo, capture_output=True)
+        proc = run_git("diff", "--no-renames", "--no-color", "--no-ext-diff", *extra, base, sha,
+                       cwd=neb.repo, capture_output=True)
         if proc.returncode != 0:
             raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
         out.append(proc.stdout.decode(errors="replace"))
@@ -1326,8 +1351,8 @@ def _friction(ph: dict) -> dict:
 def worktree_index_without_flags(worktree: str):
     """Use a private copy of the index when Git could otherwise hide tracked edits."""
     def run(*args: str, env: dict | None = None, data: bytes | None = None) -> bytes:
-        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=worktree, env=env,
-                              input=data, capture_output=True)
+        proc = run_git("--no-optional-locks", *args, cwd=worktree, env=env, input=data,
+                       capture_output=True)
         if proc.returncode:
             raise QuasarError(f"git {' '.join(args)} failed:\n"
                               + proc.stderr.decode(errors="replace").strip())
@@ -2844,6 +2869,11 @@ def cmd_clean(args) -> int:
 
 # --------------------------------------------------------------------------
 
+# Built once per process: no default reads the environment or the clock, and
+# parsing leaves the parser unchanged, so a process that runs main() often (the
+# tests) pays for it once. It binds the cmd_* functions when first built, so
+# patching quasar.cmd_x afterwards does not reach main().
+@functools.cache
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="quasar.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
