@@ -174,7 +174,6 @@ def grep_patterns(args: list[str]) -> list[str] | None:
         if arg == "--":
             positional += args[i:]
             break
-        value = None
         if arg.startswith("--"):
             name, eq, value = arg.partition("=")
             if name == "--file" or name not in GREP_VALUE_LONG | GREP_FLAGS_LONG:
