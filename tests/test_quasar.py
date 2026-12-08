@@ -312,7 +312,7 @@ class AuditLearningLoaderTests(Fixture):
             "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 11)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 12)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -3113,7 +3113,7 @@ class BrowserTests(ServerFixture):
         agent = re.findall(r'<details class="agent"[^>]*>', dom)
         self.assertEqual(len(agent), 4)              # the nebula's and each phase's
         self.assertTrue(all(" open" not in tag for tag in re.findall(r"<details[^>]*>", dom)))
-        self.assertIn("Agent details: 1 check", boxes)
+        self.assertIn("Agent details: 1 check, 1 validation warning", boxes)
         self.assertIn("Agent details: context, contracts, 1 check, 2 proof commands", boxes)
         self.assertIn("Agent details: context, contracts, rollout notes, 1 proof command", boxes)
         # the unknown section and the commands are inside the phase's agent details
