@@ -2986,16 +2986,35 @@ class Chrome:
         return context
 
     def close(self):
-        """Ask Chrome to quit, so it stops its own helper processes; kill it if it won't."""
+        """Ask Chrome to quit, so it stops its own helper processes; kill it if it won't.
+        Returns once no process using this Chrome's profile is left."""
         try:
             os.write(self.out, json.dumps({"id": self.n + 1, "method": "Browser.close"}).encode() + b"\0")
             self.proc.wait(timeout=10)
         except (OSError, subprocess.TimeoutExpired):
             self.proc.kill()
             self.proc.wait(timeout=10)
+        # On macOS a renderer helper can outlive the browser by a moment. Give the helpers
+        # a few seconds to exit on their own, then kill what is left, so none leaks.
+        deadline = time.monotonic() + 5
+        while (helpers := self.helpers()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        for pid in helpers:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        deadline = time.monotonic() + 2
+        while helpers and (helpers := self.helpers()) and time.monotonic() < deadline:
+            time.sleep(0.05)
         for fd in (self.out, self.answers):
             os.close(fd)
         shutil.rmtree(self.profile, ignore_errors=True)
+
+    def helpers(self):
+        """The ids of the processes still running with this Chrome's profile."""
+        listing = subprocess.run(["ps", "-ww", "-A", "-o", "pid=,command="], capture_output=True, text=True,
+                                 check=True, stdin=subprocess.DEVNULL).stdout
+        return [int(line.split(None, 1)[0]) for line in listing.splitlines()
+                if f"--user-data-dir={self.profile}" in line]
 
 
 class LivePage:
