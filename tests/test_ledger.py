@@ -110,6 +110,9 @@ class FlowTests(LedgerFixture):
         events = self.events(d)
         for e in events:
             fields = COMMON | FIELDS[e["event"]]
+            if e["event"] == "review" and e["round"] is not None:   # recorded with --report
+                fields |= {"failed_done_when"}
+                self.assertEqual(e["failed_done_when"], [])
             if e["event"] == "check" and e["ok"]:
                 fields |= {"proof_hash"}
                 self.assertRegex(e["proof_hash"], r"^[0-9a-f]{64}$")
@@ -144,6 +147,28 @@ class FlowTests(LedgerFixture):
             self.assertEqual(last["proof_hash"], state["phases"][pid]["proof_hash"])
         lands = self.events(d, "land")
         self.assertEqual(lands[-1]["sha"], state["phases"]["a"]["commit"])
+
+    def test_review_records_failed_done_when_from_the_report(self):
+        d = self.write_nebula([phase("a")])
+        wt = self.start("a")
+        sha = self.commit_in(wt, "a.txt")
+        self.ok("check", "demo", "a")
+        numbered = Path(self.tmp.name) / "numbered.md"
+        numbered.write_text("VERDICT: FAIL\nCriteria:\n- [PASS] D1 parsed: cli.py:12\n"
+                            "- [FAIL] D4 stop rule: loop.py:30 sleeps 1s\n- [FAIL] D2 documented: no entry\n"
+                            "- [fail] d4 stop rule again\nProof: PASS: shows it\nBlocking issues:\n- D2\n")
+        unlabelled = Path(self.tmp.name) / "unlabelled.md"
+        unlabelled.write_text("VERDICT: FAIL\nCriteria:\n- [FAIL] The flag is documented: no entry\n")
+        self.ok("review", "demo", "a", sha, "fail", "--report", str(numbered))
+        self.ok("review", "demo", "a", sha, "fail", "--report", str(unlabelled))
+        self.ok("review", "demo", "a", sha, "fail")
+        self.ok("review", "demo", "a", sha, "pass", "--report", str(numbered))
+        reviews = self.events(d, "review")
+        print("\n" + "\n".join(f"review round={e['round']} failed_done_when="
+                               f"{json.dumps(e.get('failed_done_when', '(absent)'))}" for e in reviews), end="")
+        self.assertEqual([e.get("failed_done_when", "absent") for e in reviews],
+                         [[2, 4], [], "absent", []])
+        self.assertEqual([e["round"] for e in reviews], [1, 2, None, 3])
 
     def test_set_records_status_and_note(self):
         d = self.write_nebula([phase("a")])

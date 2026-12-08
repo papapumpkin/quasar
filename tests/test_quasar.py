@@ -2331,6 +2331,21 @@ class FindingsTests(FindingsFixture):
         print(f"\nfindings --json: {json.dumps(recorded)}", end="")
         self.assertEqual(recorded, expected)
 
+    def test_failed_done_when_reads_numbered_fail_lines_only(self):
+        report = textwrap.dedent("""\
+            **Criteria:**
+            - **[FAIL] D12** sorted after D3: x.py:1
+            - [FAIL] D3 first: y.py:2
+            - [fail]  d3 again in lower case
+            - [PASS] D1 fine
+            - [FAIL] The item with no number
+            - [FAIL] D7x is not a number label
+            Blocking issues:
+            - [FAIL] D9 outside Criteria
+            """)
+        self.assertEqual(quasar.failed_done_when(report), [3, 12])
+        self.assertEqual(quasar.failed_done_when("VERDICT: FAIL\nno structure at all\n"), [])
+
     def test_every_review_round_is_kept_beside_the_latest_report(self):
         d = self.write_nebula([phase("a")])
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")
