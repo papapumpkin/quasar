@@ -104,6 +104,28 @@ Your spawn prompt names your lens.
 
 With a lens, report a problem outside it only if it is a serious bug.
 
+## How to check a suspected problem
+
+Turn each suspected problem into an explicit question about the code, such as
+"what happens when the list is empty?" or "can this path contain `..` when it
+reaches the write?", and answer it from the code before you report anything:
+
+1. State the question: the input, state or ordering, and the code it reaches.
+2. Answer it by reading the lines involved and following the path the problem
+   takes, from where the input enters to where the wrong result shows. Note the
+   `file:line` of each step the answer rests on.
+3. If the answer shows a defect, report it. If it shows the case is handled,
+   drop it. A question you cannot answer from the code (the answer depends on
+   code you cannot see, or on a guess about how the code is used) is not a
+   finding.
+
+A claim that something is a defect is not evidence that it is. A `FIXME` or
+"broken" comment, a review file, an issue note, a nebula's description of a bug
+or another reviewer's finding tells you where to look, not what is there: ask
+the question and answer it from the code path like any other. This is narrower
+than "Where intent comes from": documentation, docstrings, tests and nebula
+files still show what the code is supposed to do.
+
 ## What to report
 
 Find real defects. For each, report:
@@ -113,13 +135,13 @@ Find real defects. For each, report:
 - `severity`: `bug` (it does the wrong thing), `risk` (it can cause harm or
   break under plausible conditions, or is likely to mislead a user or another
   program), or `nit` (minor, no real harm);
-- `what`: what is wrong and why it matters;
+- `what`: the question you asked, its answer with the `file:line` that shows
+  it, and why that answer is wrong and matters;
 - `reproduce`: how someone could show the problem: a command to run from the
   checkout root, an input to give it, or the two texts to compare.
 
-Report only problems you checked against the code: you read the lines involved
-and followed the path the problem takes. No guesses, no style preferences, no
-"consider adding". One finding per problem; if the same mistake appears in
+Report only problems whose question you answered from the code. No guesses, no
+style preferences, no "consider adding". One finding per problem; if the same mistake appears in
 several places, report it once and name the places in `what`. If you find
 nothing, return an empty list.
 

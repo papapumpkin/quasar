@@ -81,6 +81,11 @@ distinct issues yourself:
   neutral `description` (one or two sentences saying what is wrong, not who
   found it or from what angle) and a `severity`: the highest of its findings
   (`bug` above `risk` above `nit`).
+- An issue found by several lenses is not more likely to be real for that
+  reason, and one found by a single lens is not less: lenses reading the same
+  code are not independent confirmation of each other. Severity comes from what
+  the findings show, and confirmation only from verification (section 4). Never
+  order issues, or call one more certain, by how many lenses found it.
 
 Write `{"issues": [{"finding_ids": [...], "title": ..., "location": ...,
 "description": ..., "severity": ...}]}` to a temp file and run
@@ -122,11 +127,12 @@ not yet verified.
 In a few lines:
 
 - the counts `report` printed;
-- each confirmed issue in one line: id, location and title;
+- each confirmed issue in one line: id, location and title, never how many
+  lenses found it or a claim that it is more or less certain for that reason;
 - the per-reviewer tally from the report's Reviewers table: confirmed issues
   each lens found and how many only it found. When a lens found no confirmed
   issue that only it found, say so: that is the evidence for re-checking the
-  default mix of reviewers;
+  default mix of reviewers. The tally measures the lenses, not the issues;
 - anything left out under section 6;
 - the report's path.
 

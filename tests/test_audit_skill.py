@@ -74,7 +74,9 @@ class AuditSkillTests(unittest.TestCase):
                      "`mktemp`", "verify-1", "Only `bug` and `risk` issues are verified",
                      "only the committed code", "the `quasar:nebula` skill",
                      "<plugin-root>/skills/nebula/COMMANDS.md", "<plugin-root>/hosts/",
-                     "with fresh context"):
+                     "with fresh context", "is not more likely to be real",
+                     "confirmation only from verification", "by how many lenses found it",
+                     "never how many lenses found it"):
             with self.subTest(text=text):
                 self.assertIn(text, flat, f"{SKILL}: must say {text!r}")
 
