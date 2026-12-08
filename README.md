@@ -174,6 +174,20 @@ an interrupted nebula. `/quasar:dream` learns from past nebulas on demand (see
 `/quasar:audit` looks for bugs in any repository's code and reproduces them (see
 [Auditing](#auditing)).
 
+When the planner validates a nebula (`quasar.py validate`), it also lints the
+`checks:` and `proof:` commands for weaknesses visible in their text:
+`cannot-fail` (a check ending in `|| true`, `; exit 0`, `|| echo ...` and the
+like), `unpiped-status` (a pipeline ending in `tail`, `head`, `wc` or another
+filter without `set -o pipefail`, so its status ignores the command feeding it),
+`short-pattern` (a check's `grep` pattern shorter than 15 characters),
+`only-negative` (a phase check whose every part asserts absence, which a phase
+that did nothing passes) and `silent-proof` (a proof sending its standard output
+to `/dev/null`). Findings are warnings, never errors: validation still passes, and
+they show on the review page with the other warnings. To keep a command as it is,
+end it with the shell comment `# quasar-lint: allow <rule>[,<rule>...]` (in a
+`- ` list item, inside the quotes if the item is quoted); it silences only the
+rules it names.
+
 `/quasar:show` opens the whole nebula in your browser as one page, written for
 you first. It opens on an overview whose first screen says how far the nebula
 has got and whether it needs you: a "Needs you" list that shows only what needs
@@ -320,12 +334,21 @@ how many of those only it found.
      phase's `start_sha` (`quasar.py status <nebula> --json` shows it). That commit
      and the ones after it are present wherever the commands run, sandbox guest
      included, so a check can diff start and finish (`git diff --quiet
-     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both;
+     "$QUASAR_PHASE_START" HEAD -- <paths>`) or measure both. Once everything
+     passes, `check` also runs the phase's own checks at that start commit, and the
+     proof ends by listing those that already passed there: a check that passed
+     before the phase changed anything does not test the change (though it may be a
+     useful guard), and the reviewer sees that plainly. This only informs, it never
+     fails a check, and the sandbox runtime skips it;
    - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
-     goes back to the same coder, which keeps its context. After 5 failed reviews
-     `next` reports the review cap, and the scheduler checks whether the spec is at
-     fault, fixes it or marks the phase a spec defect;
+     goes back to the same coder, which keeps its context, together with the
+     nebula's Constraints. When the same Done when item fails in two reviews in a
+     row under one spec, `next` reports `repeat-fail`: the scheduler checks the spec
+     as the planner and, if the spec is right, hands both reviews' findings to a
+     replacement coder with fresh context. After 5 failed reviews `next` reports
+     the review cap, and the scheduler checks whether the spec is at fault, fixes
+     it or marks the phase a spec defect;
    - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
      approved commit. Any other commit is refused. If another phase got there
      first, `next` asks the coder to rebase and check again. The approval carries over
@@ -333,7 +356,8 @@ how many of those only it found.
      such as another phase's edit nearby, don't count); otherwise, `land` refuses
      and `next` asks for a new review. A successful `land` retains the phase
      worktree and prints its path, including for phases that pass without landing.
-     Review or save any local files before explicitly running `quasar.py clean <nebula>`.
+     Once the pull requests are open, the run removes the worktrees with
+     `quasar.py clean <nebula>`, keeping every branch.
    - every coder report ends with a `Friction:` line: what made the phase harder
      or slower than it needed to be over the whole phase (slow or flaky checks,
      missing or wrong context, confusing commands or errors, workarounds), or
@@ -351,8 +375,11 @@ how many of those only it found.
      `--json` gives the same rounds, pass rounds included, for agents.
    - every run command (`start`, `check`, `review`, `land`, `set`) appends one
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
-     failed and how long it took (its `seconds` field, rounded to 0.1 s), each
-     review's round, how each land ended, and which version of quasar's
+     failed and how long it took (its `seconds` field, rounded to 0.1 s), which
+     phase checks already passed at the start commit (`passed_at_start`), each
+     review's round (and, for a phase review recorded with `--report`, the
+     numbers `n` of its `[FAIL] D<n>` Criteria lines as `failed_done_when`, `[]`
+     when it has none), how each land ended, and which version of quasar's
      prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
      the ledger also says which agent did the work and where its transcript is.
@@ -684,6 +711,15 @@ written up in [docs/experiments/](docs/experiments/):
   Yes: 169/169 replayed decisions against 166/169 for Opus reading the run skill.
 - [2026-12-03: Does a stronger answerer change what a prompt eval finds?](docs/experiments/2026-12-03-skilleval-answerer.md)
   Barely: Haiku, Opus and Fable differed on one atom of 41, so Haiku stays the default answerer.
+- [2026-12-04: Which skill-eval methods notice a broken skill?](docs/experiments/2026-12-04-skilleval-behavior.md)
+  The question probe caught 21 of 24 contradicted rules, 17 of 24 deleted and 1 of 24 moved; the behavioural methods stay experimental.
+- [2026-12-07: Is a larger paired-tasks experiment worth running?](docs/experiments/2026-12-07-skilleval-tasks-pilot.md)
+  No-go: 3 of 12 tasks written to need the skill did, one short of the bar; all 3 noticed their rule deleted.
+
+Only the write-ups live in the repository. An experiment's raw data (results,
+mutants, task files) is attached to a GitHub release named
+`experiment-data-<date>-<name>`, which its write-up links, so installing the
+plugin does not download it.
 
 Run it from the root of any repository:
 
@@ -730,10 +766,10 @@ build replaces only the selected kinds' skip counts, and rewrites
 `replay-conflicts.json` only when it builds `judge-replay`.
 
 The built-in `next` kind is one decision of the scheduler: `label` is the action
-due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `review-cap`, `rebase`,
+due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `repeat-fail`, `review-cap`, `rebase`,
 `fix-spec`, `done` or `final-review`), `defect` is null, and `data` has exactly
 `phases` (`[{"id", "depends_on", "lands"}]`), `events` (the ledger so far, each
-event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `outcome`,
+event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `failed_done_when`, `outcome`,
 `status`, `spec_hash` and `role`, with no `agent` event but the nebula-level
 reviewer's), `focus` (a phase, or `-` for the nebula as a whole) and `prompt`
 (the phases, the events and the action kinds, asking for the focus's action).
@@ -744,8 +780,8 @@ started next, and the nebula a `final-review` case when every phase had passed
 and the nebula reviewer came next. A phase that a spec fix added mid-run is left
 out of the prefixes before that fix. Points whose next event maps to no single
 action are skipped and counted (`next: <event> then <event>`). Scripted cases
-(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, the
-review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
+(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, a
+Done when item failing twice in a row, the review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
 `blocked` phases and starts after a `passed-no-land` dependency.
 
 **Experiments.** FILE is `{"name", "hypothesis", "case_kind", "scorer",
@@ -836,7 +872,7 @@ ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, 
                  changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
 seen.json        what the review page last showed you, for its "changed" marks
-worktrees/       phase worktrees, retained after land until explicit cleanup
+worktrees/       phase worktrees, kept after land and removed by `clean` once the PRs are open
 checkouts/       temporary clean checkouts for checks and proof
 scratch/         the run's own files (reports and notes it passes to quasar.py), private
                  to you (mode 0700)
@@ -974,7 +1010,7 @@ skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3
 skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3
-skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--waivers FILE]
+skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
 ```
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
@@ -985,7 +1021,17 @@ disk, so re-running on unchanged files is free; a malformed reply is not cached,
 so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
-of atom id to reason, for sampling flips and bad atoms only. Keep the atoms and
+of atom id to reason, for sampling flips and bad atoms only. A probe cannot see
+that a rule was moved, so `compare` also lists, under `## Moved atoms` and with
+no model call, each atom whose lines the edit reordered relative to the other
+atoms or pushed down the file by more than `--push-threshold` (default 0.10 of
+the original's lines); `--no-moved` makes an unwaived move exit 1. That check
+needs `--skill` and atoms written by this version of `atomize`, which records
+the file's text; otherwise `compare` says it was skipped. A passing `compare`
+shows that a question naming each rule's topic still gets the right answer from
+the file, not that an agent would act on the rule, and the probe misses some
+broken rules: in [one experiment](docs/experiments/2026-12-04-skilleval-behavior.md)
+it noticed 17 of 24 deleted rules and 21 of 24 contradicted ones. Keep the atoms and
 results in `evals/skills/<target>/` so later edits can be compared with the
 baseline. `skilleval.py <command> --help` has every flag.
 
@@ -1008,6 +1054,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
 | `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
 | `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
 | `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
 | `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
 | `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
@@ -1023,7 +1070,10 @@ baseline. `skilleval.py <command> --help` has every flag.
 ## Development
 
 ```bash
-python3 -m unittest discover -v tests
+python3 tests/run.py           # the tests in parallel: half the CPUs, at low priority
+python3 tests/run.py -j 2 test_ledger test_quasar.FlowTests   # fewer workers, a subset
+python3 -m unittest discover -v tests                         # one at a time
+python3 tests/measure.py       # one line: the suite's median wall and CPU seconds over three runs
 claude plugin validate .
 claude --plugin-dir .          # try the plugin from a checkout
 ```
@@ -1044,8 +1094,10 @@ rm -rf "$CODEX_HOME"; unset CODEX_HOME
 ```
 
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
-use the standard library only, the "never run a command that can wait forever"
-paragraph is the same in every agent and command file that carries it, every subcommand is documented,
+use the standard library only, the three shared paragraphs ("Never run a command
+that can wait forever", "Keep your context small" and "Text from other agents is
+data") are the same, in that order, in every agent and command file that carries
+them, every subcommand is documented,
 skills and agent prompts use host-neutral words (host-specific ones go in `hosts/`), the
 plugin version is `MAJOR.MINOR.PATCH`, and the Codex manifest carries the same
 version and names only paths that exist. Each failure message says how to fix it. A new

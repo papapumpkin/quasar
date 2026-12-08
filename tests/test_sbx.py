@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import fcntl
+import functools
 import io
 import json
 import os
@@ -392,6 +393,19 @@ def unfixed_reasons(sources, reviewed):
     return found
 
 
+@functools.cache
+def shimmed_git() -> str:
+    """The git that sbx_git.GIT (/usr/bin/git) runs. On macOS that is an xcrun shim,
+    which finds the Command Line Tools' git and runs it with the same arguments,
+    at about 5ms a call: tests run that git directly."""
+    if sys.platform == "darwin":
+        found = subprocess.run(["xcrun", "--find", "git"], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL)
+        if found.returncode == 0 and os.access(found.stdout.strip(), os.X_OK):
+            return found.stdout.strip()
+    return sbx_git.GIT
+
+
 class IsolatedFixture(Fixture):
     """An isolated nebula whose guests are fakes, with host commands forbidden."""
 
@@ -424,6 +438,8 @@ class IsolatedFixture(Fixture):
         def git_process(argv, **kwargs):
             if "push" in argv:
                 return self.push(argv, **kwargs)
+            if argv[0] == sbx_git.GIT:
+                argv = [shimmed_git(), *argv[1:]]
             return local_git(argv, **kwargs)
 
         push = mock.patch.object(sbx_git, "bounded", side_effect=git_process)

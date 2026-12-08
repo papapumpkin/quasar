@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -257,10 +258,26 @@ def as_list(value) -> list[str]:
 # Git helpers
 # --------------------------------------------------------------------------
 
+def run_git(*args: str, cwd: str | Path, env: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run(["git", *args], cwd=cwd, env=env, **kwargs), started with
+    posix_spawn instead of fork when it can be. Python forks for a child given a
+    cwd or found by bare name, and forking a large process costs more than git
+    itself, so git gets its folder with -C and its absolute path from the PATH
+    subprocess.run would search. posix_spawn also needs close_fds=False: Python
+    makes its file descriptors non-inheritable, so git still inherits only those
+    made inheritable on purpose. A missing folder, or no git on that PATH, takes
+    plain subprocess.run, which raises or fails as it always did."""
+    exe = next((path for folder in os.get_exec_path(env)
+                if os.path.isfile(path := os.path.join(folder, "git")) and os.access(path, os.X_OK)),
+               None)
+    if exe is None or not os.path.isdir(cwd):
+        return subprocess.run(["git", *args], cwd=cwd, env=env, **kwargs)
+    return subprocess.run([exe, "-C", os.fspath(cwd), *args], env=env, close_fds=False, **kwargs)
+
+
 def git(*args: str, cwd: str | Path, check: bool = True, env: dict | None = None,
         stdin: str | None = None) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), env=env, input=stdin,
-                          capture_output=True, text=True)
+    proc = run_git(*args, cwd=cwd, env=env, input=stdin, capture_output=True, text=True)
     if check and proc.returncode != 0:
         raise QuasarError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -283,13 +300,18 @@ def branch_ref(branch: str) -> str:
     return f"refs/heads/{branch}"
 
 
+def branch_names(repo: Path) -> set[str]:
+    """Every local branch, from one git process, for a command that asks about
+    several before it changes any."""
+    return set(git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/", cwd=repo).splitlines())
+
+
 def branch_exists(repo: Path, branch: str) -> bool:
-    return subprocess.run(["git", "show-ref", "--verify", "--quiet", branch_ref(branch)],
-                          cwd=repo).returncode == 0
+    return run_git("show-ref", "--verify", "--quiet", branch_ref(branch), cwd=repo).returncode == 0
 
 
 def is_ancestor(repo: Path, a: str, b: str) -> bool:
-    return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=repo).returncode == 0
+    return run_git("merge-base", "--is-ancestor", a, b, cwd=repo).returncode == 0
 
 
 # --------------------------------------------------------------------------
@@ -338,6 +360,7 @@ class Nebula:
         """Return (nebula frontmatter, phases by id, errors, warnings)."""
         errors: list[str] = []
         warnings: list[str] = []
+        lint = _sibling("check_lint")
         nebula_md = self.dir / "nebula.md"
         meta: dict = {}
         if not nebula_md.exists():
@@ -352,6 +375,7 @@ class Nebula:
                 if not re.fullmatch(r"[1-9][0-9]{0,5}", str(meta.get("timeout", DEFAULT_TIMEOUT))):
                     errors.append("nebula.md: 'timeout' must be a whole number of seconds "
                                   "from 1 to 999999")
+                warnings += lint.warnings("nebula.md", "checks", as_list(meta.get("checks")), "nebula")
             except QuasarError as e:
                 errors.append(f"nebula.md: {e}")
         phases: dict[str, dict] = {}
@@ -401,6 +425,8 @@ class Nebula:
                 elif verdict == "not an item":
                     warnings.append(f"{rel}: '## Deliverables' line {line!r} is not a "
                                     "'- Kind: text' item and is left out")
+            for kind in ("checks", "proof"):
+                warnings += lint.warnings(rel, kind, as_list(fm.get(kind)), "phase")
             phases[pid] = {
                 "id": pid,
                 "file": rel,
@@ -507,7 +533,10 @@ class Nebula:
         return claims
 
     def require_branch_owner(self, claims: dict, branch: str, pid: str | None = None,
-                             *, allow_new: bool = False) -> None:
+                             *, allow_new: bool = False, branches: set[str] | None = None) -> None:
+        """Raise unless `branch` is recorded as this nebula's (phase `pid`'s), or,
+        with allow_new, it has no owner and is not among `branches`, the
+        repository's local branches (from branch_names, required with allow_new)."""
         owners = claims.get(branch, [])
         if owners == [(self.name, pid)]:
             return
@@ -516,7 +545,7 @@ class Nebula:
                                for name, phase in owners)
             raise QuasarError(f"branch {branch} has conflicting ownership (recorded: {labels}); "
                               "resolve the branch ownership records before retrying")
-        if not allow_new or branch_exists(self.repo, branch):
+        if not allow_new or branch in branches:
             raise QuasarError(f"branch {branch} has no recorded owner; "
                               "verify its history and recover the ownership record before retrying")
 
@@ -731,16 +760,17 @@ def cmd_status(args) -> int:
     return 0
 
 
-def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | None) -> str:
+def _integration_tip(neb: Nebula, meta: dict, state: dict, base_override: str | None,
+                     branches: set[str]) -> str:
     if state.get("base_sha"):
-        if not branch_exists(neb.repo, neb.branch):
+        if neb.branch not in branches:
             raise QuasarError(f"recorded integration branch {neb.branch} is missing; "
                               "restore it from the last known integration commit before retrying")
         return git("rev-parse", "--verify", branch_ref(neb.branch), cwd=neb.repo)
     base = base_override or meta.get("base") or git("rev-parse", "--abbrev-ref", "HEAD", cwd=neb.repo)
     if base == "HEAD":
         raise QuasarError("repository is on a detached HEAD; pass --base or set `base:` in nebula.md")
-    base_ref = branch_ref(base) if branch_exists(neb.repo, base) else base
+    base_ref = branch_ref(base) if base in branches else base
     base_sha = git("rev-parse", "--verify", f"{base_ref}^{{commit}}", cwd=neb.repo)
     state["base"] = base
     state["base_sha"] = base_sha
@@ -783,6 +813,18 @@ def spec_changed(previous: dict, current: dict) -> bool:
         and previous[key] != current[key] for key in ("spec_hash", "nebula_hash"))
 
 
+def review_checkpoint(start: dict) -> int | None:
+    """The failed-review count a legacy start event recorded, or None."""
+    checkpoint = start.get("review_count")
+    return checkpoint if type(checkpoint) is int and checkpoint >= 0 else None
+
+
+def resets_review_count(previous: dict, start: dict) -> bool:
+    """Whether `failed_reviews` resets or overwrites its count at the start event
+    `start`, `previous` being the start before it ({} for none)."""
+    return spec_changed(previous, start) or review_checkpoint(start) is not None
+
+
 def failed_reviews(events: list[dict]) -> int:
     """Replay failed reviews across spec changes and a legacy count checkpoint."""
     fails, previous = 0, {}
@@ -790,8 +832,8 @@ def failed_reviews(events: list[dict]) -> int:
         if event.get("event") == "start":
             if spec_changed(previous, event):
                 fails = 0
-            checkpoint = event.get("review_count")
-            if type(checkpoint) is int and checkpoint >= 0:
+            checkpoint = review_checkpoint(event)
+            if checkpoint is not None:
                 fails = checkpoint
             previous = event
         elif event.get("event") == "review" and event.get("verdict") == "fail":
@@ -815,14 +857,15 @@ def cmd_start(args) -> int:
     if unmet:
         raise QuasarError(f"phase {pid} depends on phases that have not passed: {', '.join(unmet)}")
     claims = neb.branch_claims()
-    neb.require_branch_owner(claims, neb.branch, allow_new=not state.get("base_sha"))
+    branches = branch_names(neb.repo)
+    neb.require_branch_owner(claims, neb.branch, allow_new=not state.get("base_sha"), branches=branches)
     recorded = ph.get("branch")
     branch = recorded or neb.phase_branch(pid)
-    neb.require_branch_owner(claims, branch, pid, allow_new=not recorded)
+    neb.require_branch_owner(claims, branch, pid, allow_new=not recorded, branches=branches)
     worktree = Path(ph.get("worktree") or neb.worktrees_dir / pid)
     recreate = bool(recorded and ph.get("cleaned_branch") == recorded)
     if recorded:
-        exists = branch_exists(neb.repo, branch)
+        exists = branch in branches
         if recreate and exists:
             raise QuasarError(f"cleaned phase branch {branch} already exists; "
                               "verify its history and remove the conflicting ref before retrying")
@@ -831,7 +874,7 @@ def cmd_start(args) -> int:
                               "restore it from the last known phase commit before running `start` again")
     else:
         legacy = f"quasar/{neb.name}--{pid}"
-        if legacy not in claims and branch_exists(neb.repo, legacy):
+        if legacy not in claims and legacy in branches:
             neb.require_branch_owner(claims, legacy, pid)
     if mode == "sbx" and worktree.exists():
         raise QuasarError("isolated phase unexpectedly has a host worktree")
@@ -841,7 +884,7 @@ def cmd_start(args) -> int:
             raise QuasarError(f"worktree {worktree} is not on its recorded phase branch {branch}; "
                               "recover the phase worktree before running `start` again")
     initialized = state.get("base_sha")
-    tip = _integration_tip(neb, meta, state, args.base)
+    tip = _integration_tip(neb, meta, state, args.base, branches)
     new_refs = {}
     if not initialized:
         new_refs[branch_ref(neb.branch)] = tip
@@ -984,16 +1027,20 @@ def run_shell(command: str, cwd: Path, timeout: int, env: dict[str, str]) -> tup
         proc = subprocess.Popen(["bash", "-c", command], cwd=cwd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=out,
                                 stderr=subprocess.STDOUT, start_new_session=True)
+        # Popen.wait(timeout) polls with sleeps of up to 50ms; a thread blocked
+        # in wait() returns the moment the command exits.
+        waiter = threading.Thread(target=proc.wait)
+        waiter.start()
         try:
-            code = proc.wait(timeout)
-        except subprocess.TimeoutExpired:
-            code = None
+            waiter.join(timeout)
+            code = None if waiter.is_alive() else proc.returncode
         finally:
             # macOS can raise PermissionError when the group is already gone.
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.kill()
             proc.wait()
+            waiter.join()
         out.seek(0)
         return code, out.read().decode(errors="replace")
 
@@ -1092,6 +1139,19 @@ def cmd_check(args) -> int:
                     print("no command checks defined")
             if not failed:
                 proof, failed = run_proof(phase, checkout, head, timeout, args.tail, env)
+    start_check = None
+    if not frozen and proof is not None and phase["checks"] and started["start_sha"] != head:
+        if mode == "sbx":
+            print("note: phase checks were not run at the start commit: "
+                  "the sbx runtime returns only exit statuses")
+        else:
+            start_check = checks_at_start(neb, args.phase, started, as_list(meta.get("setup")),
+                                          phase["checks"], timeout, env)
+            proof += start_check_section(start_check)
+            if start_check["passed"]:
+                print(f"note: {len(start_check['passed'])} of {len(phase['checks'])} phase checks "
+                      f"already passed at the start commit {start_check['sha'][:10]}; "
+                      "the proof lists them")
     if frozen:
         with neb.lock():
             _, phases, current = neb.require_valid()
@@ -1118,6 +1178,9 @@ def cmd_check(args) -> int:
         count(ph, "checks")
         event = {"event": "check", "phase": args.phase, "sha": head, "ok": proof is not None,
                  "failed": failed, "seconds": seconds}
+        if start_check is not None:
+            ph["start_check"] = start_check
+            event["passed_at_start"] = start_check["passed"]
         if proof is None:
             ph.pop("sbx_verification", None)
             ph.pop("checked_sha", None)
@@ -1182,6 +1245,45 @@ def run_proof(phase: dict, checkout: Path, head: str, timeout: int, tail: int,
     return (None if failed else "\n".join(parts)), failed
 
 
+def checks_at_start(neb: Nebula, pid: str, started: dict, setup: list[str], checks: list[str],
+                    timeout: int, env: dict[str, str]) -> dict:
+    """Which of the phase's checks pass in a clean checkout of the commit the phase
+    started from, after `setup`. Quiet: nothing is printed. Reuses the result cached
+    in the phase's state while the start commit and the checks are unchanged."""
+    sha = started["start_sha"]
+    cached = started.get("start_check")
+    if cached and cached["sha"] == sha and cached["checks"] == checks:
+        return cached
+    passed, error = [], None
+    try:
+        with clean_checkout(neb, pid, sha) as checkout:
+            for command in setup:
+                code, _ = run_shell(command, checkout, timeout, env)
+                if code != 0:
+                    reason = f"timed out after {timeout}s" if code is None else f"exit {code}"
+                    error = f"setup command `{command}` failed ({reason})"
+                    break
+            else:
+                passed = [c for c in checks if run_shell(c, checkout, timeout, env)[0] == 0]
+    except QuasarError as e:
+        error = f"could not check out the start commit ({error_text(e).strip().splitlines()[-1]})"
+    return {"sha": sha, "checks": checks, "passed": passed, "error": error}
+
+
+def start_check_section(result: dict) -> str:
+    """The proof's closing section: which phase checks already passed at the start commit."""
+    if result["error"]:
+        body = [f"Could not run the phase checks there: {result['error']}."]
+    elif result["passed"]:
+        body = ["These phase checks already passed there, so they don't test this phase's "
+                "change (they may still be useful guards):", "",
+                *(f"- `{c}`" for c in result["passed"])]
+    else:
+        body = ["Every phase check failed there, so each one tests this phase's change."]
+    return "\n".join(["", "## Phase checks at the start commit", "",
+                      f"Start commit: `{result['sha']}`", "", *body, ""])
+
+
 def verified_proof(neb: Nebula, pid: str, ph: dict, sha: str) -> str:
     """The proof `check` captured at `sha`. Raises if it is missing or was edited."""
     path = neb.proofs_dir / f"{pid}.md"
@@ -1222,12 +1324,11 @@ def phase_changes(neb: Nebula, sha: str) -> bytes:
     files, modes, whitespace and binary content stay exact. `git patch-id` isn't used
     because by default it ignores whitespace, which can change what code does."""
     base = git("merge-base", branch_ref(neb.branch), sha, cwd=neb.repo)
-    proc = subprocess.run(
-        ["git", "diff", "--binary", "--full-index", "--no-renames", "--no-color",
-         "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
-         "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
-         "--src-prefix=a/", "--dst-prefix=b/", base, sha],
-        cwd=neb.repo, capture_output=True)
+    proc = run_git(
+        "diff", "--binary", "--full-index", "--no-renames", "--no-color",
+        "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none",
+        "--diff-algorithm=myers", "--unified=0", "--inter-hunk-context=0",
+        "--src-prefix=a/", "--dst-prefix=b/", base, sha, cwd=neb.repo, capture_output=True)
     if proc.returncode != 0:
         raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
     # Lines of file content start with ' ', '+' or '-', so these match only headers.
@@ -1241,8 +1342,8 @@ def phase_diff(neb: Nebula, sha: str) -> tuple[str, str]:
     base = git("merge-base", branch_ref(neb.branch), sha, cwd=neb.repo)
     out = []
     for extra in ([], ["--name-status", "-z"]):
-        proc = subprocess.run(["git", "diff", "--no-renames", "--no-color", "--no-ext-diff",
-                               *extra, base, sha], cwd=neb.repo, capture_output=True)
+        proc = run_git("diff", "--no-renames", "--no-color", "--no-ext-diff", *extra, base, sha,
+                       cwd=neb.repo, capture_output=True)
         if proc.returncode != 0:
             raise QuasarError("git diff failed:\n" + proc.stderr.decode(errors="replace").strip())
         out.append(proc.stdout.decode(errors="replace"))
@@ -1383,18 +1484,19 @@ def cmd_review(args) -> int:
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
     ph["rejected_shas"] = sorted(rejected)
-    round_ = None
+    round_, numbered = None, {}
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         round_ = keep_round(neb.reviews_dir / args.phase, saved)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
         ph["review_stale"] = False
+        numbered = {"failed_done_when": failed_done_when(report) if args.verdict == "fail" else []}
     neb.save_state(state)
     append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
                                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                        "verdict": args.verdict})
     _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
-                               "verdict": args.verdict, "round": round_})
+                               "verdict": args.verdict, "round": round_, **numbered})
     if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
@@ -1416,8 +1518,8 @@ def _friction(ph: dict) -> dict:
 def worktree_index_without_flags(worktree: str):
     """Use a private copy of the index when Git could otherwise hide tracked edits."""
     def run(*args: str, env: dict | None = None, data: bytes | None = None) -> bytes:
-        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=worktree, env=env,
-                              input=data, capture_output=True)
+        proc = run_git("--no-optional-locks", *args, cwd=worktree, env=env, input=data,
+                       capture_output=True)
         if proc.returncode:
             raise QuasarError(f"git {' '.join(args)} failed:\n"
                               + proc.stderr.decode(errors="replace").strip())
@@ -2000,6 +2102,15 @@ def review_findings(report: str) -> dict:
         "proof_failure": proof[0].strip() if proof is not None else None,
         "blocking": [b for b in blocking if b and not _empty_item(b)],
     }
+
+
+FAILED_ITEM = re.compile(r"^\[FAIL\]\s*D(\d+)\b", re.I)
+
+
+def failed_done_when(report: str) -> list[int]:
+    """The sorted distinct numbers n of a phase review's `[FAIL] D<n>` Criteria lines."""
+    return sorted({int(m.group(1)) for c in review_findings(report)["failed_criteria"]
+                   if (m := FAILED_ITEM.match(c))})
 
 
 def review_round(neb_name: str, phase: str, path: Path, round_: int | None = None) -> dict:
@@ -3123,6 +3234,11 @@ def cmd_clean(args) -> int:
 
 # --------------------------------------------------------------------------
 
+# Built once per process: no default reads the environment or the clock, and
+# parsing leaves the parser unchanged, so a process that runs main() often (the
+# tests) pays for it once. It binds the cmd_* functions when first built, so
+# patching quasar.cmd_x afterwards does not reach main().
+@functools.cache
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="quasar.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)

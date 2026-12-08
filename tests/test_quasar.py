@@ -1,5 +1,6 @@
 """Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
 
+import atexit
 import contextlib
 import hashlib
 import html
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from browser import CHROME, LivePage  # noqa: E402
+from browser import CHROME, Chrome, SharedChrome  # noqa: E402
 import fake_judge_server  # noqa: E402
 import guard  # noqa: E402
 import judge  # noqa: E402
@@ -35,8 +36,15 @@ import quasar  # noqa: E402
 import view  # noqa: E402
 
 
-def sh(*args, cwd):
-    subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
+def sh(*args, cwd, env=None) -> str:
+    """Run a command in cwd, git through quasar.run_git; raise CalledProcessError
+    if it fails, else return its stripped stdout."""
+    if args[0] == "git":
+        proc = quasar.run_git(*args[1:], cwd=cwd, env=env, capture_output=True, text=True)
+        proc.check_returncode()
+    else:
+        proc = subprocess.run(args, cwd=cwd, env=env, check=True, capture_output=True, text=True)
+    return proc.stdout.strip()
 
 
 NEBULA_MD = """\
@@ -79,25 +87,49 @@ Everything else.
     return "\n".join(lines) + body
 
 
+_template: Path | None = None
+
+
+def template_repo() -> Path:
+    """The repository every Fixture starts from, made once per process and removed
+    when it exits: on main, one commit `init` of README.md, the test identity, and
+    no automatic maintenance (after a commit git would otherwise start a detached
+    `git maintenance run --auto` that nothing waits for). Copying it is far
+    cheaper than the five git commands that make it."""
+    global _template
+    if _template is None:
+        folder = Path(tempfile.mkdtemp(prefix="fixture-template-"))
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+        repo = folder / "repo"
+        repo.mkdir()
+        sh("git", "init", "-q", "-b", "main", cwd=repo)
+        sh("git", "config", "user.email", "t@example.com", cwd=repo)
+        sh("git", "config", "user.name", "Test", cwd=repo)
+        sh("git", "config", "maintenance.auto", "false", cwd=repo)
+        (repo / "README.md").write_text("hello\n")
+        sh("git", "add", ".", cwd=repo)
+        sh("git", "commit", "-qm", "init", cwd=repo)
+        _template = repo
+    return _template
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.repo = base / "repo"
-        self.repo.mkdir()
+        shutil.copytree(template_repo(), self.repo, symlinks=True)
         self.home = base / "home"
         self._env = os.environ.get("QUASAR_HOME")
         os.environ["QUASAR_HOME"] = str(self.home)
-        sh("git", "init", "-q", "-b", "main", cwd=self.repo)
-        sh("git", "config", "user.email", "t@example.com", cwd=self.repo)
-        sh("git", "config", "user.name", "Test", cwd=self.repo)
-        (self.repo / "README.md").write_text("hello\n")
-        sh("git", "add", ".", cwd=self.repo)
-        sh("git", "commit", "-qm", "init", cwd=self.repo)
         self._cwd = os.getcwd()
         os.chdir(self.repo)
+        # A cleanup, not tearDown: cleanups run after tearDown, last first, so the
+        # ones a test adds (stopping a viewer it started) still find the repo and
+        # QUASAR_HOME they need.
+        self.addCleanup(self._restore)
 
-    def tearDown(self):
+    def _restore(self):
         os.chdir(self._cwd)
         if self._env is None:
             os.environ.pop("QUASAR_HOME", None)
@@ -143,8 +175,7 @@ class Fixture(unittest.TestCase):
         Path(worktree, filename).write_text(content)
         sh("git", "add", ".", cwd=worktree)
         sh("git", "commit", "-qm", f"add {filename}", cwd=worktree)
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True,
-                              text=True, check=True).stdout.strip()
+        return sh("git", "rev-parse", "HEAD", cwd=worktree)
 
 
 LOADERS_SCRIPT = r"""
@@ -199,6 +230,77 @@ print(json.dumps({
 """
 
 
+class RunGitTests(Fixture):
+    """quasar.run_git behaves as subprocess.run(["git", ...], cwd=...), started
+    by absolute path with -C so Python can use posix_spawn."""
+
+    def both(self, *args, **kwargs):
+        return (quasar.run_git(*args, cwd=self.repo, capture_output=True, **kwargs),
+                subprocess.run(["git", *args], cwd=self.repo, capture_output=True, **kwargs))
+
+    def assertSameResult(self, *args, **kwargs):
+        fast, plain = self.both(*args, **kwargs)
+        self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
+                         (plain.returncode, plain.stdout, plain.stderr))
+        return fast
+
+    def test_output_matches_subprocess_run(self):
+        sha = self.assertSameResult("rev-parse", "HEAD", text=True).stdout.strip()
+        self.assertRegex(sha, r"^[0-9a-f]{40}$")
+        self.assertSameResult("log", "--format=%s %ae")
+        self.assertSameResult("show", "HEAD:README.md", text=True)
+        self.assertSameResult("show-ref", "--verify", "--quiet", "refs/heads/missing")
+        self.assertSameResult("rev-parse", "--verify", "no-such-ref", text=True)
+
+    def test_relative_paths_resolve_from_the_folder(self):
+        (self.repo / "sub").mkdir()
+        (self.repo / "sub" / "f.txt").write_text("f\n")
+        os.chdir(Path(self.tmp.name))
+        fast = quasar.run_git("add", "sub/f.txt", cwd=self.repo)
+        self.assertEqual(fast.returncode, 0)
+        self.assertSameResult("ls-files", "--", "sub", text=True)
+        self.assertSameResult("rev-parse", "--show-prefix", text=True)
+        self.assertEqual(quasar.run_git("rev-parse", "--show-prefix", cwd=self.repo / "sub",
+                                        capture_output=True, text=True).stdout, "sub/\n")
+
+    def test_input_env_and_check_pass_through(self):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "Someone Else"}
+        fast, plain = self.both("hash-object", "--stdin", input=b"blob\n")
+        self.assertEqual(fast.stdout, plain.stdout)
+        fast, plain = self.both("var", "GIT_AUTHOR_IDENT", env=env, text=True)
+        self.assertTrue(fast.stdout.startswith("Someone Else <"), fast.stdout)
+        self.assertEqual(fast.stdout.split(">")[0], plain.stdout.split(">")[0])
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            quasar.run_git("rev-parse", "--verify", "no-such-ref", cwd=self.repo,
+                           capture_output=True, check=True)
+        self.assertEqual(raised.exception.returncode, 128)
+
+    def test_runs_git_by_absolute_path_with_the_folder(self):
+        proc = quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+        self.assertEqual(proc.args[0], shutil.which("git"))
+        self.assertEqual(proc.args[1:], ["-C", str(self.repo), "rev-parse", "HEAD"])
+        with unittest.mock.patch.object(os, "posix_spawn", wraps=os.posix_spawn) as spawn:
+            quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+        self.assertEqual(spawn.called, subprocess._USE_POSIX_SPAWN)
+
+    def test_missing_folder_raises_as_subprocess_run(self):
+        missing = Path(self.tmp.name) / "missing"
+        with self.assertRaises(FileNotFoundError) as plain:
+            subprocess.run(["git", "status"], cwd=missing, capture_output=True)
+        with self.assertRaises(FileNotFoundError) as fast:
+            quasar.run_git("status", cwd=missing, capture_output=True)
+        self.assertEqual((fast.exception.errno, fast.exception.filename),
+                         (plain.exception.errno, plain.exception.filename))
+
+    def test_git_missing_from_path_raises_as_subprocess_run(self):
+        env = {**os.environ, "PATH": str(Path(self.tmp.name) / "empty")}
+        with self.assertRaises(FileNotFoundError) as plain:
+            subprocess.run(["git", "status"], cwd=self.repo, env=env, capture_output=True)
+        with self.assertRaises(FileNotFoundError) as fast:
+            quasar.run_git("status", cwd=self.repo, env=env, capture_output=True)
+        self.assertEqual(fast.exception.filename, plain.exception.filename)
+
+
 class AuditLearningLoaderTests(Fixture):
     def test_audit_learning_loaders_share_the_running_module(self):
         script = Path(self.tmp.name) / "loaders.py"
@@ -213,7 +315,7 @@ class AuditLearningLoaderTests(Fixture):
             "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 11)
+        self.assertEqual(len(re.findall(r'_sibling\("', source)), 12)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -359,6 +461,16 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a"), phase("b"), phase("c", ["a", "b"])])
         code, out = self.run_cli("ready", "demo")
         self.assertEqual(out.split(), ["a", "b"])
+
+    def test_start_lists_the_branches_once(self):
+        self.write_nebula([phase("a")])
+        for attempt in ("first", "again"):
+            with self.subTest(attempt), \
+                    unittest.mock.patch.object(quasar, "run_git", wraps=quasar.run_git) as run_git:
+                self.start("a")
+            asked = [call.args for call in run_git.call_args_list
+                     if {"for-each-ref", "show-ref"} & set(call.args)]
+            self.assertEqual(asked, [("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")])
 
     def test_full_phase_lifecycle(self):
         self.write_nebula([phase("a", checks=["test -f a.txt"]), phase("b", ["a"])])
@@ -1747,8 +1859,7 @@ class FlowTests(Fixture):
     # -- regressions found in the first live run
 
     def out(self, *args, cwd=None):
-        return subprocess.run(args, cwd=cwd or self.repo, check=True, capture_output=True,
-                              text=True).stdout.strip()
+        return sh(*args, cwd=cwd or self.repo)
 
     def set_nebula(self, d, line):
         (d / "nebula.md").write_text(NEBULA_MD.replace("checks:\n", line + "\nchecks:\n", 1))
@@ -1838,7 +1949,7 @@ class FlowTests(Fixture):
         }
         for name, (filename, content) in changes.items():
             with self.subTest(name):
-                self.tearDown()
+                self.doCleanups()
                 self.setUp()
                 wt = self.rebased_phase("if x:\n    y = 1\n    z = 2\n")
                 new = self.commit_in(wt, filename, content)
@@ -2116,14 +2227,22 @@ class FlowTests(Fixture):
                 self.assertIn("timed out after 1s", out)
                 self.assertIn("    started", out)
 
+    def assert_processes_end(self, pids: Path) -> None:
+        """Every process whose pid is listed in `pids` ends within 15s."""
+        listed = [int(p) for p in pids.read_text().split()]
+        self.assertEqual(len(listed), 2, listed)
+        deadline = time.monotonic() + 15
+        while (alive := [p for p in listed if is_running(p)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(alive, [], "processes the stopped command started are still running")
+
     def test_timeout_kills_everything_the_command_started(self):
-        marker = Path(self.tmp.name).resolve() / "survived"
-        d = self.write_nebula([phase("a", checks=[f"(sleep 4; touch '{marker}') & wait"])])
+        pids = Path(self.tmp.name).resolve() / "pids"
+        d = self.write_nebula([phase("a", checks=[f"sleep 20 & echo $$ $! > '{pids}'; wait"])])
         self.set_nebula(d, "timeout: 1")
         self.start("a")
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 1)
-        time.sleep(4)
-        self.assertFalse(marker.exists())
+        self.assert_processes_end(pids)
 
     def test_timeout_is_validated(self):
         d = self.write_nebula([phase("a")])
@@ -2171,9 +2290,9 @@ class FlowTests(Fixture):
 
     def test_stopping_check_stops_its_commands_and_cleans_up(self):
         base = Path(self.tmp.name).resolve()
-        started, survived = base / "started", base / "survived"
+        started, pids = base / "started", base / "pids"
         d = self.write_nebula([phase("a", checks=[
-            f"touch '{started}'; sleep 4; touch '{survived}'"])])
+            f"sleep 20 & echo $$ $! > '{pids}'; touch '{started}'; wait"])])
         self.start("a")
         proc = subprocess.Popen(shlex.split(self.cli_command("check", "demo", "a")),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2184,8 +2303,7 @@ class FlowTests(Fixture):
         proc.terminate()
         self.assertNotEqual(proc.wait(timeout=15), 0)
         self.assertEqual(list((d / "checkouts").iterdir()), [])
-        time.sleep(4)
-        self.assertFalse(survived.exists())
+        self.assert_processes_end(pids)
 
     def test_script_runs_directly_from_a_path_with_spaces(self):
         # Agents run the script as one quoted path, which works the same in bash and zsh.
@@ -2263,6 +2381,47 @@ class FindingsTests(FindingsFixture):
         path = Path(self.tmp.name) / "review.md"
         path.write_text(text)
         return str(path)
+
+    def test_numbered_criteria_keep_their_label(self):
+        report = textwrap.dedent("""\
+            VERDICT: FAIL
+            Criteria:
+            - [PASS] D1 The flag is parsed: cli.py:12
+            - [FAIL] D2 The flag is documented: README has no entry for it.
+              Catch: a test that every flag appears in README
+            - [PASS] D3 The proof runs the flag: shows it
+            - [FAIL] D4 The stop rule holds: loop.py:30 sleeps 1s, not 30 minutes. Catch: judgment
+            Proof: PASS: shows the flag
+            Blocking issues:
+            - none
+            Suggestions:
+            - none
+            """)
+        expected = ["[FAIL] D2 The flag is documented: README has no entry for it. "
+                    "Catch: a test that every flag appears in README",
+                    "[FAIL] D4 The stop rule holds: loop.py:30 sleeps 1s, not 30 minutes. Catch: judgment"]
+        found = quasar.review_findings(report)
+        print(f"\nreview_findings: {json.dumps(found['failed_criteria'])}", end="")
+        self.assertEqual(found["failed_criteria"], expected)
+        self.write_round("a", 1, f"Verdict: fail at {SHA1}\n\n{report}")
+        recorded = self.findings_json("demo")["rounds"][0]["failed_criteria"]
+        print(f"\nfindings --json: {json.dumps(recorded)}", end="")
+        self.assertEqual(recorded, expected)
+
+    def test_failed_done_when_reads_numbered_fail_lines_only(self):
+        report = textwrap.dedent("""\
+            **Criteria:**
+            - **[FAIL] D12** sorted after D3: x.py:1
+            - [FAIL] D3 first: y.py:2
+            - [fail]  d3 again in lower case
+            - [PASS] D1 fine
+            - [FAIL] The item with no number
+            - [FAIL] D7x is not a number label
+            Blocking issues:
+            - [FAIL] D9 outside Criteria
+            """)
+        self.assertEqual(quasar.failed_done_when(report), [3, 12])
+        self.assertEqual(quasar.failed_done_when("VERDICT: FAIL\nno structure at all\n"), [])
 
     def test_every_review_round_is_kept_beside_the_latest_report(self):
         d = self.write_nebula([phase("a")])
@@ -2565,7 +2724,9 @@ class ServerFixture(Fixture):
 
     def serve(self):
         server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        # shutdown() waits for the loop's next poll: 0.5s at the default interval
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                                  daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
         return f"http://127.0.0.1:{server.server_port}"
@@ -2822,6 +2983,14 @@ class ViewTests(ServerFixture):
         self.assertIn("1 open comment", doc["sections"][1]["html"])    # Needs you did change...
         self.assertEqual({s["id"]: s["hash"] for s in doc["sections"]}, before)   # ...but not as an edit
 
+    def test_server_starts_without_a_dns_lookup(self):
+        # HTTPServer looks up its own name on bind; with slow DNS that stalls 35s
+        # (GitHub's macOS runners, a laptop offline or on a VPN).
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("DNS lookup")):
+            server = view.make_server(self.neb, lambda n: "<html></html>", lambda seen: {}, 0)
+        server.server_close()
+        self.assertEqual(server.server_name, "127.0.0.1")
+
     def test_view_starts_reuses_and_stops_a_background_server(self):
         code, out = self.run_cli("view", "demo", "--no-open")
         self.assertEqual(code, 0, out)
@@ -2876,9 +3045,10 @@ exit 0
 
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
-class BrowserTests(ServerFixture):
-    """The real page in headless Chrome. --dump-dom prints the DOM once the page's
-    scripts have run; it can't click, so state changes go through the API or files."""
+class BrowserTests(SharedChrome, ServerFixture):
+    """The real page in headless Chrome, one Chrome for the class. load() takes the
+    DOM once the page's scripts have run; it can't click, so state changes go through
+    the API or files (LivePage clicks)."""
 
     def setUp(self):
         super().setUp()
@@ -2904,16 +3074,13 @@ class BrowserTests(ServerFixture):
 
     def load(self, base=None, profile=None):
         """The page's DOM after its scripts ran, and its text without tags. Pass a
-        Chrome profile folder to keep localStorage between loads."""
+        profile from self.chrome.context(self) to keep localStorage between loads;
+        without one, each load starts with no storage."""
         base = base or self.serve()
-        with tempfile.TemporaryDirectory() as fresh:
-            proc = subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", "--no-first-run",
-                 f"--user-data-dir={profile or fresh}", "--virtual-time-budget=4000", "--dump-dom", base + "/"],
-                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-        self.assertIn('id="overview"', proc.stdout, proc.stderr[-2000:])
-        text = html.unescape(re.sub(r"<[^>]+>", " ", self.body(proc.stdout)))
-        return proc.stdout, re.sub(r"\s+", " ", text)
+        dom = self.chrome.dump_dom(base + "/", profile or self.chrome.context(self))
+        self.assertIn('id="overview"', dom)
+        text = html.unescape(re.sub(r"<[^>]+>", " ", self.body(dom)))
+        return dom, re.sub(r"\s+", " ", text)
 
     def body(self, dom):
         """The DOM without the page's own scripts and styles."""
@@ -2960,7 +3127,7 @@ class BrowserTests(ServerFixture):
         agent = re.findall(r'<details class="agent"[^>]*>', dom)
         self.assertEqual(len(agent), 4)              # the nebula's and each phase's
         self.assertTrue(all(" open" not in tag for tag in re.findall(r"<details[^>]*>", dom)))
-        self.assertIn("Agent details: 1 check, decisions", boxes)
+        self.assertIn("Agent details: 1 check, 1 validation warning, decisions", boxes)
         self.assertIn("Agent details: context, contracts, out of scope, 1 check, 2 proof commands", boxes)
         self.assertIn("Agent details: context, contracts, rollout notes, out of scope, 1 proof command", boxes)
         # the unknown section and the commands are inside the phase's agent details
@@ -3032,12 +3199,12 @@ class BrowserTests(ServerFixture):
 
     def test_edited_section_is_marked_on_the_next_visit(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            dom, _ = self.load(base, profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        dom, _ = self.load(base, profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+        dom, text = self.load(base, profile)
         dom = self.body(dom)
         marked = re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom)
         self.assertEqual(marked, ["phase-c-done-when"])
@@ -3048,12 +3215,12 @@ class BrowserTests(ServerFixture):
 
     def test_edits_are_shown_in_place_and_one_bar_per_card(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            self.load(base, profile)
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is tried", "it is shipped").replace(
-                "Do c.", "Do c carefully."))
-            dom, _ = self.load(base, profile)
+        profile = self.chrome.context(self)
+        self.load(base, profile)
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is tried", "it is shipped").replace(
+            "Do c.", "Do c carefully."))
+        dom, _ = self.load(base, profile)
         dom = self.body(dom)
         self.assertIn('<del class="removed" title="Removed since you last looked">tried</del>', dom)
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bhas-changes\b', dom), ["phase-c"])
@@ -3061,7 +3228,7 @@ class BrowserTests(ServerFixture):
                          ["phase-c-done-when", "phase-c-goal"])
 
     def test_audit_page_safety_approve_button_sends_the_spec_on_screen(self):
-        live = LivePage(self.serve() + "/", cleanup=self.addCleanup)
+        live = self.chrome.page(self.serve() + "/", self)
         approve = "document.querySelector('#overview .approval button')"
         live.wait_for(f"!!{approve}")
         self.assertEqual(live.eval("page.fingerprint"), self.neb.fingerprint())
@@ -3086,22 +3253,23 @@ class BrowserTests(ServerFixture):
     def test_audit_page_safety_change_marks_survive_a_viewer_restart(self):
         def start():
             server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
+                                      daemon=True)
             thread.start()
             return server, thread
 
-        with tempfile.TemporaryDirectory() as profile:
-            first, thread = start()
-            dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            self.assertTrue((self.neb.dir / "seen.json").exists())
-            first.shutdown(), first.server_close(), thread.join()
-            path = self.d / "phases" / "03-c.md"
-            path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
-            second, thread = start()
-            self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
-            self.assertNotEqual(second.server_port, first.server_port)
-            dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
+        profile = self.chrome.context(self)
+        first, thread = start()
+        dom, _ = self.load(f"http://127.0.0.1:{first.server_port}", profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertTrue((self.neb.dir / "seen.json").exists())
+        first.shutdown(), first.server_close(), thread.join()
+        path = self.d / "phases" / "03-c.md"
+        path.write_text(path.read_text().replace("it is measured", "it is measured twice"))
+        second, thread = start()
+        self.addCleanup(lambda: (second.shutdown(), second.server_close(), thread.join()))
+        self.assertNotEqual(second.server_port, first.server_port)
+        dom, text = self.load(f"http://127.0.0.1:{second.server_port}", profile)
         dom = self.body(dom)
         self.assertEqual(re.findall(r'<section id="([^"]+)"[^>]*class="[^"]*\bchanged\b', dom),
                          ["phase-c-done-when"])
@@ -3109,15 +3277,15 @@ class BrowserTests(ServerFixture):
 
     def test_audit_page_safety_own_approve_and_comment_mark_nothing(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            dom, _ = self.load(base, profile)
-            self.assertNotIn("changed-mark", self.body(dom))
-            self.assertEqual(self.approve(base)[0], 200)
-            self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
-                                                               "section": "Phase 3: Phase c › Goal"})[0], 200)
-            self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
-            self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        dom, _ = self.load(base, profile)
+        self.assertNotIn("changed-mark", self.body(dom))
+        self.assertEqual(self.approve(base)[0], 200)
+        self.assertEqual(self.call(base + "/api/comments", {"body": "Why?", "quote": "Do c.",
+                                                           "section": "Phase 3: Phase c › Goal"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/reply", {"body": "Still?"})[0], 200)
+        self.assertEqual(self.call(base + "/api/comments/c1/resolve", {"resolved": True})[0], 200)
+        dom, text = self.load(base, profile)
         self.assertIn("✓ Approved", text)
         self.assertIn("1 open comment.", text)
         self.assertNotIn("changed-mark", self.body(dom))
@@ -3125,18 +3293,18 @@ class BrowserTests(ServerFixture):
 
     def test_a_running_nebula_does_not_look_edited(self):
         base = self.serve()
-        with tempfile.TemporaryDirectory() as profile:
-            self.load(base, profile)
-            self.assertEqual(self.run_cli("set", "demo", "b", "running")[0], 0)
-            state = self.neb.load_state()
-            state["phases"]["a"]["counts"]["checks"] = 9
-            self.neb.save_state(state)
-            dom, text = self.load(base, profile)
+        profile = self.chrome.context(self)
+        self.load(base, profile)
+        self.assertEqual(self.run_cli("set", "demo", "b", "running")[0], 0)
+        state = self.neb.load_state()
+        state["phases"]["a"]["counts"]["checks"] = 9
+        self.neb.save_state(state)
+        dom, text = self.load(base, profile)
         self.assertNotIn("changed-mark", self.body(dom))
         self.assertIn("Took: 9 checks", text)
 
     def test_every_other_tab_starts_with_a_way_back_to_the_overview(self):
-        live = LivePage(self.serve() + "/#tab=phase-b", cleanup=self.addCleanup)
+        live = self.chrome.page(self.serve() + "/#tab=phase-b", self)
         live.wait_for("!!document.querySelector('#phase-b') && !document.querySelector('#phase-b').hidden")
         self.assertEqual(live.eval("document.querySelector('#back').textContent"),
                          "← Overview· 1 of 3 passed · 1 spec defect · 3 things need you")
@@ -3165,12 +3333,12 @@ class BrowserTests(ServerFixture):
         # as comments made when the Request was part of the Overview were stored
         view.add_comment(self.neb, "Which work?", "make the scheduler show its work", "Overview",
                          section_id="overview")
-        live = LivePage(self.serve() + "/", cleanup=self.addCleanup)
+        live = self.chrome.page(self.serve() + "/", self)
         live.wait_for("typeof ranges !== 'undefined' && !!ranges.c2")
         self.assertEqual(live.eval("sectionNode(ranges.c2.startContainer).id"), "request")
         box = "document.querySelector('#request').closest('details')"
         self.assertEqual(live.eval(f"[{box}.className, {box}.open, {box}.querySelector('summary').textContent]"),
-                         ["agent", False, "Agent details: request, 1 check, decisions"])
+                         ["agent", False, "Agent details: request, 1 check, 1 validation warning, decisions"])
         live.eval("document.querySelector('.card[data-id=\"c2\"] .quote.jump').click()")
         self.assertTrue(live.eval(f"{box}.open"))
         self.assertNotIn("show its work", live.eval("document.querySelector('#overview').textContent"))
@@ -3207,6 +3375,28 @@ class BrowserTests(ServerFixture):
         self.assertIn("This text has changed since you commented", text)
         self.assertIn("Resolved (1)", text)
         self.assertIn("Fixed already", text)
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class ChromeTests(unittest.TestCase):
+    """The Chrome the browser tests share."""
+
+    def test_chrome_and_its_helpers_are_gone_after_close(self):
+        def processes(profile):
+            listing = subprocess.run(["ps", "-ww", "-A", "-o", "command="], capture_output=True, text=True,
+                                     check=True, stdin=subprocess.DEVNULL).stdout
+            return [line for line in listing.splitlines() if profile in line]
+
+        chrome = Chrome()
+        try:
+            context = chrome.send("Target.createBrowserContext")["browserContextId"]
+            page = "data:text/html,<p id=late></p><script>setTimeout(() => late.textContent = 'ran', 3000)</script>"
+            self.assertIn('<p id="late">ran</p>', chrome.dump_dom(page, context))
+            self.assertGreater(len(processes(chrome.profile)), 1)   # Chrome and its helpers
+        finally:
+            chrome.close()
+        self.assertEqual(processes(chrome.profile), [])
+        self.assertFalse(os.path.exists(chrome.profile))
 
 
 class AgentEventTests(ServerFixture):
@@ -3271,7 +3461,7 @@ class AgentEventTests(ServerFixture):
         self.assertTrue(json.loads(self.call(url + "api/state")[1])["events"][-1]["delivered"])
 
 
-class CommentsAskTests(ServerFixture):
+class CommentsAskTests(SharedChrome, ServerFixture):
     def setUp(self):
         super().setUp()
         self.write_nebula([phase("a", done="- the `run` command works\n- a < b & c")])
@@ -3325,7 +3515,7 @@ class CommentsAskTests(ServerFixture):
     @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
     def test_page_highlights_the_asked_quote(self):
         self.assertEqual(self.ask("phase-a-done-when", "the run command works", "Which run command?")[0], 0)
-        live = LivePage(self.serve() + "/#tab=phase-a", cleanup=self.addCleanup)
+        live = self.chrome.page(self.serve() + "/#tab=phase-a", self)
         live.wait_for("typeof ranges !== 'undefined' && !!ranges.c1")
         self.assertEqual(live.eval("ranges.c1.toString()"), "the run command works")
         self.assertEqual(live.eval("sectionNode(ranges.c1.startContainer).id"), "phase-a-done-when")
@@ -3356,7 +3546,7 @@ Anything else.
 """
 
 
-class PlanViewTests(ServerFixture):
+class PlanViewTests(SharedChrome, ServerFixture):
     """Phase tabs and the Overview as a plan to check before approving."""
 
     def setUp(self):
@@ -3498,7 +3688,7 @@ class PlanViewTests(ServerFixture):
         self.assertNotIn("planner asks", by_id["needs-you"]["html"])
 
     def live(self, tab=""):
-        live = LivePage(self.serve() + "/" + (f"#tab={tab}" if tab else ""), cleanup=self.addCleanup)
+        live = self.chrome.page(self.serve() + "/" + (f"#tab={tab}" if tab else ""), self)
         live.wait_for("typeof page !== 'undefined' && page.sections.length > 0 && !!document.querySelector('#overview')")
         return live
 
@@ -5719,8 +5909,11 @@ class JudgeSetupStateTests(JudgeSetupCase):
 
     def test_server_never_answers(self):
         m = self.machine(ollama="0.40.19", models=NIMBLE)
-        (m.bin / "ollama").write_text((m.bin / "ollama").read_text().replace(
-            'rm -f "$D/server-down"', ':'))
+        binary = m.bin / "ollama"
+        text = binary.read_text().replace('rm -f "$D/server-down"', ':')
+        binary.unlink()   # a link to the shared, read-only fake
+        binary.write_text(text)
+        binary.chmod(0o755)
         code, out = self.quasar(self.env(m, wait=0.5), "judge-setup")
         self.assertEqual(code, 1, out)
         self.assert_steps(out, ["config:done", "binary:ok", "version:ok", "server:failed"])

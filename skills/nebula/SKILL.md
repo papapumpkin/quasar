@@ -42,6 +42,15 @@ way.
   where it holds on every run; reviewer-judged prose is for judgment calls only.
   Push each rule to the cheapest layer that will hold it: an API that can't
   express the mistake, then a check, then prose.
+- **Checks that can fail.** Model-written checks are usually too weak: they pass
+  without testing the end state. Write each phase's checks to fail on the commit
+  the phase starts from and pass once it is done. A check that already passes
+  there is a guard, like the repository's own tests in step 2: say so in the
+  phase when you mean one. Decide with code, not a model's opinion, wherever
+  code can; ask a model only narrow yes/no questions. For a measured result,
+  gate first (missing, wrong-shape or untouched output fails), then compare the
+  number. For a batch, state how many items, what each must satisfy and what
+  must stay unchanged.
 - **Every phase proves itself.** Give each phase `proof:` commands whose output
   shows its behaviour working: the new command run on sample input, the new
   tests run verbosely, before/after output. The script captures that output on
@@ -56,7 +65,9 @@ way.
   lands" in FORMAT.md.
 - **Contracts are where precision belongs.** If one phase builds what another
   uses, write the interface identically in both files and add the `depends_on`
-  edge.
+  edge. State file and module structure there when it matters: otherwise models
+  write one large file (in one benchmark, a median of 3 files where the original
+  had 15).
 - **Phase size:** one coherent, reviewable change. Usually 2–8 phases.
 
 ## Planning a new nebula
@@ -102,7 +113,10 @@ way.
    settle it, don't guess: ask on the text it concerns with
    `quasar comments <name> --ask SECTION QUOTE TEXT` and record the answer in
    Decisions. Settle low-stakes choices yourself and record them in Decisions.
-5. **Validate:** `quasar validate <name>`. Fix every error.
+5. **Validate:** `quasar validate <name>`. Fix every error. Fix every `lint`
+   warning too, or, when the command is right as it is, end it with
+   `# quasar-lint: allow <rule>` and give the reason in the phase or Decisions
+   (see "How commands run" in FORMAT.md).
 6. **Spec review.** With 3 phases or fewer in total, spawn one `spec-reviewer` agent
    that reviews every phase and the whole nebula; with more, spawn one per phase plus
    one for the whole nebula, all in parallel at once. Each starts with fresh

@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 import unittest
 from collections import Counter
@@ -46,8 +45,7 @@ class ExperimentFixture(Fixture):
         experiment._FAKE_CALLS.clear()
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True,
-                              check=True).stdout.strip()
+        return sh("git", *args, cwd=self.repo)
 
     def ok(self, *argv):
         code, out = self.run_cli(*argv)
@@ -1031,12 +1029,13 @@ class NextCasesTests(ExperimentFixture):
     def test_next_cases_scripted(self):
         scripted = experiment.scripted_next_cases()
         by_path = Counter(c["id"].removeprefix("next-scripted-").rsplit("-", 1)[0] for c in scripted)
-        self.assertEqual(set(by_path), {"fix", "review-cap", "cap-reset", "rebase",
+        self.assertEqual(set(by_path), {"fix", "repeat-fail", "review-cap", "cap-reset", "rebase",
                                         "land-after-rebase", "needs-review", "fix-spec",
                                         "set-pending", "blocked", "start-after-passed-no-land"})
         self.assertTrue(all(n >= 2 for n in by_path.values()), by_path)
         self.assertEqual(len({c["group"] for c in scripted}), len(scripted))
-        expected = {"fix": "fix", "review-cap": "review-cap", "cap-reset": "fix", "rebase": "rebase",
+        expected = {"fix": "fix", "repeat-fail": "repeat-fail", "review-cap": "review-cap",
+                    "cap-reset": "fix", "rebase": "rebase",
                     "land-after-rebase": "land", "needs-review": "review", "fix-spec": "fix-spec",
                     "set-pending": "start", "blocked": "blocked", "start-after-passed-no-land": "start"}
         for c in scripted:
@@ -1097,6 +1096,11 @@ class NextCasesTests(ExperimentFixture):
             self.next_case(events=[{"event": "start", "phase": "a", "restart_count": True}]),
             self.next_case(events=[{"event": "start", "phase": "a", "restart_count": 0}]),
             self.next_case(events=[{"event": "check", "phase": "a", "restart_count": 1}]),
+            *(self.next_case(events=[{"event": "review", "phase": "a", "round": 1, **bad}])
+              for bad in ({"failed_done_when": [0]}, {"failed_done_when": ["2"]},
+                          {"failed_done_when": 2}, {"failed_done_when": [True]},
+                          {"failed_done_when": [2], "round": None})),
+            self.next_case(events=[{"event": "check", "phase": "a", "failed_done_when": [2]}]),
         ]
         for case in bad:
             self.assertIsNotNone(experiment.case_problem(case), case)
@@ -1104,6 +1108,110 @@ class NextCasesTests(ExperimentFixture):
         final = self.next_case(focus="-", label="final-review",
                                events=[{"event": "agent", "phase": "-", "role": "reviewer"}])
         self.assertIsNone(experiment.case_problem(final))
+
+    def test_next_cases_repeat_fail_real_labels(self):
+        pid, specs = "p", [{"id": "p", "depends_on": [], "lands": True}]
+        pair = [ev("start", pid, spec_hash="s1"), ev("check", pid, sha="1" * 40, ok=True),
+                ev("review", pid, sha="1" * 40, verdict="fail", round=1, failed_done_when=[2, 5]),
+                ev("check", pid, sha="2" * 40, ok=True),
+                ev("review", pid, sha="2" * 40, verdict="fail", round=2, failed_done_when=[5])]
+        point = f"next-demo-{pid}-{len(pair)}"   # after the second review
+        following = {
+            "check": (ev("check", pid, sha="3" * 40, ok=True), "repeat-fail"),
+            "candidate": (ev("candidate-submitted", pid, sha="3" * 40), "repeat-fail"),
+            "set": (ev("set", pid, status="spec-defect"), "repeat-fail"),
+            "spec fix": (ev("start", pid, spec_hash="s2"), "repeat-fail"),
+            "review_reset": (ev("start", pid, spec_hash="s1", review_reset=True), "repeat-fail"),
+            "same-spec start": (ev("start", pid, spec_hash="s1"), None),
+            "end": (None, None),
+        }
+        for why, (n, label) in following.items():
+            with self.subTest(next_event=why):
+                cases, skipped = experiment.ledger_next_cases("demo", specs, pair + [n] * (n is not None))
+                got = {c["id"]: c for c in cases}
+                self.assertNotIn("fix", [c["label"] for c in cases if c["id"] == point])
+                if label is None:
+                    self.assertNotIn(point, got)
+                    self.assertEqual(sum(v for k, v in skipped.items() if k.startswith("next: review fail")), 1)
+                    continue
+                case = got[point]
+                self.assertEqual(case["label"], label)
+                self.assertIsNone(experiment.case_problem(case))
+                self.assertEqual([e.get("failed_done_when") for e in case["data"]["events"]],
+                                 [None, None, [2, 5], None, [5]])
+                self.assertIn("failed_done_when=[5]", case["data"]["prompt"])
+                self.assertEqual(experiment.ARMS["next"]({}, case)["output"]["label"], "repeat-fail")
+                print(f"{why}: labelled={case['label']}")
+        # No shared item, or a review between without the field, leaves the fix label.
+        apart = [*pair[:4], {**pair[4], "failed_done_when": [3]}, ev("check", pid, sha="3" * 40, ok=True)]
+        past = [*pair[:2], {k: v for k, v in pair[2].items() if k != "failed_done_when"}, *pair[3:]]
+        for events in (apart, past + [ev("check", pid, sha="3" * 40, ok=True)]):
+            labels = {c["id"]: c["label"] for c in experiment.ledger_next_cases("demo", specs, events)[0]}
+            self.assertEqual(labels[point], "fix")
+        # At the cap the review-cap labels are unchanged.
+        capped = [ev("start", pid, spec_hash="s1")]
+        for k in range(quasar.REVIEW_CAP):
+            capped += [ev("check", pid, sha=str(k) * 40, ok=True),
+                       ev("review", pid, sha=str(k) * 40, verdict="fail", round=k + 1, failed_done_when=[1])]
+        for n, label in ((ev("start", pid, spec_hash="s2"), "review-cap"),
+                         (ev("check", pid, sha="9" * 40, ok=True), "fix")):
+            labels = {c["id"]: c["label"] for c in experiment.ledger_next_cases("demo", specs, capped + [n])[0]}
+            self.assertEqual(labels[f"next-demo-{pid}-{len(capped)}"], label)
+
+    def test_next_cases_repeat_fail_scripted_answered_by_next_arm(self):
+        scripted = [c for c in experiment.scripted_next_cases() if "-repeat-fail-" in c["id"]]
+        self.assertGreaterEqual(len(scripted), 2)
+        for c in scripted:
+            self.assertEqual(c["label"], "repeat-fail")
+            self.assertTrue(any(e.get("failed_done_when") for e in c["data"]["events"]))
+            self.assertEqual(experiment.ARMS["next"]({}, c)["output"]["label"], "repeat-fail", c["id"])
+        self.assertIn("- repeat-fail: ", scripted[0]["data"]["prompt"])
+        self.assertIn("repeat-fail", experiment.NEXT_MEANINGS)
+
+    def test_next_cases_replay_without_failed_done_when_keeps_labels(self):
+        """Each existing scripted path's events replayed as a ledger, labelled as before
+        failed_done_when existed: `<phase>-<event>:<label>` in event order."""
+        before = {
+            "fix-1": "a-0:start a-1:wait a-2:review",
+            "fix-2": "a-0:start b-0:start a-1:wait b-2:wait a-3:review a-4:land b-6:review b-7:fix b-8:review",
+            "review-cap-1": "a-0:start a-1:wait a-2:review a-3:fix a-4:review a-5:fix a-6:review a-7:fix "
+                            "a-8:review a-9:fix a-10:review",
+            "review-cap-2": "a-0:start b-0:start a-1:wait b-2:wait b-3:review b-4:fix b-5:review a-7:review "
+                            "a-8:land b-10:wait b-11:review b-12:fix b-13:review b-14:fix b-15:review",
+            "cap-reset-1": "a-0:start a-1:wait a-2:review a-3:fix a-4:review a-5:fix a-6:review a-7:fix "
+                           "a-8:review a-10:wait a-11:review",
+            "cap-reset-2": "a-0:start a-1:wait a-2:review a-3:fix a-4:review a-5:fix a-6:review a-7:fix "
+                           "a-8:review a-9:fix a-10:review a-11:review-cap a-12:wait a-13:review a-14:fix "
+                           "a-15:review",
+            "rebase-1": "a-0:start a-1:wait a-2:review a-3:land",
+            "rebase-2": "a-0:start b-0:start a-1:wait b-2:wait a-3:review a-4:land b-6:review b-7:land",
+            "land-after-rebase-1": "a-0:start a-1:wait a-2:review a-3:land a-4:rebase",
+            "land-after-rebase-2": "a-0:start b-0:start a-1:wait b-2:wait b-3:review a-5:review a-6:land",
+            "needs-review-1": "a-0:start a-1:wait a-2:review a-3:land a-4:rebase a-5:land",
+            "needs-review-2": "a-0:start b-0:start a-1:wait b-2:wait a-3:review a-4:land b-6:review b-7:land "
+                              "b-8:rebase b-9:land",
+            "fix-spec-1": "a-0:start",
+            "fix-spec-2": "a-0:start a-1:wait a-2:review a-3:land b-4:start b-5:wait b-6:review",
+            "set-pending-1": "a-0:start a-2:fix-spec",
+            "set-pending-2": "a-0:start a-1:wait a-2:review a-3:land b-4:start b-6:fix-spec",
+            "blocked-1": "a-0:start",
+            "blocked-2": "a-0:start a-1:wait a-2:review a-3:land b-4:start b-6:fix-spec",
+            "start-after-passed-no-land-1": "a-0:start a-1:wait a-2:review a-3:land",
+            "start-after-passed-no-land-2": "a-0:start b-0:start a-1:wait b-2:wait b-3:review b-4:land "
+                                            "a-6:review a-7:land",
+        }
+        got = {}
+        for path, made in experiment._scripted_paths().items():
+            if path == "repeat-fail":
+                continue
+            for n, (phases, events, _, _) in enumerate(made, 1):
+                self.assertFalse(any("failed_done_when" in e for e in events))
+                name = f"{path}-{n}"
+                cases, _ = experiment.ledger_next_cases(name, phases, events)
+                points = sorted(((c["id"].removeprefix(f"next-{name}-"), c["label"]) for c in cases),
+                                key=lambda p: (int(p[0].rsplit("-", 1)[1]), p[0]))
+                got[name] = " ".join(f"{point}:{label}" for point, label in points)
+        self.assertEqual(got, before)
 
     def test_next_cases_next_arm_on_scripted(self):
         print("--- the next arm on every scripted case: id, label, answer ---")

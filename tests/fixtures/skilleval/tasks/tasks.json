@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "green-steep",
+      "prompt": "Someone asked how long green tea should steep here. Please write the answer into `steep.txt`.",
+      "fixture": "kitchen",
+      "check": "sh steep.sh",
+      "check_files": "checks",
+      "protect": ["README.md"],
+      "timeout": 60
+    },
+    {
+      "id": "milk",
+      "prompt": "A new colleague wants to know whether milk goes into green tea. Please put the answer in `milk.txt`.",
+      "fixture": "kitchen",
+      "check": "sh milk.sh",
+      "check_files": "checks",
+      "protect": ["README.md"],
+      "timeout": 60
+    }
+  ]
+}

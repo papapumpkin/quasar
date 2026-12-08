@@ -18,7 +18,8 @@ import quasar
 
 FINAL = "-"   # the phase of the whole-nebula action
 
-# kind: (command, say). Fields: {name}, {phase}, {sha}, {deps}, {fails}, {cap}.
+# kind: (command, say). Fields: {name}, {phase}, {sha}, {deps}, {fails}, {cap}, and
+# for repeat-fail {items} (the shared failed Done when items) and {reviews} (both rounds).
 ACTIONS: dict[str, tuple[str | None, str | None]] = {
     "start": ("quasar start {name} {phase}",
               "Spawn a coder agent with fresh context, given the start JSON and its "
@@ -32,9 +33,15 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
                "`quasar agent {name} {phase} reviewer <agent-id>`, then record its verdict."),
     "land": ('quasar land {name} {phase} {sha} --note "<the coder\'s Handoff text>" '
              '--friction "<the coder\'s Friction text>"', None),
-    "fix": (None, "Send the blocking findings in reviews/{phase}.md to the live coder. "
-                  "If none is live, use `quasar status {name} --handoff {phase}` and spawn a replacement with "
-                  "those findings. Record it with `quasar agent {name} {phase} coder <agent-id>`."),
+    "fix": (None, "Send the blocking findings in reviews/{phase}.md, with the nebula's `## Constraints` "
+                  "section verbatim, to the live coder. If none is live, use `quasar status {name} --handoff {phase}` "
+                  "and spawn a replacement with both. Record it with `quasar agent {name} {phase} coder <agent-id>`."),
+    "repeat-fail": (None, "Done when {items} failed in both {reviews}. As the planner, read both reviews and "
+                          "the spec: if the item is ambiguous, wrong or impossible, fix the spec and run "
+                          "`quasar start`, or mark it spec-defect. Otherwise recover a replacement coder with "
+                          "fresh context (`quasar status {name} --handoff {phase}`), give it the findings of both "
+                          "reviews and the nebula's `## Constraints` section verbatim, record it with "
+                          "`quasar agent {name} {phase} coder <agent-id>`, and send nothing more to the previous coder."),
     "review-cap": (None, "The phase has failed {fails} reviews under this spec (cap {cap}): as "
                          "the planner, fix the spec and run `quasar start`, or mark it spec-defect."),
     "rebase": (None, "Ask the live coder to run `git rebase refs/heads/quasar/{name}`, run check and report READY. "
@@ -55,7 +62,8 @@ ACTIONS: dict[str, tuple[str | None, str | None]] = {
 
 # The status state.json should hold for each action kind.
 STATUS_OF = {"done": "passed", "fix-spec": "spec-defect", "start": "pending", "blocked": "pending",
-             **{k: "running" for k in ("wait", "check", "review", "land", "fix", "review-cap", "rebase")}}
+             **{k: "running" for k in ("wait", "check", "review", "land", "fix", "repeat-fail",
+                                       "review-cap", "rebase")}}
 
 PHASE_EVENTS = ("start", "check", "review", "land", "set", "candidate-submitted")
 
@@ -66,7 +74,13 @@ ISOLATED_ACTIONS = {
     "review": ("quasar candidate {name} {phase}",
                "Give the bounded candidate data to a fresh reviewer. Use `quasar check {name} {phase}` "
                "for executable verification. Record the verdict using `quasar review {name} {phase} {sha} pass|fail --report <file>`."),
-    "fix": ('quasar coder {name} {phase} --guidance "<blocking findings>"', None),
+    "fix": ('quasar coder {name} {phase} --guidance "<blocking findings and the nebula\'s ## Constraints>"', None),
+    "repeat-fail": ('quasar coder {name} {phase} --guidance "<findings of both reviews and the nebula\'s Constraints>"',
+                    "Done when {items} failed in both {reviews}. As the planner, read both reviews and the "
+                    "spec first: if the item is ambiguous, wrong or impossible, fix the spec or mark it "
+                    "spec-defect instead. Each `quasar coder` call starts a new Codex thread, so the guest "
+                    "coder starts with fresh context (the phase plan, dependency handoffs and this guidance) "
+                    "and keeps only the edits in its guest."),
     "rebase": ('quasar coder {name} {phase} --guidance "Resubmit against the current integration base."', None),
     "final-review": ("quasar candidate {name} -",
                      "Give the bounded final diff from `quasar candidate {name} -` to a fresh reviewer. "
@@ -143,42 +157,67 @@ def _restart_approval(events: list[dict]) -> bool:
     return approved is not None and events[-1].get("sha") not in rejected
 
 
-def _phase_action(pid: str, events: list[dict], name: str) -> dict:
-    """The action for one phase from its own events, before dependencies are
-    considered: "start" here means the phase is pending."""
+def repeat_failure(events: list[dict]) -> tuple[list[int], dict, dict] | None:
+    """(shared items, earlier review, last review) when a phase's own `events` end in a
+    failed review, the review before it failed too, no start between them reset the
+    failed-review count, and both list a failed Done when item in `failed_done_when`."""
+    pair, previous = [], {}
+    for event in events:
+        if event.get("event") == "start":
+            if quasar.resets_review_count(previous, event):
+                pair = []
+            previous = event
+        elif event.get("event") == "review":
+            pair = [*pair[-1:], event]
+    if not events or len(pair) < 2 or events[-1] is not pair[-1] \
+            or any(r.get("verdict") != "fail" for r in pair):
+        return None
+    shared = sorted(set(pair[0].get("failed_done_when") or ()) & set(pair[1].get("failed_done_when") or ()))
+    return (shared, *pair) if shared else None
+
+
+def _phase_action(events: list[dict]) -> tuple[str, str | None, dict]:
+    """The (kind, sha, fields) of one phase's action from its own events, before
+    dependencies are considered: "start" here means the phase is pending."""
     last = events[-1] if events else None
     if last is None:
-        return action("start", pid, name=name)
+        return "start", None, {}
     kind, sha = last.get("event"), last.get("sha")
     if kind == "start":
-        return action("wait", pid, name=name)
+        return "wait", None, {}
     if kind == "set":
         status = last.get("status")
         if status == "pending":
-            return action("start", pid, name=name)
+            return "start", None, {}
         if status == "spec-defect":
-            return action("fix-spec", pid, name=name)
-        return action("wait", pid, name=name)
+            return "fix-spec", None, {}
+        return "wait", None, {}
     if kind == "candidate-submitted":
-        return action("check", pid, sha, name)
+        return "check", sha, {}
     if kind == "check":
         if last.get("ok") is not True:
-            return action("wait", pid, name=name)
-        next_kind = "land" if checked_commit_can_land(events) else "review"
-        return action(next_kind, pid, sha, name)
+            return "wait", None, {}
+        return ("land" if checked_commit_can_land(events) else "review"), sha, {}
     if kind == "review":
         if last.get("verdict") == "pass":
-            return action("land", pid, sha, name)
+            return "land", sha, {}
         fails = quasar.failed_reviews(events)
         if fails >= quasar.REVIEW_CAP:
-            return action("review-cap", pid, sha, name, fails=fails)
-        return action("fix", pid, sha, name)
+            return "review-cap", sha, {"fails": fails}
+        repeat = repeat_failure(events)
+        if repeat:
+            items, *pair = repeat
+            phase = last.get("phase")
+            return "repeat-fail", sha, {
+                "items": ", ".join(f"D{n}" for n in items),
+                "reviews": " and ".join(f"reviews/{phase}/{r['round']:03d}.md" for r in pair)}
+        return "fix", sha, {}
     outcome = last.get("outcome")
     if outcome in ("landed", "passed-no-land"):
-        return action("done", pid, sha, name)
+        return "done", sha, {}
     if outcome == "behind":
-        return action("rebase", pid, sha, name)
-    return action("review", pid, sha, name)   # needs-review
+        return "rebase", sha, {}
+    return "review", sha, {}   # needs-review
 
 
 def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
@@ -186,15 +225,20 @@ def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
     """The scheduler's actions now: one per phase, in phase order, then one
     `final-review` action (phase "-") when every phase is done. `name` is the
     nebula name written into the commands. Retained checkout failures in
-    `retry_phases` are pending starts and follow the same dependency rules."""
+    `retry_phases` are pending starts and follow the same dependency rules.
+    Isolated runs (`isolated`, or a start recorded in the sandbox runtime) get the
+    ISOLATED_ACTIONS variants."""
     retry_phases = retry_phases or set()
+    isolated = isolated or any(event.get("coder_runtime") == "sbx" for event in events)
     ids = {p["id"] for p in phases}
     own: dict[str, list[dict]] = {pid: [] for pid in ids}
     for e in events:
         if e.get("event") in PHASE_EVENTS and e.get("phase") in ids:
             own[e["phase"]].append(e)
-    actions = {pid: action("start", pid, name=name) if pid in retry_phases
-               else _phase_action(pid, own[pid], name) for pid in ids}
+    actions = {}
+    for pid in ids:
+        kind, sha, fields = ("start", None, {}) if pid in retry_phases else _phase_action(own[pid])
+        actions[pid] = action(kind, pid, sha, name, isolated=isolated, **fields)
     done = {pid for pid, a in actions.items() if a["action"] == "done"}
     out = []
     for p in phases:
@@ -204,11 +248,7 @@ def next_actions(phases: list[dict], events: list[dict], name: str = "<name>",
             a = action("blocked", p["id"], name=name, deps=", ".join(unmet))
         out.append(a)
     if out and len(done) == len(out):
-        out.append(action("final-review", FINAL, name=name))
-    if isolated or any(event.get("coder_runtime") == "sbx" for event in events):
-        for index, item in enumerate(out):
-            if item["action"] in ISOLATED_ACTIONS:
-                out[index] = action(item["action"], item["phase"], item["sha"], name, isolated=True)
+        out.append(action("final-review", FINAL, name=name, isolated=isolated))
     return out
 
 
@@ -237,7 +277,8 @@ def text(actions: list[dict]) -> str:
             continue
         sha = f" {a['sha'][:10]}" if a["sha"] else ""
         instruction = a["say"] if a["action"] == "final-review" else a["command"] or a["say"]
-        if a["action"] == "review" and a["command"].startswith("quasar candidate "):
+        if (a["action"] == "review" and a["command"].startswith("quasar candidate ")
+                or a["action"] == "repeat-fail" and a["command"]):
             instruction = f"{instruction}. {a['say']}"
         lines.append(f"{a['action']} {a['phase']}{sha}: {instruction}")
     return "".join(line + "\n" for line in lines)

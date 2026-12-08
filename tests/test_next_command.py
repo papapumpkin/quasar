@@ -43,6 +43,11 @@ def review(pid, s, verdict):
     return {"event": "review", "phase": pid, "sha": s, "verdict": verdict, "round": 1}
 
 
+def numbered(pid, s, rnd, *failed):
+    """A failed review recorded with --report, its failing Done when items `failed`."""
+    return {**review(pid, s, "fail"), "round": rnd, "failed_done_when": list(failed)}
+
+
 def land(pid, s, outcome):
     return {"event": "land", "phase": pid, "sha": s, "outcome": outcome}
 
@@ -191,7 +196,10 @@ class NextCommandRuleTests(unittest.TestCase):
                      f'quasar land neb p {A} --note "<the coder\'s Handoff text>" '
                      '--friction "<the coder\'s Friction text>"', None),
             "fix": ([start(pid), check(pid, A), review(pid, A, "fail")], None,
-                    "blocking findings in reviews/p.md to the live coder"),
+                    "blocking findings in reviews/p.md, with the nebula's `## Constraints` section verbatim"),
+            "repeat-fail": ([start(pid), check(pid, A), numbered(pid, A, 1, 2), check(pid, B),
+                             numbered(pid, B, 2, 2)], None,
+                            "Done when D2 failed in both reviews/p/001.md and reviews/p/002.md"),
             "review-cap": ([start(pid)] + [review(pid, A, "fail")] * quasar.REVIEW_CAP, None,
                            "spec-defect"),
             "rebase": ([start(pid), check(pid, A), review(pid, A, "pass"), land(pid, A, "behind")],
@@ -218,12 +226,88 @@ class NextCommandRuleTests(unittest.TestCase):
         self.assertIn("follow the run skill", mismatch["say"])
         seen |= {"blocked", "check-state", "final-review"}
         self.assertEqual(seen, set(scheduler.ACTIONS))
+        fix = scheduler.next_actions([P(pid)], cases["fix"][0], name, isolated=True)[0]
+        self.assertEqual(fix["command"], 'quasar coder neb p --guidance '
+                                         '"<blocking findings and the nebula\'s ## Constraints>"')
         for kind in scheduler.ACTIONS:
             filled = scheduler.action(kind, pid, A, name, deps="a", fails=5, derived="running",
-                                      status="passed")
+                                      status="passed", items="D1", reviews="reviews/p/001.md")
             for value in (filled["command"], filled["say"]):
                 self.assertNotIn(str(Path.home()), value or "")
                 self.assertFalse((value or "").startswith("/"))
+
+    def repeat_fail_ledger(self, *between, first=(2, 3), second=(3,)):
+        """Two failed numbered reviews of p, the events `between` separating them."""
+        return [start("p"), check("p", A), numbered("p", A, 1, *first), *between,
+                check("p", B), numbered("p", B, 2, *second)]
+
+    def test_next_command_repeat_fail_when_two_failures_in_a_row_share_an_item(self):
+        a = self.one(self.repeat_fail_ledger(first=(1, 2, 3), second=(3, 1)))
+        self.assertEqual((a["action"], a["sha"], a["command"]), ("repeat-fail", B, None))
+        print(f"\nrepeat-fail say: {a['say']}", end="")
+        self.assertIn("Done when D1, D3 failed in both reviews/p/001.md and reviews/p/002.md", a["say"])
+        self.assertIn("replacement coder with fresh context", a["say"])
+        self.assertIn("`## Constraints`", a["say"])
+        self.assertEqual(scheduler.STATUS_OF["repeat-fail"], "running")
+        self.assertEqual(scheduler.text([a]), f"repeat-fail p {B[:10]}: {a['say']}\n")
+
+    def test_next_command_repeat_fail_needs_a_shared_item(self):
+        for first, second in (((1, 2), (3,)), ((), (3,)), ((2,), ())):
+            a = self.one(self.repeat_fail_ledger(first=first, second=second))
+            self.assertEqual(a["action"], "fix", (first, second))
+
+    def test_next_command_repeat_fail_not_across_a_pass(self):
+        events = self.repeat_fail_ledger(review("p", A, "pass"), first=(3,), second=(3,))
+        self.assertEqual(self.one(events)["action"], "fix")
+        events = [start("p"), check("p", A), numbered("p", A, 1, 3), check("p", B),
+                  {**review("p", B, "pass"), "round": 2, "failed_done_when": []},
+                  check("p", C), numbered("p", C, 3, 3)]
+        self.assertEqual(self.one(events)["action"], "fix")
+
+    def test_next_command_repeat_fail_not_across_a_start_that_resets_the_count(self):
+        resets = {"spec": start("p", "s2"), "nebula": {**start("p"), "nebula_hash": "n2"},
+                  "review_reset": {**start("p"), "review_reset": True},
+                  "checkpoint": {**start("p"), "review_count": 1}}
+        for why, event in resets.items():
+            events = self.repeat_fail_ledger(event)
+            if why == "nebula":
+                events[0] = {**events[0], "nebula_hash": "n1"}
+            self.assertEqual(self.one(events)["action"], "fix", why)
+
+    def test_next_command_repeat_fail_kept_across_set_agent_and_same_spec_start(self):
+        for between in ([setst("p", "running")], [agent("p", "coder")], [start("p")],
+                        [{**start("p"), "review_reset": False}],
+                        [setst("p", "running"), start("p"), agent("p", "coder")]):
+            self.assertEqual(self.one(self.repeat_fail_ledger(*between))["action"], "repeat-fail",
+                             between)
+
+    def test_next_command_repeat_fail_ignores_reviews_without_failed_done_when(self):
+        past = [start("p"), check("p", A), review("p", A, "fail"), check("p", B), review("p", B, "fail")]
+        self.assertEqual(self.one(past)["action"], "fix")
+        mixed = [start("p"), check("p", A), review("p", A, "fail"), check("p", B), numbered("p", B, 2, 3)]
+        self.assertEqual(self.one(mixed)["action"], "fix")
+
+    def test_next_command_repeat_fail_review_cap_takes_precedence(self):
+        events = [start("p")]
+        for i in range(quasar.REVIEW_CAP):
+            events += [check("p", sha(10 + i)), numbered("p", sha(10 + i), i + 1, 4)]
+            want = ("review-cap" if i + 1 >= quasar.REVIEW_CAP else "repeat-fail" if i else "fix")
+            self.assertEqual(self.one(events)["action"], want, i)
+
+    def test_next_command_repeat_fail_isolated_names_items_and_rounds(self):
+        for isolated, events in ((True, self.repeat_fail_ledger()),
+                                 (False, [{**start("p"), "coder_runtime": "sbx"},
+                                          *self.repeat_fail_ledger()[1:]])):
+            a = scheduler.next_actions([P("p")], events, "neb", isolated=isolated)[0]
+            self.assertEqual(a["action"], "repeat-fail")
+            self.assertEqual(a["command"], 'quasar coder neb p --guidance '
+                                           '"<findings of both reviews and the nebula\'s Constraints>"')
+            self.assertIn("Done when D3 failed in both reviews/p/001.md and reviews/p/002.md", a["say"])
+            self.assertIn("starts with fresh context", a["say"])
+            line = scheduler.text([a])
+            print(f"\nisolated repeat-fail: {line}", end="")
+            self.assertIn(a["command"], line)
+            self.assertIn("reviews/p/002.md", line)
 
     def test_next_command_with_state_replaces_mismatches(self):
         phases = [P("a"), P("b", "a"), P("c")]
@@ -297,11 +381,13 @@ class NextCommandCliTests(Fixture):
         return {str(p.relative_to(d)): (p.read_bytes(), p.stat().st_mtime_ns)
                 if p.is_file() else (None, None) for p in sorted(d.rglob("*"))}
 
+    def cli(self, *argv, code=0):
+        actual, out = self.run_cli(*argv)
+        self.assertEqual(actual, code, out)
+        return out
+
     def test_audit_run_recovery(self):
-        def cli(*argv, code=0):
-            actual, out = self.run_cli(*argv)
-            self.assertEqual(actual, code, out)
-            return out
+        cli = self.cli
 
         def next_text():
             return cli("next", "demo")
@@ -405,6 +491,9 @@ class NextCommandCliTests(Fixture):
         self.assertEqual(next_text(), final)
         print(final.strip())
 
+    def test_audit_run_recovery_after_an_interrupted_rebase(self):
+        cli = self.cli
+
         for backend in ("merge", "apply"):
             with self.subTest(rebase_backend=backend):
                 name = f"interrupted-rebase-{backend}"
@@ -464,6 +553,9 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual(rebase_snapshot(), before)
                 print(f"rebase --{backend}: handoff left worktree, index and ledger untouched, "
                       "then rebase --continue restored the phase branch. Unrelated detached states refused.")
+
+    def test_audit_run_recovery_counts_failed_reviews_across_restarts(self):
+        cli = self.cli
 
         for label, legacy, edit, missing in (
             ("new shared-spec change", False, "shared", ()),
@@ -528,6 +620,9 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual((action, fails), expected)
                 self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
                 print(f"{label}: wait -> {action}, failed reviews={fails}")
+
+    def test_audit_run_recovery_of_a_legacy_accepted_shared_edit(self):
+        cli = self.cli
 
         # The old CLI accepted a shared edit and saved the reset in phase state,
         # but its start event recorded only the unchanged phase hash.
@@ -988,6 +1083,24 @@ class RunSkillNextTests(Fixture):
         for kind in set(scheduler.ACTIONS) - {"done", "blocked"}:
             self.assertIn(f"**`{kind}`**", loop,
                           f"{RUN_SKILL}: section 2 must say what the `{kind}` action needs")
+
+    def test_run_skill_repeat_fail_checks_the_spec_then_replaces_the_coder(self):
+        loop = skill_section(self.skill, "2")
+        bullet = loop[loop.index("**`repeat-fail`**"):loop.index("**`rebase`**")]
+        for rule in ("Read both failing reviews and the spec as the planner",
+                     "ambiguous, wrong or impossible", "(section 4)", "spec-defect",
+                     "findings of both reviews", "replacement coder with fresh context",
+                     '"Recover a replacement coder"', "quasar agent <name> <phase> coder <agent-id>",
+                     "send nothing to the previous coder",
+                     "treat the replacement as the phase's only coder", "16384 characters",
+                     "only the findings for the shared failed `D<n>` items",
+                     "name the two review files for the rest"):
+            self.assertIn(rule, bullet)
+        fix = loop[loop.index("**`fix`**"):loop.index("**`repeat-fail`**")]
+        self.assertIn("`## Constraints` section", fix)
+        self.assertIn("When `nebula.md` has no `## Constraints` section, send the findings alone.", fix)
+        recover = loop[loop.index("### Recover a replacement coder"):]
+        self.assertIn("`## Constraints` section, verbatim", recover)
 
     def test_run_skill_next_keeps_note_and_friction_on_land(self):
         self.assertIn('quasar land <name> <phase> <sha> --note "<the coder\'s Handoff text>" '

@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import quasar  # noqa: E402
 import view  # noqa: E402
-from browser import CHROME, LivePage  # noqa: E402
+from browser import CHROME, Chrome  # noqa: E402
 
 HEIGHTS = {390: 844, 1440: 900}   # the first screen at the two widths the checklist names
 PHONE = 600                       # narrower than this is emulated as a phone
@@ -496,7 +496,8 @@ def opened(name, repo):
     """Builds the state `name`, serves it and opens it in headless Chrome, with its
     after-seen edits made; yields (live page, base url, neb, State)."""
     neb, made = build(name, repo)
-    with serving(neb) as base, LivePage(base) as live:
+    with serving(neb) as base, Chrome() as chrome:
+        live = chrome.page(base)
         load(live, base, name)
         if made.after_seen:
             deadline = time.monotonic() + 20

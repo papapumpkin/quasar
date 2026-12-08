@@ -95,6 +95,19 @@ class AuditAgentsTests(unittest.TestCase):
                     f"{rel}: names quasar's own files ({', '.join(found)}); the audit reviews "
                     "any repository, so describe what to read in general terms"))
 
+    def test_audit_agents_auditor_answers_questions_from_the_code(self):
+        _, body = frontmatter(AUDITOR)
+        flat = " ".join(body.split())
+        for text in ("Turn each suspected problem into an explicit question about the code",
+                     "A question you cannot answer from the code", "is not a finding",
+                     "`what`: the question you asked, its answer with the `file:line`",
+                     "A claim that something is a defect is not evidence that it is",
+                     "another reviewer's finding", "## Where intent comes from"):
+            with self.subTest(text=text):
+                self.assertIn(text, flat, (
+                    f"{AUDITOR}: must say {text!r}; the auditor answers each suspected problem "
+                    "from the code path, and claims of a defect are not evidence of one"))
+
 
 if __name__ == "__main__":
     unittest.main()

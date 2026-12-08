@@ -10,6 +10,7 @@ import html
 import json
 import os
 import re
+import socketserver
 import tempfile
 import threading
 import time
@@ -20,6 +21,18 @@ from pathlib import Path
 IDLE_SECONDS = 30 * 60     # the server stops this long after the last request
 WAIT_SECONDS = 2 * 60 * 60  # `view --wait` gives up after this long with nothing sent
 MAX_BODY = 10_000          # characters in one comment or reply
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    """A ThreadingHTTPServer that skips the reverse DNS lookup HTTPServer makes
+    for its server_name. Nothing here uses the name, and where DNS is slow or
+    unreachable (GitHub's macOS runners, a laptop offline or on a VPN) the lookup
+    stalls for 35 seconds or more before the server starts."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
 MAX_QUOTE = 4_000
 MAX_SEEN = 20_000_000      # bytes in a POST of what the person has seen: every section's text
 PAGE = Path(__file__).with_name("view.html")
@@ -655,7 +668,7 @@ def make_server(neb, page, approve, port: int = 0) -> ThreadingHTTPServer:
             else:
                 self.send(404, {"error": "not found"})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = LoopbackServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.last_request = time.monotonic()
     return server

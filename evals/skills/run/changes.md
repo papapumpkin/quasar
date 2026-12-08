@@ -57,3 +57,18 @@
   offers the hardening nebula as the `quasar:run` skill written the way the host
   notes say. Re-probed: strict 1 / 0 / 32 / 8, lenient 3 / 0 / 35 / 3, $0.7249;
   `compare` passes with no new regressions and no new waivers.
+- repeat-fail (agent-guidance): section 2's `fix` bullet sends the nebula's
+  `## Constraints` section verbatim with the findings every time (the findings
+  alone when there is none), "Recover a replacement coder" says findings always
+  go with it, and a new `repeat-fail` bullet handles a Done when item that failed
+  in two reviews in a row: read both reviews and the spec as the planner, fix the
+  spec or mark it spec-defect, otherwise give both reviews' findings to a
+  replacement coder with fresh context and stop sending to the previous one,
+  with the 16384-character `--guidance` rule for isolated runs. Re-probed:
+  strict 1 / 0 / 28 / 12, lenient 9 / 0 / 24 / 8, $5.5858 (the earlier
+  `results.json` was stale, so every atom was answered again). `compare` passes
+  with six new waivers, all bad atoms left by earlier edits that were never
+  re-probed: a06, a13, a14 and a34 ask about the fast judge, which 9464d75
+  removed; a07 expects `quasar start` and `quasar/<name>...HEAD` on resume,
+  which 1486587 replaced; a17 expects SendMessage, which the host-neutral
+  rewrite removed (lenient still passes 3 of 3). See `waivers.json`.

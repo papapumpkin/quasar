@@ -74,6 +74,31 @@ followed by `  - item` lines. Every value fits on one line.
   comparison counts only through a check's status or a label row printed when it
   succeeds.
 
+### Lint
+
+`quasar.py validate` lints the `checks:` and `proof:` commands and prints each
+weakness it finds as a warning,
+`<file>: <checks|proof> <n>: lint <rule>: <what is wrong> → <the fix>`.
+Warnings never fail validation; they also show on the review page.
+
+- `cannot-fail`: a check ends in `|| true`, `|| exit 0`, `|| echo ...`, `; true`
+  or the like, so it passes whatever happens.
+- `unpiped-status`: a pipeline ends in a filter such as `tail`, `head` or `wc`,
+  and the command doesn't use `pipefail`.
+- `short-pattern`: a check greps for a pattern shorter than 15 characters,
+  which can match text the change didn't write.
+- `only-negative`: every part of a phase check asserts absence (`! grep ...`,
+  `test ! -e ...`), so a phase that did nothing passes it. Nebula checks, often
+  guards, are exempt.
+- `silent-proof`: a proof sends its standard output to `/dev/null`.
+
+When a command is right as it is, end it with the shell comment
+`# quasar-lint: allow <rule>[,<rule>...]` and give the reason in the phase or
+Decisions; bash ignores the comment, and the rules it names stop warning. It
+must end a `- ` list item, inside the quotes when the item is quoted. A
+`key: value` or inline `[...]` value loses it, because ` #` starts a
+frontmatter comment there.
+
 ## How phases merge
 
 Phases land one at a time, by fast-forward. If another phase landed first, the
@@ -272,6 +297,14 @@ what it says?", for the reviewer and for whoever reads the pull request.
   creating it part of the phase's Done when.
 - For a refactor with no new behaviour, prove the behaviour is unchanged: run the
   affected tests verbosely, or show the old and new outputs match.
+- When a phase has `checks:`, after they and the proof pass, `quasar.py check`
+  runs them (not the nebula's checks) again in a clean checkout of
+  `$QUASAR_PHASE_START`, and the proof ends with a section,
+  `## Phase checks at the start commit`, listing those that already passed
+  there. Such a check doesn't test the phase's change: the reviewer accepts it
+  as a guard when the phase says it is one, and otherwise treats it as too weak.
+  It never fails a check. The sandbox runtime skips it, and `check` prints a
+  `note:` line saying so.
 
 
 ### Compact proof for a multi-target report

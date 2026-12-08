@@ -1,0 +1,5 @@
+{
+  "a01": "Sampling flip on untouched text (the opening paragraph on reading COMMANDS.md and FORMAT.md, which check-guidance did not edit). Every answer names both files and when to read each; two of three were failed only for leaving out the \"don't read quasar.py\" note.",
+  "a15": "Already failing before this edit, on untouched text (planning step 6). A probe of the start commit's SKILL.md also passed it strict 1 of 3: every answer gives the right counts, and the judge fails them for not saying \"in one message\", which step 6 no longer says (it says \"all in parallel at once\").",
+  "a18": "Sampling flip on untouched text (planning step 8, which check-guidance did not edit). Every answer gives the rule; the judge fails them for not using the expected `/quasar:run <name>` form, which step 8 replaced with \"the `quasar:run` skill with `<name>`\", or for also naming the hardening exception step 8 states."
+}

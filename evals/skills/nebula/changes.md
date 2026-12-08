@@ -26,3 +26,17 @@
   skills (`the quasar:run skill`) instead of slash commands. Re-probed: strict 0
   / 0 / 27 / 0, lenient 5 / 0 / 22 / 0, $0.4364; `compare` passes with no
   regressions and no waivers.
+- check-guidance (check-quality): a new **Checks that can fail.** principle
+  (each phase's checks fail at its start commit and pass when it is done, and a
+  guard is named as one; code decides wherever it can, a model only narrow
+  yes/no questions; a measured result is gated before its number is compared;
+  a batch states how many items, what each must satisfy and what stays
+  unchanged); Contracts state file and module structure when it matters
+  (models otherwise write one large file); step 5 fixes or deliberately
+  silences every `lint` warning. A first wording also added a sentence to step
+  2, which regressed a11 (answers hedged the base-branch rule), so it moved
+  into the principle. Re-probed: strict 1 / 0 / 23 / 3, $0.9300 then $0.4361;
+  `compare` passes with three waivers. a15 already failed before this edit: a
+  probe of the start commit's SKILL.md ($0.4463) passed it strict 1 of 3. a01
+  and a18 are flips on untouched text, failed for omissions and for an
+  expected answer step 8 no longer matches (see `waivers.json`).

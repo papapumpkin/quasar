@@ -35,3 +35,12 @@
   command for iteration, and the full suite is left to `quasar check`.
   Re-probed: strict 3 / 0 / 34 / 1, no regressions, $0.5991. a13's existing
   waiver had nothing to waive.
+- check-guidance (check-quality): "How commands run" gains a "Lint"
+  subsection (the warning form, the five rules one line each, that they never
+  fail validation, and the allow comment and where it must go); "Proof"
+  documents the closing `## Phase checks at the start commit` section and what
+  the reviewer makes of a check listed there. Re-probed: strict 2 / 0 / 34 / 2,
+  $1.2835; `compare` passes with a01 and a14 waived. Both already failed before
+  this edit: a probe of the start commit's FORMAT.md ($0.5926) passed them
+  strict 1 and 0 of 3 (see `waivers.json`). a13's existing waiver had nothing
+  to waive.

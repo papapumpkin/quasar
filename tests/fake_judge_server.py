@@ -25,6 +25,7 @@ runs `quasar.py judge-report` on records written for a throwaway nebula,
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -33,12 +34,14 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 QUASAR = ROOT / "scripts" / "quasar.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+from view import LoopbackServer  # noqa: E402  (no 35s reverse DNS lookup on bind)
 
 
 def noul(p: float) -> dict:
@@ -89,7 +92,7 @@ class FakeJudge:
         self.ollama_dir = Path(ollama_dir) if ollama_dir is not None else None
         self.requests: list[dict] = []
         self._stopping = threading.Event()
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._server = LoopbackServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever,
                                         kwargs={"poll_interval": 0.05}, daemon=True)
@@ -212,8 +215,15 @@ GET_ROUTES = {
 # A fake machine for judge-setup: fake ollama, brew, sudo and curl
 # --------------------------------------------------------------------------
 
+# The four fakes are written once per process (fake_scripts()) and each machine's
+# bin/ links to them, so each finds its machine from the path it was run by:
+# $0 is <machine>/bin/<name>, never the shared script. That holds because
+# judge_setup.py runs each command by its bin/ path (shutil.which on PATH) and
+# nothing resolves the links; resolving them would point every fake at the
+# shared folder.
+
 FAKE_OLLAMA = r"""#!/bin/sh
-D='{dir}'
+D=${0%/bin/*}
 echo "ollama $*" >> "$D/commands.log"
 case "$1" in
 --version)
@@ -232,7 +242,15 @@ serve)
   echo $$ > "$D/serve-pid"
   exec "$D/libexec/ollama" 600 ;;
 pull)
+  # Like a real pull, it fails once its server is down: server-down appears,
+  # or the `ollama serve` running when it began ends (a zombie has ended).
+  running() { ps -p "$1" -o stat= | grep -qv '^Z'; }
+  serve=$(cat "$D/serve-pid" 2>/dev/null)
+  [ -n "$serve" ] && running "$serve" || serve=
   for p in 0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100; do
+    if [ -e "$D/server-down" ] || { [ -n "$serve" ] && ! running "$serve"; }; then
+      printf '\nError: could not connect to ollama server\n'; exit 1
+    fi
     printf 'pulling 8a1f: %s%%\r' "$p"
     sleep "$(cat "$D/pull-delay")"
   done
@@ -246,12 +264,11 @@ esac
 """
 
 FAKE_BREW = r"""#!/bin/sh
-D='{dir}'
+D=${0%/bin/*}
 echo "brew $*" >> "$D/commands.log"
 case "$1 $2 $3" in
 "install ollama "|"upgrade ollama ")
-  cp "$D/ollama.fake" "$D/bin/ollama"
-  chmod +x "$D/bin/ollama"
+  ln -sf "$D/ollama.fake" "$D/bin/ollama"
   cp "$D/new-version" "$D/binary-version"
   [ -e "$D/brew-service" ] || echo none > "$D/brew-service" ;;
 "services list ")
@@ -272,23 +289,42 @@ esac
 """
 
 FAKE_SUDO = r"""#!/bin/sh
-D='{dir}'
+D=${0%/bin/*}
 echo "sudo $*" >> "$D/commands.log"
 [ -e "$D/sudo-ok" ]
 """
 
 FAKE_CURL = r"""#!/bin/sh
-D='{dir}'
+D=${0%/bin/*}
 echo "curl $*" >> "$D/commands.log"
 cat "$D/install.sh"
 """
 
 FAKE_INSTALLER = r"""D='{dir}'
 echo "install.sh" >> "$D/commands.log"
-cp "$D/ollama.fake" "$D/bin/ollama"
-chmod +x "$D/bin/ollama"
+ln -sf "$D/ollama.fake" "$D/bin/ollama"
 cp "$D/new-version" "$D/binary-version"
 """
+
+_scripts: Path | None = None
+
+
+def fake_scripts() -> Path:
+    """The folder of the fake `ollama`, `brew`, `sudo` and `curl`, written once
+    per process and removed when it exits. macOS checks each newly written
+    executable the first time it runs, about 0.15s, so machines link to these
+    rather than writing their own. They are read-only, so a test can't write
+    through a machine's link into them."""
+    global _scripts
+    if _scripts is None:
+        folder = Path(tempfile.mkdtemp(prefix="fake-ollama-"))
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+        for name, text in (("ollama", FAKE_OLLAMA), ("brew", FAKE_BREW),
+                           ("sudo", FAKE_SUDO), ("curl", FAKE_CURL)):
+            (folder / name).write_text(text)
+            (folder / name).chmod(0o555)
+        _scripts = folder
+    return _scripts
 
 
 class FakeOllama:
@@ -296,7 +332,8 @@ class FakeOllama:
     `brew` (if Homebrew is), `sudo` and `curl` in bin/, and the state files
     they and FakeJudge's Ollama routes share. Every fake logs its arguments to
     commands.log. `sudo` and `curl` are always fakes, so the real ones in
-    /usr/bin are never reached.
+    /usr/bin are never reached. The fakes in bin/ are links to fake_scripts();
+    installing Ollama links bin/ollama to ollama.fake, itself such a link.
 
     ollama:   installed binary version, or None for no Ollama.
     server:   running server version, or None when it is down.
@@ -326,7 +363,7 @@ class FakeOllama:
             fake_serve.write_text(f"#!{sys.executable}\nimport sys, time\n"
                                   "time.sleep(float(sys.argv[1]))\n")
             fake_serve.chmod(0o755)
-        self.write("ollama.fake", FAKE_OLLAMA)
+        (self.dir / "ollama.fake").symlink_to(fake_scripts() / "ollama")
         self.write("install.sh", FAKE_INSTALLER)
         self.write("commands.log", "")
         self.write("new-version", new_version + "\n")
@@ -340,18 +377,13 @@ class FakeOllama:
             self.write("brew-service", brew_service + "\n")
         if sudo:
             self.write("sudo-ok", "")
-        if ollama is not None:
-            self.write("bin/ollama", FAKE_OLLAMA, executable=True)
-        if brew:
-            self.write("bin/brew", FAKE_BREW, executable=True)
-        self.write("bin/sudo", FAKE_SUDO, executable=True)
-        self.write("bin/curl", FAKE_CURL, executable=True)
+        for name, present in (("ollama", ollama is not None), ("brew", brew),
+                              ("sudo", True), ("curl", True)):
+            if present:
+                (self.bin / name).symlink_to(fake_scripts() / name)
 
-    def write(self, name: str, text: str, executable: bool = False) -> None:
-        path = self.dir / name
-        path.write_text(text.replace("{dir}", str(self.dir)))
-        if executable:
-            path.chmod(0o755)
+    def write(self, name: str, text: str) -> None:
+        (self.dir / name).write_text(text.replace("{dir}", str(self.dir)))
 
     def env(self, platform: str, url: str | None = None, wait: float = 5.0) -> dict[str, str]:
         """The environment to run quasar.py in: no QUASAR_JUDGE_* but these,
