@@ -213,20 +213,49 @@ def git_common_dir(worktree: str | Path) -> Path:
 # through that entry; while the entry is unchanged the answer is too, so asking
 # again costs a few stats instead of a git process.
 _repo_roots: dict[str, tuple[tuple, Path]] = {}
-# Environment variables that steer git's discovery; while any is set the cache is
-# not used.
+# Environment variables that steer git's discovery or what it takes for a git
+# directory; while any is set the cache is not used.
 DISCOVERY_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES",
-                 "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+                 "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY")
+
+
+def _git_directory_state(path: str) -> tuple:
+    """What git reads to decide whether `path` is a git directory (its
+    is_git_directory): whether HEAD is a valid symbolic ref or object ID, the text
+    of a commondir file (None without one), and whether the objects and refs
+    folders, in the common directory it names or else in `path`, can be entered."""
+    head = os.path.join(path, "HEAD")
+    try:
+        if os.path.islink(head):
+            head_valid = os.readlink(head).startswith("refs/")
+        else:
+            with open(head, "rb") as f:
+                text = f.read(255)
+            head_valid = ((text.startswith(b"ref:") and text[4:].lstrip().startswith(b"refs/"))
+                          or re.match(rb"[0-9a-fA-F]{40}", text) is not None)
+    except OSError:
+        head_valid = False
+    try:
+        with open(os.path.join(path, "commondir"), "rb") as f:
+            commondir = f.read()
+        common = os.path.join(path, commondir.decode().strip())
+    except FileNotFoundError:
+        commondir, common = None, path
+    except (OSError, UnicodeDecodeError):
+        return head_valid, b"", False, False
+    return (head_valid, commondir, os.access(os.path.join(common, "objects"), os.X_OK),
+            os.access(os.path.join(common, "refs"), os.X_OK))
 
 
 def _first_git_entry(start: str) -> tuple | None:
-    """What identifies the first .git walking up from the real folder `start`,
-    beginning with the real path of the git directory it names and its kind: for a
-    .git folder its device and inode and whether it has a HEAD (without one git
-    passes it by); for a .git file (a worktree or submodule) the file's path and
-    text, and the git directory's device and inode. None when there is no
-    .git above, when a folder on the way could itself be a git directory (git
-    would stop there), or when the entry cannot be read."""
+    """What identifies the first .git walking up from the real folder `start`:
+    the real path of the git directory it names, its kind, what decides whether
+    git takes that directory for one (`_git_directory_state`; git passes by a .git
+    folder that fails it), and for a .git folder its device and inode, for a .git
+    file (a worktree or submodule) the file's path and text and the git
+    directory's device and inode. None when there is no .git above, when a folder
+    on the way could itself be a git directory (git would stop there), or when the
+    entry cannot be read."""
     folder = start
     while True:
         path = os.path.join(folder, ".git")
@@ -243,7 +272,7 @@ def _first_git_entry(start: str) -> tuple | None:
         except OSError:
             return None
         if stat.S_ISDIR(st.st_mode):
-            return path, "folder", st.st_dev, st.st_ino, os.path.lexists(os.path.join(path, "HEAD"))
+            return path, "folder", _git_directory_state(path), st.st_dev, st.st_ino
         try:
             with open(path, "rb") as f:
                 text = f.read()
@@ -251,7 +280,7 @@ def _first_git_entry(start: str) -> tuple | None:
             target_st = os.stat(target)
         except (OSError, UnicodeDecodeError):
             return None
-        return target, "file", path, text, target_st.st_dev, target_st.st_ino
+        return target, "file", _git_directory_state(target), path, text, target_st.st_dev, target_st.st_ino
 
 
 def repo_root(start: str | Path) -> Path:

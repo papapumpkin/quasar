@@ -319,6 +319,29 @@ class RepoRootTests(Fixture):
         shutil.rmtree(inner / ".git")
         self.assertEqual(quasar.repo_root(inner), outer)
 
+    def test_nested_git_folder_git_stops_taking_gives_the_outer_one(self):
+        changes = {
+            "objects removed": lambda git_dir: shutil.rmtree(git_dir / "objects"),
+            "refs removed": lambda git_dir: shutil.rmtree(git_dir / "refs"),
+            "HEAD garbled": lambda git_dir: (git_dir / "HEAD").write_text("garbage\n"),
+            "commondir added": lambda git_dir: (git_dir / "commondir").write_text("../../.git\n"),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                outer = self.clone(name)
+                inner = self.clone(f"{name}/inner")
+                self.assertEqual(quasar.repo_root(inner), inner)
+                change(inner / ".git")
+                self.assertEqual(quasar.repo_root(inner), outer)
+
+    def test_worktree_of_a_repository_git_stops_taking_raises(self):
+        a, wt = self.base / "repo", self.base / "wt"
+        sh("git", "worktree", "add", "-q", "--detach", str(wt), cwd=a)
+        self.assertEqual(quasar.repo_root(wt), a)
+        shutil.rmtree(a / ".git" / "objects")
+        with self.assertRaises(quasar.QuasarError):
+            quasar.repo_root(wt)
+
     def test_invalid_git_folder_nested_in_a_removed_repository_raises(self):
         for name, contents in (("empty", ()), ("head-only", ("HEAD",))):
             with self.subTest(name):
