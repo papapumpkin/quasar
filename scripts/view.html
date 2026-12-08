@@ -4,13 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}</title>
+<link rel="icon" id="favicon" href="data:,">
 <style>
 /* Layout: the nebula in a reading column, comments in a rail beside it. */
 :root {
   --bg: #fbfbfd; --surface: #ffffff; --fg: #1d1c26; --muted: #686679; --line: #e2e1ea;
   --accent: #4b3fb5; --accent-fg: #ffffff; --code-bg: #f2f1f7;
   --mark: #ffe9a8; --mark-edge: #ffc94d; --warn: #a15c00; --ok: #1d7a46; --bad: #b3261e; --on-status: #ffffff;
-  --added: #d5f2de; --removed: #fbe0dd;
+  --added: #d5f2de; --removed: #fce4e1; --shadow: rgb(0 0 0 / .18);
+  /* The quasar motif, Doppler-coloured as in the old terminal UI: see docs/show-page.md. */
+  --quasar-red-outer: #c22d25; --quasar-red: #b8432f; --quasar-blue: #007a9e; --quasar-blue-outer: #0a68c4;
+  --quasar-core: #8a6100; --quasar-dust: #878796;
+  /* What a phase delivers, by kind; "You'll notice" items are filled so they stand out. */
+  --kind-new: #0b6a70; --kind-changed: #2455ad; --kind-moved: #765220; --kind-removed: #a12f4e;
+  --notice: #842c93; --notice-bg: #f7ecf9;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -18,15 +25,45 @@
   :root {
     --bg: #15141c; --surface: #1e1d28; --fg: #e9e8f1; --muted: #9d9bb0; --line: #32303f;
     --accent: #a99cff; --accent-fg: #15141c; --code-bg: #25243a;
-    --mark: #5c4a0c; --mark-edge: #8a6d0a; --warn: #f0b860; --ok: #6fd3a0; --bad: #ff8a80; --on-status: #15141c;
+    --mark: #5c4a0c; --mark-edge: #7a6009; --warn: #f0b860; --ok: #6fd3a0; --bad: #ff8a80; --on-status: #15141c;
     --added: #1c4a2e; --removed: #4f2320;
+    --quasar-red-outer: #ff7b72; --quasar-red: #ff6b6b; --quasar-blue: #4fc3f7; --quasar-blue-outer: #58a6ff;
+    --quasar-core: #e3b341; --quasar-dust: #656d78;
+    --kind-new: #5fd0d6; --kind-changed: #8fb6ff; --kind-moved: #d9b27a; --kind-removed: #ff94ae;
+    --notice: #e59cf2; --notice-bg: #2f2238;
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
-.page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; gap: 2.5rem;
+.page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; grid-template-rows: auto 1fr; gap: 1.1rem 2.5rem;
         justify-content: center; padding: 2.5rem 1.25rem 6rem; }
+.page > .col { grid-column: 1; grid-row: 1 / span 2; }
+.page > aside { grid-column: 2; grid-row: 2; }
+
+/* The quasar mark: the old README's art, shrunk to a texture atop the comment rail, and a link
+   home. Below the wide breakpoint it is the one-line logo atop the column. See docs/show-page.md. */
+#mark { grid-column: 2; grid-row: 1; justify-self: start; display: block; text-decoration: none;
+        border-radius: 6px; user-select: none; -webkit-user-select: none; }
+.mark-wide { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.mark-wide .art { display: block; font: 3.8px/4.6px var(--mono); white-space: pre; }
+.mark-word { font: 600 .66rem var(--mono); letter-spacing: .55em; margin-right: -.55em; color: var(--quasar-core); }
+.mark-line { display: none; font: .8rem/1.6 var(--mono); white-space: pre; }
+.mark-line .mark-word { font-size: .72rem; letter-spacing: .3em; margin-right: 0; }
+.q-ro { color: var(--quasar-red-outer); }
+.q-r { color: var(--quasar-red); }
+.q-b { color: var(--quasar-blue); }
+.q-bo { color: var(--quasar-blue-outer); }
+.q-core { color: var(--quasar-core); font-weight: 700; }
+.q-dust { color: var(--quasar-dust); }
+/* Alive while a phase runs: the cores breathe and the jets flicker against them. */
+@keyframes core-breathe { 50% { opacity: .45; } }
+@keyframes jet-flicker { 50% { opacity: .3; } }
+#mark.live .q-core { animation: core-breathe 2.6s ease-in-out infinite; }
+#mark.live .jet { animation: jet-flicker 2.6s ease-in-out -1.3s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #mark.live .q-core, #mark.live .jet { animation: none; }
+}
 
 /* Document */
 .col { min-width: 0; }
@@ -68,29 +105,77 @@ del.removed { background: var(--removed); color: var(--muted); text-decoration: 
 .chip[data-status="running"] { background: var(--accent); color: var(--accent-fg); }
 .chip[data-status="passed"] { background: var(--ok); color: var(--on-status); }
 .chip[data-status="spec-defect"] { background: var(--bad); color: var(--on-status); }
+/* What a phase delivers: each item's kind as a small label in a column of its own. */
+#doc ul.deliverables { list-style: none; padding: 0; }
+#doc .deliverables li { position: relative; padding-left: 7rem; margin: .35rem 0; }
+#doc .deliverables .kind { position: absolute; left: 0; top: .2rem; width: 6.3rem; text-align: center;
+                           font-size: .72rem; font-weight: 600; line-height: 1.5; border-radius: 999px;
+                           background: var(--code-bg); color: var(--muted); }
+#doc .deliverables [data-kind="new"] .kind { color: var(--kind-new); }
+#doc .deliverables [data-kind="changed"] .kind { color: var(--kind-changed); }
+#doc .deliverables [data-kind="moved"] .kind { color: var(--kind-moved); }
+#doc .deliverables [data-kind="removed"] .kind { color: var(--kind-removed); }
+/* What the person will notice once it merges stands out from the rest. */
+#doc .deliverables li[data-kind="notice"] { background: var(--notice-bg); border-radius: 8px; margin: .6rem 0;
+                                            padding: .45rem .7rem .45rem 7.5rem; }
+#doc .deliverables [data-kind="notice"] .kind { left: .5rem; top: .65rem; background: var(--notice);
+                                                color: var(--on-status); }
+#doc .deliverables .ph { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+#doc .deliverables :is(.kind, .ph) { user-select: none; -webkit-user-select: none; }
+#doc .deliverables .ph::after { content: " ·"; }
+#doc #delivers > .live p { margin: -.4rem 0 .8rem; color: var(--muted); font-size: .9rem; }
+#needs-you a[href^="#comment="] { color: var(--accent); font-weight: 600; text-decoration: none; }
+#needs-you a[href^="#comment="]:hover { text-decoration: underline; }
 /* "Changed since you last looked" */
 .changed-mark, .changed-note { display: inline-block; vertical-align: middle; margin-left: .5rem; font-size: .7rem; font-weight: 600;
                 letter-spacing: .04em; text-transform: uppercase; color: var(--warn); border: 1px solid var(--warn);
                 border-radius: 999px; padding: 0 .45rem; user-select: none; }
 /* One bar per block: a top-level section, or a phase card with a change anywhere inside. */
-#doc > section.changed:not(.card), #doc section.card.has-changes { box-shadow: -4px 0 0 var(--warn); }
+#doc section.card.has-changes { box-shadow: -4px 0 0 var(--warn); }
+#doc > section.changed:not(.card) { margin-left: -.75rem; padding-left: calc(.75rem - 4px);
+                                    border-left: 4px solid var(--warn); }
 .seen { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
          margin: 0 0 1rem; padding: .5rem .8rem; background: var(--surface); border: 1px solid var(--warn);
          border-radius: 8px; color: var(--warn); font-size: .9rem; }
-#needs-you { border-left: 3px solid var(--mark-edge); padding-left: 1rem; }
+/* The overview's first screen: title, progress, what needs you, Approve. */
+.progress { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1.1rem; margin: 0 0 1.3rem;
+            color: var(--muted); font-size: .95rem; }
+.progress .item { display: inline-flex; align-items: center; gap: .45rem; }
+.progress a { color: var(--fg); text-decoration: none; }
+.progress a:hover { text-decoration: underline; }
+#needs-you { border-left: 3px solid var(--mark-edge); padding: .1rem 0 .1rem 1rem; margin: 0 0 1.6rem; }
+#needs-you.quiet { border-left-color: var(--line); }
+#needs-you h2 { font-size: 1.1rem; margin: 0 0 .4rem; }
+#needs-you .approval { margin: .9rem 0 .2rem; }
 .approval { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; color: var(--muted); }
 .approval.ok { color: var(--ok); }
 
 /* Tabs: the overview, then one per phase, then everything on one page. */
-.tabs { position: sticky; top: 0; z-index: 6; display: flex; gap: .15rem; overflow-x: auto; scrollbar-width: none;
-        margin: 0 0 1.4rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+.tabbar { position: sticky; top: 0; z-index: 6; margin: 0 0 1.4rem; background: var(--bg);
+          border-bottom: 1px solid var(--line); }
+.tabs { position: relative; display: flex; gap: .15rem; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabbar.scrolled .tabs { mask-image: linear-gradient(to right, transparent, black 2.5rem); }
 .tabs button { flex: none; display: inline-flex; align-items: center; gap: .4rem; border: 0; border-radius: 0;
-               border-bottom: 2px solid transparent; margin-bottom: -1px; padding: .55rem .7rem; color: var(--muted);
+               border-bottom: 2px solid transparent; padding: .55rem .7rem; color: var(--muted);
                font-size: .86rem; white-space: nowrap; }
+/* Tabs past the right edge: a fade, and how many more there are. */
+.tabbar .more { position: absolute; top: 0; right: 0; bottom: 0; border: 0; border-radius: 0;
+                padding: 0 .2rem 0 2.6rem; font-size: .8rem; font-weight: 600; color: var(--fg);
+                background: linear-gradient(to right, transparent, var(--bg) 2.4rem); }
+.tabbar .more[hidden] { display: none; }
+/* The way back to the overview, at the top of every other tab. */
+.back { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; margin: -.9rem 0 .4rem;
+        font-size: .85rem; color: var(--muted); }
+.back[hidden] { display: none; }
+.back a { display: inline-flex; align-items: center; min-height: 2.25rem; color: var(--accent); font-weight: 600;
+          text-decoration: none; }
+.back a:hover { text-decoration: underline; }
 .tabs button:hover { color: var(--fg); }
 .tab-label { max-width: 9.5rem; overflow: hidden; text-overflow: ellipsis; }
 .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
 .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--line); flex: none; }
+.dot[data-status="pending"] { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .dot[data-status="running"] { background: var(--accent); }
 .dot[data-status="passed"] { background: var(--ok); }
 .dot[data-status="spec-defect"] { background: var(--bad); }
@@ -100,12 +185,13 @@ del.removed { background: var(--removed); color: var(--muted); text-decoration: 
 .seen { top: 2.6rem; }
 
 /* Dependency graph */
-.graph { margin: 1rem 0 .4rem; }
-.graph svg { display: block; width: 100%; height: auto; margin: 0 auto; overflow: visible; }
+.graph { margin: 0 0 .4rem; overflow-x: auto; }
+.graph svg { display: block; margin: 0 auto; }
 .graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .55; }
 .graph .node { cursor: pointer; }
 .graph .node rect { fill: var(--code-bg); stroke: var(--line); stroke-width: 1; }
 .graph .node text { fill: var(--fg); font: 600 12px var(--sans); }
+.graph.narrow .node .title { font-size: 11px; }
 .graph .node .sub { fill: var(--muted); font-weight: 400; font-size: 11px; }
 .graph .node[data-status="running"] rect { fill: var(--accent); stroke: var(--accent); }
 .graph .node[data-status="passed"] rect { fill: var(--ok); stroke: var(--ok); }
@@ -128,7 +214,7 @@ aside .card { background: var(--surface); border: 1px solid var(--line); border-
 #cards .card.elsewhere { opacity: .72; }
 .state { align-self: flex-start; font-size: .7rem; font-weight: 600; border-radius: 999px; padding: 0 .5rem;
          background: var(--code-bg); color: var(--muted); }
-.state[data-state="replied"] { background: var(--accent); color: var(--accent-fg); }
+.state:is([data-state="replied"], [data-state="asks"]) { background: var(--accent); color: var(--accent-fg); }
 .state[data-state="working"] { background: var(--ok); color: var(--on-status); }
 .agent-bar { display: flex; flex-direction: column; gap: .5rem; margin: 0 0 .8rem; }
 .listen { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--muted); }
@@ -149,10 +235,15 @@ textarea { width: 100%; min-height: 2.4rem; resize: vertical; font: inherit; col
 button { font: inherit; font-size: .82rem; color: var(--fg); background: transparent; border: 1px solid var(--line);
          border-radius: 6px; padding: .25rem .6rem; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-:is(button, summary, textarea, .jump):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#add { position: absolute; z-index: 5; box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
+:is(a, button, summary, textarea, .jump):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#add { position: absolute; z-index: 5; box-shadow: 0 2px 10px var(--shadow); }
 @media (max-width: 62rem) {
-  .page { grid-template-columns: minmax(0, 46rem); gap: 1.5rem; }
+  .page { grid-template-columns: minmax(0, 46rem); grid-template-rows: none; gap: 0; }
+  #mark { grid-column: 1; grid-row: 1; margin: -.6rem 0 .5rem; }
+  .page > .col { grid-row: 2; }
+  .page > aside { grid-column: 1; grid-row: 3; margin-top: 1.5rem; }
+  .mark-wide { display: none; }
+  .mark-line { display: block; }
   .rail { position: static; max-height: none; }
 }
 @media (max-width: 36rem) {
@@ -161,14 +252,25 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   #doc h1 { font-size: 1.5rem; }
   #doc .card { padding: .9rem .9rem; margin: 1.4rem 0; }
   .chip { min-width: 0; }
+  #doc .deliverables li { padding-left: 5.7rem; }
+  #doc .deliverables li[data-kind="notice"] { padding-left: 6.2rem; }
+  #doc .deliverables .kind { width: 5.2rem; }
   #doc th, #doc td { padding-right: .5rem; }
 }
 </style>
 </head>
 <body>
 <div class="page">
+  <a class="frame" id="mark" href="./" aria-label="Back to the overview" title="Back to the overview">
+    <span class="mark-wide" aria-hidden="true"><span class="art" id="mark-art"></span><span class="mark-word">QUASAR</span></span>
+    <span class="mark-line" aria-hidden="true"><span class="q-r jet">━━</span><span class="q-core">╋</span><span class="q-r jet">━━</span> <span class="mark-word">QUASAR</span> <span class="q-b jet">━━</span><span class="q-core">╋</span><span class="q-b jet">━━</span></span>
+  </a>
   <div class="col">
-    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="tabbar" id="tabbar">
+      <nav class="tabs" id="tabs" role="tablist"></nav>
+      <button class="more" id="more" hidden></button>
+    </div>
+    <div class="back frame" id="back" hidden><a href="./" id="back-link">← Overview</a><span id="back-progress"></span></div>
     <main id="doc"></main>
   </div>
   <aside>
@@ -184,11 +286,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 "use strict";
 const $ = (sel, root = document) => root.querySelector(sel);
 const doc = $("#doc"), cards = $("#cards"), addButton = $("#add"), tabsBar = $("#tabs"), agentBar = $("#agent");
+const tabBox = $("#tabbar"), moreTabs = $("#more"), backBar = $("#back");
 let page = {sections: [], phases: []}, docHash = "", comments = [], commentsKey = "", positions = {};
 let shownFingerprint = "", seen = null;
 let listening = false, events = [], agentKey = "";
 let pending = null, selected = null, active = null, ranges = {}, tabOf = {}, changedIds = new Set();
-let tab = (location.hash.match(/^#tab=([\w-]+)$/) || [])[1] || "overview", resolvedOpen = false;
+let tab = (location.hash.match(/^#tab=([\w-]+)$/) || [])[1] || "overview", resolvedOpen = false, tabsShown = false;
 const drafts = {}, hasHighlights = !!window.Highlight;
 const marks = hasHighlights ? new Highlight() : new Set();   // older browsers: no highlights
 const activeMark = hasHighlights ? new Highlight() : new Set(), addedMark = hasHighlights ? new Highlight() : new Set();
@@ -220,7 +323,7 @@ function svg(tag, attrs, ...children) {
 }
 
 const squash = text => text.replace(/\s+/g, " ").trim();
-const NOT_TEXT = ".changed-mark, .changed-note, .seen, del.removed, .graph";
+const NOT_TEXT = ".changed-mark, .changed-note, .seen, del.removed, .graph, .frame, .deliverables .kind, .deliverables .ph";   // .frame: the page's own
 const RUN_STATE = ".chips, .live";   // changes as the nebula runs; never shown as an edit
 
 // The document's text with whitespace collapsed, and where each character lives.
@@ -296,12 +399,15 @@ function setTab(name, keepScroll) {
   tab = name;
   history.replaceState(null, "", name === "overview" ? location.pathname : "#tab=" + name);
   for (const node of doc.children) if (node.dataset.tab) node.hidden = name !== "all" && node.dataset.tab !== name;
-  drawTabs();
+  drawTabs(moved || !tabsShown);
+  tabsShown = true;
+  drawBack();
   drawCards();
   if (moved && !keepScroll) window.scrollTo(0, 0);
 }
 
-function drawTabs() {
+// Redraws the tab bar where it was scrolled to; `reveal` scrolls the selected tab into view.
+function drawTabs(reveal) {
   const open = comments.filter(c => !c.resolved);
   const tabsChanged = new Set([...changedIds].map(id => tabFor(document.getElementById(id))));
   const button = (name, label, status) => {
@@ -315,18 +421,165 @@ function drawTabs() {
     node.setAttribute("aria-selected", String(name === tab));
     return node;
   };
+  const left = tabsBar.scrollLeft;
   tabsBar.textContent = "";
   tabsBar.append(button("overview", "Overview"));
   for (const ph of page.phases || [])
     tabsBar.append(button("phase-" + ph.id, `${ph.n} · ${ph.title}`, ph));
   tabsBar.append(button("all", "All"));
+  tabsBar.scrollLeft = left;
+  tabEdges();
+  const shown = $('[aria-selected="true"]', tabsBar);
+  if (reveal && shown) {
+    // the count of tabs past the edge covers the bar's right end, so keep the tab clear of it
+    const end = shown.offsetLeft + shown.offsetWidth, room = tabsBar.clientWidth - moreTabs.offsetWidth;
+    if (shown.offsetLeft < tabsBar.scrollLeft + 40) tabsBar.scrollLeft = Math.max(0, shown.offsetLeft - 40);
+    else if (end > tabsBar.scrollLeft + room) tabsBar.scrollLeft = end - room;
+    tabEdges();
+  }
+}
+
+// Shows that tabs go on past the edges: a fade on the left once scrolled, and a
+// count of the tabs past the right edge that scrolls to them.
+function tabEdges() {
+  const right = tabsBar.scrollLeft + tabsBar.clientWidth;
+  const past = [...tabsBar.children].filter(b => b.offsetLeft + b.offsetWidth > right + 1).length;
+  moreTabs.hidden = !past;
+  moreTabs.textContent = `${past} more ›`;
+  moreTabs.title = `${past} more tab${past > 1 ? "s" : ""}`;
+  tabBox.classList.toggle("scrolled", tabsBar.scrollLeft > 1);
+}
+tabsBar.addEventListener("scroll", tabEdges, {passive: true});
+moreTabs.addEventListener("click", () => {
+  tabsBar.scrollLeft += tabsBar.clientWidth * 0.7;
+  tabEdges();
+});
+
+// ---- Progress -------------------------------------------------------------------
+// Where the nebula is, drawn from the phases' statuses: never part of the spec text.
+function counts() {
+  const phases = page.phases || [], of = status => phases.filter(p => p.status === status);
+  return {phases, passed: of("passed"), running: of("running"), defects: of("spec-defect")};
+}
+
+function progress() {
+  const {phases, passed, running, defects} = counts();
+  const item = (status, ...children) => {
+    const node = el("span", {className: "item"}, el("span", {className: "dot"}), ...children);
+    node.firstChild.dataset.status = status;
+    return node;
+  };
+  const link = p => el("a", {href: "#tab=phase-" + p.id, textContent: `${p.n} · ${p.title}`,
+                              onclick: event => { event.preventDefault(); setTab("phase-" + p.id); }});
+  const box = el("div", {className: "progress frame"});
+  const started = passed.length || running.length || defects.length;
+  box.append(item(passed.length === phases.length && phases.length ? "passed" : "pending",
+    !phases.length ? "No phases yet" : passed.length === phases.length ? `All ${phases.length} phases passed`
+      : started ? `${passed.length} of ${phases.length} phases passed`
+      : `${phases.length} phase${phases.length > 1 ? "s" : ""}, none run yet`));
+  for (const p of running) box.append(item("running", "Running: ", link(p)));
+  for (const p of defects) box.append(item("spec-defect", "Spec defect: ", link(p)));
+  return box;
+}
+
+// "← Overview · 2 of 7 passed · 1 running · 1 thing needs you" above every other tab.
+function drawBack() {
+  backBar.hidden = tab === "overview";
+  if (backBar.hidden) return;
+  const {phases, passed, running, defects} = counts(), needs = (page.needs_you || []).length;
+  const started = passed.length || running.length || defects.length;
+  $("#back-progress").textContent = [started ? `${passed.length} of ${phases.length} passed`
+      : `${phases.length} phase${phases.length > 1 ? "s" : ""}, none run yet`,
+    running.length && `${running.length} running`,
+    defects.length && `${defects.length} spec defect${defects.length > 1 ? "s" : ""}`,
+    needs && (needs > 1 ? `${needs} things need you` : "1 thing needs you")].filter(Boolean).map(x => "· " + x).join(" ");
+}
+$("#back-link").addEventListener("click", event => { event.preventDefault(); setTab("overview"); });
+
+// ---- The quasar mark and the browser tab -------------------------------------
+// The two-lobed quasar from quasar's old README (artXL in internal/tui/banner.go at
+// c200c6cf), coloured per row like a Doppler shift as its colorDopplerLine() did.
+const ART = String.raw`                      .·::··::··::·.                    .·::··::··::·.
+                  .::··::::::::::::··::.            .::··::::::::::::··::.
+              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.
+           .::··:::.   ..··::::\||/::··    ··::··    ··::\||/::::··..   .:::··::.
+        .::··:::.  ..··::::..   \||/  ..::··  ··::..  \||/   ..::::··..  .:::··::.
+      .::··::. ..··::::..  ··::. \|/ .::··::····::··::. \|/ .::··  ..::::··.. .::··::.
+    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.
+   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.
+  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.
+  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::
+  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:
+  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:
+  :·:.··:::. ··::..··::..··::..---@---..::··..::::..::··..---@---..::··..::··..::·· .:::··.:·:
+  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:
+  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:
+  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::
+  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.
+   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.
+    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.
+      .::··::. ..··::::..  ··::. /|\ .::··::····::··::. /|\ .::··  ..::::··.. .::··::.
+        .::··:::.  ..··::::..   /||\  ..::··  ··::..  /||\   ..::::··..  .:::··::.
+           .::··:::.   ..··::::/||\ ::··    ··::··    ··::/||\::::··..   .:::··::.
+              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.
+                  .::··::::::::::::··::.            .::··::::::::::::··::.
+                      .·::··::··::·.                    .·::··::··::·.`.split("\n");
+const markLink = $("#mark"), favicon = $("#favicon");
+
+function dopplerClass(ch, i, length) {
+  const ratio = i / length;
+  if (ch === "@") return "q-core";
+  if (".·:".includes(ch) && (ratio < 0.1 || ratio > 0.9)) return "q-dust";
+  const side = i < Math.floor(length / 2) ? (ratio < 0.3 ? "q-ro" : "q-r") : (ratio > 0.7 ? "q-bo" : "q-b");
+  return "\\|/-".includes(ch) ? side + " jet" : side;
+}
+
+function drawMark() {
+  const art = $("#mark-art");
+  ART.forEach((row, n) => {
+    if (n) art.append("\n");
+    let run = null;
+    [...row].forEach((ch, i, chars) => {
+      if (ch === " ") { art.append(" "); run = null; return; }
+      const kind = dopplerClass(ch, i, chars.length);
+      if (run && run.className === kind) run.textContent += ch;
+      else art.append(run = el("span", {className: kind, textContent: ch}));
+    });
+  });
+}
+drawMark();
+markLink.addEventListener("click", event => { event.preventDefault(); setTab("overview"); window.scrollTo(0, 0); });
+
+// The tab title and icon lead with what the person cares about from a row of tabs:
+// "Needs you · 3/7 · Title", "3/7 · Title", "✓ Title". The icon is the gold core
+// with a dot per phase in its status colour, ringed in --warn when something needs you.
+const STATUS_TOKEN = {running: "--accent", passed: "--ok", "spec-defect": "--bad"};
+function drawFrame() {
+  const {phases, passed, running} = counts(), needs = (page.needs_you || []).length > 0;
+  const all = phases.length && passed.length === phases.length;
+  document.title = (needs ? "Needs you · " : "") +
+    (!phases.length ? "" : all ? "✓ " : `${passed.length}/${phases.length} · `) + page.title;
+  const css = getComputedStyle(document.documentElement), token = name => css.getPropertyValue(name).trim();
+  const r = phases.length > 10 ? 1.9 : 2.7;
+  const dots = phases.map((p, i) => {
+    const a = 2 * Math.PI * i / phases.length - Math.PI / 2;
+    return `<circle class="phase" data-status="${p.status}" cx="${(16 + 9.5 * Math.cos(a)).toFixed(2)}" ` +
+      `cy="${(16 + 9.5 * Math.sin(a)).toFixed(2)}" r="${r}" fill="${token(STATUS_TOKEN[p.status] || "--muted")}"/>`;
+  });
+  const ring = needs ? `<circle class="needs" cx="16" cy="16" r="14.5" fill="none" stroke="${token("--warn")}" stroke-width="3"/>` : "";
+  favicon.href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
+    `${ring}<circle class="core" cx="16" cy="16" r="4.5" fill="${token("--quasar-core")}"/>${dots.join("")}</svg>`);
+  markLink.classList.toggle("live", running.length > 0);
 }
 
 // ---- Dependency graph ---------------------------------------------------------
-// Phases in layers by their longest chain of dependencies, top to bottom.
+// Phases in layers by their longest chain of dependencies, top to bottom, drawn at
+// the column's own size: titles wrap onto as many lines as they need (up to a few),
+// and on a narrow screen the nodes narrow and the graph scrolls sideways only when
+// even narrow nodes don't fit.
 function graph() {
   const phases = page.phases || [];
-  if (phases.length < 2) return null;
+  if (!phases.length) return null;
   const byId = Object.fromEntries(phases.map(p => [p.id, p])), layer = {};
   const depth = id => {   // a cycle (invalid, but possible mid-edit) counts as no dependency
     if (layer[id] !== undefined) return layer[id];
@@ -336,41 +589,88 @@ function graph() {
   phases.forEach(p => depth(p.id));
   const rows = [];
   for (const p of phases) (rows[layer[p.id]] ||= []).push(p);
-  const W = 196, H = 46, GX = 22, GY = 34;
-  const width = Math.max(...rows.map(r => r.length)) * (W + GX) - GX, at = {};
-  rows.forEach((row, y) => {
-    const x0 = (width - (row.length * (W + GX) - GX)) / 2;
-    row.forEach((p, i) => { at[p.id] = {x: x0 + i * (W + GX), y: y * (H + GY)}; });
-  });
-  const height = rows.length * (H + GY) - GY;
-  const box = svg("svg", {viewBox: `-2 -2 ${width + 4} ${height + 4}`, role: "img",
-                          "aria-label": "Phases and their dependencies"});
-  box.style.maxWidth = `${width + 4}px`;
+  const cols = Math.max(...rows.map(r => r.length)), avail = doc.clientWidth - 4, narrow = avail < 560;
+  const GX = narrow ? 10 : 22, GY = 30, PAD = narrow ? 9 : 12, LH = narrow ? 14 : 16, MAX = narrow ? 6 : 4;
+  const W = Math.max(104, Math.min(236, Math.floor((avail - (cols - 1) * GX) / cols)));
+  const ctx = document.createElement("canvas").getContext("2d");
+  ctx.font = `600 ${narrow ? 11 : 12}px ${getComputedStyle(doc).fontFamily}`;
+  const room = W - 2 * PAD - 2, fits = text => ctx.measureText(text).width <= room;
+  const wrap = text => {
+    const lines = [];
+    for (const word of text.split(" ")) {
+      const line = lines.length ? lines[lines.length - 1] + " " + word : word;
+      if (lines.length && fits(line)) lines[lines.length - 1] = line;
+      else lines.push(word);
+    }
+    if (lines.length <= MAX) return lines;
+    let last = lines[MAX - 1];
+    while (last && !fits(last + "…")) last = last.slice(0, -1);
+    return [...lines.slice(0, MAX - 1), last.trimEnd() + "…"];
+  };
+  const titles = Object.fromEntries(phases.map(p => [p.id, wrap(`${p.n} · ${p.title}`)]));
+  ctx.font = `400 11px ${getComputedStyle(doc).fontFamily}`;
+  const subs = Object.fromEntries(phases.map(p => [p.id, p.lands ? [p.label]
+    : fits(`${p.label} · does not land`) ? [`${p.label} · does not land`] : [p.label, "does not land"]]));
+  // every node in a row is as tall as that row's longest title needs
+  const lines = (row, list) => Math.max(...row.map(p => list[p.id].length));
+  const width = cols * (W + GX) - GX, at = {};
+  let top = 0;
+  for (const row of rows) {
+    const x0 = (width - (row.length * (W + GX) - GX)) / 2, h = 2 * PAD + lines(row, titles) * LH + lines(row, subs) * 14;
+    row.forEach((p, i) => { at[p.id] = {x: x0 + i * (W + GX), y: top, h}; });
+    top += h + GY;
+  }
+  const height = top - GY;
+  const box = svg("svg", {viewBox: `-2 -2 ${width + 4} ${height + 4}`, width: width + 4, height: height + 4,
+                          role: "img", "aria-label": "Phases and their dependencies"});
   for (const p of phases) for (const d of p.deps) {
     if (!at[d]) continue;
-    const a = at[d], b = at[p.id], x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y, mid = (y1 + y2) / 2;
+    const a = at[d], b = at[p.id], x1 = a.x + W / 2, y1 = a.y + a.h, x2 = b.x + W / 2, y2 = b.y, mid = (y1 + y2) / 2;
     box.append(svg("path", {class: "edge", d: `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2 - 4}`,
                             "marker-end": "url(#arrow)"}));
   }
   box.prepend(svg("defs", null, svg("marker", {id: "arrow", viewBox: "0 0 8 8", refX: 4, refY: 4, markerWidth: 7,
     markerHeight: 7, orient: "auto"}, svg("path", {d: "M0,1 L7,4 L0,7 z", fill: "currentColor", opacity: .6}))));
-  const clip = (text, n) => text.length > n ? text.slice(0, n - 1) + "…" : text;
   for (const p of phases) {
-    const {x, y} = at[p.id], id = "phase-" + p.id;
+    const {x, y, h: H} = at[p.id], id = "phase-" + p.id;
     const changed = [...changedIds].some(c => tabFor(document.getElementById(c)) === id);
     const node = svg("g", {class: "node" + (p.lands ? "" : " nolands") + (changed ? " changed" : ""),
                            "data-status": p.status, tabindex: 0, role: "link"},
       svg("title", null, `Phase ${p.n}: ${p.title} (${p.label})${p.lands ? "" : " · does not land"}`),
       svg("rect", {x, y, width: W, height: H, rx: 9}),
-      svg("text", {x: x + 12, y: y + 19}, clip(`${p.n} · ${p.title}`, 26)),
-      svg("text", {x: x + 12, y: y + 35, class: "sub"}, p.label + (p.lands ? "" : " · does not land")));
+      svg("text", {class: "title", x: x + PAD, y: y + PAD + LH - 4},
+        ...titles[p.id].map((line, i) => svg("tspan", {x: x + PAD, dy: i ? LH : 0}, line))),
+      svg("text", {x: x + PAD, y: y + H - PAD + 2 - (subs[p.id].length - 1) * 14, class: "sub"},
+        ...subs[p.id].map((line, i) => svg("tspan", {x: x + PAD, dy: i ? 14 : 0}, line))));
     node.addEventListener("click", () => setTab(id));
     node.addEventListener("keydown", e => { if (e.key === "Enter") setTab(id); });
     box.append(node);
   }
   box.style.color = "var(--muted)";
-  return el("div", {className: "graph"}, box);
+  return el("div", {className: "graph" + (narrow ? " narrow" : "")},
+    el("h2", {textContent: "Phases"}), box);
 }
+
+// The graph sits after what the nebula delivers and what was decided, before its Out of
+// scope and its agent details.
+function placeGraph() {
+  doc.querySelector(":scope > .graph")?.remove();
+  const map = graph();
+  if (!map) return;
+  map.dataset.tab = "overview";
+  map.hidden = tab !== "overview" && tab !== "all";
+  const scope = page.sections.find(s => !s.parent && s.kind === "human" && s.path.toLowerCase() === "out of scope");
+  const before = (scope && document.getElementById(scope.id)) ||
+    doc.querySelector(':scope > details[data-key="agent-nebula"]') ||
+    [...doc.children].find(n => n.dataset.tab?.startsWith("phase-"));
+  before ? before.before(map) : doc.append(map);
+}
+
+let graphWidth = 0;
+window.addEventListener("resize", () => {
+  tabEdges();
+  if (doc.clientWidth !== graphWidth) { graphWidth = doc.clientWidth; placeGraph(); }
+});
 
 // A highlight and its card point at each other: the card is outlined and its text
 // marked more strongly; `toText` scrolls to the text, otherwise to the card.
@@ -390,6 +690,15 @@ function activate(id, toText) {
     const node = cards.querySelector(`.card[data-id="${id}"]`);
     if (node) { node.focus({preventScroll: true}); node.scrollIntoView({block: "nearest", behavior: "smooth"}); }
   }
+}
+
+// "Answer it": shows the question's text beside its thread, or, when the comments sit under
+// the document, the thread itself, and puts the cursor in its reply box.
+function answer(id) {
+  const stacked = matchMedia("(max-width: 62rem)").matches, at = ranges[id]?.startContainer.parentElement;
+  if (stacked && at && tab !== "all" && tabFor(at) !== tab) setTab(tabFor(at), true);
+  activate(id, !stacked);
+  cards.querySelector(`.card[data-id="${id}"] textarea`)?.focus({preventScroll: true});
 }
 
 // The open comment whose highlighted text is under the point, if any.
@@ -423,6 +732,7 @@ function lastEvent(id) {
 const unsent = c => !c.resolved && c.thread.at(-1).author !== "agent" && (c.sent || 0) < c.thread.length;
 
 function commentState(c) {
+  if (c.thread.every(e => e.author === "agent")) return ["asks", "Agent asks"];
   if (c.thread.at(-1).author === "agent") return ["replied", "Agent replied"];
   if (unsent(c)) return ["unsent", "Not sent"];
   const e = lastEvent(c.id);
@@ -552,8 +862,8 @@ function approvalBox() {
     const e = [...events].reverse().find(x => x.kind === "approved");
     const told = !e ? "Runs go ahead without asking you." : e.delivered ? "Your agent has it and is running the nebula."
       : listening ? "Telling your agent…" : "Your agent starts the run when it next listens, or ask it in chat.";
-    return el("p", {className: "approval ok"}, "✓ Approved ", el("time", {dateTime: at, textContent: when(at)}),
-      ". " + told);
+    return el("p", {className: "approval ok frame"},
+      el("span", null, "✓ Approved ", el("time", {dateTime: at, textContent: when(at)}), ". " + told));
   }
   const approve = () => {
     const open = comments.filter(c => !c.resolved).length;
@@ -561,7 +871,7 @@ function approvalBox() {
       return;
     act(() => api("/api/approve", {fingerprint: shownFingerprint}));
   };
-  return el("div", {className: "approval"},
+  return el("div", {className: "approval frame"},
     el("button", {className: "primary", textContent: "Approve nebula", onclick: approve}),
     el("span", {textContent: status === "changed"
       ? `The spec changed since you approved it on ${when(at)}.`
@@ -599,11 +909,18 @@ function draw() {
     into.append(node);
     nodes.set(s.id, node);
   }
-  if (nodes.has("overview")) nodes.get("overview").append(approvalBox());
+  // The first screen: the title, the progress, what needs you and Approve, then the rest.
+  const overview = nodes.get("overview"), needs = nodes.get("needs-you");
+  if (needs) {
+    needs.classList.toggle("quiet", !(page.needs_you || []).length);
+    needs.append(approvalBox());
+  }
+  const title = overview && $(":scope > h1", overview);
+  if (title) title.after(...[progress(), needs].filter(Boolean));
   for (const box of doc.querySelectorAll("details")) if (open.has(box.dataset.key)) box.open = true;
   markChanges(own);
-  const chips = nodes.has("overview") && $(":scope > .chips", nodes.get("overview")), map = graph();
-  if (chips && map) chips.before(map);   // after markChanges, which it shows
+  graphWidth = doc.clientWidth;
+  placeGraph();   // after markChanges, which it shows
   positions = {}; ranges = {}; tabOf = {};
   marks.clear(); activeMark.clear();
   const tm = textMap();
@@ -631,7 +948,7 @@ function draw() {
 const diffKey = "quasar-show-changes";
 function sectionText(html) {
   const box = el("div", {innerHTML: html});
-  box.querySelectorAll(RUN_STATE).forEach(n => n.remove());
+  box.querySelectorAll(RUN_STATE + ", " + NOT_TEXT).forEach(n => n.remove());
   return squash(box.textContent);
 }
 const currentSeen = () => Object.fromEntries(page.sections.map(s => [s.id, {h: s.hash, t: sectionText(s.html)}]));
@@ -747,13 +1064,14 @@ async function refresh(force) {
   if (state.hash !== docHash) {
     const fresh = await api("/api/doc");
     seen = (await api("/api/seen")).seen;
-    page = fresh; docHash = fresh.hash; document.title = fresh.title; changed = true;
+    page = fresh; docHash = fresh.hash; changed = true;
   }
   const key = JSON.stringify(state.comments);
   if (key !== commentsKey) { comments = state.comments; commentsKey = key; changed = true; }
   const agent = JSON.stringify([state.listening, state.events]);
   const agentChanged = agent !== agentKey;
   if (agentChanged) { listening = state.listening; events = state.events || []; agentKey = agent; }
+  if (changed) drawFrame();   // the tab and the mark follow the state even while a selection puts off draw()
   // Redrawing replaces the document, which would drop a selection in progress.
   if (changed && (force === true || window.getSelection().isCollapsed)) draw();
   else if (changed) { docHash = ""; commentsKey = ""; }
@@ -790,6 +1108,8 @@ addButton.addEventListener("click", () => {
 });
 
 doc.addEventListener("click", event => {
+  const ask = event.target.closest?.('a[href^="#comment="]');   // "The planner asks": open its thread
+  if (ask) { event.preventDefault(); answer(ask.getAttribute("href").slice(9)); return; }
   if (!window.getSelection().isCollapsed) return;   // a selection opens the comment form instead
   const id = commentAt(event.clientX, event.clientY);
   if (id) activate(id, false);

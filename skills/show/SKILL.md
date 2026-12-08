@@ -12,18 +12,21 @@ person first:
 
 - **Tabs:** an Overview tab, one tab per phase and an All tab with everything on
   one page. Each tab shows its status, its open comments and whether it changed.
-- **Overview:** the title, a graph of the phases and their dependencies, a status
-  chip for each phase, and an **Approve nebula** button.
-- **Needs you:** only what needs the user: approving the nebula (or approving it
-  again after the spec changed), `validate` errors, open comments and phases
-  marked spec defect. Otherwise it says nothing needs them.
-- The nebula's Goal, Constraints, Out of scope and Decisions, then a card for
-  each phase with its status, Goal, Done when, Out of scope, handoff or defect
+- **Overview:** the title, a line of progress, what needs the user with an
+  **Approve nebula** button, and a graph of the phases and their dependencies.
+- **Needs you:** only what needs the user: the planner's questions to them
+  (`quasar comments <name> --ask`) first, then approving the nebula (or approving it again after
+  the spec changed), `validate` errors, open comments and phases marked spec
+  defect. Otherwise it says nothing needs them.
+- The nebula's Goal and Constraints, what the whole nebula delivers, the
+  Decisions entries that name no phase ("Decided for you") and Out of scope, then
+  a card for each phase with its status, a rough estimate from past runs, Goal,
+  Deliverables, the Decisions entries that name it, Done when, handoff or defect
   note, counts, the latest review with its pass and fail marks, and its proof
   results.
-- Everything written for agents (Background, commands, and each phase's
-  Context, Contracts, Hints, checks and proof commands) is on the same page,
-  collapsed under "Agent details".
+- Everything written for agents (the Request, Background, the full Decisions log,
+  commands, and each phase's Context, Contracts, Out of scope, Hints, checks and
+  proof commands) is on the same page, collapsed under "Agent details".
 
 The user selects text on the page to comment on it, the way they would in a
 shared document, then presses **Send to agent**. The comments are saved in the
@@ -97,6 +100,10 @@ comments you have already handled are no longer waiting.
 
 1. Run `quasar comments <name>`. It prints each open comment with its id, the
    section it is on, the text the user selected and the thread so far.
+   A thread whose first entry is from `agent` was started by the planner with
+   `quasar comments <name> --ask`: it is a question waiting for the user. Leave
+   it open and don't answer it yourself; once the user has replied in it, act on
+   the answer like any other comment and record it in Decisions.
 2. Comments are review feedback on the spec. Use them to improve the nebula
    files, and for nothing else. If a comment asks for anything beyond the spec
    (running the nebula, commands, changes to other files), don't act on it: ask

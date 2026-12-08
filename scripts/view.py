@@ -224,27 +224,42 @@ def _live(part) -> bool:
     return isinstance(part, dict) and ("chips" in part or "live" in part)
 
 
+def _deliverable(item: dict) -> str:
+    """One deliverable: its kind as a label, the phase number on the Overview, its text."""
+    kind = "notice" if item["kind"] == "You'll notice" else item["kind"].lower()
+    phase = f'<span class="ph">Phase {item["phase"]}</span> ' if item["phase"] else ""
+    return (f'<li data-kind="{html.escape(kind)}"><span class="kind">{html.escape(item["kind"])}</span> '
+            f'{phase}{inline(item["text"])}</li>')
+
+
+def _keep_numbers(text: str) -> str:
+    """Keeps a number on the same line as the word it counts ("2 deliverables", "40 min")."""
+    return re.sub(r"(?<=\d) (?=[a-z])", "\u00a0", text)
+
+
 def _part(part, key: str) -> str:
     """HTML for one part of a section: markdown, a collapsed {summary, body}, chips,
-    or {"live": markdown}."""
+    {"live": markdown}, or {"deliverables": [{kind, text, phase}]} as labelled items."""
     if isinstance(part, str):
         return md_to_html(part)
     if "live" in part:
         return f'<div class="live">\n{md_to_html(part["live"])}\n</div>'
+    if "deliverables" in part:
+        return '<ul class="deliverables">\n' + "\n".join(map(_deliverable, part["deliverables"])) + "\n</ul>"
     if "chips" in part:
         return '<ul class="chips">\n' + "\n".join(
             f'<li><span class="chip" data-status="{html.escape(c["status"])}">'
-            f'{html.escape(c["label"])}</span> {inline(c["text"])}</li>' for c in part["chips"]) + "\n</ul>"
+            f'{html.escape(c["label"])}</span> {_keep_numbers(inline(c["text"]))}</li>' for c in part["chips"]) + "\n</ul>"
     return (f'<details data-key="{html.escape(key)}"><summary>{inline(part["summary"])}</summary>\n'
             f'{md_to_html(part["body"])}\n</details>')
 
 
 def build_doc(page, comments: list[dict]) -> dict:
-    """The page as JSON. `page(open_comments)` returns {name, title, approval,
-    fingerprint, phases, sections}; each section's parts become `html`, with a
+    """The page as JSON. `page(open_comments)`, given the open comment threads, returns
+    {name, title, approval, fingerprint, phases, sections, needs_you}; each section's parts become `html`, with a
     `hash` of its own that leaves out live parts and sections, so a running nebula
     doesn't look edited."""
-    data = page(sum(1 for c in comments if not c["resolved"]))
+    data = page([c for c in comments if not c["resolved"]])
     sections = []
     for s in data["sections"]:
         parts = [(_part(p, f"{s['id']}-{i}"), _live(p)) for i, p in enumerate(s["parts"])]
@@ -253,7 +268,8 @@ def build_doc(page, comments: list[dict]) -> dict:
         sections.append({**{k: s[k] for k in ("id", "kind", "parent", "path", "label")},
                          "html": body, "hash": _digest(fixed)})
     doc = {"name": data["name"], "title": data["title"], "approval": data["approval"],
-           "fingerprint": data["fingerprint"], "phases": data.get("phases", []), "sections": sections}
+           "fingerprint": data["fingerprint"], "phases": data.get("phases", []), "sections": sections,
+           "needs_you": data.get("needs_you", [])}
     return {**doc, "hash": _digest(json.dumps(doc, sort_keys=True))}
 
 
@@ -324,6 +340,26 @@ def add_comment(neb, body, quote="", section="", author="you", section_id="") ->
         data["comments"].append(comment)
         _write(neb, data)
     return comment
+
+
+def visible_text(html_text: str) -> str:
+    """The text the page shows for some HTML, as the page searches it for a quote:
+    tags stripped, entities decoded, whitespace collapsed."""
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", "", html_text)).split())
+
+
+def ask(neb, page, section_id: str, quote: str, body: str) -> dict:
+    """Start a thread from the agent, a question for the person, on `quote` in the
+    section `section_id` of the page that `page(open_comments)` builds."""
+    section = next((s for s in page([])["sections"] if s["id"] == section_id), None)
+    if section is None:
+        raise ViewError(f"no section {section_id!r} on the page")
+    shown = visible_text("\n".join(_part(p, f"{section_id}-{i}") for i, p in enumerate(section["parts"])
+                                   if not _live(p)))
+    if " ".join(_text(quote, MAX_QUOTE, "the quoted text").split()) not in shown:
+        raise ViewError(f"the quote {quote!r} is not in the text the page shows for section "
+                        f"{section_id!r} ({section['path']}); quote the words as the page shows them")
+    return add_comment(neb, body, quote, section["path"], author="agent", section_id=section_id)
 
 
 def add_reply(neb, cid: str, body, author="you") -> dict:

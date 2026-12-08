@@ -105,6 +105,14 @@ way.
    Choose the PR shape (see "Pull request shape"): write `pr:` in the
    frontmatter, even for `stacked`, and a one-line Decisions entry giving the
    shape and why.
+   Give every phase a `## Deliverables` list in the person's words: what is New,
+   Changed, Moved or Removed for them, and `You'll notice` items for side effects
+   they would otherwise find after merging, such as stale saved evals, one-time
+   page marks or changed defaults (see "Phase file" in FORMAT.md).
+   When a choice changes what the person gets and the Request and Decisions don't
+   settle it, don't guess: ask on the text it concerns with
+   `quasar comments <name> --ask SECTION QUOTE TEXT` and record the answer in
+   Decisions. Settle low-stakes choices yourself and record them in Decisions.
 5. **Validate:** `quasar validate <name>`. Fix every error. Fix every `lint`
    warning too, or, when the command is right as it is, end it with
    `# quasar-lint: allow <rule>` and give the reason in the phase or Decisions

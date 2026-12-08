@@ -189,12 +189,20 @@ end it with the shell comment `# quasar-lint: allow <rule>[,<rule>...]` (in a
 rules it names.
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
-you first. It opens on an overview: what the nebula is for, what was asked (its
-Request, when it has one), a status chip for each phase with what it depends on,
-and a "Needs you" list that shows only what needs you (approving, `validate`
-errors, open comments, spec defects, with the coder's full report when one was
-kept). Each phase is a
-card with its goal, its Done when items, its latest review with pass and fail
+you first. It opens on an overview whose first screen says how far the nebula
+has got and whether it needs you: a "Needs you" list that shows only what needs
+you (approving, with the **Approve nebula** button beside it, `validate` errors,
+open comments, spec defects, with the coder's full report when one was kept).
+Questions the planner asked you come first in that list. Below it come the
+nebula's goal and constraints, everything it delivers (with what you'll notice
+after it merges), the decisions made for you, a graph of the phases with their
+status and what each depends on, and what is out of scope; what was asked (its
+Request) and the full Decisions log are kept for the agents under "Agent
+details". Every other tab starts with a link back to the overview.
+Each phase is a
+card with a rough time and review-round estimate once this repository has enough
+past runs, its goal, its deliverables, the decisions that name it, its Done when
+items, its latest review with pass and fail
 marks, the fast judge's latest shadow verdict (when you recorded one) and whether
 it agrees with the reviewer, and its proof results. Everything written for the agents (background,
 context, contracts, hints, commands) stays on the page, collapsed under "Agent
@@ -220,6 +228,7 @@ and works with any agent, or none:
 quasar.py view <name>                       # open the page (stops itself when idle)
 quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
+quasar.py comments <name> --ask <section-id> "<quote>" "<question>"   # ask the person on the page
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction
