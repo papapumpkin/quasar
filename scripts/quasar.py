@@ -210,8 +210,9 @@ def git_common_dir(worktree: str | Path) -> Path:
 
 # repo_root's answers, by real start folder, with the .git entry walking up from
 # there reaches first. An answer is kept only when git found its repository
-# through that entry; while the entry is unchanged the answer is too, so asking
-# again costs a few stats instead of a git process.
+# through that entry and it is the parent of a common directory named .git; while
+# the entry is unchanged the answer is too, so asking again costs a few stats
+# instead of a git process.
 _repo_roots: dict[str, tuple[tuple, Path]] = {}
 # Environment variables that steer git's discovery or what it takes for a git
 # directory; while any is set the cache is not used.
@@ -221,9 +222,12 @@ DISCOVERY_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRE
 
 def _git_directory_state(path: str) -> tuple:
     """What git reads to decide whether `path` is a git directory (its
-    is_git_directory): whether HEAD is a valid symbolic ref or object ID, the text
-    of a commondir file (None without one), and whether the objects and refs
-    folders, in the common directory it names or else in `path`, can be entered."""
+    is_git_directory) and which common directory it belongs to: whether HEAD is a
+    valid symbolic ref or object ID, the text of a commondir file (None without
+    one), the real path of the common directory (`path` without one), the
+    identity of its config file (a format version or extension git does not know
+    makes git refuse the repository), and whether its objects and refs folders
+    can be entered."""
     head = os.path.join(path, "HEAD")
     try:
         if os.path.islink(head):
@@ -242,16 +246,23 @@ def _git_directory_state(path: str) -> tuple:
     except FileNotFoundError:
         commondir, common = None, path
     except (OSError, UnicodeDecodeError):
-        return head_valid, b"", False, False
-    return (head_valid, commondir, os.access(os.path.join(common, "objects"), os.X_OK),
+        return head_valid, b"", None, None, False, False
+    try:
+        config = os.stat(os.path.join(common, "config"))
+        config_id = config.st_dev, config.st_ino, config.st_size, config.st_mtime_ns
+    except OSError:
+        config_id = None
+    return (head_valid, commondir, os.path.realpath(common), config_id,
+            os.access(os.path.join(common, "objects"), os.X_OK),
             os.access(os.path.join(common, "refs"), os.X_OK))
 
 
 def _first_git_entry(start: str) -> tuple | None:
     """What identifies the first .git walking up from the real folder `start`:
-    the real path of the git directory it names, its kind, what decides whether
-    git takes that directory for one (`_git_directory_state`; git passes by a .git
-    folder that fails it), and for a .git folder its device and inode, for a .git
+    the real path of the git directory it names, what decides whether git takes
+    that directory for one and its common directory (`_git_directory_state`; git
+    passes by a .git folder that fails it), and for a .git folder its device and
+    inode, for a .git
     file (a worktree or submodule) the file's path and text and the git
     directory's device and inode. None when there is no .git above, when a folder
     on the way could itself be a git directory (git would stop there), or when the
@@ -272,7 +283,7 @@ def _first_git_entry(start: str) -> tuple | None:
         except OSError:
             return None
         if stat.S_ISDIR(st.st_mode):
-            return path, "folder", _git_directory_state(path), st.st_dev, st.st_ino
+            return path, _git_directory_state(path), st.st_dev, st.st_ino
         try:
             with open(path, "rb") as f:
                 text = f.read()
@@ -280,7 +291,7 @@ def _first_git_entry(start: str) -> tuple | None:
             target_st = os.stat(target)
         except (OSError, UnicodeDecodeError):
             return None
-        return target, "file", _git_directory_state(target), path, text, target_st.st_dev, target_st.st_ino
+        return target, _git_directory_state(target), path, text, target_st.st_dev, target_st.st_ino
 
 
 def repo_root(start: str | Path) -> Path:
@@ -299,8 +310,8 @@ def repo_root(start: str | Path) -> Path:
     else:
         # bare repo or unusual layout: fall back to the toplevel of `start`
         root = Path(git("rev-parse", "--show-toplevel", cwd=start))
-    if (entry is not None and os.path.realpath(git_dir) == entry[0]
-            and (entry[1] == "file" or os.path.realpath(root) == os.path.dirname(entry[0]))):
+    if (entry is not None and common_path.name == ".git" and os.path.realpath(git_dir) == entry[0]
+            and os.path.realpath(common_dir) == entry[1][2]):
         _repo_roots[key] = (entry, root)
     return root
 

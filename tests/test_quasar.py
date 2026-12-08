@@ -342,6 +342,23 @@ class RepoRootTests(Fixture):
         with self.assertRaises(quasar.QuasarError):
             quasar.repo_root(wt)
 
+    def test_submodule_core_worktree_changed_gives_the_new_folder(self):
+        source, elsewhere = self.clone("source"), self.base / "elsewhere"
+        elsewhere.mkdir()
+        sh("git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(source), "sm",
+           cwd=self.base / "repo")
+        sm = self.base / "repo" / "sm"
+        self.assertEqual(quasar.repo_root(sm), sm)
+        sh("git", "config", "core.worktree", str(elsewhere), cwd=sm)
+        self.assertEqual(quasar.repo_root(sm), elsewhere)
+
+    def test_repository_git_stops_reading_raises(self):
+        repo = self.base / "repo"
+        self.assertEqual(quasar.repo_root(repo), repo)
+        sh("git", "config", "core.repositoryformatversion", "9", cwd=repo)
+        with self.assertRaises(quasar.QuasarError):
+            quasar.repo_root(repo)
+
     def test_invalid_git_folder_nested_in_a_removed_repository_raises(self):
         for name, contents in (("empty", ()), ("head-only", ("HEAD",))):
             with self.subTest(name):
