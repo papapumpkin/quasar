@@ -446,6 +446,21 @@ class RunPromptTests(unittest.TestCase):
             if "none" in line.lower():
                 self.assertNotIn("Catch:", line, line)
 
+    def test_reviewer_numbers_each_done_when_item(self):
+        """A Done when item is identified across reviews by the `D<n>` that starts its
+        Criteria line, so the template, step 4 and the Output rule all keep it."""
+        template = re.search(r"^```\nVERDICT:.*?^```", self.reviewer, re.M | re.S).group(0)
+        criteria = template.split("Criteria:\n", 1)[1].split("Proof:", 1)[0].splitlines()
+        self.assertEqual(len(criteria), 2, criteria)
+        for line in criteria:
+            self.assertRegex(line, r"^- \[(PASS|FAIL)\] D\d+ ", line)
+        step4 = flat(re.search(r"^4\. (.*?)^5\. ", self.reviewer, re.M | re.S).group(1))
+        self.assertIn("`D<n>` is the `n`th top-level bullet under `## Done when`, counting from 1 "
+                      "(nested bullets don't count), and each item gets exactly one Criteria line", step4)
+        output = flat(section(self.reviewer, "## Output"))
+        self.assertIn("Criteria has exactly one line per Done when item, in the order of the phase "
+                      "file's `## Done when` list, and each starts `[PASS] D<n> ` or `[FAIL] D<n> `", output)
+
     def test_audit_run_prompts_format_warns_about_pipefail(self):
         how = section(self.format_, "## How commands run")
         self.assertIn("set -o pipefail;", how)

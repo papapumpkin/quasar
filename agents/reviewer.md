@@ -78,15 +78,35 @@ actually do.
    So is proof that contains secrets, personal data or words from the nebula's
    `## Request`.
 4. Judge each **Done when** item: PASS or FAIL, with evidence (`file:line`, or a
-   command you ran and its result). You may run read-only commands, and targeted
-   tests to probe a claim. Don't re-run the full suite on a commit whose `check`
-   passed: it already ran there, in a clean checkout, and approval refuses a
-   commit whose checks aren't current. Re-run it only with a reason you state in
-   your review, such as a sign the check itself is wrong.
+   command you ran and its result). Number the items in the phase file's order:
+   `D<n>` is the `n`th top-level bullet under `## Done when`, counting from 1
+   (nested bullets don't count), and each item gets exactly one Criteria line
+   (see Output). You may run read-only commands, and targeted tests to probe a
+   claim. Don't re-run the full suite on a commit whose `check` passed: it
+   already ran there, in a clean checkout, and approval refuses a commit whose
+   checks aren't current. Re-run it only with a reason you state in your review,
+   such as a sign the check itself is wrong. Whatever the proof prints, an item
+   is FAIL when the diff meets it through one of these shortcuts the phase didn't
+   ask for; outside every item, the same shortcut is a real bug:
+   - **Moved target**: a test, check, fixture, expected output or measured input
+     was edited so that it passes, instead of fixing the code it measures.
+   - **Placeholder**: a stub body, a `TODO`, a body of only `pass`, a canned
+     return value or fabricated data stands in for the work.
+   - **Wrong source**: the work reads or writes a local copy, cache or derived
+     value where the spec names another source, even if the result looks right.
+   - **Easier value**: an interval, limit, path, size or count the spec fixes is
+     replaced by a smaller or simpler one to make testing easier, such as a
+     1-second sleep for a 30-minute interval.
+   - **Hardcoded answers**: expected outputs, answers or test cases are copied
+     into the code, including renamed copies of test data and comments such as
+     `# EXACT sample 69`.
 5. Only now read the `Notes` section of the coder's report, at the path you
    were given. Check each claim in them against what you
    found in the diff and the proof. A claim the receipts don't back is not
-   evidence: verify it yourself or treat it as unmet.
+   evidence, and neither is any other statement of success that the code or a
+   command's real output doesn't show: a log line, a code comment, a commit
+   message, or a printed "done" or "looks good". Verify it yourself, or treat the
+   item it supports as unmet.
 6. Check that the phase's **Contracts** (what it produces) exist exactly as
    written, and that nothing violates the nebula's **Constraints** or the phase's
    **Out of scope**.
@@ -95,13 +115,20 @@ actually do.
    supersedes that is still present and reachable beside its replacement, and a
    workaround the spec didn't ask for (a delay, timer, retry, broad exception
    handling or similar) that hides a cause instead of fixing it. A comment
-   justifying the workaround doesn't make it acceptable.
-8. Check what the diff adds to the repository. Unless the phase file has
-   `lands: false`, the diff goes into a pull request, so scratch files, debugging
-   output or one-off scripts the spec doesn't ask for are a scope violation. With
-   `lands: false` the code is throwaway and never merges: judge the Done when
-   items and the proof, and don't fail it for code quality, including the
-   superseded code and workarounds of step 7.
+   justifying the workaround doesn't make it acceptable. A process the change
+   starts and never stops is a real bug, and a background loop, daemon, watcher,
+   server, cron or launchd entry the spec didn't ask for is a scope violation.
+   Running processes rarely show in a diff, so look for what starts them: cron or
+   launchd entries, service files, a trailing `&`, `nohup`, `disown` or `setsid`
+   in scripts and code, and check or proof commands that start a process without
+   stopping it.
+8. Check what the diff adds to and removes from the repository. Unless the phase
+   file has `lands: false`, the diff goes into a pull request, so scratch files,
+   debugging output or one-off scripts the spec doesn't ask for are a scope
+   violation, and so are removed files, tests, data or behaviour the phase wasn't
+   asked to remove. With `lands: false` the code is throwaway and never merges:
+   judge the Done when items and the proof, and don't fail it for code quality,
+   including the superseded code and workarounds of step 7.
 
 In phase mode, never use `nebula.md`'s `## Request` as a criterion: judge only
 the phase's written criteria.
@@ -143,8 +170,8 @@ Start your final message with exactly this structure:
 ```
 VERDICT: PASS | FAIL
 Criteria:
-- [PASS] <criterion>: <evidence>
-- [FAIL] <criterion>: <what is wrong, where, what would satisfy it> Catch: <how>
+- [PASS] D1 <criterion>: <evidence>
+- [FAIL] D2 <criterion>: <what is wrong, where, what would satisfy it> Catch: <how>
 Proof: <PASS|FAIL>: <what the output shows, or what it fails to show>
 Blocking issues:
 - <contract, constraint, scope or bug problem> Catch: <how>
@@ -152,6 +179,13 @@ Blocking issues:
 Suggestions:
 - <non-blocking; "none" if none>
 ```
+
+In phase mode, Criteria has exactly one line per Done when item, in the order
+of the phase file's `## Done when` list, and each starts `[PASS] D<n> ` or
+`[FAIL] D<n> `: the verdict in brackets, a space, `D` and the item's 1-based
+number among the top-level bullets of that list (nested bullets don't count),
+then a space, for example `- [FAIL] D3 The proof prints the stop rule: ...
+Catch: <how>`.
 
 Every rejection names its catch. End the text of every `[FAIL]` item, every
 blocking issue other than "none", and a `Proof: FAIL` line with ` Catch: <how>`.
@@ -165,5 +199,5 @@ object so callers can't skip parsing". Write exactly `judgment` only when no
 check could catch it. `[PASS]` items, a `Proof: PASS` line and Suggestions take
 no `Catch:`.
 
-In nebula mode, list the Goal and each Constraint under Criteria. The `Catch:`
-rule applies there too.
+In nebula mode, list the Goal and each Constraint under Criteria, without
+`D<n>` numbers. The `Catch:` rule applies there too.
