@@ -1,6 +1,7 @@
 """Tests for scripts/skilleval.py. Run: python3 -m unittest -v tests.test_skilleval
 
-Every model call goes to tests/fake_claude.py; no test calls the real claude.
+Every model call goes to tests/fake_claude.py (through fake_claude.executable()); no
+test calls the real claude.
 """
 
 import contextlib
@@ -19,7 +20,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
 
+import fake_claude  # noqa: E402
 import skilleval  # noqa: E402
 
 FAKE = ROOT / "tests" / "fake_claude.py"
@@ -53,7 +56,7 @@ class FakeClaudeCase(unittest.TestCase):
         self.addCleanup(restore)
         self.cache = self.tmp / "cache"
         self.log = self.tmp / "calls.jsonl"
-        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = str(FAKE)
+        os.environ["QUASAR_SKILLEVAL_CLAUDE"] = fake_claude.executable()
         os.environ["QUASAR_SKILLEVAL_CACHE"] = str(self.cache)
         os.environ["FAKE_CLAUDE_LOG"] = str(self.log)
         os.environ.pop("FAKE_CLAUDE_MODE", None)

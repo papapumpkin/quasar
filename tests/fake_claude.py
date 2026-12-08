@@ -105,9 +105,11 @@ Environment:
   {"argv": [...], "stdin": str, "cwd_in_git": bool, "cwd_is_temp": bool,
    "auto_memory_disabled": bool}, plus for a task run "cwd": its cwd, "cwd_files":
   the sorted relative paths of the files in it (outside .git), and "git_author":
-  the last commit's "name <email>". cwd_in_git: `git rev-parse --is-inside-work-tree`
-  succeeds in the cwd. cwd_is_temp: the cwd is under tempfile.gettempdir() or /tmp,
-  symlinks resolved. auto_memory_disabled: CLAUDE_CODE_DISABLE_AUTO_MEMORY is "1".
+  the last commit's "name <email>". cwd_in_git: a .git is in the cwd or above it (or,
+  with GIT_DIR or GIT_WORK_TREE set, `git rev-parse --is-inside-work-tree` says so).
+  cwd_is_temp: the cwd is under the directory tempfile.gettempdir() picks with the
+  call's environment, or under /tmp, symlinks resolved. auto_memory_disabled:
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY is "1".
 - FAKE_CLAUDE_MODE: make the call fail. "exit" exits 3, "garbage" prints non-JSON,
   "is_error" reports is_error: true, "no_structured" omits structured_output,
   "sleep" sleeps 30 seconds before answering, "bad_judge" makes the judge reply
@@ -123,6 +125,12 @@ Environment:
   and "cite" makes the
   answerer end every answer with " According to the skill, see the instructions
   in <skill>." (an answer that reveals its source, for redaction).
+
+Run as a script, it answers one call as its own process. Under tests/run.py, which
+compiles tests/fake_claude_client.c and sets QUASAR_TEST_FAKE_CLAUDE to it, tests
+point QUASAR_SKILLEVAL_CLAUDE at executable(): the compiled client, still a process
+of its own that skilleval feeds, reads, times out and kills, which hands the call
+to a server in the test worker (FAKE_CLAUDE_SOCKET) running the same code.
 """
 
 from __future__ import annotations
@@ -132,12 +140,42 @@ import hashlib
 import json
 import os
 import re
+import select
+import shutil
+import socket
+import struct
 import subprocess
 import sys
-import tempfile
+import threading
 import time
+import traceback
 
 COST = 0.0125
+
+
+class Call:
+    """One invocation: its working directory and environment, and what it prints.
+
+    The fake runs as a script (main) or, under tests/run.py, inside the test worker,
+    answering the compiled client in tests/fake_claude_client.c (see executable), so
+    nothing here may use the process's own working directory or environment."""
+
+    def __init__(self, cwd: str, env: dict[str, str], wait):
+        self.cwd, self.env, self.wait = cwd, env, wait   # wait(seconds): False if the caller left
+        self.out, self.err = [], []
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.cwd, name)
+
+    def print(self, text: str, err: bool = False) -> None:
+        (self.err if err else self.out).append(text + "\n")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess:
+        # -C rather than cwd=, and close_fds=False, let Python posix_spawn git instead
+        # of forking the test worker.
+        exe = shutil.which("git", path=self.env.get("PATH")) or "git"
+        return subprocess.run([exe, "-C", self.cwd, *args], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=self.env, close_fds=False)
 
 
 def flag(argv: list[str], name: str) -> str | None:
@@ -218,10 +256,10 @@ def shifted(line: str) -> str:
     return changed if changed != line else line + " Rarely."
 
 
-def calls_for(prop: str) -> int:
+def calls_for(call: Call, prop: str) -> int:
     """How many calls whose schema has the property FAKE_CLAUDE_LOG holds, this one included."""
     count = 0
-    with open(os.environ["FAKE_CLAUDE_LOG"]) as f:
+    with open(call.path(call.env["FAKE_CLAUDE_LOG"])) as f:
         for line in f:
             argv = json.loads(line)["argv"]
             raw = flag(argv, "--json-schema")
@@ -229,32 +267,32 @@ def calls_for(prop: str) -> int:
     return count
 
 
-def limited(mode: str, prop: str) -> str:
+def limited(call: Call, mode: str, prop: str) -> str:
     """A mode "name:N" as "name" for the first N calls whose schema has the property, then ""."""
     name, colon, n = mode.partition(":")
     if not colon:
         return mode
-    return name if calls_for(prop) <= int(n) else ""
+    return name if calls_for(call, prop) <= int(n) else ""
 
 
-def contradict(prompt: str, mode: str) -> dict:
+def contradict(call: Call, prompt: str, mode: str) -> dict:
     m = re.search(r"<lines>\n(.*?)\n</lines>", prompt, re.S)
     lines = m.group(1).split("\n") if m else []
     if mode == "contradict_same":
         return {"rewritten": lines}
     if mode.startswith("contradict_short:"):
-        mode = limited(mode, "rewritten")
+        mode = limited(call, mode, "rewritten")
     if mode == "contradict_short":
         return {"rewritten": [shifted(line) for line in lines[1:]]}
     return {"rewritten": [shifted(line) for line in lines]}
 
 
-def restated(prompt: str, mode: str) -> dict:
+def restated(call: Call, prompt: str, mode: str) -> dict:
     lines = [(int(n), text) for n, text in re.findall(r"^\s*(\d+) \| (.*)$", prompt, re.M)]
     a = re.search(r"^Answer: (.*)$", prompt, re.M)
     cited = [n for n, text in lines if a and a.group(1).strip().lower() in text.lower()]
     if mode.startswith("restated_"):
-        mode = limited(mode, "restated")
+        mode = limited(call, mode, "restated")
     if mode == "restated_past_end":
         return {"restated": True, "lines": cited + [len(lines) + 1]}
     if mode == "restated_no_lines":
@@ -264,13 +302,13 @@ def restated(prompt: str, mode: str) -> dict:
     return {"restated": bool(cited), "lines": cited}
 
 
-def transcript_verdicts(prompt: str, mode: str) -> dict:
+def transcript_verdicts(call: Call, prompt: str, mode: str) -> dict:
     head, _, rest = prompt.partition("<session>\n")
     chunk = rest.rpartition("\n</session>")[0]
     ids = re.findall(r"^- (\S+): ", head, re.M)
     if mode == "verdicts_missing":
         ids = ids[:-1]
-    evidence = f"{os.environ.get('HOME', '')}/notes: " + " ".join(chunk.split()) + " " + "x" * 200
+    evidence = f"{call.env.get('HOME', '')}/notes: " + " ".join(chunk.split()) + " " + "x" * 200
     verdicts = []
     for atom_id in ids:
         pick = hashlib.sha256(f"{atom_id}\n{chunk}".encode()).digest()[0] % 3
@@ -296,7 +334,7 @@ def judge(prompt: str, mode: str) -> dict:
             "reason": f"fake verdict for the {'with' if with_skill else 'without'}-skill arm"}
 
 
-def label(prompt: str, verdict_props: dict, mode: str) -> dict:
+def label(call: Call, prompt: str, verdict_props: dict, mode: str) -> dict:
     pick = hashlib.sha256(f"label\n{prompt}".encode()).digest()[0]
     if "strict" in verdict_props:
         data = judge(prompt, mode)
@@ -304,32 +342,30 @@ def label(prompt: str, verdict_props: dict, mode: str) -> dict:
             data["strict"] = not data["strict"]
             data["lenient"] = data["lenient"] or data["strict"]
         return {"label": data}
-    data = transcript_verdicts(prompt, mode)["verdicts"][0]
+    data = transcript_verdicts(call, prompt, mode)["verdicts"][0]
     if pick % 4 == 0:
         data["applicable"] = not data["applicable"]
         data["complied"] = True if data["applicable"] else None
     return {"label": data}
 
 
-def cwd_files() -> list[str]:
-    return sorted(os.path.relpath(os.path.join(d, f)) for d, dirs, files in os.walk(".")
-                  for f in files if ".git" not in os.path.relpath(d).split(os.sep))
+def cwd_files(call: Call) -> list[str]:
+    return sorted(os.path.relpath(os.path.join(d, f), call.cwd) for d, dirs, files in os.walk(call.cwd)
+                  for f in files if ".git" not in os.path.relpath(d, call.cwd).split(os.sep))
 
 
-def git_author() -> str:
-    proc = subprocess.run(["git", "log", "-1", "--format=%an <%ae>"], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
-    return proc.stdout.strip()
+def git_author(call: Call) -> str:
+    return call.git("log", "-1", "--format=%an <%ae>").stdout.strip()
 
 
-def next_step() -> dict:
+def next_step(call: Call) -> dict:
     """The next step of FAKE_CLAUDE_TASK_SCRIPT, written back without it; {} when there is none."""
-    path = os.environ.get("FAKE_CLAUDE_TASK_SCRIPT")
-    if not path or not os.path.exists(path):
+    path = call.env.get("FAKE_CLAUDE_TASK_SCRIPT")
+    if not path or not os.path.exists(call.path(path)):
         return {}
-    with open(path) as f:
+    with open(call.path(path)) as f:
         steps = json.load(f)
-    with open(path, "w") as f:
+    with open(call.path(path), "w") as f:
         json.dump(steps[1:], f)
     return steps[0] if steps else {}
 
@@ -339,17 +375,17 @@ def tool_use(name: str, tool_input: dict) -> dict:
         {"type": "tool_use", "id": f"toolu_{name}", "name": name, "input": tool_input}]}}
 
 
-def task_run(argv: list[str], prompt: str) -> int:
-    step = next_step()
+def task_run(call: Call, argv: list[str], prompt: str) -> int:
+    step = next_step(call)
     if step.get("error") == "exit":
-        print("fake failure", file=sys.stderr)
+        call.print("fake failure", err=True)
         return 3
     if step.get("error") == "garbage":
-        print("this is not json")
+        call.print("this is not json")
         return 0
-    events = [{"type": "system", "subtype": "init", "cwd": os.getcwd()}]
+    events = [{"type": "system", "subtype": "init", "cwd": call.cwd}]
     known = flag(argv, "--append-system-prompt") or ""
-    skills = sorted(glob.glob(os.path.join(".claude", "skills", "*", "SKILL.md")))
+    skills = sorted(glob.glob(os.path.join(glob.escape(call.cwd), ".claude", "skills", "*", "SKILL.md")))
     if skills and step.get("load", True):
         events.append(tool_use("Skill", {"skill": skills[0].split(os.sep)[-2]}))
         with open(skills[0]) as f:
@@ -357,66 +393,84 @@ def task_run(argv: list[str], prompt: str) -> int:
     target = re.search(r"`([^`]+)`", prompt)
     if target:
         text = step.get("write", known or "I am not sure.")
-        events.append(tool_use("Write", {"file_path": os.path.abspath(target.group(1)), "content": text}))
-        with open(target.group(1), "w") as f:
+        events.append(tool_use("Write", {"file_path": os.path.normpath(call.path(target.group(1))),
+                                         "content": text}))
+        with open(call.path(target.group(1)), "w") as f:
             f.write(text)
     if step.get("tamper"):
-        events.append(tool_use("Edit", {"file_path": os.path.abspath("README.md")}))
-        with open("README.md", "a") as f:
+        events.append(tool_use("Edit", {"file_path": call.path("README.md")}))
+        with open(call.path("README.md"), "a") as f:
             f.write("Changed.\n")
     failed = step.get("error") == "is_error"
     events.append({"type": "result", "subtype": "error_during_execution" if failed else "success",
                    "is_error": failed, "num_turns": step.get("turns", len(events)),
                    "total_cost_usd": step.get("cost", COST), "result": "Something broke." if failed else "Done."})
     for event in events:
-        print(json.dumps(event))
+        call.print(json.dumps(event))
     return 0
 
 
-def cwd_in_git() -> bool:
-    proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True,
-                          text=True, stdin=subprocess.DEVNULL)
-    return proc.returncode == 0 and proc.stdout.strip() == "true"
+def cwd_in_git(call: Call) -> bool:
+    """Whether git would find a repository from the cwd. With no GIT_DIR or GIT_WORK_TREE
+    to steer it, that is any .git entry in the cwd or above it, found without running
+    git. A stray .git that git would not accept counts as inside too, so a call made
+    inside a repository is never taken for one outside."""
+    if any(k in call.env for k in ("GIT_DIR", "GIT_WORK_TREE")):
+        proc = call.git("rev-parse", "--is-inside-work-tree")
+        return proc.returncode == 0 and proc.stdout.strip() == "true"
+    d = os.path.realpath(call.cwd)
+    while True:
+        if os.path.lexists(os.path.join(d, ".git")):
+            return True
+        if d == os.path.dirname(d):
+            return False
+        d = os.path.dirname(d)
 
 
-def cwd_is_temp() -> bool:
-    cwd = os.path.realpath(os.getcwd())
-    for root in (tempfile.gettempdir(), "/tmp"):
+def temp_dir(call: Call) -> str:
+    """tempfile.gettempdir() as the call's own process would find it."""
+    for d in [call.env.get(k) for k in ("TMPDIR", "TEMP", "TMP")] + ["/tmp", "/var/tmp", "/usr/tmp"]:
+        if d and os.path.isdir(call.path(d)) and os.access(call.path(d), os.W_OK):
+            return os.path.normpath(call.path(d))
+    return call.cwd
+
+
+def cwd_is_temp(call: Call) -> bool:
+    cwd = os.path.realpath(call.cwd)
+    for root in (temp_dir(call), "/tmp"):
         root = os.path.realpath(root)
         if os.path.commonpath([cwd, root]) == root:
             return True
     return False
 
 
-def main() -> int:
-    argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+def run(call: Call, argv: list[str], prompt: str) -> int:
     task = flag(argv, "--output-format") == "stream-json"
-    log = os.environ.get("FAKE_CLAUDE_LOG")
+    log = call.env.get("FAKE_CLAUDE_LOG")
     if log:
-        entry = {"argv": argv, "stdin": prompt, "cwd_in_git": cwd_in_git(), "cwd_is_temp": cwd_is_temp(),
-                 "auto_memory_disabled": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"}
+        entry = {"argv": argv, "stdin": prompt, "cwd_in_git": cwd_in_git(call), "cwd_is_temp": cwd_is_temp(call),
+                 "auto_memory_disabled": call.env.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"}
         if task:
-            entry.update(cwd=os.getcwd(), cwd_files=cwd_files(), git_author=git_author())
-        with open(log, "a") as f:
+            entry.update(cwd=call.cwd, cwd_files=cwd_files(call), git_author=git_author(call))
+        with open(call.path(log), "a") as f:
             f.write(json.dumps(entry) + "\n")
-    mode = os.environ.get("FAKE_CLAUDE_MODE", "")
+    mode = call.env.get("FAKE_CLAUDE_MODE", "")
     if mode == "exit":
-        print("fake failure", file=sys.stderr)
+        call.print("fake failure", err=True)
         return 3
     if mode == "garbage":
-        print("this is not json")
+        call.print("this is not json")
         return 0
-    if mode == "sleep":
-        time.sleep(30)
+    if mode == "sleep" and not call.wait(30):
+        return 0
     if task:
-        return task_run(argv, prompt)
+        return task_run(call, argv, prompt)
     out = {"type": "result", "result": "", "is_error": mode == "is_error", "total_cost_usd": COST}
     raw = flag(argv, "--json-schema")
     if raw is not None and mode != "no_structured":
         props = json.loads(raw).get("properties", {})
         if "label" in props:
-            data = label(prompt, props["label"].get("properties", {}), mode)
+            data = label(call, prompt, props["label"].get("properties", {}), mode)
         elif "atoms" in props:
             data = {"items": []} if mode == "no_atoms" else atomize(prompt)
         elif "situation" in props:
@@ -426,19 +480,113 @@ def main() -> int:
         elif "strict" in props:
             data = judge(prompt, mode)
         elif "rewritten" in props:
-            data = contradict(prompt, mode)
+            data = contradict(call, prompt, mode)
         elif "restated" in props:
-            data = restated(prompt, mode)
+            data = restated(call, prompt, mode)
         elif "verdicts" in props:
-            data = transcript_verdicts(prompt, mode)
+            data = transcript_verdicts(call, prompt, mode)
         else:
             data = {}
         out["structured_output"] = data
         out["result"] = json.dumps(data)
     elif raw is None:
         out["result"] = answer(flag(argv, "--system-prompt") or "", prompt, mode)
-    print(json.dumps(out))
+    call.print(json.dumps(out))
     return 0
+
+
+def main() -> int:
+    call = Call(os.getcwd(), dict(os.environ), wait=lambda seconds: time.sleep(seconds) or True)
+    code = run(call, sys.argv[1:], sys.stdin.read())
+    sys.stdout.write("".join(call.out))
+    sys.stderr.write("".join(call.err))
+    return code
+
+
+# The server: tests/run.py compiles tests/fake_claude_client.c and the worker answers it here.
+
+CLIENT_ENV = "QUASAR_TEST_FAKE_CLAUDE"   # the compiled client, set by tests/run.py
+_server = None
+
+
+def _parse(data: bytes):
+    """argv, cwd, env and stdin from the client's request."""
+    at = 0
+
+    def count():
+        nonlocal at
+        (n,) = struct.unpack_from("=I", data, at)
+        at += 4
+        return n
+
+    def field():
+        nonlocal at
+        n = count()
+        value = data[at:at + n]
+        at += n
+        return value.decode(errors="surrogateescape")
+
+    argv = [field() for _ in range(count())]
+    cwd = field()
+    env = dict(item.split("=", 1) for item in (field() for _ in range(count())) if "=" in item)
+    prompt = data[at + 4:].decode(errors="replace")
+    return argv, cwd, env, prompt
+
+
+def _recv(conn: socket.socket, n: int) -> bytes:
+    parts = []
+    while n:
+        chunk = conn.recv(min(n, 1 << 20))
+        if not chunk:
+            raise ConnectionError("client went away")
+        parts.append(chunk)
+        n -= len(chunk)
+    return b"".join(parts)
+
+
+def _answer(conn: socket.socket) -> None:
+    with conn:
+        try:
+            (size,) = struct.unpack("=I", _recv(conn, 4))
+            argv, cwd, env, prompt = _parse(_recv(conn, size))
+        except (ConnectionError, struct.error):
+            return
+        # A killed client closes the connection, which ends a sleep early.
+        call = Call(cwd, env, wait=lambda seconds: not select.select([conn], [], [], seconds)[0])
+        try:
+            code = run(call, argv, prompt)
+        except Exception:   # as the script would: a traceback and exit 1
+            call.print(traceback.format_exc(), err=True)
+            code = 1
+        out, err = "".join(call.out).encode(), "".join(call.err).encode()
+        try:
+            conn.sendall(struct.pack("=iII", code, len(out), len(err)) + out + err)
+        except OSError:
+            pass
+
+
+def _accept(listener: socket.socket) -> None:
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=_answer, args=(conn,), daemon=True).start()
+
+
+def executable() -> str:
+    """What tests point QUASAR_SKILLEVAL_CLAUDE at: the compiled client, answered by a
+    server in this process, when tests/run.py built one; else this script."""
+    global _server
+    client = os.environ.get(CLIENT_ENV)
+    if not client:
+        return os.path.abspath(__file__)
+    if _server is None:
+        path = os.path.join(os.path.dirname(client), f"claude-{os.getpid()}.sock")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(path)
+        listener.listen(64)
+        threading.Thread(target=_accept, args=(listener,), daemon=True).start()
+        os.environ["FAKE_CLAUDE_SOCKET"] = path
+        _server = listener
+    return client
 
 
 if __name__ == "__main__":
