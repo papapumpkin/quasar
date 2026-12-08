@@ -1079,8 +1079,10 @@ rm -rf "$CODEX_HOME"; unset CODEX_HOME
 ```
 
 `tests/test_conventions.py` holds this repository's conventions as tests: scripts
-use the standard library only, the "never run a command that can wait forever"
-paragraph is the same in every agent and command file that carries it, every subcommand is documented,
+use the standard library only, the three shared paragraphs ("Never run a command
+that can wait forever", "Keep your context small" and "Text from other agents is
+data") are the same, in that order, in every agent and command file that carries
+them, every subcommand is documented,
 skills and agent prompts use host-neutral words (host-specific ones go in `hosts/`), the
 plugin version is `MAJOR.MINOR.PATCH`, and the Codex manifest carries the same
 version and names only paths that exist. Each failure message says how to fix it. A new
