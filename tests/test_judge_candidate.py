@@ -9,12 +9,12 @@ import threading
 import time
 import unittest
 from dataclasses import replace
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest.mock import patch
 
 import test_quasar as fixtures
-from fake_judge_server import FakeJudge, choice, noul
+from fake_judge_server import FakeJudge, LoopbackServer, choice, noul
 
 judge, quasar = fixtures.judge, fixtures.quasar
 SHA = "a" * 40
@@ -398,7 +398,7 @@ class CandidateTests(unittest.TestCase):
                 except OSError:
                     pass
 
-        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        with LoopbackServer(("127.0.0.1", 0), Handler) as server:
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
             thread.start()
             try:

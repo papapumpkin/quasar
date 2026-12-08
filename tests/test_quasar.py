@@ -2709,6 +2709,14 @@ class ViewTests(ServerFixture):
         self.assertIn("1 open comment", doc["sections"][1]["html"])    # Needs you did change...
         self.assertEqual({s["id"]: s["hash"] for s in doc["sections"]}, before)   # ...but not as an edit
 
+    def test_server_starts_without_a_dns_lookup(self):
+        # HTTPServer looks up its own name on bind; with slow DNS that stalls 35s
+        # (GitHub's macOS runners, a laptop offline or on a VPN).
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("DNS lookup")):
+            server = view.make_server(self.neb, lambda n: "<html></html>", lambda seen: {}, 0)
+        server.server_close()
+        self.assertEqual(server.server_name, "127.0.0.1")
+
     def test_view_starts_reuses_and_stops_a_background_server(self):
         code, out = self.run_cli("view", "demo", "--no-open")
         self.assertEqual(code, 0, out)

@@ -33,12 +33,14 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 QUASAR = ROOT / "scripts" / "quasar.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+from view import LoopbackServer  # noqa: E402  (no 35s reverse DNS lookup on bind)
 
 
 def noul(p: float) -> dict:
@@ -89,7 +91,7 @@ class FakeJudge:
         self.ollama_dir = Path(ollama_dir) if ollama_dir is not None else None
         self.requests: list[dict] = []
         self._stopping = threading.Event()
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._server = LoopbackServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever,
                                         kwargs={"poll_interval": 0.05}, daemon=True)
