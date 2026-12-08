@@ -93,8 +93,12 @@ class Fixture(unittest.TestCase):
         sh("git", "commit", "-qm", "init", cwd=self.repo)
         self._cwd = os.getcwd()
         os.chdir(self.repo)
+        # A cleanup, not tearDown: cleanups run after tearDown, last first, so the
+        # ones a test adds (stopping a viewer it started) still find the repo and
+        # QUASAR_HOME they need.
+        self.addCleanup(self._restore)
 
-    def tearDown(self):
+    def _restore(self):
         os.chdir(self._cwd)
         if self._env is None:
             os.environ.pop("QUASAR_HOME", None)
@@ -1761,7 +1765,7 @@ class FlowTests(Fixture):
         }
         for name, (filename, content) in changes.items():
             with self.subTest(name):
-                self.tearDown()
+                self.doCleanups()
                 self.setUp()
                 wt = self.rebased_phase("if x:\n    y = 1\n    z = 2\n")
                 new = self.commit_in(wt, filename, content)
@@ -2704,6 +2708,14 @@ class ViewTests(ServerFixture):
         doc = json.loads(self.call(base + "/api/doc")[1])
         self.assertIn("1 open comment", doc["sections"][1]["html"])    # Needs you did change...
         self.assertEqual({s["id"]: s["hash"] for s in doc["sections"]}, before)   # ...but not as an edit
+
+    def test_server_starts_without_a_dns_lookup(self):
+        # HTTPServer looks up its own name on bind; with slow DNS that stalls 35s
+        # (GitHub's macOS runners, a laptop offline or on a VPN).
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("DNS lookup")):
+            server = view.make_server(self.neb, lambda n: "<html></html>", lambda seen: {}, 0)
+        server.server_close()
+        self.assertEqual(server.server_name, "127.0.0.1")
 
     def test_view_starts_reuses_and_stops_a_background_server(self):
         code, out = self.run_cli("view", "demo", "--no-open")

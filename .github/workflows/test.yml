@@ -19,4 +19,6 @@ jobs:
         run: |
           git config --global user.email ci@example.com
           git config --global user.name CI
-      - run: python3 -m unittest discover -v tests
+      # Runners have 3-4 CPUs and the tests mostly wait on git, so four workers
+      # keep them all busy; nothing else runs there, so no lowered priority.
+      - run: python3 tests/run.py -v -j 4 --nice 0 --durations 15
