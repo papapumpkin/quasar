@@ -1,3 +1,4 @@
 {
-  "a20": "expected answer changed on purpose by d6fd262 (branch-isolation, PR #153): a `lands: false` phase's proof names the `commit` recorded in status JSON, on its recorded `branch`, not a fixed `quasar/<nebula>--<phase>` branch. All three answers give the recorded commit and branch and say its code is rightly absent from the nebula diff."
+  "a20": "expected answer changed on purpose by d6fd262 (branch-isolation, PR #153): a `lands: false` phase's proof names the `commit` recorded in status JSON, on its recorded `branch`, not a fixed `quasar/<nebula>--<phase>` branch. All three answers give the recorded commit and branch and say its code is rightly absent from the nebula diff.",
+  "a11": "bad atom: its expected answer predates the verbatim-handoffs edit that made proof containing words from the nebula's `## Request` blocking (step 3, not edited here). All three answers list the four expected kinds plus that Request rule; the judge passed it in one answer and called it made up in two."
 }
