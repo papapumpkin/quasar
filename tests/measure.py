@@ -10,9 +10,10 @@ Each run is `python3 tests/run.py -j J --nice 10 [names]` from the checkout's
 root, so it measures what developers run. The final line is
 `suite_seconds=<median wall> cpu_seconds=<median cpu> tests=<n> workers=<J> runs=<R>`,
 where cpu is the user + system time of the runner and every process it waited
-for. The exit status is nonzero when a run fails, when the runner ran a
-different number of tests than this script discovers, or when a comparison with
---before misses its floor.
+for. A run fails when the runner exits nonzero or runs a different number of
+tests than this script discovers; then there is no final line, nothing is
+saved and nothing compared. The exit status is nonzero when a run fails or
+when a comparison with --before misses its floor.
 """
 import argparse
 import os
@@ -156,11 +157,12 @@ def main(argv=None):
                 print(f"tests/run.py ran {'no count of' if ran is None else ran} tests;"
                       f" {tests} were discovered")
 
+    if not ok:
+        print("a run failed, so no measurement is reported")
+        return 1
     wall, cpu = round(statistics.median(walls), 1), round(statistics.median(cpus), 1)
     line = f"suite_seconds={wall:.1f} cpu_seconds={cpu:.1f} tests={tests} workers={args.jobs} runs={args.runs}"
     print(line)
-    if not ok:
-        return 1
     if args.save:
         with open(args.save, "w") as f:
             f.write(line + "\n")
