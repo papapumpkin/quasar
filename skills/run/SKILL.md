@@ -259,10 +259,11 @@ and write no PR body; `entries` is empty. Its work stays on `nebula_branch`.
 Delete each PR body (`rm -f`) once its `gh pr create` succeeds. Keep the bodies
 you hand to the user because `gh` couldn't open the PRs.
 
-Successful land retains phase worktrees and prints their paths in every PR mode.
-Leave cleanup to the operator. They can inspect or save local files before
-explicitly running `quasar clean <name>`. That command removes worktrees and
-keeps phase branches. Its `--all` option also deletes local phase branches.
+Then run `quasar clean <name>`. Land keeps each phase's worktree while the run
+goes on; once the pull requests are open nothing needs them, and each one is a
+full checkout of the repository. It removes worktrees but keeps the phase branches.
+Don't use `--all` unless the user asks: it also deletes every local phase branch,
+including unfinished work.
 
 Don't send the final message yet: section 7 sends it. Note what it must report:
 the PR links in stack order (or the branch names and PR bodies, when `gh` couldn't
@@ -273,7 +274,7 @@ For a stack, it adds that the PRs merge from the bottom up; when a merged PR's
 branch is deleted, GitHub moves the next PR onto the base branch. Merge commits or
 rebase-merging keep the stack intact; squash-merging means each next PR needs a
 rebase. For `none`, it names the nebula branch (`nebula_branch`), says the branch is
-kept and that it can be a later nebula's `base:`
+kept (cleanup removes worktrees only) and that it can be a later nebula's `base:`
 or be merged by the user. When nothing landed on it because every phase is in
 `not_landed` (a moonshot whose only phase is its `lands: false` attempt), the
 nebula branch holds nothing new: instead name each `not_landed` phase's branch

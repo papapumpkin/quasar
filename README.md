@@ -324,7 +324,8 @@ how many of those only it found.
      such as another phase's edit nearby, don't count); otherwise, `land` refuses
      and `next` asks for a new review. A successful `land` retains the phase
      worktree and prints its path, including for phases that pass without landing.
-     Review or save any local files before explicitly running `quasar.py clean <nebula>`.
+     Once the pull requests are open, the run removes the worktrees with
+     `quasar.py clean <nebula>`, keeping every branch.
    - every coder report ends with a `Friction:` line: what made the phase harder
      or slower than it needed to be over the whole phase (slow or flaky checks,
      missing or wrong context, confusing commands or errors, workarounds), or
@@ -827,7 +828,7 @@ ledger.jsonl     the run's events, one JSON line each: starts, checks, reviews, 
                  changes and agents with their transcript paths
 comments.json    review comments from `quasar.py view`
 seen.json        what the review page last showed you, for its "changed" marks
-worktrees/       phase worktrees, retained after land until explicit cleanup
+worktrees/       phase worktrees, kept after land and removed by `clean` once the PRs are open
 checkouts/       temporary clean checkouts for checks and proof
 scratch/         the run's own files (reports and notes it passes to quasar.py), private
                  to you (mode 0700)
