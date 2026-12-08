@@ -24,6 +24,10 @@ whose `|| true` is allowed on purpose.
 
 - `report.md` starts with `## Weekly report`.
 
+## Deliverables
+
+- New: a weekly report in `report.md`
+
 ## Done when
 
 - `make report` writes `report.md`.

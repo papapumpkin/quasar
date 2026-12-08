@@ -182,7 +182,7 @@ class ValidateTests(Fixture):
 
     def phase(self, frontmatter):
         return (f"---\nid: one\ntitle: One\n{frontmatter}---\n## Goal\nOne.\n\n## Context\nNone.\n\n"
-                "## Contracts\nNone.\n\n## Done when\n- Done.\n\n## Out of scope\n- None.\n")
+                "## Contracts\nNone.\n\n## Deliverables\n- New: one\n\n## Done when\n- Done.\n\n## Out of scope\n- None.\n")
 
     def test_fixture_warns_once_per_rule_and_still_validates(self):
         code, out = self.run_cli("dir", "lint-demo")
