@@ -1,0 +1,3 @@
+{
+  "a20": "expected answer changed on purpose by d6fd262 (branch-isolation, PR #153): a `lands: false` phase's proof names the `commit` recorded in status JSON, on its recorded `branch`, not a fixed `quasar/<nebula>--<phase>` branch. All three answers give the recorded commit and branch and say its code is rightly absent from the nebula diff."
+}
