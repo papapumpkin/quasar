@@ -145,6 +145,39 @@ gold `#E3B341`) are the dark scheme's values; the light scheme uses deeper shade
 hues so they stay readable on a light page. The motif is the page's identity: it is small,
 lives in the frame (never in the document column's text), and links back to the Overview.
 
+### The mark
+
+On a wide screen the mark is `artXL`, the two-lobed quasar the old README opened with: its 25
+art rows (94 columns, leading spaces kept), set in monospace so small (under 120 px tall,
+narrower than the rail) that it reads as a texture, with QUASAR in small letter-spaced gold
+text under it. It sits at the top of the comment rail, because the rail is mostly empty on a
+desktop and the document column must not move down for decoration: the title and the
+progress stay the first things the eye meets. Below the 62rem breakpoint the rail stacks
+under the document, so the mark becomes the one-line logo `━━╋━━ QUASAR ━━╋━━` (red jet left,
+blue jet right, gold cores and word) at the top of the column.
+
+Both forms are one link, `#mark` (children `.mark-wide` and `.mark-line`), named "Back to the
+overview": like a site's logo it opens the Overview tab. The art is `aria-hidden`, cannot be
+selected, and sits outside `#doc`, so it is never in a comment quote, a section hash or a
+change diff. While a phase runs, the cores breathe and the jets flicker against them on a
+slow 2.6 s cycle (opacity only, on the mark's own nodes, so nothing reflows and a selection
+in progress is kept); with nothing running it is still, and under
+`prefers-reduced-motion: reduce` it never moves.
+
+### The browser tab
+
+The person keeps the tab open among others, so its title leads with what they would glance
+for: `Needs you · ` whenever the Needs you section lists something (approval due, validate
+errors, open comments, a spec defect: the page model's `needs_you`), then progress as passed
+phases over all phases (`lands: false` included), then the nebula's title, never shortened
+by the page: `Needs you · 3/7 · Title`, `3/7 · Title`, `✓ Title` once every phase passed, and
+`Needs you · ✓ Title` when every phase passed but something still needs them. The icon is
+drawn from the same state as an SVG data URL: the gold core with one dot per phase around
+it in its status colour (read from the status tokens), ringed in `--warn` when something
+needs the person. Both update on every refresh that brings a new state, even while a
+selection in progress puts off redrawing the document. `show_shots.py --favicons` saves
+each shot's icon and prints its title.
+
 ## Motion
 
 Motion is allowed only to show that something is live: a phase is running, an agent is

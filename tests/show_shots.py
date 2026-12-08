@@ -4,13 +4,16 @@ the page: see docs/show-page.md, whose editor's checklist walks these states.
 
     python3 tests/show_shots.py --list
     python3 tests/show_shots.py --out DIR [--states s1,s2] [--tabs t1,t2] [--widths 1440,390] [--schemes light,dark]
+                                [--favicons]
 
 Each state is a made-up nebula built in a temporary QUASAR_HOME and git repository,
 never the real ~/.quasar. The page is served from this checkout's scripts/ and
 captured in headless Chrome. Per state, tab, scheme and width it writes
 DIR/<state>-<tab>-<scheme>-<width>.png (the first screen) and ...-full.png (the whole
 page), and prints `<state> <tab> <scheme> <width> overflow=<px> <first-screen path>`,
-where overflow is how far the page runs past the window's right edge.
+where overflow is how far the page runs past the window's right edge. With --favicons
+it also saves the browser tab's icon as DIR/<state>-<tab>-<scheme>-<width>-favicon.svg
+and prints the tab's title on the next line, as `title=<document.title>`.
 
 A new state is one entry in STATES: a function that writes a nebula into the
 `quasar.Nebula` it is given and returns a `State`.
@@ -26,6 +29,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -462,7 +466,16 @@ def open_tab(live, base, tab, label):
         raise ShotError(f"{label}: the page has no tab {tab}")
 
 
-def shoot(name, repo, out, tabs, widths, schemes):
+def tab_icon(live) -> tuple[str, str]:
+    """The browser tab's title, and its icon as SVG text."""
+    title, href = live.eval("[document.title, document.querySelector('link[rel=icon]').href]")
+    prefix = "data:image/svg+xml,"
+    if not href.startswith(prefix):
+        raise ShotError(f"the tab icon is not an SVG data URL: {href[:60]}")
+    return title, urllib.parse.unquote(href[len(prefix):])
+
+
+def shoot(name, repo, out, tabs, widths, schemes, favicons=False):
     """Captures one state; yields its output lines."""
     with opened(name, repo) as (live, base, neb, made):
         wanted = [t for t in page_tabs(neb) if t in tabs] if tabs else made.tabs
@@ -478,6 +491,10 @@ def shoot(name, repo, out, tabs, widths, schemes):
                     capture(live, out / f"{stem}.png", full=False)
                     capture(live, out / f"{stem}-full.png", full=True)
                     yield f"{label} overflow={overflow} {out / stem}.png"
+                    if favicons:
+                        title, icon = tab_icon(live)
+                        (out / f"{stem}-favicon.svg").write_text(icon)
+                        yield f"title={title}"
 
 
 def csv(kind, allowed=None):
@@ -509,6 +526,8 @@ def main(argv=None) -> int:
     parser.add_argument("--widths", type=csv("width"), default=[1440, 390], help="default: 1440,390")
     parser.add_argument("--schemes", type=csv("scheme", lambda: list(SCHEMES)), default=list(SCHEMES),
                         help="default: light,dark")
+    parser.add_argument("--favicons", action="store_true",
+                        help="also save each shot's tab icon as <shot>-favicon.svg and print its tab title")
     args = parser.parse_args(argv)
     if args.list:
         print("\n".join(list_states()))
@@ -524,9 +543,9 @@ def main(argv=None) -> int:
     try:
         with fixture_home() as repo:
             for name in args.states or list_states():
-                for line in shoot(name, repo, args.out, args.tabs, args.widths, args.schemes):
+                for line in shoot(name, repo, args.out, args.tabs, args.widths, args.schemes, args.favicons):
                     print(line, flush=True)
-                    count += 1
+                    count += not line.startswith("title=")
     except (ShotError, AssertionError, quasar.QuasarError) as e:
         print(f"show_shots: {e}", file=sys.stderr)
         return 1

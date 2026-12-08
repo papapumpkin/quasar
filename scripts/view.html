@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}}</title>
+<link rel="icon" id="favicon" href="data:,">
 <style>
 /* Layout: the nebula in a reading column, comments in a rail beside it. */
 :root {
@@ -30,8 +31,34 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
-.page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; gap: 2.5rem;
+.page { display: grid; grid-template-columns: minmax(0, 46rem) 21rem; grid-template-rows: auto 1fr; gap: 1.1rem 2.5rem;
         justify-content: center; padding: 2.5rem 1.25rem 6rem; }
+.page > .col { grid-column: 1; grid-row: 1 / span 2; }
+.page > aside { grid-column: 2; grid-row: 2; }
+
+/* The quasar mark: the old README's art, shrunk to a texture atop the comment rail, and a link
+   home. Below the wide breakpoint it is the one-line logo atop the column. See docs/show-page.md. */
+#mark { grid-column: 2; grid-row: 1; justify-self: start; display: block; text-decoration: none;
+        border-radius: 6px; user-select: none; -webkit-user-select: none; }
+.mark-wide { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
+.mark-wide .art { display: block; font: 3.8px/4.6px var(--mono); white-space: pre; }
+.mark-word { font: 600 .66rem var(--mono); letter-spacing: .55em; margin-right: -.55em; color: var(--quasar-core); }
+.mark-line { display: none; font: .8rem/1.6 var(--mono); white-space: pre; }
+.mark-line .mark-word { font-size: .72rem; letter-spacing: .3em; margin-right: 0; }
+.q-ro { color: var(--quasar-red-outer); }
+.q-r { color: var(--quasar-red); }
+.q-b { color: var(--quasar-blue); }
+.q-bo { color: var(--quasar-blue-outer); }
+.q-core { color: var(--quasar-core); font-weight: 700; }
+.q-dust { color: var(--quasar-dust); }
+/* Alive while a phase runs: the cores breathe and the jets flicker against them. */
+@keyframes core-breathe { 50% { opacity: .45; } }
+@keyframes jet-flicker { 50% { opacity: .3; } }
+#mark.live .q-core { animation: core-breathe 2.6s ease-in-out infinite; }
+#mark.live .jet { animation: jet-flicker 2.6s ease-in-out -1.3s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #mark.live .q-core, #mark.live .jet { animation: none; }
+}
 
 /* Document */
 .col { min-width: 0; }
@@ -182,7 +209,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 :is(a, button, summary, textarea, .jump):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #add { position: absolute; z-index: 5; box-shadow: 0 2px 10px var(--shadow); }
 @media (max-width: 62rem) {
-  .page { grid-template-columns: minmax(0, 46rem); gap: 1.5rem; }
+  .page { grid-template-columns: minmax(0, 46rem); grid-template-rows: none; gap: 0; }
+  #mark { grid-column: 1; grid-row: 1; margin: -.6rem 0 .5rem; }
+  .page > .col { grid-row: 2; }
+  .page > aside { grid-column: 1; grid-row: 3; margin-top: 1.5rem; }
+  .mark-wide { display: none; }
+  .mark-line { display: block; }
   .rail { position: static; max-height: none; }
 }
 @media (max-width: 36rem) {
@@ -197,6 +229,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 </head>
 <body>
 <div class="page">
+  <a class="frame" id="mark" href="./" aria-label="Back to the overview" title="Back to the overview">
+    <span class="mark-wide" aria-hidden="true"><span class="art" id="mark-art"></span><span class="mark-word">QUASAR</span></span>
+    <span class="mark-line" aria-hidden="true"><span class="q-r jet">━━</span><span class="q-core">╋</span><span class="q-r jet">━━</span> <span class="mark-word">QUASAR</span> <span class="q-b jet">━━</span><span class="q-core">╋</span><span class="q-b jet">━━</span></span>
+  </a>
   <div class="col">
     <div class="tabbar" id="tabbar">
       <nav class="tabs" id="tabs" role="tablist"></nav>
@@ -425,6 +461,82 @@ function drawBack() {
     needs && `${needs} need${needs > 1 ? "" : "s"} you`].filter(Boolean).map(x => "· " + x).join(" ");
 }
 $("#back-link").addEventListener("click", event => { event.preventDefault(); setTab("overview"); });
+
+// ---- The quasar mark and the browser tab -------------------------------------
+// The two-lobed quasar from quasar's old README (artXL in internal/tui/banner.go at
+// c200c6cf), coloured per row like a Doppler shift as its colorDopplerLine() did.
+const ART = String.raw`                      .·::··::··::·.                    .·::··::··::·.
+                  .::··::::::::::::··::.            .::··::::::::::::··::.
+              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.
+           .::··:::.   ..··::::\||/::··    ··::··    ··::\||/::::··..   .:::··::.
+        .::··:::.  ..··::::..   \||/  ..::··  ··::..  \||/   ..::::··..  .:::··::.
+      .::··::. ..··::::..  ··::. \|/ .::··::····::··::. \|/ .::··  ..::::··.. .::··::.
+    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.
+   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.
+  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.
+  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::
+  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:
+  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:
+  :·:.··:::. ··::..··::..··::..---@---..::··..::::..::··..---@---..::··..::··..::·· .:::··.:·:
+  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:
+  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:
+  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::
+  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.
+   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.
+    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.
+      .::··::. ..··::::..  ··::. /|\ .::··::····::··::. /|\ .::··  ..::::··.. .::··::.
+        .::··:::.  ..··::::..   /||\  ..::··  ··::..  /||\   ..::::··..  .:::··::.
+           .::··:::.   ..··::::/||\ ::··    ··::··    ··::/||\::::··..   .:::··::.
+              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.
+                  .::··::::::::::::··::.            .::··::::::::::::··::.
+                      .·::··::··::·.                    .·::··::··::·.`.split("\n");
+const markLink = $("#mark"), favicon = $("#favicon");
+
+function dopplerClass(ch, i, length) {
+  const ratio = i / length;
+  if (ch === "@") return "q-core";
+  if (".·:".includes(ch) && (ratio < 0.1 || ratio > 0.9)) return "q-dust";
+  const side = i < Math.floor(length / 2) ? (ratio < 0.3 ? "q-ro" : "q-r") : (ratio > 0.7 ? "q-bo" : "q-b");
+  return "\\|/-".includes(ch) ? side + " jet" : side;
+}
+
+function drawMark() {
+  const art = $("#mark-art");
+  ART.forEach((row, n) => {
+    if (n) art.append("\n");
+    let run = null;
+    [...row].forEach((ch, i, chars) => {
+      if (ch === " ") { art.append(" "); run = null; return; }
+      const kind = dopplerClass(ch, i, chars.length);
+      if (run && run.className === kind) run.textContent += ch;
+      else art.append(run = el("span", {className: kind, textContent: ch}));
+    });
+  });
+}
+drawMark();
+markLink.addEventListener("click", event => { event.preventDefault(); setTab("overview"); window.scrollTo(0, 0); });
+
+// The tab title and icon lead with what the person cares about from a row of tabs:
+// "Needs you · 3/7 · Title", "3/7 · Title", "✓ Title". The icon is the gold core
+// with a dot per phase in its status colour, ringed in --warn when something needs you.
+const STATUS_TOKEN = {running: "--accent", passed: "--ok", "spec-defect": "--bad"};
+function drawFrame() {
+  const {phases, passed, running} = counts(), needs = (page.needs_you || []).length > 0;
+  const all = phases.length && passed.length === phases.length;
+  document.title = (needs ? "Needs you · " : "") +
+    (!phases.length ? "" : all ? "✓ " : `${passed.length}/${phases.length} · `) + page.title;
+  const css = getComputedStyle(document.documentElement), token = name => css.getPropertyValue(name).trim();
+  const r = phases.length > 10 ? 1.9 : 2.7;
+  const dots = phases.map((p, i) => {
+    const a = 2 * Math.PI * i / phases.length - Math.PI / 2;
+    return `<circle class="phase" data-status="${p.status}" cx="${(16 + 9.5 * Math.cos(a)).toFixed(2)}" ` +
+      `cy="${(16 + 9.5 * Math.sin(a)).toFixed(2)}" r="${r}" fill="${token(STATUS_TOKEN[p.status] || "--muted")}"/>`;
+  });
+  const ring = needs ? `<circle class="needs" cx="16" cy="16" r="14.5" fill="none" stroke="${token("--warn")}" stroke-width="3"/>` : "";
+  favicon.href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
+    `${ring}<circle class="core" cx="16" cy="16" r="4.5" fill="${token("--quasar-core")}"/>${dots.join("")}</svg>`);
+  markLink.classList.toggle("live", running.length > 0);
+}
 
 // ---- Dependency graph ---------------------------------------------------------
 // Phases in layers by their longest chain of dependencies, top to bottom, drawn at
@@ -903,13 +1015,14 @@ async function refresh(force) {
   if (state.hash !== docHash) {
     const fresh = await api("/api/doc");
     seen = (await api("/api/seen")).seen;
-    page = fresh; docHash = fresh.hash; document.title = fresh.title; changed = true;
+    page = fresh; docHash = fresh.hash; changed = true;
   }
   const key = JSON.stringify(state.comments);
   if (key !== commentsKey) { comments = state.comments; commentsKey = key; changed = true; }
   const agent = JSON.stringify([state.listening, state.events]);
   const agentChanged = agent !== agentKey;
   if (agentChanged) { listening = state.listening; events = state.events || []; agentKey = agent; }
+  if (changed) drawFrame();   // the tab and the mark follow the state even while a selection puts off draw()
   // Redrawing replaces the document, which would drop a selection in progress.
   if (changed && (force === true || window.getSelection().isCollapsed)) draw();
   else if (changed) { docHash = ""; commentsKey = ""; }

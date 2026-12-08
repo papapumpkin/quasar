@@ -8,9 +8,14 @@ Run: python3 -m unittest -v tests.test_show_standards
 
 import contextlib
 import io
+import json
 import re
+import subprocess
 import sys
+import time
 import unittest
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -320,6 +325,229 @@ class NarrowScreenTests(unittest.TestCase):
             self.assertGreaterEqual(bounds[0], 0, bounds)
             self.assertGreaterEqual(bounds[1], 0, bounds)
             self.assertTrue(bounds[2], "nothing is past the edge once the last tab shows")
+
+
+# The 25 art rows of artXL, the two-lobed quasar of quasar's old README, as
+# internal/tui/banner.go held them at commit c200c6cf (lines 76-100).
+ART_COMMIT = "c200c6cf4255ae2d70a9fa77ded041c0f741ae87"
+ART_XL = [
+    '                      .·::··::··::·.                    .·::··::··::·.',
+    '                  .::··::::::::::::··::.            .::··::::::::::::··::.',
+    '              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.',
+    '           .::··:::.   ..··::::\\||/::··    ··::··    ··::\\||/::::··..   .:::··::.',
+    '        .::··:::.  ..··::::..   \\||/  ..::··  ··::..  \\||/   ..::::··..  .:::··::.',
+    '      .::··::. ..··::::..  ··::. \\|/ .::··::····::··::. \\|/ .::··  ..::::··.. .::··::.',
+    '    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.',
+    '   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.',
+    '  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.',
+    '  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::',
+    '  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:',
+    '  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:',
+    '  :·:.··:::. ··::..··::..··::..---@---..::··..::::..::··..---@---..::··..::··..::·· .:::··.:·:',
+    '  :·::.··:::. ··::..··::. ··::.. | ..::··. .:·::·:. .::··.. | ..::·· .::··..::·· .:::··.::·:',
+    '  :·::..··:::.  ··::..··::..··:. | .::··..::····::..::··. | .:·..::··..::··  .:::··..::·:',
+    '  ::·::. .··:::.  ··::..··::. .  | . .::··:..::··:..::··. | . .::··..::··  .:::··. .::·::',
+    '  .::·::. .··:::.  ··::. .··::.. | ..::··. .::··. .::··.. | ..::··. .::··  .:::··. .::·::.',
+    '   .::·::. .··:::.  ··::.. ··::. | .::··  ::··::  ··::. | .::·· ..::··  .:::··. .::·::.',
+    '    .::··::. .··::::. .··::.. ·:. | .:·::··:.  .::··::·. | .:· ..::··. .::::··. .::··::.',
+    '      .::··::. ..··::::..  ··::. /|\\ .::··::····::··::. /|\\ .::··  ..::::··.. .::··::.',
+    '        .::··:::.  ..··::::..   /||\\  ..::··  ··::..  /||\\   ..::::··..  .:::··::.',
+    '           .::··:::.   ..··::::/||\\ ::··    ··::··    ··::/||\\::::··..   .:::··::.',
+    '              .::··::::.    ··::||::··  ··::    ::··  ··::||::··    .::::··::.',
+    '                  .::··::::::::::::··::.            .::··::::::::::::··::.',
+    '                      .·::··::··::·.                    .·::··::··::·.',
+]
+
+# The mark's running animations, as the current time of each.
+MARK_MOTION = ("[...document.querySelectorAll('#mark *')].flatMap(n => n.getAnimations())"
+               ".filter(a => a.playState === 'running').map(a => a.currentTime)")
+
+
+def art_at_commit():
+    """artXL's art rows from git history, or None when the history isn't there (a shallow clone)."""
+    shown = subprocess.run(["git", "show", f"{ART_COMMIT}:internal/tui/banner.go"], cwd=ROOT, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL)
+    if shown.returncode:
+        return None
+    block = shown.stdout.split("var artXL = []string{", 1)[1].split("\n}", 1)[0]
+    rows = re.findall(r"(?m)^\t`(.*)`,$", block)
+    return [r for r in rows if r.strip() and "Q    U" not in r]
+
+
+def post(base, path, body):
+    """POSTs JSON as the page does, with its own Origin."""
+    origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(base))
+    request = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "Origin": origin})
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        return answer.status
+
+
+class QuasarArtTests(unittest.TestCase):
+    def test_the_mark_art_is_artxl_from_the_old_terminal_ui(self):
+        rows = art_at_commit()
+        if rows is None:
+            self.skipTest(f"commit {ART_COMMIT[:8]} is not in this clone's history")
+        self.assertEqual(rows, ART_XL)
+        self.assertEqual((len(ART_XL), max(map(len, ART_XL))), (25, 94))
+
+
+@unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+class QuasarMarkTests(unittest.TestCase):
+    """The quasar mark atop the comment rail, and the browser tab's title and icon."""
+
+    def page(self, name):
+        """Opens the state `name` at 1440 wide; returns (live page, base url, neb)."""
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        repo = stack.enter_context(show_shots.fixture_home())
+        live, base, neb, _ = stack.enter_context(show_shots.opened(name, repo))
+        show_shots.resize(live, 1440)
+        return live, base, neb
+
+    def moving(self, live):
+        first = live.eval(MARK_MOTION)
+        time.sleep(1)
+        return bool(first) and first != live.eval(MARK_MOTION)
+
+    def test_mark_shows_artxl_at_desktop_width_and_the_one_line_logo_on_a_phone(self):
+        live, base, _ = self.page("done")      # nothing running: the mark is at rest
+        show_shots.open_tab(live, base, "overview", "done overview")
+        self.assertFalse(live.eval("document.querySelector('#mark').classList.contains('live')"))
+        rows = live.eval("document.querySelector('#mark .art').textContent").split("\n")
+        self.assertEqual([r.rstrip() for r in rows], [r.rstrip() for r in ART_XL])
+        box = live.eval("(() => { const art = document.querySelector('#mark .art').getBoundingClientRect(), "
+                        "rail = document.querySelector('.rail').getBoundingClientRect(); "
+                        "return {height: art.height, width: art.width, rail: rail.width, "
+                        "above: art.bottom <= rail.top, line: !!document.querySelector('#mark .mark-line').offsetParent, "
+                        "word: document.querySelector('#mark .mark-wide .mark-word').textContent}; })()")
+        self.assertLessEqual(box["height"], 120, box)
+        self.assertGreater(box["height"], 60, box)
+        self.assertLessEqual(box["width"], box["rail"], box)
+        self.assertTrue(box["above"], box)
+        self.assertFalse(box["line"], box)
+        self.assertEqual(box["word"], "QUASAR")
+        self.assertEqual(live.eval("[...document.querySelectorAll('#mark .art .q-core')].map(n => n.textContent).join('')"),
+                         "@@")
+        show_shots.resize(live, 390)
+        show_shots.open_tab(live, base, "overview", "done overview 390")
+        shown = live.eval("(() => { const line = document.querySelector('#mark .mark-line'), r = line.getBoundingClientRect(); "
+                          "return [line.textContent, !!document.querySelector('#mark .mark-wide').offsetParent, "
+                          "r.width > 0 && r.right <= innerWidth && r.top < document.querySelector('#tabbar')"
+                          ".getBoundingClientRect().top]; })()")
+        self.assertEqual(shown, ["━━╋━━ QUASAR ━━╋━━", False, True])
+
+    def test_clicking_the_mark_goes_back_to_the_overview(self):
+        live, base, _ = self.page("running")
+        for width in (1440, 390):
+            show_shots.resize(live, width)
+            show_shots.open_tab(live, base, "phase-api", f"running phase-api {width}")
+            self.assertEqual(live.eval("tab"), "phase-api")
+            mark = live.eval("(() => { const m = document.querySelector('#mark'); m.focus(); return [m.tagName, "
+                             "m.getAttribute('aria-label'), document.activeElement === m, "
+                             "!!m.closest('#doc'), "
+                             "[...m.children].every(c => c.getAttribute('aria-hidden') === 'true')]; })()")
+            self.assertEqual(mark, ["A", "Back to the overview", True, False, True])
+            live.eval("document.querySelector('#mark').click()")
+            self.assertEqual(live.eval("[tab, location.hash, document.querySelector('#overview').hidden, "
+                                       "document.querySelector('#phase-api').hidden]"), ["overview", "", False, True])
+
+    def test_mark_moves_while_a_phase_runs_and_not_otherwise(self):
+        live, base, _ = self.page("running")
+        show_shots.open_tab(live, base, "overview", "running overview")
+        self.assertTrue(live.eval("document.querySelector('#mark').classList.contains('live')"))
+        self.assertTrue(self.moving(live), "the mark should move while a phase runs")
+        live, base, _ = self.page("done")
+        show_shots.open_tab(live, base, "overview", "done overview")
+        self.assertEqual(live.eval(MARK_MOTION), [])
+        self.assertFalse(self.moving(live))
+
+    def test_mark_is_still_under_reduced_motion(self):
+        live, base, _ = self.page("running")
+        live.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+        show_shots.open_tab(live, base, "overview", "running overview reduced motion")
+        self.assertTrue(live.eval("matchMedia('(prefers-reduced-motion: reduce)').matches"))
+        self.assertTrue(live.eval("document.querySelector('#mark').classList.contains('live')"))
+        self.assertEqual(live.eval(MARK_MOTION), [])
+        self.assertFalse(self.moving(live))
+
+    def test_a_selection_in_the_document_survives_the_mark_moving(self):
+        live, base, _ = self.page("running")
+        show_shots.open_tab(live, base, "overview", "running overview")
+        live.eval("window.draws = 0; { const drawn = draw; draw = (...a) => { window.draws++; return drawn(...a); }; }")
+        before = live.eval("(() => { const p = document.querySelector('#goal p'), range = new Range(); "
+                           "range.setStart(p.firstChild, 6); range.setEnd(p.firstChild, 40); "
+                           "getSelection().removeAllRanges(); getSelection().addRange(range); "
+                           "window.frames_ = 0; const tick = () => { window.frames_++; requestAnimationFrame(tick); }; "
+                           "requestAnimationFrame(tick); return getSelection().toString(); })()")
+        first = live.eval(MARK_MOTION)
+        time.sleep(1.2)
+        self.assertGreaterEqual(live.eval("window.frames_"), 2)
+        self.assertNotEqual(live.eval(MARK_MOTION), first, "the mark should have moved meanwhile")
+        self.assertEqual(live.eval("[getSelection().toString(), getSelection().getRangeAt(0).startContainer.parentElement"
+                                   ".closest('section').id, window.draws]"), [before, "goal", 0])
+        self.assertTrue(before.strip())
+
+    def test_mark_text_is_never_quoted_or_compared(self):
+        live, base, _ = self.page("running")
+        show_shots.open_tab(live, base, "overview", "running overview")
+        live.eval("(() => { const range = new Range(); range.selectNodeContents(document.querySelector('#mark')); "
+                  "getSelection().removeAllRanges(); getSelection().addRange(range); "
+                  "document.dispatchEvent(new MouseEvent('mouseup')); })()")
+        time.sleep(0.3)
+        self.assertTrue(live.eval("document.querySelector('#add').hidden"))
+        self.assertEqual(live.eval("selected"), None)
+        text = live.eval("textMap().text")
+        self.assertNotIn("QUASAR", text)
+        self.assertNotIn("---@---", text)
+        self.assertNotIn("━━╋━━", text)
+
+    def icon(self, live):
+        """The tab's title and its icon's phase dots, ring and status colours."""
+        title, svg = show_shots.tab_icon(live)
+        dots = re.findall(r'<circle class="phase" data-status="([\w-]+)"[^>]* fill="([^"]+)"', svg)
+        colours = live.eval("(() => { const css = getComputedStyle(document.documentElement); return Object.fromEntries("
+                            "[['running', '--accent'], ['passed', '--ok'], ['spec-defect', '--bad'], ['pending', '--muted']]"
+                            ".map(([s, t]) => [s, css.getPropertyValue(t).trim()])); })()")
+        for status, fill in dots:
+            self.assertEqual(fill, colours[status], (status, svg))
+        return title, svg, [status for status, _ in dots]
+
+    def test_tab_title_and_icon_follow_the_state_without_a_reload(self):
+        live, base, neb = self.page("running")
+        show_shots.open_tab(live, base, "overview", "running overview")
+        live.eval("window.loaded = true")
+        title, needs_svg, dots = self.icon(live)
+        self.assertEqual(title, "Needs you · 2/7 · Let cooks edit recipes offline")
+        self.assertEqual(dots, ["passed", "passed", "running", "pending", "pending", "pending", "pending"])
+        self.assertIn('class="needs"', needs_svg)
+        self.assertTrue(live.eval("document.querySelector('link[rel=icon]').href.startsWith('data:image/svg+xml,')"))
+        for c in show_shots.view.load_comments(neb):
+            self.assertEqual(post(base, f"api/comments/{c['id']}/resolve", {"resolved": True}), 200)
+        live.wait_for("document.title === '2/7 · Let cooks edit recipes offline'")
+        title, progress_svg, dots = self.icon(live)
+        self.assertNotIn('class="needs"', progress_svg)
+        self.assertEqual(len(dots), 7)
+        self.assertNotEqual(progress_svg, needs_svg)
+        self.assertTrue(live.eval("window.loaded"), "the page was not reloaded")
+        live, base, _ = self.page("done")
+        show_shots.open_tab(live, base, "overview", "done overview")
+        title, done_svg, dots = self.icon(live)
+        self.assertEqual(title, "✓ Scale recipes by servings")
+        self.assertEqual(dots, ["passed"] * 3)
+        self.assertNotIn('class="needs"', done_svg)
+        self.assertNotEqual(done_svg, progress_svg)
+
+    def test_tab_title_updates_while_a_selection_puts_off_drawing(self):
+        live, base, neb = self.page("running")
+        show_shots.open_tab(live, base, "overview", "running overview")
+        live.eval("(() => { const range = new Range(); range.selectNodeContents(document.querySelector('#goal p')); "
+                  "getSelection().removeAllRanges(); getSelection().addRange(range); })()")
+        for c in show_shots.view.load_comments(neb):
+            post(base, f"api/comments/{c['id']}/resolve", {"resolved": True})
+        live.wait_for("document.title === '2/7 · Let cooks edit recipes offline'")
+        self.assertFalse(live.eval("getSelection().isCollapsed"))
+        self.assertNotIn('class="needs"', show_shots.tab_icon(live)[1])
 
 
 class ShowShotsTests(unittest.TestCase):
