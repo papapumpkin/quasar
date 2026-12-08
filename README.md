@@ -1033,7 +1033,9 @@ baseline. `skilleval.py <command> --help` has every flag.
 ## Development
 
 ```bash
-python3 -m unittest discover -v tests
+python3 tests/run.py           # the tests in parallel: half the CPUs, at low priority
+python3 tests/run.py -j 2 test_ledger test_quasar.FlowTests   # fewer workers, a subset
+python3 -m unittest discover -v tests                         # one at a time
 claude plugin validate .
 claude --plugin-dir .          # try the plugin from a checkout
 ```
