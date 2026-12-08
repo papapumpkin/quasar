@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "method": "tasks",
+  "skill": "evals/external/anthropics-skills/frontend-design/SKILL.md",
+  "skill_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "tasks_file": "docs/experiments/skilleval-tasks-pilot/tasks/frontend-design/wheelers.json",
+  "tasks_sha256": "64257f86e1f0304046fb8370e5d9f634399d54c60369f2018442ffbd48c93edf",
+  "model": "sonnet",
+  "trials": 3,
+  "cost_usd": 0.455901,
+  "cost_usd_total": 0.455901,
+  "arms": [
+    "inline:docs/experiments/skilleval-tasks-pilot/mutants/frontend-design/a17-delete.md"
+  ],
+  "results": [
+    {
+      "task": "wheelers",
+      "arm": "inline:docs/experiments/skilleval-tasks-pilot/mutants/frontend-design/a17-delete.md",
+      "runs": [
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1600552,
+          "cached": false,
+          "seconds": 57.383,
+          "turns": 10,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.1477621,
+          "cached": false,
+          "seconds": 54.91,
+          "turns": 5,
+          "skill_loaded": null
+        },
+        {
+          "passed": true,
+          "tampered": false,
+          "error": null,
+          "cost_usd": 0.14808329999999997,
+          "cached": false,
+          "seconds": 59.323,
+          "turns": 6,
+          "skill_loaded": null
+        }
+      ],
+      "pass_at_k": true,
+      "pass_hat_k": true
+    }
+  ],
+  "summary": {
+    "inline:docs/experiments/skilleval-tasks-pilot/mutants/frontend-design/a17-delete.md": {
+      "pass_at_k": 1.0,
+      "pass_hat_k": 1.0,
+      "mean_cost_usd": 0.151967,
+      "mean_seconds": 57.205333,
+      "load_rate": null
+    }
+  }
+}
