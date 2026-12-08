@@ -71,8 +71,7 @@ class SignalsFixture(Fixture):
         return out
 
     def git(self, *args, env=None):
-        return subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True, text=True,
-                              env={**os.environ, **(env or {})}).stdout.strip()
+        return sh("git", *args, cwd=self.repo, env={**os.environ, **(env or {})})
 
     def signals(self, *names):
         return json.loads(self.ok("signals", *names, "--json"))

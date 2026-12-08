@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 import unittest
 from collections import Counter
@@ -46,8 +45,7 @@ class ExperimentFixture(Fixture):
         experiment._FAKE_CALLS.clear()
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True,
-                              check=True).stdout.strip()
+        return sh("git", *args, cwd=self.repo)
 
     def ok(self, *argv):
         code, out = self.run_cli(*argv)
