@@ -723,6 +723,18 @@ def spec_changed(previous: dict, current: dict) -> bool:
         and previous[key] != current[key] for key in ("spec_hash", "nebula_hash"))
 
 
+def review_checkpoint(start: dict) -> int | None:
+    """The failed-review count a legacy start event recorded, or None."""
+    checkpoint = start.get("review_count")
+    return checkpoint if type(checkpoint) is int and checkpoint >= 0 else None
+
+
+def resets_review_count(previous: dict, start: dict) -> bool:
+    """Whether `failed_reviews` resets or overwrites its count at the start event
+    `start`, `previous` being the start before it ({} for none)."""
+    return spec_changed(previous, start) or review_checkpoint(start) is not None
+
+
 def failed_reviews(events: list[dict]) -> int:
     """Replay failed reviews across spec changes and a legacy count checkpoint."""
     fails, previous = 0, {}
@@ -730,8 +742,8 @@ def failed_reviews(events: list[dict]) -> int:
         if event.get("event") == "start":
             if spec_changed(previous, event):
                 fails = 0
-            checkpoint = event.get("review_count")
-            if type(checkpoint) is int and checkpoint >= 0:
+            checkpoint = review_checkpoint(event)
+            if checkpoint is not None:
                 fails = checkpoint
             previous = event
         elif event.get("event") == "review" and event.get("verdict") == "fail":
@@ -1382,18 +1394,19 @@ def cmd_review(args) -> int:
         count(ph, "failed_reviews")
         ph["fails_since_start"] = ph.get("fails_since_start", 0) + 1
     ph["rejected_shas"] = sorted(rejected)
-    round_ = None
+    round_, numbered = None, {}
     if report is not None:
         saved = f"Verdict: {args.verdict} at {sha}\n\n{report}"
         round_ = keep_round(neb.reviews_dir / args.phase, saved)
         (neb.reviews_dir / f"{args.phase}.md").write_text(saved)
         ph["review_stale"] = False
+        numbered = {"failed_done_when": failed_done_when(report) if args.verdict == "fail" else []}
     neb.save_state(state)
     append_judgement(neb, args.phase, {"kind": "review", "sha": sha,
                                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                        "verdict": args.verdict})
     _ledger().record(neb.dir, {"event": "review", "phase": args.phase, "sha": sha,
-                               "verdict": args.verdict, "round": round_})
+                               "verdict": args.verdict, "round": round_, **numbered})
     if args.verdict == "pass":
         print(f"ok: {args.phase} approved at {sha[:10]}")
         return 0
@@ -1995,6 +2008,15 @@ def review_findings(report: str) -> dict:
         "proof_failure": proof[0].strip() if proof is not None else None,
         "blocking": [b for b in blocking if b and not _empty_item(b)],
     }
+
+
+FAILED_ITEM = re.compile(r"^\[FAIL\]\s*D(\d+)\b", re.I)
+
+
+def failed_done_when(report: str) -> list[int]:
+    """The sorted distinct numbers n of a phase review's `[FAIL] D<n>` Criteria lines."""
+    return sorted({int(m.group(1)) for c in review_findings(report)["failed_criteria"]
+                   if (m := FAILED_ITEM.match(c))})
 
 
 def review_round(neb_name: str, phase: str, path: Path, round_: int | None = None) -> dict:

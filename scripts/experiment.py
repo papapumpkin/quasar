@@ -556,9 +556,9 @@ register_case_kind("review", check_review, build_review_cases)
 # --------------------------------------------------------------------------
 
 NEXT_KEYS = ("phases", "events", "focus", "prompt")
-NEXT_LABELS = ("start", "blocked", "wait", "check", "review", "land", "fix", "review-cap", "rebase",
-               "fix-spec", "done", "final-review")
-NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "outcome", "status",
+NEXT_LABELS = ("start", "blocked", "wait", "check", "review", "land", "fix", "repeat-fail", "review-cap",
+               "rebase", "fix-spec", "done", "final-review")
+NEXT_EVENT_KEYS = ("event", "phase", "sha", "ok", "verdict", "round", "failed_done_when", "outcome", "status",
                    "spec_hash", "nebula_hash", "review_reset", "review_count", "role",
                    "restart_after_cleanup", "restart_count", "coder_runtime")
 NEXT_EVENTS = (*scheduler.PHASE_EVENTS, "agent")
@@ -571,6 +571,8 @@ NEXT_MEANINGS = {
     "review": "spawn a reviewer for the phase's latest checked commit and record its verdict",
     "land": "run `quasar land` on the phase's approved commit",
     "fix": "send the review's blocking findings to the phase's coder",
+    "repeat-fail": "the same Done when item failed in the last two reviews: as the planner, check the "
+                   "spec, then give both reviews' findings to a replacement coder with fresh context",
     "review-cap": "stop reviewing: as the planner, fix the phase's spec or mark it spec-defect",
     "rebase": "ask the phase's coder to rebase onto the nebula branch and report again",
     "fix-spec": "fix the phase's spec as the planner, then set the phase pending",
@@ -614,6 +616,12 @@ def check_next(data) -> None:
         if "restart_count" in e and (
                 e["event"] != "start" or type(e["restart_count"]) is not int or e["restart_count"] < 1):
             raise ValueError("restart_count must be a positive integer on a start event")
+        if "failed_done_when" in e and (
+                e["event"] != "review" or type(e.get("round")) is not int
+                or not isinstance(e["failed_done_when"], list)
+                or not all(type(n) is int and n > 0 for n in e["failed_done_when"])):
+            raise ValueError("failed_done_when must be a list of positive integers on a review "
+                             "event with a round")
         if e["event"] == "agent" and not _final_reviewer(e):
             raise ValueError("the only agent event kept is the nebula-level reviewer")
     if not isinstance(data["focus"], str) or (data["focus"] != scheduler.FINAL
@@ -698,6 +706,10 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "review" and e.get("verdict") == "pass":
         return "land" if nk == "land" else None
     if kind == "review" and e.get("verdict") == "fail":
+        if quasar.failed_reviews(own) < quasar.REVIEW_CAP and scheduler.repeat_failure(own):
+            starts = [x for x in own if x.get("event") == "start"]
+            resets = nk == "start" and quasar.resets_review_count(starts[-1] if starts else {}, n)
+            return "repeat-fail" if nk in ("check", "candidate-submitted", "set") or resets else None
         if nk in ("check", "candidate-submitted"):
             return "fix"
         return "review-cap" if nk in ("start", "set") and quasar.failed_reviews(own) >= quasar.REVIEW_CAP else None
@@ -830,8 +842,10 @@ def _check(pid, sha, ok=True):
     return {"event": "check", "phase": pid, "sha": sha * 40, "ok": ok}
 
 
-def _review(pid, sha, verdict, rnd):
-    return {"event": "review", "phase": pid, "sha": sha * 40, "verdict": verdict, "round": rnd}
+def _review(pid, sha, verdict, rnd, *failed):
+    """A review event; the Done when numbers in `failed` become its failed_done_when."""
+    numbered = {"failed_done_when": list(failed)} if failed else {}
+    return {"event": "review", "phase": pid, "sha": sha * 40, "verdict": verdict, "round": rnd, **numbered}
 
 
 def _land(pid, sha, outcome):
@@ -861,6 +875,13 @@ def _scripted_paths() -> dict[str, list[tuple[list[dict], list[dict], str, str]]
             (a, [_start("a"), _check("a", "1"), _review("a", "1", "fail", 1)], "a", "fix"),
             (ab, [_start("a"), _start("b"), *_passes("a", "2")[1:], *_fail_rounds("b", "34")],
              "b", "fix"),
+        ],
+        "repeat-fail": [
+            (a, [_start("a"), _check("a", "1"), _review("a", "1", "fail", 1, 2, 3), _check("a", "2"),
+                 _review("a", "2", "fail", 2, 3)], "a", "repeat-fail"),
+            (ab, [_start("a"), _start("b"), _check("b", "3"), _review("b", "3", "fail", 1, 1),
+                  *_passes("a", "2")[1:], _set("b", "running"), _check("b", "4"),
+                  _review("b", "4", "fail", 2, 1, 4)], "b", "repeat-fail"),
         ],
         "review-cap": [
             (a, [_start("a"), *_fail_rounds("a", "12345")], "a", "review-cap"),

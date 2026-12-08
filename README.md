@@ -333,9 +333,13 @@ how many of those only it found.
      fails a check, and the sandbox runtime skips it;
    - a new reviewer judges each "Done when" item and the proof against the code;
    - the scheduler records every verdict with `quasar.py review`. A failing review
-     goes back to the same coder, which keeps its context. After 5 failed reviews
-     `next` reports the review cap, and the scheduler checks whether the spec is at
-     fault, fixes it or marks the phase a spec defect;
+     goes back to the same coder, which keeps its context, together with the
+     nebula's Constraints. When the same Done when item fails in two reviews in a
+     row under one spec, `next` reports `repeat-fail`: the scheduler checks the spec
+     as the planner and, if the spec is right, hands both reviews' findings to a
+     replacement coder with fresh context. After 5 failed reviews `next` reports
+     the review cap, and the scheduler checks whether the spec is at fault, fixes
+     it or marks the phase a spec defect;
    - once a review passes, `quasar.py land` fast-forwards `quasar/<nebula>` to the
      approved commit. Any other commit is refused. If another phase got there
      first, `next` asks the coder to rebase and check again. The approval carries over
@@ -364,7 +368,9 @@ how many of those only it found.
      event to the nebula's **ledger**, `ledger.jsonl`: which commands a check
      failed and how long it took (its `seconds` field, rounded to 0.1 s), which
      phase checks already passed at the start commit (`passed_at_start`), each
-     review's round, how each land ended, and which version of quasar's
+     review's round (and, for a phase review recorded with `--report`, the
+     numbers `n` of its `[FAIL] D<n>` Criteria lines as `failed_done_when`, `[]`
+     when it has none), how each land ended, and which version of quasar's
      prompts was in use. The scheduler runs
      `quasar.py agent` after spawning each coder, reviewer and spec reviewer, so
      the ledger also says which agent did the work and where its transcript is.
@@ -751,10 +757,10 @@ build replaces only the selected kinds' skip counts, and rewrites
 `replay-conflicts.json` only when it builds `judge-replay`.
 
 The built-in `next` kind is one decision of the scheduler: `label` is the action
-due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `review-cap`, `rebase`,
+due (`start`, `blocked`, `wait`, `review`, `land`, `fix`, `repeat-fail`, `review-cap`, `rebase`,
 `fix-spec`, `done` or `final-review`), `defect` is null, and `data` has exactly
 `phases` (`[{"id", "depends_on", "lands"}]`), `events` (the ledger so far, each
-event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `outcome`,
+event cut to `event`, `phase`, `sha`, `ok`, `verdict`, `round`, `failed_done_when`, `outcome`,
 `status`, `spec_hash` and `role`, with no `agent` event but the nebula-level
 reviewer's), `focus` (a phase, or `-` for the nebula as a whole) and `prompt`
 (the phases, the events and the action kinds, asking for the focus's action).
@@ -765,8 +771,8 @@ started next, and the nebula a `final-review` case when every phase had passed
 and the nebula reviewer came next. A phase that a spec fix added mid-run is left
 out of the prefixes before that fix. Points whose next event maps to no single
 action are skipped and counted (`next: <event> then <event>`). Scripted cases
-(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, the
-review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
+(`next-scripted-<path>-<n>`, each its own group) cover the rare paths: fixes, a
+Done when item failing twice in a row, the review cap and its reset by a spec fix, rebases, `needs-review`, spec defects,
 `blocked` phases and starts after a `passed-no-land` dependency.
 
 **Experiments.** FILE is `{"name", "hypothesis", "case_kind", "scorer",

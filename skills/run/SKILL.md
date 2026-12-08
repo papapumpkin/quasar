@@ -138,11 +138,27 @@ What each action needs beyond its command:
   handoff below and give it the land error. Wait for its report before trying to
   land again. If the commit changed, it must run check and the commit must pass
   review before landing. Follow `quasar next` after recording results.
-- **`fix`**: send the reviewer's blocking findings verbatim to the live coder.
+- **`fix`**: send the reviewer's blocking findings verbatim to the live coder,
+  followed every time by the nebula's `## Constraints` section from `nebula.md`,
+  verbatim. When `nebula.md` has no `## Constraints` section, send the findings alone.
   If none is live, recover a replacement coder as described below. Read the
   findings from the saved review path. If the review is missing or belongs to a
   different verdict or commit, report that the failing review at the indicated
   SHA must be restored before proceeding.
+- **`repeat-fail`**: the same Done when items (`D<n>`) failed in the last two
+  reviews under this spec; the action names them and both review files,
+  `reviews/<phase>/NNN.md` in `$(quasar dir <name>)`. Read both failing reviews
+  and the spec as the planner. If an item is ambiguous, wrong or impossible, fix
+  the spec (section 4) or run `quasar set <name> <phase> spec-defect --note "<why>"`.
+  Otherwise give the findings of both reviews, with the Constraints as for `fix`,
+  to a replacement coder with fresh context via "Recover a replacement coder"
+  below, even when the phase's coder is still live, and record the replacement
+  with `quasar agent <name> <phase> coder <agent-id>`. From then on send nothing
+  to the previous coder and treat the replacement as the phase's only coder. In an
+  isolated run, run the action's `quasar coder` command instead; its `--guidance`
+  holds at most 16384 characters: when both reviews' findings and the Constraints exceed that, send
+  the Constraints and only the findings for the shared failed `D<n>` items, and
+  name the two review files for the rest.
 - **`rebase`**: ask the live coder to run `git rebase refs/heads/<nebula_branch>`
   in its worktree, run check and report READY. If none is live, recover a
   replacement coder and give it the same instruction. If the handoff reports
@@ -164,7 +180,8 @@ What each action needs beyond its command:
 Run `quasar status <name> --handoff <phase>`. If it reports a missing input,
 state what must be restored before work can resume. Give the fresh coder the
 nebula name, phase ID, full path to `quasar.py`, the recovered `start` object and
-`dependency_notes`, and the pending action's findings or instructions. If needed,
+`dependency_notes`, and the pending action's findings or instructions. Findings
+always go with the nebula's `## Constraints` section, verbatim. If needed,
 create the recovered scratch directory with `mkdir -m 700 -p`. Record the
 replacement with `quasar agent <name> <phase> coder <agent-id>`. Recovering a
 handoff uses the existing worktree, branch, checks and reviews. Running
