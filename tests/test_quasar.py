@@ -2305,6 +2305,32 @@ class FindingsTests(FindingsFixture):
         path.write_text(text)
         return str(path)
 
+    def test_numbered_criteria_keep_their_label(self):
+        report = textwrap.dedent("""\
+            VERDICT: FAIL
+            Criteria:
+            - [PASS] D1 The flag is parsed: cli.py:12
+            - [FAIL] D2 The flag is documented: README has no entry for it.
+              Catch: a test that every flag appears in README
+            - [PASS] D3 The proof runs the flag: shows it
+            - [FAIL] D4 The stop rule holds: loop.py:30 sleeps 1s, not 30 minutes. Catch: judgment
+            Proof: PASS: shows the flag
+            Blocking issues:
+            - none
+            Suggestions:
+            - none
+            """)
+        expected = ["[FAIL] D2 The flag is documented: README has no entry for it. "
+                    "Catch: a test that every flag appears in README",
+                    "[FAIL] D4 The stop rule holds: loop.py:30 sleeps 1s, not 30 minutes. Catch: judgment"]
+        found = quasar.review_findings(report)
+        print(f"\nreview_findings: {json.dumps(found['failed_criteria'])}", end="")
+        self.assertEqual(found["failed_criteria"], expected)
+        self.write_round("a", 1, f"Verdict: fail at {SHA1}\n\n{report}")
+        recorded = self.findings_json("demo")["rounds"][0]["failed_criteria"]
+        print(f"\nfindings --json: {json.dumps(recorded)}", end="")
+        self.assertEqual(recorded, expected)
+
     def test_every_review_round_is_kept_beside_the_latest_report(self):
         d = self.write_nebula([phase("a")])
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")

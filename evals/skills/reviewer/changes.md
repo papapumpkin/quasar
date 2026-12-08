@@ -39,3 +39,17 @@
   `quasar/<nebula>--<phase>` branch that d6fd262 (branch-isolation) replaced
   with the recorded branch and commit; all three answers give the recorded
   ones. $3.5512.
+- reviewer-fail-reasons (agent-guidance): phase mode step 4 numbers each Done
+  when item `D<n>` (its 1-based position among the top-level bullets) and fails
+  an item met through a shortcut: a moved target, a placeholder, the wrong
+  source, an easier value or hardcoded answers; step 5's claims rule now covers
+  log lines, comments, commit messages and printed "done"; step 7 makes a
+  process started without a stop a real bug and an unrequested background
+  process a scope violation, naming the launchers to look for; step 8 makes
+  deletions the phase wasn't asked for a scope violation. Output requires one
+  `[PASS] D<n> ` or `[FAIL] D<n> ` Criteria line per item, in order, and the
+  template shows it. Re-probed: strict 7 / 0 / 18 / 2, no regressions with
+  two waivers: a20 (as before) and a11, whose expected answer predates the
+  Request rule in step 3, which these edits didn't touch; all three answers
+  give the expected kinds plus that rule, and the judge called it made up in
+  two. $1.7649.
