@@ -1,5 +1,6 @@
 """Tests for scripts/quasar.py and scripts/guard.py. Run: python3 -m unittest discover tests"""
 
+import atexit
 import contextlib
 import hashlib
 import html
@@ -76,21 +77,41 @@ Everything else.
     return "\n".join(lines) + body
 
 
+_template: Path | None = None
+
+
+def template_repo() -> Path:
+    """The repository every Fixture starts from, made once per process and removed
+    when it exits: on main, one commit `init` of README.md, the test identity, and
+    no automatic maintenance (after a commit git would otherwise start a detached
+    `git maintenance run --auto` that nothing waits for). Copying it is far
+    cheaper than the five git commands that make it."""
+    global _template
+    if _template is None:
+        folder = Path(tempfile.mkdtemp(prefix="fixture-template-"))
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+        repo = folder / "repo"
+        repo.mkdir()
+        sh("git", "init", "-q", "-b", "main", cwd=repo)
+        sh("git", "config", "user.email", "t@example.com", cwd=repo)
+        sh("git", "config", "user.name", "Test", cwd=repo)
+        sh("git", "config", "maintenance.auto", "false", cwd=repo)
+        (repo / "README.md").write_text("hello\n")
+        sh("git", "add", ".", cwd=repo)
+        sh("git", "commit", "-qm", "init", cwd=repo)
+        _template = repo
+    return _template
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.repo = base / "repo"
-        self.repo.mkdir()
+        shutil.copytree(template_repo(), self.repo, symlinks=True)
         self.home = base / "home"
         self._env = os.environ.get("QUASAR_HOME")
         os.environ["QUASAR_HOME"] = str(self.home)
-        sh("git", "init", "-q", "-b", "main", cwd=self.repo)
-        sh("git", "config", "user.email", "t@example.com", cwd=self.repo)
-        sh("git", "config", "user.name", "Test", cwd=self.repo)
-        (self.repo / "README.md").write_text("hello\n")
-        sh("git", "add", ".", cwd=self.repo)
-        sh("git", "commit", "-qm", "init", cwd=self.repo)
         self._cwd = os.getcwd()
         os.chdir(self.repo)
         # A cleanup, not tearDown: cleanups run after tearDown, last first, so the
