@@ -282,6 +282,7 @@ class Nebula:
         """Return (nebula frontmatter, phases by id, errors, warnings)."""
         errors: list[str] = []
         warnings: list[str] = []
+        lint = _sibling("check_lint")
         nebula_md = self.dir / "nebula.md"
         meta: dict = {}
         if not nebula_md.exists():
@@ -296,6 +297,7 @@ class Nebula:
                 if not re.fullmatch(r"[1-9][0-9]{0,5}", str(meta.get("timeout", DEFAULT_TIMEOUT))):
                     errors.append("nebula.md: 'timeout' must be a whole number of seconds "
                                   "from 1 to 999999")
+                warnings += lint.warnings("nebula.md", "checks", as_list(meta.get("checks")), "nebula")
             except QuasarError as e:
                 errors.append(f"nebula.md: {e}")
         phases: dict[str, dict] = {}
@@ -333,6 +335,8 @@ class Nebula:
             for recommended in ("context", "contracts", "out of scope"):
                 if recommended not in secs:
                     warnings.append(f"{rel}: no '## {recommended.capitalize()}' section")
+            for kind in ("checks", "proof"):
+                warnings += lint.warnings(rel, kind, as_list(fm.get(kind)), "phase")
             phases[pid] = {
                 "id": pid,
                 "file": rel,
