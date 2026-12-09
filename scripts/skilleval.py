@@ -1210,6 +1210,66 @@ def load_waivers(path: str | None, ids: set[str]) -> dict[str, str]:
     return doc
 
 
+def verdict_vector(mode: str, verdicts: list[bool]) -> str:
+    """One mode's verdicts as `<mode> K/N V`, V the verdicts in sample order as T and F."""
+    return f"{mode} {sum(1 for v in verdicts if v)}/{len(verdicts)} {''.join('T' if v else 'F' for v in verdicts)}"
+
+
+def waiver_vectors(base_atom: dict, new_atom: dict) -> list[str]:
+    """The lines under a waiver: base's and new's strict and lenient verdicts, with arm first."""
+    return [f"  - {arm}, {side}: {verdict_vector('strict', atom[arm]['strict'])}, "
+            f"{verdict_vector('lenient', atom[arm]['lenient'])}"
+            for arm in ("with", "without") for side, atom in (("base", base_atom), ("new", new_atom))]
+
+
+# The claims about the with-skill arm that compare checks in a waiver reason: one named group
+# holding the mode per form, plus that form's counts (see waiver_claims).
+WAIVER_CLAIM = re.compile(
+    r"(?<!\bnot )\b(?:every answer passes|all answers pass) (?P<every>strict|lenient)\b"
+    r"|\b(?P<both>strict|lenient) is (?P<both_k>[0-9]+) of (?P<both_n>[0-9]+) in both\b"
+    r"|\b(?P<against>strict|lenient) is (?P<against_k>[0-9]+) of (?P<against_n>[0-9]+) "
+    r"against (?P<against_k2>[0-9]+) of (?P<against_n2>[0-9]+) in the base\b"
+    r"|\b(?P<was>strict|lenient) was (?P<was_k>[0-9]+) of (?P<was_n>[0-9]+) in the base "
+    r"and is (?P<was_k2>[0-9]+) of (?P<was_n2>[0-9]+) now\b",
+    re.IGNORECASE)
+
+
+def waiver_claims(reason: str, base_atom: dict, new_atom: dict) -> list[tuple[str, bool, str]]:
+    """The recognised claims in a waiver reason, in reason order, as (matched text lowercased,
+    whether the record holds it, the deciding with-arm vectors).
+
+    Every claim is about the with-skill arm, in one mode (strict or lenient):
+      every answer passes <mode>, all answers pass <mode>   every NEW verdict is true; not a
+                                                            claim directly after "not "
+      <mode> is K of N in both                              BASE and NEW each have K of N
+      <mode> is K of N against K2 of N2 in the base         NEW has K of N and BASE K2 of N2
+      <mode> was K of N in the base and is K2 of N2 now     BASE has K of N and NEW K2 of N2
+    The deciding vectors are NEW's for the first form, else BASE's and NEW's joined by "; ".
+    """
+    def has(verdicts: list[bool], k: str, n: str) -> bool:
+        return len(verdicts) == int(n) and sum(1 for v in verdicts if v) == int(k)
+
+    claims = []
+    for m in WAIVER_CLAIM.finditer(reason):
+        g = m.groupdict()
+        form = next(name for name in ("every", "both", "against", "was") if g[name])
+        mode = g[form].lower()
+        base, new = base_atom["with"][mode], new_atom["with"][mode]
+        deciding = f"with, new: {verdict_vector(mode, new)}"
+        if form == "every":
+            holds = all(new)
+        else:
+            deciding = f"with, base: {verdict_vector(mode, base)}; {deciding}"
+            if form == "both":
+                holds = has(base, g["both_k"], g["both_n"]) and has(new, g["both_k"], g["both_n"])
+            elif form == "against":
+                holds = has(new, g["against_k"], g["against_n"]) and has(base, g["against_k2"], g["against_n2"])
+            else:
+                holds = has(base, g["was_k"], g["was_n"]) and has(new, g["was_k2"], g["was_n2"])
+        claims.append((m.group(0).lower(), holds, deciding))
+    return claims
+
+
 DEFAULT_PUSH_THRESHOLD = 0.10
 
 
@@ -1354,6 +1414,8 @@ def compare_probe(base: dict, new: dict, args) -> int:
         out.append(f"- {a['id']}: lenient {o['lenient']}, strict {o['strict']}: "
                    f"{indented(items[a['id']]['asked'], '  ')}")
 
+    new_by_id = {a["id"]: a for a in new["atoms"]}
+    contradicted_waivers = 0
     out += ["", "## Waived atoms", ""]
     if not waivers:
         out.append("None.")
@@ -1363,6 +1425,11 @@ def compare_probe(base: dict, new: dict, args) -> int:
         notes += ["move"] if any(m.id == atom_id for m in moved) else []
         status = f" (waived {' and '.join(notes)})" if notes else " (nothing to waive in this run)"
         out.append(f"- {atom_id}{status}: {indented(reason, '  ')}")
+        out += waiver_vectors(base_by_id[atom_id], new_by_id[atom_id])
+        claims = waiver_claims(reason, base_by_id[atom_id], new_by_id[atom_id])
+        out += [f'  - claim "{text}": ' + ("holds" if holds else f"contradicted ({deciding})")
+                for text, holds, deciding in claims]
+        contradicted_waivers += any(not holds for _, holds, _ in claims)
 
     unwaived_moved = [m for m in moved if m.id not in waivers]
     out += ["", "## Moved atoms", ""]
@@ -1381,7 +1448,9 @@ def compare_probe(base: dict, new: dict, args) -> int:
         failures.append(f"{len(unwaived_harmful)} harmful atom(s) with --no-harmful")
     if args.no_moved and unwaived_moved:
         failures.append(f"{len(unwaived_moved)} moved atom(s) with --no-moved")
-    out += ["", "## Result", "",
+    if contradicted_waivers:
+        failures.append(f"{contradicted_waivers} waiver reason(s) contradicted by the record")
+    out +=["", "## Result", "",
             f"FAIL: {', '.join(failures)}." if failures else "PASS: nothing the base taught was lost."]
     sys.stdout.write("\n".join(out) + "\n")
     return 1 if failures else 0
@@ -3147,6 +3216,26 @@ regression (or, with --no-harmful, any unwaived harmful atom in NEW; or, with
 --no-moved, any unwaived moved atom), 2 on malformed, mismatched or stale
 inputs, else 0.
 
+Under each waiver, four lines show the atom's verdicts in the with and
+without arms, BASE then NEW, as "strict K/N V, lenient K/N V": K passes of N
+samples and V the verdicts in sample order (T true, F false). The reason is
+then checked for these claims, read as claims about the with-skill arm, in
+either mode (strict or lenient), with K and N written as digits:
+
+  every answer passes <mode>, all answers pass <mode>
+                every NEW verdict passes (not a claim directly after "not ")
+  <mode> is K of N in both
+                BASE and NEW each pass K of N
+  <mode> is K of N against K2 of N2 in the base
+                NEW passes K of N and BASE K2 of N2
+  <mode> was K of N in the base and is K2 of N2 now
+                BASE passes K of N and NEW K2 of N2
+
+Each claim found gets a line saying it holds or is contradicted, with the
+vectors that decide it; nothing else in a reason is checked. A waiver whose
+reason has a contradicted claim, even one with nothing to waive in this run,
+still waives its atom but makes compare exit 1.
+
 A probe cannot see that a rule was moved: a question that names its topic
 finds the rule wherever it sits. So compare also reports moved atoms, under
 "## Moved atoms", from the text alone (no model call). The baseline file is
@@ -3191,7 +3280,8 @@ and why, and the exit status is as without it."""
     sp.add_argument("--waivers", metavar="FILE",
                     help="JSON object of atom id to reason; waived atoms don't fail the comparison "
                          "and a waived moved atom is listed with the waivers (a missing file means "
-                         "no waivers)")
+                         "no waivers); each is shown with its atom's verdicts, and a reason's "
+                         "contradicted claim exits 1 (see above)")
     sp.set_defaults(func=cmd_compare)
 
     sp = sub.add_parser("mutate", help="write a copy of a skill with one atom broken on purpose",

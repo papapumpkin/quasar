@@ -1139,7 +1139,13 @@ disk, so re-running on unchanged files is free; a malformed reply is not cached,
 so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
 with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
-of atom id to reason, for sampling flips and bad atoms only. A probe cannot see
+of atom id to reason, for sampling flips and bad atoms only. Under each waiver
+`compare` prints the atom's base and new strict and lenient verdicts in both
+arms, and checks the reason's claims about the with-skill arm in four fixed
+forms (`every answer passes strict`, `strict is 1 of 3 in both`,
+`strict is 1 of 3 against 3 of 3 in the base`,
+`strict was 2 of 3 in the base and is 1 of 3 now`, in either mode); a claim the
+record contradicts makes `compare` exit 1. A probe cannot see
 that a rule was moved, so `compare` also lists, under `## Moved atoms` and with
 no model call, each atom whose lines the edit reordered relative to the other
 atoms or pushed down the file by more than `--push-threshold` (default 0.10 of
