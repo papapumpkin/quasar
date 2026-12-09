@@ -149,6 +149,11 @@ class DiffSection(unittest.TestCase):
         self.assertEqual(lines[52:], ["- ... and 3 more"])
         self.assertNotIn(openai(), text)
 
+    def test_a_file_name_with_a_space_is_listed_without_gits_tab(self):
+        diff = added_file_diff("my keys.txt", ["plain", aws()]).replace(
+            "+++ b/my keys.txt\n", "+++ b/my keys.txt\t\n")
+        self.assertEqual(quasar.diff_secrets(diff), ["- `my keys.txt:2` aws-access-key"])
+
     def test_an_unreadable_diff_says_why(self):
         error = quasar.QuasarError("git diff failed:\nfatal: bad object")
         with mock.patch.object(quasar, "phase_diff", side_effect=error):

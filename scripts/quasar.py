@@ -1012,10 +1012,11 @@ def diff_secrets(diff: str) -> list[str]:
             if hunk:
                 number, in_hunk = int(hunk.group(1)), True
         elif not in_hunk:
+            # git ends the name with a tab when it holds a space, and quotes unusual names.
             if line.startswith("+++ b/"):
-                path = line[len("+++ b/"):]
-            elif line.startswith('+++ "b/'):   # git quotes unusual names
-                path = '"' + line[len('+++ "b/'):]
+                path = line[len("+++ b/"):].removesuffix("\t")
+            elif line.startswith('+++ "b/'):
+                path = '"' + line[len('+++ "b/'):].removesuffix("\t")
         elif line.startswith("+"):
             kinds = secret_kinds(line[1:])
             if kinds:
