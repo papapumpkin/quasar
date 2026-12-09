@@ -1,262 +1,273 @@
 {
   "version": 1,
   "skill": "skills/audit/SKILL.md",
-  "skill_sha256": "de44304c9d39d63cfec30742b5514b3e69d2656a02f24aeb8ffb208f70df6896",
-  "model": "sonnet",
+  "skill_sha256": "807925c625b64d63c67c9dfff047d89c4630a4cb6253d321bdb82413ab19410d",
+  "model": "us.anthropic.claude-sonnet-5-5",
   "draw": 0,
-  "cost_usd": 0.161947,
-  "dropped_leaks": 1,
+  "cost_usd": 0.134518,
+  "dropped_leaks": 0,
   "dropped_invalid": 0,
   "atoms": [
     {
       "id": "a01",
       "kind": "proposition",
       "lines": [
-        13,
+        9,
         14
       ],
-      "question": "Why would a quasar code audit report how each individual reviewer performed, besides listing confirmed defects?",
-      "answer": "So the default mix of reviewers can be re-checked on real audits."
+      "question": "In a three-reviewer code audit, what counts as a confirmed defect?",
+      "answer": "Only issues that a verifier reproduces with a command on a throwaway checkout."
     },
     {
       "id": "a02",
       "kind": "proposition",
       "lines": [
-        16,
-        17
+        9,
+        12
       ],
-      "question": "How does a quasar audit differ from quasar dreaming?",
-      "answer": "An audit needs only a git repository and looks for bugs in code; dreaming learns from quasar's own run records and never reads code for bugs."
+      "question": "What are the three reviewer lenses in the audit?",
+      "answer": "A generalist, an edge-cases lens and a safety lens."
     },
     {
       "id": "a03",
-      "kind": "contract",
+      "kind": "proposition",
       "lines": [
-        19,
-        21
+        16,
+        17
       ],
-      "question": "Before running any quasar command during an audit, which file must be read, and from where are commands run?",
-      "answer": "Read ${CLAUDE_PLUGIN_ROOT}/skills/nebula/COMMANDS.md; run every command from inside the repository."
+      "question": "How does an audit differ from dreaming?",
+      "answer": "Dreaming learns from quasar's own run records and never reads code for bugs; an audit reads code and needs only a git repository."
     },
     {
       "id": "a04",
       "kind": "contract",
       "lines": [
-        25,
-        27
+        19,
+        23
       ],
-      "question": "During a quasar audit, may the agent commit, create branches, open pull requests or issues, or publish pages?",
-      "answer": "No. It never commits, pushes or opens anything, and never changes the user's checkout or branches."
+      "question": "What file must be read before running any quasar command, and from where are commands run?",
+      "answer": "Read <plugin-root>/skills/nebula/COMMANDS.md; run every command from inside the repository."
     },
     {
       "id": "a05",
       "kind": "contract",
       "lines": [
-        28,
+        25,
         30
       ],
-      "question": "If quasar audit refuses a record, how should it be fixed?",
-      "answer": "Ask the agent again; never edit the stored files by hand."
+      "question": "What must be read before the first agent spawn?",
+      "answer": "The notes file in <plugin-root>/hosts/ for the host being run in."
     },
     {
       "id": "a06",
       "kind": "contract",
       "lines": [
-        31,
-        33
+        34,
+        36
       ],
-      "question": "How should an agent's raw JSON reply be handled on disk when recording it in a quasar audit?",
-      "answer": "Make a private temp file with mktemp, write the JSON, run the record command on it, then rm -f it whatever record said."
+      "question": "What git actions are forbidden during an audit?",
+      "answer": "Never commit, push or open anything (commits, branches, PRs, issues, published pages); never change the user's checkout or branches."
     },
     {
       "id": "a07",
       "kind": "contract",
       "lines": [
         37,
-        41
+        39
       ],
-      "question": "How is `quasar audit start` invoked for specific paths, for a commit range, and for the whole repository?",
-      "answer": "Paths: `quasar audit start <paths>` (at HEAD); range: `quasar audit start --range A..B` (changes A to B, at B); whole repo: no arguments (at HEAD)."
+      "question": "How should a record that the tool refuses be fixed?",
+      "answer": "By asking the agent again, never by editing stored files by hand."
     },
     {
       "id": "a08",
       "kind": "contract",
       "lines": [
-        43,
-        45
+        40,
+        42
       ],
-      "question": "After starting a quasar audit, what must the user be told about what code is covered?",
-      "answer": "In one line: only the committed code at the audited sha is audited; uncommitted changes are not."
+      "question": "How are raw agent replies handled when recording them?",
+      "answer": "Make a private file with mktemp, write the JSON into it, run record on it, then rm -f it regardless of the result."
     },
     {
       "id": "a09",
       "kind": "contract",
       "lines": [
-        49,
+        46,
         50
       ],
-      "question": "What command creates the checkout the quasar auditors read, and do they share it?",
-      "answer": "`quasar audit checkout <id> review`; all three auditors read the same throwaway checkout."
+      "question": "How is audit scope specified for a range versus paths versus nothing?",
+      "answer": "Paths: `quasar audit start src lib/util.py` at HEAD; range: `--range A..B` at B; nothing: whole repo at HEAD."
     },
     {
       "id": "a10",
       "kind": "contract",
       "lines": [
-        51,
-        52
+        52,
+        55
       ],
-      "question": "How does the orchestrator of a quasar audit locate the repository's nebula folder?",
-      "answer": "Run `quasar list`; if any nebulas show, it is the parent folder of `quasar dir <one listed name>`."
+      "question": "What does the user get told after start?",
+      "answer": "In one line, that only committed code at that sha is audited, not uncommitted changes."
     },
     {
       "id": "a11",
       "kind": "contract",
       "lines": [
-        53,
-        54
+        58,
+        59
       ],
-      "question": "Which agents and lenses review the code in a quasar audit, how are they spawned, and what are their reviewer ids?",
-      "answer": "Three quasar:auditor agents in parallel with lenses general, edge-cases and safety; the reviewer id is the lens name."
+      "question": "What command creates the review checkout?",
+      "answer": "quasar audit checkout <id> review"
     },
     {
       "id": "a12",
       "kind": "contract",
       "lines": [
-        54,
-        57
+        60,
+        61
       ],
-      "question": "What information is each quasar auditor agent given when spawned?",
-      "answer": "Only the checkout path, sha, scope (paths, none meaning whole repo, or range), reviewer id and lens, and the nebula folder if there is one; nothing else from the conversation."
+      "question": "How is the repository's nebula folder found?",
+      "answer": "If `quasar list` shows nebulas, it is the parent folder of `quasar dir <one of the listed names>`."
     },
     {
       "id": "a13",
       "kind": "contract",
       "lines": [
-        58,
-        61
+        62,
+        67
       ],
-      "question": "What command records a quasar auditor's reply, and what form do the resulting finding ids take?",
-      "answer": "`quasar audit record <id> findings <file>`; ids like general-1, general-2."
+      "question": "What exactly is given to each auditor?",
+      "answer": "Checkout path, sha, scope, its reviewer id and lens, and the nebula folder if any; nothing else from the conversation."
     },
     {
       "id": "a14",
-      "kind": "proposition",
+      "kind": "contract",
       "lines": [
-        67,
-        69
+        62,
+        64
       ],
-      "question": "When merging reviewers' findings into issues, what is the criterion for grouping two findings together, and can a finding appear in several issues?",
-      "answer": "Group only when fixing one problem would fix all of them; every finding id is in exactly one issue."
+      "question": "What are the auditor lens names and reviewer ids?",
+      "answer": "general, edge-cases and safety; the reviewer id equals the lens name."
     },
     {
       "id": "a15",
       "kind": "contract",
       "lines": [
-        70,
-        73
+        68,
+        70
       ],
-      "question": "How are a merged audit issue's description and severity determined?",
-      "answer": "Description: neutral, one or two sentences on what is wrong, not who found it or from what angle. Severity: the highest of its findings, bug > risk > nit."
+      "question": "How are auditor findings recorded?",
+      "answer": "Write the reply's final fenced json block to a temp file and run `quasar audit record <id> findings <file>`; it prints ids like general-1."
     },
     {
       "id": "a16",
-      "kind": "contract",
+      "kind": "proposition",
       "lines": [
-        75,
+        77,
         79
       ],
-      "question": "What should be recorded as issues in a quasar audit when there are no findings at all, and with which command?",
-      "answer": "`{\"issues\": []}` via `quasar audit record <id> issues <file>`."
+      "question": "When may findings be grouped into the same issue?",
+      "answer": "Only when fixing one problem would fix all of them; every finding id belongs to exactly one issue."
     },
     {
       "id": "a17",
       "kind": "contract",
       "lines": [
-        83,
+        80,
         83
       ],
-      "question": "Which issue severities get verified in a quasar audit?",
-      "answer": "Only bug and risk; nits are listed unverified."
+      "question": "What fields does each merged issue have, and how is severity chosen?",
+      "answer": "title, location (path:line), neutral description, and severity as the highest of its findings (bug > risk > nit)."
     },
     {
       "id": "a18",
-      "kind": "contract",
+      "kind": "proposition",
       "lines": [
-        85,
+        84,
         88
       ],
-      "question": "How are issues batched for verification in a quasar audit, and how is each batch's checkout created?",
-      "answer": "Batches of about four, each with its own checkout via `quasar audit checkout <id> verify-<n>` (verify-1, verify-2, ...)."
+      "question": "Does being found by several lenses make an issue more certain or rank it higher?",
+      "answer": "No; lenses are not independent confirmation, confirmation comes only from verification, and issues are never ordered by lens count."
     },
     {
       "id": "a19",
       "kind": "contract",
       "lines": [
-        88,
-        92
+        90,
+        94
       ],
-      "question": "What is each quasar:verifier agent given, and how is its reply recorded?",
-      "answer": "Only its checkout path and each issue's id, title, location, description and severity as recorded; record with `quasar audit record <id> verifications <file>`."
+      "question": "How are issues recorded and numbered, and what if there are no findings?",
+      "answer": "Write {\"issues\": [...]} and run `quasar audit record <id> issues <file>`; numbered I1, I2... in given order; with none, record {\"issues\": []}."
     },
     {
       "id": "a20",
-      "kind": "contract",
+      "kind": "proposition",
       "lines": [
-        96,
+        98,
         98
       ],
-      "question": "After verification in a quasar audit, which two commands run, in order, and what does the second keep?",
-      "answer": "`quasar audit report <id>` then `quasar audit clean <id>`, which removes checkouts but keeps records and report."
+      "question": "Which issues are verified?",
+      "answer": "Only bug and risk issues; nits are listed unverified."
     },
     {
       "id": "a21",
       "kind": "contract",
       "lines": [
-        102,
-        104
+        100,
+        106
       ],
-      "question": "What should be done if an audit agent's reply has no parseable JSON or `record` refuses it?",
-      "answer": "Resume that agent once with the error (or say the JSON block was missing) and record the new reply; if that fails too, carry on without it and tell the user what is missing."
+      "question": "How are verifiers set up?",
+      "answer": "Batches of about four issues, each with `quasar audit checkout <id> verify-<n>`, one verifier per batch in parallel with fresh context, given checkout path and each issue's id, title, location, description, severity."
     },
     {
       "id": "a22",
-      "kind": "proposition",
+      "kind": "contract",
       "lines": [
-        105,
-        107
+        107,
+        108
       ],
-      "question": "In a quasar audit, how does the loss of a verifier's reply affect its issues, compared with losing an auditor's reply?",
-      "answer": "A missing verifier's issues are reported as not yet verified; a missing auditor's findings are simply not in the audit."
+      "question": "What command records verifier replies?",
+      "answer": "quasar audit record <id> verifications <file>"
     },
     {
       "id": "a23",
       "kind": "contract",
       "lines": [
-        111,
-        120
+        112,
+        114
       ],
-      "question": "What should the final short summary to the user of a quasar audit contain?",
-      "answer": "The counts from report; each confirmed issue in one line (id, location, title); per-lens tally of confirmed and uniquely found issues; anything left out due to failures; the report's path."
+      "question": "What are the report and cleanup steps?",
+      "answer": "Run `quasar audit report <id>` (writes report.md), then `quasar audit clean <id>`, which removes checkouts but keeps records and report."
     },
     {
       "id": "a24",
-      "kind": "proposition",
+      "kind": "contract",
       "lines": [
         116,
-        118
+        123
       ],
-      "question": "In a quasar audit, what is significant about a reviewer lens that found no confirmed issue unique to it?",
-      "answer": "It should be said to the user, as it is evidence for re-checking the default mix of reviewers."
+      "question": "What happens when an agent's reply has no parseable JSON or is refused?",
+      "answer": "Resume that agent once with the error (or say no JSON block) and record the new reply; if it fails again, carry on and tell the user which reviewer or issues are missing, with missing verifier issues reported as not yet verified."
     },
     {
       "id": "a25",
-      "kind": "contract",
+      "kind": "proposition",
       "lines": [
-        122,
-        123
+        132,
+        135
       ],
-      "question": "After reporting audit results, what follow-up should the agent offer, and may it start it on its own?",
-      "answer": "Offer to plan a fix nebula from the report with /quasar:nebula; don't start it unless the user asks."
+      "question": "What per-reviewer tally is reported, and what is said when a lens has no unique confirmed issue?",
+      "answer": "Confirmed issues each lens found and how many only it found; say so when a lens has none only it found, as evidence for re-checking the default reviewer mix."
+    },
+    {
+      "id": "a26",
+      "kind": "proposition",
+      "lines": [
+        139,
+        140
+      ],
+      "question": "What should be offered after the audit, and when to start it?",
+      "answer": "Offer to plan a fix nebula from the report with the quasar:nebula skill; don't start unless asked."
     }
-  ]
+  ],
+  "skill_text": "---\nname: audit\ndescription: Audit a repository's code for real defects. Three independent reviewers (a generalist, an edge-cases lens and a safety lens) read the code, their findings are merged into distinct issues, and verifiers try to reproduce every bug and risk on throwaway checkouts; only what reproduces counts as confirmed. Use when the user asks to audit, review or find bugs in a codebase, a folder or a range of commits.\nargument-hint: \"[PATH ... | A..B]\"\n---\n\n# Audit a codebase\n\nAn audit finds defects that reproduce. Three `auditor` agents read the\nsame code independently, each through its own lens; you merge their findings\ninto distinct issues; `verifier` agents try to show each bug and risk\nwith a command on a throwaway checkout. The report lists what was confirmed,\nwith the reproduction, and how each reviewer did, so the default mix of\nreviewers can be re-checked on real audits.\n\nAn audit needs only a git repository. It is not dreaming: dreaming learns from\nquasar's own run records and never reads code for bugs.\n\n`<plugin-root>` below is the plugin's folder, two levels above the folder that\nholds this skill file (your host gives that folder's path when the skill loads),\nwritten as its absolute path. `quasar` below means the script\n`\"<plugin-root>/scripts/quasar.py\"`. Read `<plugin-root>/skills/nebula/COMMANDS.md`\nbefore running any command, and run every command from inside the repository.\n\nSpawning, resuming and waiting for agents is done differently on each host.\nBefore your first spawn, read the notes in `<plugin-root>/hosts/`: the file there\nfor the host you are running in. They give each role's agent type, how to spawn\nan agent in the background with fresh context, which id to record with\n`quasar agent`, how to resume the same agent with a message, how to wait for\nreports, and how a user invokes a skill.\n\nRules for the whole audit:\n\n- **Never commit, push or open anything**: no commits, branches, pull requests,\n  issues or published pages. The audit never changes the user's checkout or\n  branches; auditors only read, and verifiers work only in their own checkouts.\n- **Never edit records by hand.** Everything under the audit's folder is written\n  by `quasar audit`. A record it refuses is fixed by asking the agent again (see\n  section 6), never by editing the stored files.\n- **Raw replies go in the system temp directory.** For each reply you record,\n  make a private file with `mktemp`, write the reply's JSON into it, run the\n  `record` command on it, then `rm -f` it, whatever `record` said.\n\n## 1. Start\n\nRun `quasar audit start` with the user's scope:\n\n- paths (`quasar audit start src lib/util.py`): those paths at `HEAD`;\n- a range (`quasar audit start --range A..B`): the changes from `A` to `B`, at `B`;\n- nothing: the whole repository at `HEAD`.\n\nIt prints JSON with the audit's `id`, `sha`, `range` and `paths`. Tell the user,\nin one line, that only the committed code at that sha is audited: uncommitted\nchanges are not.\n\n## 2. Review\n\n1. `quasar audit checkout <id> review` prints the path of a throwaway checkout of\n   the audited commit. All three auditors read it.\n2. Run `quasar list`. If it shows any nebulas, the repository's nebula folder is\n   the parent folder of `quasar dir <one of the listed names>`.\n3. Spawn three `auditor` agents in parallel, one per lens: `general`,\n   `edge-cases` and `safety`, each with fresh context. The reviewer id is the\n   lens name. Give each only:\n   the checkout's path, the sha, the scope (the paths, none meaning the whole\n   repository, or the range), its reviewer id and lens, and the nebula folder\n   when there is one. Nothing else from this conversation.\n4. Each reply ends with a fenced `json` block. Write that JSON to a temp file and\n   run `quasar audit record <id> findings <file>`. It prints the finding ids\n   (`general-1`, `general-2`, ...).\n\n## 3. Merge findings into issues\n\nRead every recorded finding (`<audit dir>/findings/*.json`) and group them into\ndistinct issues yourself:\n\n- Findings go in the same issue only when fixing one problem would fix all of\n  them. A finding unlike any other is an issue on its own.\n- Every finding id is in exactly one issue.\n- Each issue has a short `title`, the most precise `location` (`path:line`), a\n  neutral `description` (one or two sentences saying what is wrong, not who\n  found it or from what angle) and a `severity`: the highest of its findings\n  (`bug` above `risk` above `nit`).\n- An issue found by several lenses is not more likely to be real for that\n  reason, and one found by a single lens is not less: lenses reading the same\n  code are not independent confirmation of each other. Severity comes from what\n  the findings show, and confirmation only from verification (section 4). Never\n  order issues, or call one more certain, by how many lenses found it.\n\nWrite `{\"issues\": [{\"finding_ids\": [...], \"title\": ..., \"location\": ...,\n\"description\": ..., \"severity\": ...}]}` to a temp file and run\n`quasar audit record <id> issues <file>`. It numbers them `I1`, `I2`, ... in the\norder given and prints each id with its severity. With no findings at all,\nrecord `{\"issues\": []}`.\n\n## 4. Verify bugs and risks\n\nOnly `bug` and `risk` issues are verified; nits are listed unverified.\n\n1. Split the bug and risk issues into batches of about four.\n2. For each batch, `quasar audit checkout <id> verify-<n>` (`verify-1`,\n   `verify-2`, ...) makes its own checkout.\n3. Spawn one `verifier` agent per batch, all in parallel, each with fresh\n   context. Give each only\n   its checkout's path and, for each of its issues, the id, title, location,\n   description and severity, as recorded.\n4. Write each reply's JSON to a temp file and run\n   `quasar audit record <id> verifications <file>`.\n\n## 5. Report\n\nRun `quasar audit report <id>`. It writes `report.md` in the audit's folder and\nprints its path and the counts. Then run `quasar audit clean <id>`, which removes\nthe checkouts and keeps the records and the report.\n\n## 6. When a reply fails\n\nIf an agent's reply has no parseable JSON block, or `record` refuses it, resume\nthat agent once with the error `record` printed (or say that its reply had no\nJSON block) and record its new reply. If that fails too, carry on without it and\ntell the user which reviewer or which issues are missing: a missing auditor's\nfindings are not in the audit, and a missing verifier's issues are reported as\nnot yet verified.\n\n## 7. Tell the user\n\nIn a few lines:\n\n- the counts `report` printed;\n- each confirmed issue in one line: id, location and title, never how many\n  lenses found it or a claim that it is more or less certain for that reason;\n- the per-reviewer tally from the report's Reviewers table: confirmed issues\n  each lens found and how many only it found. When a lens found no confirmed\n  issue that only it found, say so: that is the evidence for re-checking the\n  default mix of reviewers. The tally measures the lenses, not the issues;\n- anything left out under section 6;\n- the report's path.\n\nThen offer to plan a fix nebula from the report with the `quasar:nebula` skill. Don't\nstart one unless the user asks.\n"
 }

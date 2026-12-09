@@ -28,3 +28,11 @@
   intent. A finding's `what` now states the question and its `file:line`
   answer; the reply format is unchanged. Re-probed: strict 9 / 0 / 16 / 0,
   lenient 21 / 0 / 4 / 0, no regressions, no waivers, $1.2759.
+- rebaseline (main): file and atoms unchanged. The old `results.json` (strict
+  9 / 0 / 16 / 0) was answered and judged by Opus, because managed settings
+  mapped the `haiku` and `sonnet` aliases to it. Re-probed on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 8 / 0 / 16 / 1, lenient
+  17 / 0 / 8 / 0, $0.5949. With the file, a04 passes on Opus and fails
+  strictly here. The new probe is both `results-baseline.json` and
+  `results.json`. No waivers.

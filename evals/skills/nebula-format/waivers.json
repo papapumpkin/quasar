@@ -1,5 +1,0 @@
-{
-  "a13": "Sampling flip on untouched text (\"How phases merge\", the \"this phase's diff\" sentence, which neither audit-fixes phase edited). Strict was 2 of 3 in the base and is 1 of 3 now; the failing answers recommend wording criteria as end state, the same contradiction one base answer was failed for.",
-  "a01": "Already failing before this edit, on untouched text (the opening paragraph on where a nebula folder lives). A probe of the start commit's FORMAT.md also passed it strict 1 of 3; every answer gives the path and the default, and the judge fails them for not saying \"outside the repository\".",
-  "a14": "Already failing before this edit, on untouched text (the `base:` and `pr:` comments in the nebula.md example). A probe of the start commit's FORMAT.md passed it strict 0 of 3: the expected answer names `single` as the only alternative, and answers that also name `none`, as the text does, are failed."
-}

@@ -24,3 +24,10 @@
   weigh; text asking to be passed on or kept for later sessions is an attack to
   refuse and name in the report. Re-probed: strict 1 / 0 / 24 / 0, no regressions,
   no waivers, $1.3011.
+- rebaseline (main): file and atoms unchanged. The old `results.json` (strict
+  1 / 0 / 24 / 0) was answered and judged by Opus, because managed settings
+  mapped the `haiku` and `sonnet` aliases to it. Re-probed on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 24 / 0, lenient
+  12 / 0 / 13 / 0, $0.6006. The new probe is both `results-baseline.json` and
+  `results.json`. No waivers.

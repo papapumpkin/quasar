@@ -46,3 +46,11 @@
   The SPEC-DEFECT report gains an `Evidence:` line with the exact commands,
   paths and output, without which it is incomplete. Re-probed: strict
   4 / 0 / 23 / 0, no regressions, no waivers, $1.5495.
+- rebaseline (main): file and atoms unchanged. The old `results.json` (strict
+  4 / 0 / 23 / 0) was answered and judged by Opus, because managed settings
+  mapped the `haiku` and `sonnet` aliases to it. Re-probed on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 23 / 3, lenient
+  11 / 0 / 16 / 0, $0.6486. With the file, a22, a24 and a25 pass on Opus and
+  fail strictly here. The new probe is both `results-baseline.json` and
+  `results.json`. No waivers.
