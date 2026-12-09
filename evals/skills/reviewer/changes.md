@@ -72,5 +72,8 @@
   outside the repository, read in full in ranges and searched there. "##
   Output" gives every Contract its own Criteria line naming its producer and
   consumers, or the single line `- [PASS] Contracts: none`. Re-probed: strict
-  1 / 0 / 24 / 3, lenient 5 / 0 / 23 / 0, $0.3281. a04 and a20 waived as
-  sampling flips on untouched text (see `waivers.json`).
+  1 / 0 / 24 / 3, lenient 5 / 0 / 23 / 0, $0.3281; re-probed again after the
+  long-diff sentence stopped naming a second `git diff` command (which
+  `tests/test_next_command.py` expects once in nebula mode): the same counts,
+  $0.3274. a04 and a20 waived as sampling flips on untouched text (see
+  `waivers.json`).

@@ -166,12 +166,12 @@ consuming phase uses them, and check they agree. Search by those names, not by
 phase ids, because a name that differs on one side breaks at run time even
 though each phase passed its own review.
 
-When the diff (`git diff <base_sha>..refs/heads/<nebula_branch> | wc -l`) is
-over 3000 lines, write it to a file made with `mktemp`, outside the repository,
-read all of it from that file in ranges, never skipping a part, and run the
-Contract searches on that file with `grep -n`; `rm -f` the file when the review
-is done. A file read in ranges is still read in full, and searching it finds
-every use of a name, where one long read held in context misses some.
+When the nebula's diff is over 3000 lines (count them with `wc -l`), write it
+to a file made with `mktemp`, outside the repository, read all of it from that
+file in ranges, never skipping a part, and run the Contract searches on that
+file with `grep -n`; `rm -f` the file when the review is done. A file read in
+ranges is still read in full, and searching it finds every use of a name, where
+one long read held in context misses some.
 
 If `nebula.md` has a `## Request` (what was asked, quoted word for word), add it
 to Criteria: does the finished work do what was asked, as Decisions reads it?
