@@ -31,7 +31,9 @@ reports, and how a user invokes a skill.
 
 If the user only wants to see the lessons, run `quasar lessons --all` and show
 them what it prints (the Lessons, the Watching entries and the kept Ideas),
-with the file's path from `quasar lessons --path`. Spawn nothing. If it reports errors, say so and offer to dream, which repairs the file.
+with the file's path from `quasar lessons --path`. It leaves out the `why:` line
+that says why each entry exists; if the user asks why, run
+`quasar lessons --all --why` instead. Spawn nothing. If it reports errors, say so and offer to dream, which repairs the file.
 
 ## Dream
 
