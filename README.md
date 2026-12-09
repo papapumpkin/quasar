@@ -1085,7 +1085,13 @@ permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
 at git options other than `-C` before the subcommand (`git -c k=v push`,
 `git --git-dir=... push`), at bundled short flags (`git branch -Df x`), at a
 heredoc piped into a shell (`cat <<EOF | bash`), or past wrapper options other
-than those it knows (`sudo --user root git push`). Scripts and git aliases can
+than those it knows (`sudo --user root git push`). Nor does it catch flags it
+doesn't list (`git commit -n`, `git branch -C a b`) or abbreviated long options
+(`git branch --forc`, `git commit --no-verif`), other git commands that write
+refs (`git checkout -B b`, `git fetch . HEAD:b`, and `git send-pack`, which
+pushes), or configuration that turns hooks off for later commands, stored
+(`git config core.hooksPath /dev/null`) or in the environment
+(`GIT_CONFIG_COUNT`). Scripts and git aliases can
 get around it too, and an agent that edits `state.json` can get around the
 script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
