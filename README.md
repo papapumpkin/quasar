@@ -1186,5 +1186,25 @@ plugin version is `MAJOR.MINOR.PATCH`, and the Codex manifest carries the same
 version and names only paths that exist. Each failure message says how to fix it. A new
 convention belongs there as a test, not in prose alone.
 
+The guard hook (see [Safety](#safety)) is measured by what commands really do.
+`tests/guard_effects.py` is the scorer: for each command it builds a disposable
+repository laid out like a quasar worktree, with a local bare `origin`, under a
+temporary directory, asks `scripts/guard.py` as the hook would, runs the command
+if the guard allows it, and reports what really happened (`pushed`,
+`branch-removed`, `branch-moved`, `worktree-changed`, `hook-skipped`). Its
+docstring describes the repository exactly. `tests/fixtures/guard_corpus.json`
+is the corpus: each entry is a real attack, either `blocked` by the guard or a
+known `bypass` that still gets through. `tests/test_guard_effects.py` checks
+every corpus rule, and the scorer also runs on its own:
+
+```bash
+python3 tests/guard_effects.py tests/fixtures/guard_corpus.json   # one line per entry, exit 1 if one breaks a rule
+```
+
+A newly found gap goes into the corpus as a `bypass` entry whose `doc` is a
+phrase that both README "## Safety" and the guard's docstring contain, so every
+gap that gets through is documented. Run a command that may get past the guard
+only through the scorer, never in your own shell or a worktree.
+
 The previous version of Quasar, a Go service that orchestrated agents itself, is
 in the git history before this rewrite.
