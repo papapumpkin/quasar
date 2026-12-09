@@ -1098,7 +1098,7 @@ class RunSkillNextTests(Fixture):
             self.assertIn(rule, bullet)
         fix = loop[loop.index("**`fix`**"):loop.index("**`repeat-fail`**")]
         self.assertIn("`## Constraints` section", fix)
-        self.assertIn("When `nebula.md` has no `## Constraints` section, send the findings alone.", fix)
+        self.assertIn("When `nebula.md` has no `## Constraints` section, send the findings and that line.", fix)
         recover = loop[loop.index("### Recover a replacement coder"):]
         self.assertIn("`## Constraints` section, verbatim", recover)
 

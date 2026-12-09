@@ -94,6 +94,34 @@ def parse_time(value) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _transcript_entries(path):
+    """(line number, entry) for each line of the transcript at `path` that is a JSON
+    object. Opening or reading the file raises OSError as the lines are consumed."""
+    with open(path, errors="replace") as f:
+        for n, line in enumerate(f):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                yield n, entry
+
+
+def _request_usage(entry: dict, n: int) -> tuple | None:
+    """(request key, usage) of transcript line `n`, or None when it carries no usage.
+    The key is its `requestId` (or `message.id`), else the line itself."""
+    message = entry.get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+        return None
+    key = entry.get("requestId") or message.get("id") or ("line", n)
+    return (key if isinstance(key, (str, tuple)) else ("line", n)), message["usage"]
+
+
+def _tokens(usage: dict, kind: str) -> int:
+    value = usage.get(kind)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
 def transcript_usage(path) -> dict | None:
     """The tokens and time an agent's transcript records, or None when the file can't be
     read or has no usage line. A request's usage is repeated over several lines, so it is
@@ -102,45 +130,48 @@ def transcript_usage(path) -> dict | None:
     model = None
     first = last = None
     try:
-        with open(path, errors="replace") as f:
-            for n, line in enumerate(f):
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict):
-                    continue
-                stamp = parse_time(entry.get("timestamp"))
-                if stamp is not None:
-                    if first is None or stamp < first[0]:
-                        first = (stamp, entry["timestamp"])
-                    if last is None or stamp > last[0]:
-                        last = (stamp, entry["timestamp"])
-                message = entry.get("message")
-                if not isinstance(message, dict):
-                    continue
-                if isinstance(message.get("model"), str):
-                    model = message["model"]
-                usage = message.get("usage")
-                if not isinstance(usage, dict):
-                    continue
-                key = entry.get("requestId") or message.get("id") or ("line", n)
-                requests[key if isinstance(key, (str, tuple)) else ("line", n)] = usage
+        for n, entry in _transcript_entries(path):
+            stamp = parse_time(entry.get("timestamp"))
+            if stamp is not None:
+                if first is None or stamp < first[0]:
+                    first = (stamp, entry["timestamp"])
+                if last is None or stamp > last[0]:
+                    last = (stamp, entry["timestamp"])
+            message = entry.get("message")
+            if isinstance(message, dict) and isinstance(message.get("model"), str):
+                model = message["model"]
+            found = _request_usage(entry, n)
+            if found:
+                requests[found[0]] = found[1]
     except OSError:
         return None
     if not requests:
         return None
-
-    def count(usage: dict, kind: str) -> int:
-        value = usage.get(kind)
-        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
     out = {"model": model, "requests": len(requests)}
-    out.update({kind: sum(count(u, kind) for u in requests.values()) for kind in TOKEN_KINDS})
+    out.update({kind: sum(_tokens(u, kind) for u in requests.values()) for kind in TOKEN_KINDS})
     out["started"] = first[1] if first else None
     out["ended"] = last[1] if last else None
     out["active_seconds"] = (last[0] - first[0]).total_seconds() if first else None
     return out
+
+
+def transcript_last_request(path) -> int | None:
+    """The tokens sent with the transcript's last request: its input, cache-creation and
+    cache-read tokens, which together are the context it carried. Each request counts
+    once, its last line's usage winning, and the last request is the one whose last line
+    comes last, so this is the usage on the file's last usage line. None when the file
+    can't be read or has no usage line."""
+    last = None
+    try:
+        for n, entry in _transcript_entries(path):
+            found = _request_usage(entry, n)
+            if found:
+                last = found[1]
+    except OSError:
+        return None
+    if last is None:
+        return None
+    return sum(_tokens(last, kind) for kind in TOKEN_KINDS if kind != "output_tokens")
 
 
 def _result_text(content) -> tuple[str, int]:
@@ -168,29 +199,24 @@ def transcript_context(path) -> dict | None:
     results: list = []
     seen_ids: set = set()
     try:
-        with open(path, errors="replace") as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
+        for _, entry in _transcript_entries(path):
+            if not isinstance(entry.get("message"), dict):
+                continue
+            content = entry["message"].get("content")
+            for block in content if isinstance(content, list) else ():
+                if not isinstance(block, dict):
                     continue
-                if not isinstance(entry, dict) or not isinstance(entry.get("message"), dict):
-                    continue
-                content = entry["message"].get("content")
-                for block in content if isinstance(content, list) else ():
-                    if not isinstance(block, dict):
+                if block.get("type") == "tool_use" and isinstance(block.get("id"), str):
+                    calls.setdefault(block["id"], block)
+                elif block.get("type") == "tool_result":
+                    use_id = block.get("tool_use_id")
+                    if not isinstance(use_id, str):
+                        use_id = None
+                    elif use_id in seen_ids:
                         continue
-                    if block.get("type") == "tool_use" and isinstance(block.get("id"), str):
-                        calls.setdefault(block["id"], block)
-                    elif block.get("type") == "tool_result":
-                        use_id = block.get("tool_use_id")
-                        if not isinstance(use_id, str):
-                            use_id = None
-                        elif use_id in seen_ids:
-                            continue
-                        else:
-                            seen_ids.add(use_id)
-                        results.append((use_id, *_result_text(block.get("content"))))
+                    else:
+                        seen_ids.add(use_id)
+                    results.append((use_id, *_result_text(block.get("content"))))
     except OSError:
         return None
     if not results:
