@@ -1,8 +1,10 @@
 """Signals: what a repository's past nebulas can teach, gathered from files and git.
 
 `gather(repo, names)` reads each nebula's spec, state.json, comments.json, review
-rounds, ledger and judgements, and asks git what became of each landed phase on the
-base branch. `markdown(data)` writes the same facts for an agent to read. Nothing
+rounds, defect reports, ledger and judgements, and asks git what became of each landed
+phase on the base branch. Each phase also points to the raw records behind its signals
+(round files, reviewer and coder transcripts, defect reports, its diff range).
+`markdown(data)` writes the same facts for an agent to read. Nothing
 here writes a file or moves a ref, and a broken nebula is reported as far as it can
 be read, never as an error.
 """
@@ -13,13 +15,12 @@ import json
 import re
 import statistics
 import sys
-from collections import Counter
 from pathlib import Path
 
 import ledger
 import lessons
 import quasar
-from quasar import COUNTS, ROUND_FILE, Nebula, QuasarError, git
+from quasar import COUNTS, Nebula, QuasarError, git
 
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
 REQUEST_RE = re.compile(r"> \(([^,()]+),([^()]*)\)")
@@ -115,15 +116,14 @@ def comments(neb: Nebula) -> list[dict]:
 
 
 def review_rounds(neb: Nebula, pid: str) -> list[dict]:
-    """The phase's review rounds, parsed as `findings` parses them. A nebula that ran
-    before round files existed has only reviews/<phase>.md: its single round."""
-    rounds_dir = neb.reviews_dir / pid
-    files = sorted(f for f in rounds_dir.iterdir() if f.is_file() and ROUND_FILE.match(f.name)) \
-        if rounds_dir.is_dir() else []
+    """The phase's review rounds, parsed as `findings` parses them, each with the
+    absolute path of its `file`. A nebula that ran before round files existed has only
+    reviews/<phase>.md: its single round."""
+    files = quasar.round_files(neb.reviews_dir / pid)
     if files:
-        return [quasar.review_round(neb.name, pid, f) for f in files]
+        return [{**quasar.review_round(neb.name, pid, f), "file": str(f)} for f in files]
     latest = neb.reviews_dir / f"{pid}.md"
-    return [quasar.review_round(neb.name, pid, latest, 1)] if latest.is_file() else []
+    return [{**quasar.review_round(neb.name, pid, latest, 1), "file": str(latest)}] if latest.is_file() else []
 
 
 def round_findings(r: dict) -> list[dict]:
@@ -134,18 +134,24 @@ def round_findings(r: dict) -> list[dict]:
     if r["proof_failure"] is not None:
         texts.append(f"proof: {r['proof_failure']}")
     texts += [f"blocking: {b}" for b in r["blocking"]]
-    return [{"round": r["round"], "text": t} for t in texts]
+    return [{"round": r["round"], "text": t, "file": r["file"]} for t in texts]
 
 
 def failed_checks(events: list[dict]) -> list[dict]:
-    """One entry per distinct (scope, command), with the number of check events it failed in."""
-    times: Counter = Counter()
+    """One entry per distinct (scope, command), with the number of check events it failed
+    in and the distinct commits those events checked, in ledger order."""
+    found: dict[tuple[str, str], dict] = {}
     for e in events:
         if e.get("event") != "check" or not isinstance(e.get("failed"), list):
             continue
-        times.update(dict.fromkeys((str(f.get("scope", "")), str(f.get("command", "")))
-                                   for f in e["failed"] if isinstance(f, dict)).keys())
-    return [{"scope": s, "command": c, "times": n} for (s, c), n in times.items()]
+        sha = e.get("sha")
+        for key in dict.fromkeys((str(f.get("scope", "")), str(f.get("command", "")))
+                                 for f in e["failed"] if isinstance(f, dict)):
+            entry = found.setdefault(key, {"times": 0, "shas": []})
+            entry["times"] += 1
+            if isinstance(sha, str) and sha and sha not in entry["shas"]:
+                entry["shas"].append(sha)
+    return [{"scope": s, "command": c, **v} for (s, c), v in found.items()]
 
 
 def agents(events: list[dict], phase: str) -> list[dict]:
@@ -162,6 +168,45 @@ def agents(events: list[dict], phase: str) -> list[dict]:
                     "usage": ledger.transcript_usage(transcript) if transcript else None,
                     "context": ledger.transcript_context(transcript) if transcript else None})
     return out
+
+
+def _who(a: dict) -> dict:
+    return {"agent_id": a["agent_id"], "transcript": a["transcript"]}
+
+
+def round_reviewers(phase_events: list[dict], phase_agents: list[dict]) -> dict[int, dict]:
+    """Each review round's reviewer: the last reviewer `agent` event after the phase's
+    previous `review` event and before the `review` event of that round. `phase_agents`
+    is `agents()` of the same events, in the same order."""
+    found: dict[int, dict] = {}
+    pending = iter(phase_agents)
+    reviewer = None
+    for e in phase_events:
+        if e.get("event") == "agent":
+            a = next(pending)
+            if a["role"] == "reviewer":
+                reviewer = a
+        elif e.get("event") == "review":
+            number = e.get("round")
+            if reviewer is not None and isinstance(number, int) and not isinstance(number, bool):
+                found.setdefault(number, _who(reviewer))
+            reviewer = None
+    return found
+
+
+def evidence(neb: Nebula, pid: str, st: dict, rounds: list[dict], phase_events: list[dict],
+             phase_agents: list[dict]) -> dict:
+    """Where the raw records behind a phase's signals are, as absolute paths."""
+    reviewers = round_reviewers(phase_events, phase_agents)
+    start, commit = st.get("start_sha"), st.get("commit")
+    return {
+        "folder": str(neb.dir),
+        "rounds": [{"round": r["round"], "verdict": r["verdict"], "sha": r["sha"], "file": r["file"],
+                    "reviewer": reviewers.get(r["round"])} for r in rounds],
+        "coders": [_who(a) for a in phase_agents if a["role"] == "coder"],
+        "defects": [str(f) for f in quasar.round_files(neb.defects_dir / pid)],
+        "diff": f"{start}..{commit}" if isinstance(start, str) and isinstance(commit, str) else None,
+    }
 
 
 TOKEN_FIELDS = {"input": "input_tokens", "cache_creation": "cache_creation_input_tokens",
@@ -395,6 +440,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
             "findings": [f for r in rounds for f in round_findings(r)],
             "failed_checks": failed_checks(phase_events),
             "agents": phase_agents,
+            "evidence": evidence(neb, pid, st, rounds, phase_events, phase_agents),
             "time": phase_time(phase_events),
             "tokens": tokens(phase_agents),
             "friction": friction(st),
@@ -506,6 +552,22 @@ def _phase_line(p: dict) -> str:
     return f"- {p['id']} ({p['title']}): " + ", ".join(parts)
 
 
+def _evidence_line(p: dict) -> str | None:
+    """Where the phase's round files, defect reports and diff are, relative to the nebula
+    folder; None when it has none of them."""
+    ev = p["evidence"]
+    parts = []
+    if ev["rounds"]:
+        where = Path(ev["rounds"][0]["file"]).relative_to(ev["folder"])
+        where = f"reviews/{p['id']}/" if where.parent == Path("reviews", p["id"]) else where.as_posix()
+        parts.append(f"{_plural(len(ev['rounds']), 'review round')} in {where}")
+    if ev["defects"]:
+        parts.append(f"{_plural(len(ev['defects']), 'defect report')} in defects/{p['id']}/")
+    if ev["diff"]:
+        parts.append("diff " + "..".join(sha[:10] for sha in ev["diff"].split("..", 1)))
+    return "  - evidence: " + ", ".join(parts) if parts else None
+
+
 def _agent_line(a: dict) -> str:
     u = a["usage"]
     cost = (f"tokens {count(sum(u[k] for k in TOKEN_FIELDS.values()))} (output {count(u['output_tokens'])}), "
@@ -530,7 +592,12 @@ def markdown(data: dict) -> str:
             lines.append(_phase_line(p))
             if p["friction"]:
                 lines.append(f"  - friction: {p['friction']}")
-            lines += [f"  - {n['name']} {p['id']} round {f['round']}: {f['text']}" for f in p["findings"]]
+            folder = p["evidence"]["folder"]
+            lines += [f"  - {n['name']} {p['id']} round {f['round']}: {f['text']} "
+                      f"({Path(f['file']).relative_to(folder).as_posix()})" for f in p["findings"]]
+            evidence_line = _evidence_line(p)
+            if evidence_line:
+                lines.append(evidence_line)
             lines += [f"  - check failed {c['times']}x: {c['scope']}: {c['command']}"
                       for c in p["failed_checks"]]
             lines += [f"  - follow-up {f['sha']} {f['date']}: {f['subject']}"

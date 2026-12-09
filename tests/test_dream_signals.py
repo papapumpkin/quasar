@@ -148,19 +148,23 @@ class PhaseTests(SignalsFixture):
         data = self.signals("demo")
         a, b, c = (self.phase_of(data, p) for p in "abc")
         self.assertEqual(a["findings"], [
-            {"round": 1, "text": '[FAIL] The parser reads an empty file: it raises on "". Catch: a test that parses ""'},
-            {"round": 1, "text": "proof: the proof shows a traceback. Catch: judgment"},
-            {"round": 2, "text": "blocking: The error names no file, so nobody can find it. Catch: a lint rule"},
+            {"round": 1, "text": '[FAIL] The parser reads an empty file: it raises on "". Catch: a test that parses ""',
+             "file": str(rounds / "001.md")},
+            {"round": 1, "text": "proof: the proof shows a traceback. Catch: judgment", "file": str(rounds / "001.md")},
+            {"round": 2, "text": "blocking: The error names no file, so nobody can find it. Catch: a lint rule",
+             "file": str(rounds / "002.md")},
         ])
         self.assertEqual((a["rounds"], a["first_review_pass"]), (3, False))
         self.assertEqual(b["findings"], [
-            {"round": 1, "text": "blocking: The error names no file, so nobody can find it. Catch: a lint rule"}])
+            {"round": 1, "text": "blocking: The error names no file, so nobody can find it. Catch: a lint rule",
+             "file": str(d / "reviews" / "b.md")}])
         self.assertEqual((b["rounds"], b["first_review_pass"]), (1, False))
         self.assertEqual((c["rounds"], c["findings"]), (0, []))
         md = self.ok("signals", "demo")
-        self.assertIn("\n  - demo a round 1: proof: the proof shows a traceback. Catch: judgment\n", md)
+        self.assertIn("\n  - demo a round 1: proof: the proof shows a traceback. Catch: judgment "
+                      "(reviews/a/001.md)\n", md)
         self.assertIn("\n  - demo b round 1: blocking: The error names no file, so nobody can find it. "
-                      "Catch: a lint rule\n", md)
+                      "Catch: a lint rule (reviews/b.md)\n", md)
 
     def test_failed_checks_counted_from_the_ledger_and_a_nebula_without_one(self):
         d = self.write_nebula([phase("a", checks=["test -f a.txt", "test -f b.txt"]), phase("b")])
@@ -179,8 +183,10 @@ class PhaseTests(SignalsFixture):
         self.ok("agent", "demo", "-", "reviewer", "def456")
         data = self.signals()
         a = self.phase_of(data, "a")
-        self.assertEqual(a["failed_checks"], [{"scope": "check", "command": "test -f a.txt", "times": 1},
-                                              {"scope": "check", "command": "test -f b.txt", "times": 3}])
+        x_sha, a_sha = (self.git("-C", str(wt), "rev-parse", f"HEAD~{n}") for n in (2, 1))
+        self.assertEqual(a["failed_checks"], [
+            {"scope": "check", "command": "test -f a.txt", "times": 1, "shas": [x_sha]},
+            {"scope": "check", "command": "test -f b.txt", "times": 3, "shas": [x_sha, a_sha]}])
         self.assertEqual(self.phase_of(data, "b")["failed_checks"], [])
         # The event recorded no transcript; signals looks it up again.
         self.assertEqual(a["agents"], [{"role": "coder", "agent_id": "abc123", "transcript": str(transcript),
@@ -283,7 +289,7 @@ class OutcomeTests(SignalsFixture):
         fix = self.commit_main("h.txt", "fixed\n", "fix h")
         self.assertEqual([f["sha"] for f in self.phase_of(self.signals(), "a")["outcome"]["follow_ups"]],
                          [fix[:10]])
-        self.assertNotIn(b[-1][:10], self.ok("signals"))
+        self.assertNotIn(f"follow-up {b[-1][:10]}", self.ok("signals"))
 
 
 class NebulaTests(SignalsFixture):
@@ -914,6 +920,195 @@ class FrictionTests(SignalsFixture):
         self.assertNotRegex(md, r"(^|\s)/\w")
         self.assertIn("\n  - friction: each check ran the 3-minute suite; the spec didn't say where the "
                       "fixtures live\n  - demo parser round 1: ", md)
+
+
+START_SHA, PASS_SHA = "5" * 40, "6" * 40
+
+
+class EvidenceTests(SignalsFixture):
+    transcript = PhaseCostsTests.transcript
+    ledger = PhaseCostsTests.ledger
+    agent = PhaseCostsTests.agent
+
+    def review(self, ts, pid, round_, verdict="fail"):
+        return {"ts": ts, "event": "review", "phase": pid, "sha": "1" * 40, "verdict": verdict, "round": round_}
+
+    def rounds(self, d, pid, *texts):
+        folder = d / "reviews" / pid
+        folder.mkdir(parents=True)
+        for i, text in enumerate(texts, 1):
+            (folder / f"{i:03d}.md").write_text(text.format(sha=f"{i}" * 40))
+        return folder
+
+    def test_each_round_has_its_file_verdict_and_the_reviewer_before_it_in_ledger_order(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        folder = self.rounds(d, "a", FAILED_ROUND, BLOCKING_ROUND, PASSED_ROUND)
+        first = self.transcript("rev1", [])
+        second = self.transcript("rev2", [])
+        coder = self.transcript("cod1", [])
+        self.ledger(d, [
+            self.agent("2026-12-03T10:00:00Z", "a", "coder", "cod1", coder),
+            self.agent("2026-12-03T10:01:00Z", "a", "reviewer", "rev1", first),
+            self.agent("2026-12-03T10:01:30Z", "b", "reviewer", "other-phase"),
+            self.review("2026-12-03T10:02:00Z", "a", 1),
+            self.agent("2026-12-03T10:03:00Z", "a", "reviewer", "rev2-stale"),
+            self.agent("2026-12-03T10:03:30Z", "a", "reviewer", "rev2", second),
+            self.agent("2026-12-03T10:03:40Z", "-", "reviewer", "nebula-level"),
+            self.review("2026-12-03T10:04:00Z", "a", 2),
+            self.review("2026-12-03T10:05:00Z", "a", 3, "pass"),
+            self.agent("2026-12-03T10:06:00Z", "a", "coder", "cod2"),
+        ])
+        ev = self.phase_of(self.signals(), "a")["evidence"]
+        self.assertEqual(ev["folder"], str(d))
+        self.assertEqual(ev["rounds"], [
+            {"round": 1, "verdict": "fail", "sha": "1" * 40, "file": str(folder / "001.md"),
+             "reviewer": {"agent_id": "rev1", "transcript": str(first)}},
+            {"round": 2, "verdict": "fail", "sha": "2" * 40, "file": str(folder / "002.md"),
+             "reviewer": {"agent_id": "rev2", "transcript": str(second)}},
+            # No reviewer was recorded between round 2's review event and round 3's.
+            {"round": 3, "verdict": "pass", "sha": "3" * 40, "file": str(folder / "003.md"), "reviewer": None},
+        ])
+        self.assertEqual(ev["coders"], [{"agent_id": "cod1", "transcript": str(coder)},
+                                        {"agent_id": "cod2", "transcript": None}])
+        self.assertEqual([f["file"] for f in self.phase_of(self.signals(), "a")["findings"]],
+                         [str(folder / "001.md")] * 2 + [str(folder / "002.md")])
+
+    def test_a_round_without_a_review_event_or_reviewer_has_no_reviewer(self):
+        d = self.write_nebula([phase("a")])
+        self.rounds(d, "a", FAILED_ROUND, PASSED_ROUND)
+        self.ledger(d, [self.agent("2026-12-03T10:01:00Z", "a", "coder", "cod1"),
+                        self.review("2026-12-03T10:02:00Z", "a", 1),
+                        self.agent("2026-12-03T10:03:00Z", "a", "reviewer", "late")])
+        rounds = self.phase_of(self.signals(), "a")["evidence"]["rounds"]
+        self.assertEqual([(r["round"], r["reviewer"]) for r in rounds], [(1, None), (2, None)])
+
+    def test_an_old_nebula_with_a_single_review_file(self):
+        d = self.write_nebula([phase("a")])
+        (d / "reviews").mkdir()
+        (d / "reviews" / "a.md").write_text(BLOCKING_ROUND.format(sha="4" * 40))
+        data = self.signals()
+        a = self.phase_of(data, "a")
+        self.assertEqual(a["evidence"]["rounds"], [{"round": 1, "verdict": "fail", "sha": "4" * 40,
+                                                    "file": str(d / "reviews" / "a.md"), "reviewer": None}])
+        self.assertEqual([f["file"] for f in a["findings"]], [str(d / "reviews" / "a.md")])
+        md = self.ok("signals").splitlines()
+        line = md.index("  - evidence: 1 review round in reviews/a.md")
+        self.assertTrue(md[line - 1].endswith(" Catch: a lint rule (reviews/a.md)"), md[line - 1])
+
+    def test_diff_needs_both_start_sha_and_commit(self):
+        d = self.write_nebula([phase(p) for p in "abcde"])
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            "a": {"status": "passed", "start_sha": START_SHA, "commit": PASS_SHA},
+            "b": {"status": "running", "start_sha": START_SHA},
+            "c": {"status": "passed", "commit": PASS_SHA},
+            "d": {"status": "passed", "start_sha": START_SHA, "commit": None}}}))
+        data = self.signals()
+        self.assertEqual({p["id"]: p["evidence"]["diff"] for p in self.nebula(data)["phases"]},
+                         {"a": f"{START_SHA}..{PASS_SHA}", "b": None, "c": None, "d": None, "e": None})
+        md = self.ok("signals")
+        self.assertIn("\n  - evidence: diff 5555555555..6666666666\n", md)
+        self.assertEqual(md.count("  - evidence: "), 1)
+
+    def test_defect_reports_in_file_name_order(self):
+        d = self.write_nebula([phase("a"), phase("b")])
+        folder = d / "defects" / "a"
+        folder.mkdir(parents=True)
+        for name in ("010.md", "002.md", "001.md", "notes.txt", "1.md"):
+            (folder / name).write_text("SPEC-DEFECT\n")
+        (d / "defects" / "b").mkdir()
+        (d / "defects" / "b" / "001.md").write_text("SPEC-DEFECT\n")
+        data = self.signals()
+        self.assertEqual(self.phase_of(data, "a")["evidence"]["defects"],
+                         [str(folder / n) for n in ("001.md", "002.md", "010.md")])
+        md = self.ok("signals")
+        self.assertIn("\n  - evidence: 3 defect reports in defects/a/\n", md)
+        self.assertIn("\n  - evidence: 1 defect report in defects/b/\n", md)
+
+    def test_failed_checks_keep_the_distinct_commits_they_failed_at(self):
+        d = self.write_nebula([phase("a")])
+        failed = [{"scope": "check", "command": "make test"}]
+        self.ledger(d, [
+            {"event": "check", "phase": "a", "sha": "a" * 40, "ok": False, "failed": failed},
+            {"event": "check", "phase": "a", "ok": False, "failed": failed},
+            {"event": "check", "phase": "a", "sha": 7, "ok": False, "failed": failed},
+            {"event": "check", "phase": "a", "sha": "b" * 40, "ok": False, "failed": failed * 2},
+            {"event": "check", "phase": "a", "sha": "a" * 40, "ok": False, "failed": failed},
+            {"event": "check", "phase": "a", "sha": "c" * 40, "ok": True},
+        ])
+        self.assertEqual(self.phase_of(self.signals(), "a")["failed_checks"], [
+            {"scope": "check", "command": "make test", "times": 5, "shas": ["a" * 40, "b" * 40]}])
+
+    def test_a_nebula_without_a_ledger_or_records(self):
+        d = self.write_nebula([phase("a")])
+        self.rounds(d, "a", FAILED_ROUND)
+        a = self.phase_of(self.signals(), "a")
+        self.assertEqual(a["evidence"], {
+            "folder": str(d), "rounds": [{"round": 1, "verdict": "fail", "sha": "1" * 40,
+                                          "file": str(d / "reviews" / "a" / "001.md"), "reviewer": None}],
+            "coders": [], "defects": [], "diff": None})
+        (d / "reviews" / "a" / "001.md").unlink()
+        a = self.phase_of(self.signals(), "a")
+        self.assertEqual(a["evidence"], {"folder": str(d), "rounds": [], "coders": [], "defects": [],
+                                         "diff": None})
+        self.assertNotIn("  - evidence: ", self.ok("signals"))
+
+    def test_coders_alone_give_no_evidence_line(self):
+        d = self.write_nebula([phase("a")])
+        self.ledger(d, [self.agent("2026-12-03T10:00:00Z", "a", "coder", "cod1")])
+        self.assertEqual(self.phase_of(self.signals(), "a")["evidence"]["coders"],
+                         [{"agent_id": "cod1", "transcript": None}])
+        self.assertNotIn("  - evidence: ", self.ok("signals"))
+
+    def test_evidence_demo(self):
+        d = self.write_nebula([phase("parser"), phase("docs")])
+        self.rounds(d, "parser", FAILED_ROUND, PASSED_ROUND)
+        (d / "reviews" / "docs.md").write_text(PASSED_ROUND.format(sha="9" * 40))
+        (d / "defects" / "parser").mkdir(parents=True)
+        (d / "defects" / "parser" / "001.md").write_text("SPEC-DEFECT\n")
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            "parser": {"status": "passed", "start_sha": START_SHA, "commit": PASS_SHA,
+                       "counts": {"checks": 2, "failed_reviews": 1, "spec_defects": 1},
+                       "friction": "the fixtures were hard to find"},
+            "docs": {"status": "passed"}}}))
+        coder = self.transcript("c0ffee", request_lines("r1", "2026-12-03T10:01:00Z", usage(2, 4400, 108000, 1800)))
+        first = self.transcript("beef01", request_lines("r1", "2026-12-03T10:10:00Z", usage(3, 2100, 4000, 250)))
+        second = self.transcript("beef02", request_lines("r1", "2026-12-03T10:20:00Z", usage(1, 900, 6100, 120)))
+        self.ledger(d, [
+            {"ts": "2026-12-03T10:00:00Z", "event": "start", "phase": "parser"},
+            self.agent("2026-12-03T10:00:05Z", "parser", "coder", "c0ffee", coder),
+            {"ts": "2026-12-03T10:05:00Z", "event": "check", "phase": "parser", "sha": "7" * 40, "ok": False,
+             "failed": [{"scope": "check", "command": "python3 -m unittest"}]},
+            self.agent("2026-12-03T10:09:50Z", "parser", "reviewer", "beef01", first),
+            self.review("2026-12-03T10:12:00Z", "parser", 1),
+            self.agent("2026-12-03T10:19:50Z", "parser", "reviewer", "beef02", second),
+            self.review("2026-12-03T10:22:00Z", "parser", 2, "pass"),
+            {"ts": "2026-12-03T10:23:00Z", "event": "land", "phase": "parser", "outcome": "landed"}])
+        data = self.signals()
+        parser = self.phase_of(data, "parser")
+        self.assertEqual([(r["round"], r["verdict"], r["reviewer"]["agent_id"]) for r in parser["evidence"]["rounds"]],
+                         [(1, "fail", "beef01"), (2, "pass", "beef02")])
+        self.assertEqual(parser["failed_checks"][0]["shas"], ["7" * 40])
+        md = self.ok("signals").rstrip("\n")
+        for path in (coder, first, second):
+            md = md.replace(f", {path}", "")
+        print("\n" + md)
+        self.assertNotIn(self.tmp.name, md)
+        self.assertNotIn(str(Path.home()), md)
+        self.assertNotRegex(md, r"(^|\s)/\w")
+        lines = md.splitlines()
+        at = lines.index(next(x for x in lines if x.startswith("- parser ")))
+        self.assertEqual(lines[at + 1:at + 7], [
+            "  - friction: the fixtures were hard to find",
+            '  - demo parser round 1: [FAIL] The parser reads an empty file: it raises on "". '
+            'Catch: a test that parses "" (reviews/parser/001.md)',
+            "  - demo parser round 1: proof: the proof shows a traceback. Catch: judgment (reviews/parser/001.md)",
+            "  - evidence: 2 review rounds in reviews/parser/, 1 defect report in defects/parser/, "
+            "diff 5555555555..6666666666",
+            "  - check failed 1x: check: python3 -m unittest",
+            "  - agent coder c0ffee: tokens 114k (output 1.8k), time 0s",
+        ])
+        self.assertIn("\n- docs (Phase docs): passed, clean, 1 review round, first review passed, merge unknown, "
+                      "time unknown, tokens unknown\n  - evidence: 1 review round in reviews/docs.md", md)
 
 
 if __name__ == "__main__":

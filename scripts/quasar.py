@@ -3001,7 +3001,9 @@ def build_parser() -> argparse.ArgumentParser:
                       "failed checks, rebases and spec defects from the ledger and state, outcomes "
                       "after merge (merged, reverted, follow-up commits), clean phases, the "
                       "first-review pass rate, and each phase's wall time and its agents' tokens "
-                      "(from their transcripts, once per request). Reads files and git only; "
+                      "(from their transcripts, once per request), with where the raw records "
+                      "behind them are: review round files, reviewer and coder transcripts, "
+                      "spec-defect reports and the phase's diff range. Reads files and git only; "
                       "changes nothing.")
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="everything as one JSON object")

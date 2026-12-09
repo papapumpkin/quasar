@@ -264,6 +264,19 @@ files and git: your comments and the Decisions, review findings with their
 the first-review pass rate, and what became of each landed phase on the base
 branch (merged, reverted, or patched by later commits). It only reads.
 
+Signals also point to the raw files behind each signal, so the agent reading
+them can open and grep the real records instead of a summary. Each finding line
+ends with its review round file, relative to the nebula's folder
+(`reviews/<phase>/<NNN>.md`), and each phase with records gets one
+`  - evidence:` line: how many review rounds are in `reviews/<phase>/`, how many
+spec-defect reports in `defects/<phase>/`, and its diff range
+(`<start_sha>..<commit>`). `--json` gives every phase an `evidence` object with
+absolute paths: the nebula `folder`, each round's file, verdict, sha and
+reviewer (agent id and transcript, matched by ledger order), the coders'
+transcripts, the defect reports and the diff range; every finding gains its
+round `file` and every failed check the commits it failed at (`shas`). The
+nebula folders sit beside the lessons file (`quasar.py lessons --path`).
+
 Signals also report what each run cost. A phase's time is wall time, from its
 first `start` to the `land` that passed it; a nebula's runs from its first phase
 start to its last phase pass. Tokens are summed over the agents recorded with
