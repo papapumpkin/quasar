@@ -31,3 +31,14 @@
   Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 0 / 0 / 26 / 0,
   lenient 2 / 0 / 24 / 0, $0.5610; `results.json` is a copy of it.
   `waivers.json` deleted.
+- verifier-time-budget (research-followups): section 4's spawn message gives
+  each verifier a 20-minute budget it tracks with `date` at the start and
+  before each issue; once it is spent, the verifier replies with what it has,
+  recording each unsettled issue as `unconfirmed` with an explanation starting
+  `time budget spent`, its most likely `kind`, `files: []`, and empty or last
+  `command` and `output`. The orchestrator still waits for every verifier.
+  Section 5 starts only once every verifier has replied, so `quasar audit
+  clean` never removes a checkout in use, and section 7 names the
+  `time budget spent` issues. Re-probed: strict 0 / 0 / 24 / 2, lenient
+  2 / 0 / 24 / 0, $0.2747. a03 and a20 waived as sampling flips on untouched
+  text (see `waivers.json`).

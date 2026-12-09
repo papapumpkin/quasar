@@ -1,0 +1,3 @@
+{
+  "a19": "Sampling flip on untouched text (the proof standard in loop step 3, which agent-prompt-additions did not edit). Strict was 3 of 3 in the base and is 1 of 3 now; the third new answer is word for word the second base answer, which the judge passed, and both failing answers state the standard and differ only in which detail they leave out, as a passing base answer did."
+}

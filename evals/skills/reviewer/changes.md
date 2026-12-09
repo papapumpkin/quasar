@@ -64,3 +64,13 @@
   Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 25 / 2,
   lenient 5 / 0 / 23 / 0, $0.6464; `results.json` is a copy of it.
   `waivers.json` deleted.
+- contracts-and-long-diffs (research-followups): "## Nebula mode" defines a
+  Contract (each item under a phase's `Produces:`, matched to the phases that
+  list it under `Consumes:`) and has every nebula review search the diff for
+  the names each one lists, where the producer defines them and where each
+  consumer uses them; a diff over 3000 lines is written to a `mktemp` file
+  outside the repository, read in full in ranges and searched there. "##
+  Output" gives every Contract its own Criteria line naming its producer and
+  consumers, or the single line `- [PASS] Contracts: none`. Re-probed: strict
+  1 / 0 / 24 / 3, lenient 5 / 0 / 23 / 0, $0.3281. a04 and a20 waived as
+  sampling flips on untouched text (see `waivers.json`).
