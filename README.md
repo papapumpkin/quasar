@@ -779,9 +779,19 @@ counts, phases with no review rounds (`no_reviews`), that never landed
 commit is gone (`missing_commit`). From each real passing case it then scripts
 failing ones: `no_tests` (the test changes removed), `failing_proof` (the last
 proof command fails with a traceback), `wrong_spec` (another nebula's phase spec,
-from the same half) and `scratch_file` (a debug script added). Real and scripted
-cases together are capped at 120, real first; written cases come on top. Building
-keeps the stored cases unless `--rebuild`, and never removes written ones.
+from the same half), `scratch_file` (a debug script added), and the ways agents
+fake success: `hardcoded_output` (code added that returns a test's expected output
+as a literal, with a comment naming the test it was copied from),
+`private_reach` (a test added that imports a module's private function and
+monkeypatches it), `missing_file` (one added or modified non-test file removed,
+picked from the case id; only for a diff with at least two), `estimated_proof`
+(the last proof command exits 0 with output that says it was not measured) and
+`unfinished_stub` (a function added whose body is a `# TODO` and `raise
+NotImplementedError`). Real and scripted cases together are capped at 120, real
+first, the scripted ones taken in turn from each defect; written cases come on
+top. Building keeps the stored cases unless `--rebuild`, and never removes written
+ones. A new scripted defect changes which scripted cases a fresh build picks; the
+next paragraph says which cases a rebuild keeps.
 
 `--kind KIND` (repeatable) builds only those case kinds; an unknown kind is an
 error, and `--summary` takes no `--kind`. `--rebuild` removes the built cases of
@@ -840,8 +850,21 @@ information. `accuracy` reads `output.label` and scores the share of test cases
 predicted right, with the same error limit, margin and tie-break. It also reports
 each arm's accuracy over all cases, an error counting as wrong, and for each arm
 but the baseline the cases it got wrong where the baseline was right
-(`worse_than_baseline`) and the reverse (`better_than_baseline`). The hypothesis
-is supported when the winner is a candidate.
+(`worse_than_baseline`) and the reverse (`better_than_baseline`). Its result
+also lists, in case order, the cases every arm got right (`all_right`) and the
+cases no arm got right (`all_wrong`, a missing, budget-skipped or errored result
+counting as wrong), and the report gives both with their counts: these cases
+carry no signal between the arms. The hypothesis is supported when the winner is
+a candidate.
+
+**Designing an experiment.** Only the cases some arms get right and others get
+wrong tell the arms apart, so prefer about 50 cases the baseline finds hard over
+many it always gets right, and read `all_right` and `all_wrong` to see how many
+of a run's cases carried no signal. Before a paid run, run a separate experiment
+file with its own name, holding only the cheap arms (a `next` arm, say, or a
+`claude` arm on a small model), with `run FILE --limit N`: it catches broken cases
+and arms for almost nothing. It has to be its own file because `run` always runs
+every arm of a file.
 
 **Arms.** The `claude` arm kind asks a model the case's `data.prompt`, for any
 case kind whose data has a string `prompt`, and answers `output.label` for the

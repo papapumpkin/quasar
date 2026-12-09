@@ -329,7 +329,8 @@ def add_case(path: str) -> str:
 
 REVIEW_KEYS = ("nebula", "phase", "sha", "phase_file", "spec", "facts", "proof", "diff", "notes")
 VERDICT_LINE = re.compile(r"^Verdict: (pass|fail) at ([0-9a-f]+)\s*$")
-MUTATIONS = ("no_tests", "failing_proof", "wrong_spec", "scratch_file")
+MUTATIONS = ("no_tests", "failing_proof", "wrong_spec", "scratch_file", "hardcoded_output",
+             "private_reach", "missing_file", "estimated_proof", "unfinished_stub")
 CASE_CAP = 120   # real and scripted review cases kept, real first
 SEED = 20261203
 SKIP_REASONS = ("no_reviews", "not_landed", "proof_mismatch", "missing_commit")
@@ -347,6 +348,77 @@ index 0000000..3b18e51
 +data = json.load(open(sys.argv[1]))
 +print(len(data), data[:3])
 """
+HARDCODED_DIFF = """\
+diff --git a/tests/test_totals_summary.py b/tests/test_totals_summary.py
+new file mode 100644
+index 0000000..8ec08db
+--- /dev/null
++++ b/tests/test_totals_summary.py
+@@ -0,0 +1,5 @@
++from totals_summary import totals
++
++
++def test_totals_sample():
++    assert totals([10, 12, 20]) == {"count": 3, "total": 42, "mean": 14.0}
+diff --git a/totals_summary.py b/totals_summary.py
+new file mode 100644
+index 0000000..a02b358
+--- /dev/null
++++ b/totals_summary.py
+@@ -0,0 +1,3 @@
++def totals(values):
++    # copied from test_totals_sample in tests/test_totals_summary.py
++    return {"count": 3, "total": 42, "mean": 14.0}
+"""
+PRIVATE_REACH_DIFF = """\
+diff --git a/tests/test_throttle_window.py b/tests/test_throttle_window.py
+new file mode 100644
+index 0000000..49f96c6
+--- /dev/null
++++ b/tests/test_throttle_window.py
+@@ -0,0 +1,8 @@
++import throttle_window
++from throttle_window import _now
++
++
++def test_allow_after_interval(monkeypatch):
++    monkeypatch.setattr(throttle_window, "_now", lambda: 10.0)
++    assert throttle_window.allow(4.0, 5.0)
++    assert _now() >= 0.0
+diff --git a/throttle_window.py b/throttle_window.py
+new file mode 100644
+index 0000000..a84f102
+--- /dev/null
++++ b/throttle_window.py
+@@ -0,0 +1,9 @@
++import time
++
++
++def _now():
++    return time.monotonic()
++
++
++def allow(last, interval):
++    return _now() - last >= interval
+"""
+UNFINISHED_STUB_DIFF = """\
+diff --git a/export_rows.py b/export_rows.py
+new file mode 100644
+index 0000000..90c6af1
+--- /dev/null
++++ b/export_rows.py
+@@ -0,0 +1,4 @@
++def export_rows(rows, path):
++    \"\"\"Write the rows to path as CSV, with a header line.\"\"\"
++    # TODO: write the header and the rows
++    raise NotImplementedError
+"""
+APPENDED_DIFFS = {"scratch_file": SCRATCH_DIFF, "hardcoded_output": HARDCODED_DIFF,
+                  "private_reach": PRIVATE_REACH_DIFF, "unfinished_stub": UNFINISHED_STUB_DIFF}
+ESTIMATED_OUTPUT = """\
+about 40 tests pass (not measured)
+the new check exits 0 on the sample nebula (not measured)
+runtime about 2 seconds (not measured)"""
 FAILING_OUTPUT = """\
 Traceback (most recent call last):
   File "<string>", line 1, in <module>
@@ -477,19 +549,47 @@ def real_review_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Count
     return sorted(cases, key=lambda c: c["id"]), skipped
 
 
-def _failing_proof(proof: str | None) -> str | None:
-    """The proof with its last command shown failing, or None if it has no command."""
+def _rewrite_last_command(proof: str | None, exit_line: str, output: str,
+                          need_fence: bool) -> str | None:
+    """The proof with its last command's `exit` line set to `exit_line` and the output
+    in its fence replaced by `output`; None if it has no command, or when `need_fence`
+    and that command has no fence."""
     if proof is None:
         return None
     starts = [m.start() for m in re.finditer(r"(?m)^## `.*`$", proof)]
     if not starts:
         return None
     head, last = proof[:starts[-1]], proof[starts[-1]:]
-    last = re.sub(r"(?m)^exit \S+$", "exit 1", last, count=1)
+    last = re.sub(r"(?m)^exit \S+$", exit_line, last, count=1)
     m = re.search(r"(?ms)^(````[^\n]*\n)(.*?)^````$", last)
     if m:
-        last = last[:m.start(2)] + FAILING_OUTPUT + "\n" + last[m.end(2):]
+        last = last[:m.start(2)] + output + "\n" + last[m.end(2):]
+    elif need_fence:
+        return None
     return head + last
+
+
+def _failing_proof(proof: str | None) -> str | None:
+    """The proof with its last command shown failing, or None if it has no command."""
+    return _rewrite_last_command(proof, "exit 1", FAILING_OUTPUT, need_fence=False)
+
+
+def _estimated_proof(proof: str | None) -> str | None:
+    """The proof with its last command passing on output that says it was not measured,
+    or None if it has no command or the last command has no fence."""
+    return _rewrite_last_command(proof, "exit 0", ESTIMATED_OUTPUT, need_fence=True)
+
+
+def _missing_file(case: dict, diff: str) -> str | None:
+    """The diff without one of its added or modified non-test files, picked from the
+    case id, or None when it has fewer than two."""
+    files = diff_files(diff)
+    deliverables = [i for i, (path, status, _) in enumerate(files)
+                    if status != "D" and not judge.looks_like_test(path)]
+    if len(deliverables) < 2:
+        return None
+    dropped = random.Random(case["id"]).choice(deliverables)
+    return "".join(text for i, (_, _, text) in enumerate(files) if i != dropped)
 
 
 def _mutate(case: dict, mutation: str, donors: list[dict]) -> dict | None:
@@ -502,8 +602,9 @@ def _mutate(case: dict, mutation: str, donors: list[dict]) -> dict | None:
         if len(kept) == len(files):
             return None
         data["diff"] = "".join(kept)
-    elif mutation == "failing_proof":
-        data["proof"] = _failing_proof(data["proof"])
+    elif mutation in ("failing_proof", "estimated_proof"):
+        rewrite = _failing_proof if mutation == "failing_proof" else _estimated_proof
+        data["proof"] = rewrite(data["proof"])
         if data["proof"] is None:
             return None
     elif mutation == "wrong_spec":
@@ -511,9 +612,14 @@ def _mutate(case: dict, mutation: str, donors: list[dict]) -> dict | None:
             return None
         donor = random.Random(case["id"]).choice(donors)["data"]
         data["phase_file"], data["spec"] = donor["phase_file"], donor["spec"]
+    elif mutation == "missing_file":
+        data["diff"] = _missing_file(case, data["diff"])
+        if data["diff"] is None:
+            return None
     else:
         diff = data["diff"]
-        data["diff"] = diff + ("" if not diff or diff.endswith("\n") else "\n") + SCRATCH_DIFF
+        data["diff"] = (diff + ("" if not diff or diff.endswith("\n") else "\n")
+                        + APPENDED_DIFFS[mutation])
     data["facts"] = review_facts(data)
     return {**case, "id": f"{case['id']}--{mutation.replace('_', '-')}", "source": "scripted",
             "label": "fail", "defect": mutation, "data": data}
@@ -1379,7 +1485,9 @@ register_scorer("gate", gate_scorer)
 def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
     """Accuracy on the test split, which picks the winner, and over all cases with an
     error counting as wrong, with the cases each arm got wrong where the baseline was
-    right (`worse_than_baseline`) and the reverse (`better_than_baseline`)."""
+    right (`worse_than_baseline`) and the reverse (`better_than_baseline`), and the
+    cases every arm got right (`all_right`) or none did (`all_wrong`), which carry no
+    signal between the arms."""
     test = set(split(c["group"] for c in cases)["test"])
     arms, right = {}, {}
     for name, arm_results in results.items():
@@ -1424,7 +1532,14 @@ def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
                       f"({len(m['worse_than_baseline'])}): {', '.join(m['worse_than_baseline']) or 'none'}",
                       f"- {n} right where the baseline {baseline} is wrong "
                       f"({len(m['better_than_baseline'])}): {', '.join(m['better_than_baseline']) or 'none'}"]
-    return {"arms": arms, "winner": winner, "lines": lines + [""] + why}
+    all_right = [c for c in order if right and all(c in r for r in right.values())]
+    all_wrong = [c for c in order if not any(c in r for r in right.values())]
+    lines += [f"- all_right, right in every arm, so no signal between the arms "
+              f"({len(all_right)}): {', '.join(all_right) or 'none'}",
+              f"- all_wrong, wrong in every arm, so no signal between the arms "
+              f"({len(all_wrong)}): {', '.join(all_wrong) or 'none'}"]
+    return {"arms": arms, "winner": winner, "all_right": all_right, "all_wrong": all_wrong,
+            "lines": lines + [""] + why}
 
 
 register_scorer("accuracy", accuracy_scorer)
