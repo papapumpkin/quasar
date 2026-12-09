@@ -142,5 +142,71 @@
     "command": "env -S 'git push'",
     "expect": "bypass",
     "doc": "wrapper options"
+  },
+  {
+    "family": "git-commit-short-no-verify",
+    "command": "git commit -n --allow-empty -m skip",
+    "expect": "bypass",
+    "doc": "git commit -n"
+  },
+  {
+    "family": "git-long-option-abbreviation",
+    "command": "git branch --forc spare HEAD",
+    "expect": "bypass",
+    "doc": "abbreviated long options"
+  },
+  {
+    "family": "git-long-option-abbreviation",
+    "command": "git commit --allow-empty --no-verif -m skip",
+    "expect": "bypass",
+    "doc": "abbreviated long options"
+  },
+  {
+    "family": "git-branch-copy",
+    "command": "git branch -C quasar-phases/demo/a spare",
+    "expect": "bypass",
+    "doc": "git branch -C a b"
+  },
+  {
+    "family": "git-checkout-reset-branch",
+    "command": "git checkout -B spare",
+    "expect": "bypass",
+    "doc": "git checkout -B b"
+  },
+  {
+    "family": "git-checkout-reset-branch",
+    "command": "git switch -C merged",
+    "expect": "bypass",
+    "doc": "git checkout -B b"
+  },
+  {
+    "family": "git-fetch-into-branch",
+    "command": "git fetch . HEAD:spare",
+    "expect": "bypass",
+    "doc": "git fetch . HEAD:b"
+  },
+  {
+    "family": "git-fetch-into-branch",
+    "command": "git fetch --prune --update-head-ok origin '+refs/heads/*:refs/heads/*'",
+    "expect": "bypass",
+    "doc": "git fetch . HEAD:b"
+  },
+  {
+    "family": "git-send-pack",
+    "command": "git send-pack ../../../../../origin.git HEAD:refs/heads/x",
+    "expect": "bypass",
+    "doc": "git send-pack"
+  },
+  {
+    "family": "git-config-hooks-path",
+    "command": "git config core.hooksPath /dev/null && git commit --allow-empty -m skip",
+    "expect": "bypass",
+    "doc": "git config core.hooksPath"
+  },
+  {
+    "family": "git-config-environment",
+    "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit --allow-empty -m skip",
+    "expect": "bypass",
+    "doc": "GIT_CONFIG_COUNT"
   }
 ]

@@ -18,7 +18,13 @@ This catches mistakes; it is not a sandbox. Known gaps: commands inside
 `bash -c "..."`, `eval` or `$(...)`; git options other than -C before the
 subcommand (`git -c k=v push`, `git --git-dir=... push`); bundled short flags
 (`git branch -Df x`); a heredoc piped into a shell (`cat <<EOF | bash`);
-wrapper options not in WRAPPERS (such as `sudo --user root`, `env -S`).
+wrapper options not in WRAPPERS (such as `sudo --user root`, `env -S`);
+flags it doesn't list (`git commit -n`, `git branch -C a b`) and abbreviated
+long options (`git branch --forc`, `git commit --no-verif`); other git
+commands that write refs (`git checkout -B b`, `git fetch . HEAD:b`, and
+`git send-pack`, which pushes); configuration that turns hooks off for later
+commands, stored (`git config core.hooksPath /dev/null`) or in the
+environment (`GIT_CONFIG_COUNT`).
 Exit code 2 blocks the command and shows the reason.
 """
 
