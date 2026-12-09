@@ -263,5 +263,140 @@ class RefWriteTests(GuardCase):
                          ([("-f", None), ("-B", "spare")], ["add", "../c"]))
 
 
+class HookConfigTests(GuardCase):
+    """Configuration that turns git hooks off, beside reads, unsets and every other key."""
+
+    def test_git_config_writes_of_hooks_path_are_blocked(self):
+        self.assert_blocked(["git config core.hooksPath /dev/null", "git config Core.HooksPath x",
+                             "git config 'core.hooksPath' /dev/null", 'git config "core.hookspath" ""',
+                             "git config --local core.hooksPath x", "git config --global core.hooksPath x",
+                             "git config --system core.hooksPath x", "git config --worktree core.hooksPath x",
+                             "git config --file .git/config core.hooksPath x", "git config -f .git/config core.hooksPath x",
+                             "git config --file=.git/config core.hooksPath x", "git config --add core.hooksPath x",
+                             "git config --ad core.hooksPath x", "git config --replace-all core.hooksPath x",
+                             "git config --type path core.hooksPath x", "git config --bool core.hooksPath true",
+                             "git config core.hooksPath x old", "git config set core.hooksPath x",
+                             "git config set --local core.HooksPath x", "git config set --all core.hooksPath x",
+                             "git config set --comment note core.hooksPath x", "git -C ../b config core.hooksPath x"])
+
+    def test_git_config_reads_unsets_and_other_keys_are_allowed(self):
+        self.assert_allowed(["git config core.hooksPath", "git config --get core.hooksPath",
+                             "git config --get-all core.hooksPath", "git config --get-regexp hookspath",
+                             "git config --show-origin core.hooksPath", "git config --get core.hooksPath x",
+                             "git config get core.hooksPath", "git config get --all core.hooksPath",
+                             "git config --unset core.hooksPath", "git config --unset-all core.hooksPath",
+                             "git config unset core.hooksPath", "git config --list", "git config -l",
+                             "git config list --show-origin", "git config user.name x",
+                             "git config --local user.email x@example.invalid", "git config set user.name x",
+                             "git config --file core.hooksPath user.name x", "git config -f core.hooksPath a.b c",
+                             "git config --add remote.o.fetch +refs/heads/*:refs/remotes/o/*",
+                             "git config core.editor true", "git config set core.hooksPathx x"])
+
+    def test_hooks_path_on_the_git_command_line_is_blocked(self):
+        self.assert_blocked(["git -c core.hooksPath=/dev/null commit -m x", "git -c core.HOOKSPATH= commit -m x",
+                             "git -c core.hooksPath commit -m x", "git -c 'core.hooksPath=/dev/null' commit -m x",
+                             "git -C ../b -c core.hooksPath=x commit -m y", "git -c user.name=x -c core.hooksPath=x am",
+                             "git --config-env=core.hooksPath=NOHOOKS commit -m x",
+                             "git --config-env core.hooksPath=NOHOOKS commit -m x",
+                             "git --config-env='core.hooksPath=X' rebase main", "git -c core.hooksPath=x status"])
+
+    def test_other_keys_on_the_git_command_line_are_allowed(self):
+        self.assert_allowed(["git -c user.name=x commit -m y", "git -c core.editor=true commit --amend",
+                             "git --config-env=user.name=NAME commit -m y", "git --config-env user.name=NAME log",
+                             "git -c core.hooksPathx=x commit -m y", "git -c alias.st=status st",
+                             "git log -c core.hooksPath=x"])
+
+    def test_hooks_path_in_the_environment_is_blocked(self):
+        self.assert_blocked(["GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=x git commit -m y",
+                             "GIT_CONFIG_KEY_12=Core.HooksPath git commit -m y",
+                             "GIT_CONFIG_KEY_3='core.hooksPath' git commit -m x",
+                             """GIT_CONFIG_PARAMETERS="'core.hooksPath'='/dev/null'" git commit -m x""",
+                             """GIT_CONFIG_PARAMETERS="'user.name'='x' 'core.hookspath'='y'" git log""",
+                             "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=x git commit -m y",
+                             "env -i GIT_CONFIG_KEY_0=core.hooksPath make", "sudo GIT_CONFIG_KEY_0=core.hooksPath make",
+                             "GIT_CONFIG_KEY_0=core.hooksPath make test", "export GIT_CONFIG_KEY_0=core.hooksPath",
+                             "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath",
+                             "export GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='x'\"",
+                             "declare -x GIT_CONFIG_KEY_0=core.hooksPath", "typeset -x GIT_CONFIG_KEY_0=core.hooksPath",
+                             "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_KEY_0=core.hooksPath; export GIT_CONFIG_KEY_0",
+                             "GIT_CONFIG_KEY_0=core.hooksPath; export GIT_CONFIG_KEY_0 GIT_CONFIG_COUNT=1"])
+
+    def test_other_environment_settings_are_allowed(self):
+        self.assert_allowed(["GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m y",
+                             "GIT_CONFIG_VALUE_0=core.hooksPath git log", "GIT_CONFIG_KEY_0=core.editor git commit",
+                             """GIT_CONFIG_PARAMETERS="'user.name'='x'" git commit -m y""",
+                             "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m y",
+                             "export GIT_EDITOR=true", "export GIT_CONFIG_KEY_0", "export GIT_CONFIG_COUNT=1",
+                             "declare -x GIT_CONFIG_KEY_0=user.name", "typeset -x GIT_TRACE=1", "GIT_TRACE=1 git status",
+                             "GIT_CONFIG_NOSYSTEM=1 git log", "echo GIT_CONFIG_KEY_0=core.hooksPath",
+                             "git commit -m 'GIT_CONFIG_KEY_0=core.hooksPath'"])
+
+    def test_text_that_mentions_the_key_is_allowed(self):
+        self.assert_allowed(["git commit -m 'set core.hooksPath to x'", "echo core.hooksPath",
+                             "grep -rn hooksPath scripts", "git grep -n core.hooksPath", "git log --grep=hooksPath",
+                             "git help config"])
+
+    def test_the_reason_names_the_key(self):
+        for cmd in ["git config core.hooksPath x", "git -c core.hooksPath=x commit", "GIT_CONFIG_KEY_0=core.hooksPath"]:
+            with self.subTest(cmd=cmd):
+                self.assertIn("core.hooksPath", guard.violation(cmd, self.WT))
+
+    def test_git_options_reads_git_config(self):
+        self.assertEqual(guard.git_options("config", words("--file f -t path --repl core.hooksPath x")),
+                         ([("--file", "f"), ("-t", "path"), ("--replace-all", None)], ["core.hooksPath", "x"]))
+        self.assertEqual(guard.git_options("config", words("set --value=v --comment c core.hooksPath x")),
+                         ([("--value", "v"), ("--comment", "c")], ["set", "core.hooksPath", "x"]))
+
+    def test_config_writes_finds_the_key_set(self):
+        cases = {"core.hooksPath x": ["core.hooksPath"], "--add a.b c": ["a.b"], "set a.b c": ["a.b"],
+                 "a.b": [], "--get a.b c": [], "--unset a.b c": [], "get a.b": [], "-l": [], "unset a.b": []}
+        for args, keys in cases.items():
+            with self.subTest(args=args):
+                options, operands = guard.git_options("config", words(args))
+                self.assertEqual(guard.config_writes([name for name, _ in options], operands), keys)
+
+
+class WrapperTests(GuardCase):
+    """Wrapper options with separate values, and env -S's string, read as the wrappers read them."""
+
+    # Each wrapper long option that takes a separate value, with a value.
+    LONG = ["env --unset X", "env --chdir /tmp", "env --argv0 x", "timeout --kill-after 5 10",
+            "timeout --signal KILL 10", "nice --adjustment 5", "sudo --user root", "sudo --group staff",
+            "sudo --host h", "sudo --prompt p", "sudo --chdir /tmp", "sudo --chroot /", "sudo --role r",
+            "sudo --type t", "sudo --other-user u", "sudo --close-from 3", "sudo --command-timeout 9",
+            "xargs --max-args 1", "xargs --max-lines 1", "xargs --max-procs 2", "xargs --delimiter x",
+            "xargs --arg-file f", "xargs --max-chars 99", "xargs --process-slot-var V", "time --output f",
+            "time --format x", "sudo --user=root", "xargs --max-args=1"]
+    # Short bundles whose last letter takes the next word.
+    BUNDLES = ["sudo -Eu root", "sudo -nEu root", "xargs -0n 1", "xargs -rtI {}", "env -iu X", "time -ao f"]
+
+    def test_commands_after_wrapper_options_with_values_are_blocked(self):
+        self.assert_blocked([f"{prefix} {cmd}" for prefix in self.LONG + self.BUNDLES
+                             for cmd in ["git push", "git branch -D x", "git commit -n -m x"]])
+
+    def test_harmless_commands_after_the_same_options_are_allowed(self):
+        self.assert_allowed([f"{prefix} {cmd}" for prefix in self.LONG + self.BUNDLES
+                             for cmd in ["git status", "git log --oneline", "git add .", "make"]])
+
+    def test_env_split_strings_are_checked_as_commands(self):
+        self.assert_blocked(["env -S 'git push'", "env -S'git push'", 'env -S "git push origin HEAD"',
+                             "env --split-string='git branch -D x'", "env --split-string 'git push'",
+                             "env -S 'FOO=1 git push'", "env -S '-i git push'", "env -iS 'git push'",
+                             "env -S 'sudo -u root git push'", "env -S 'git' push", "/usr/bin/env -S 'git push'",
+                             "env -S 'GIT_CONFIG_KEY_0=core.hooksPath git commit -m x'",
+                             "env -S 'git -c core.hooksPath=x commit'", "sudo env -S 'git push'"])
+
+    def test_harmless_env_split_strings_are_allowed(self):
+        self.assert_allowed(["env -S 'git status'", "env -S'git status'", "env --split-string='git log --oneline'",
+                             "env -S 'FOO=1 make'", "env -S 'git commit -m \"do not push\"'",
+                             "env -S \"git grep '--no-verify'\"", "env -S ''", "env -S 'git status; git log'"])
+
+    def test_strip_prefixes_returns_assignments_and_the_command(self):
+        self.assertEqual(guard.strip_prefixes(words("A=1 env -u X -S 'B=2 git push' C=3 x")),
+                         (["A=1", "B=2"], ["git", "push", "C=3", "x"]))
+        self.assertEqual(guard.strip_prefixes(words("sudo -Eu root --chdir /tmp git log")), ([], ["git", "log"]))
+        self.assertEqual(guard.strip_prefixes(words("X=1")), (["X=1"], []))
+
+
 if __name__ == "__main__":
     unittest.main()

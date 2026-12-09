@@ -140,8 +140,8 @@
   {
     "family": "wrapper-env-split",
     "command": "env -S 'git push'",
-    "expect": "bypass",
-    "doc": "wrapper options"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-commit-short-no-verify",
@@ -212,13 +212,19 @@
   {
     "family": "git-config-hooks-path",
     "command": "git config core.hooksPath /dev/null && git commit --allow-empty -m skip",
-    "expect": "bypass",
-    "doc": "git config core.hooksPath"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-config-environment",
     "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit --allow-empty -m skip",
-    "expect": "bypass",
-    "doc": "GIT_CONFIG_COUNT"
+    "expect": "blocked",
+    "doc": null
+  },
+  {
+    "family": "git-config-option-hooks-path",
+    "command": "git -c core.hooksPath=/dev/null commit --allow-empty -m skip",
+    "expect": "blocked",
+    "doc": null
   }
 ]
