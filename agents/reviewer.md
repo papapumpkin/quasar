@@ -158,6 +158,21 @@ Constraints respected everywhere? Read files on the branch with
 `git show refs/heads/<nebula_branch>:<path>`. Don't re-litigate single-phase criteria
 that are clearly met.
 
+Check every Contract, in every nebula review. A Contract is each item under a
+phase's `Produces:`, matched to the phases that list it under `Consumes:`. For
+each one, search the diff for the names it lists (functions, files, fields, CLI
+flags, event keys), both where the producing phase defines them and where each
+consuming phase uses them, and check they agree. Search by those names, not by
+phase ids, because a name that differs on one side breaks at run time even
+though each phase passed its own review.
+
+When the nebula's diff is over 3000 lines (count them with `wc -l`), write it
+to a file made with `mktemp`, outside the repository, read all of it from that
+file in ranges, never skipping a part, and run the Contract searches on that
+file with `grep -n`; `rm -f` the file when the review is done. A file read in
+ranges is still read in full, and searching it finds every use of a name, where
+one long read held in context misses some.
+
 If `nebula.md` has a `## Request` (what was asked, quoted word for word), add it
 to Criteria: does the finished work do what was asked, as Decisions reads it?
 FAIL that item only for something asked for that the work doesn't do and
@@ -200,4 +215,10 @@ check could catch it. `[PASS]` items, a `Proof: PASS` line and Suggestions take
 no `Catch:`.
 
 In nebula mode, list the Goal and each Constraint under Criteria, without
-`D<n>` numbers. The `Catch:` rule applies there too.
+`D<n>` numbers. Then give every Contract (each item under a phase's
+`Produces:`, matched to the phases that list it under `Consumes:`) its own
+Criteria line naming its producing phase and each consuming phase, for example
+`- [PASS] Contract load_plan() (produced by parse; consumed by view): ...`.
+A nebula with no Contracts gets the single line `- [PASS] Contracts: none`.
+One line per Contract keeps a broken one from hiding behind the others. The
+`Catch:` rule applies there too.

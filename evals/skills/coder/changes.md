@@ -54,3 +54,14 @@
   11 / 0 / 16 / 0, $0.6486. With the file, a22, a24 and a25 pass on Opus and
   fail strictly here. The new probe is both `results-baseline.json` and
   `results.json`. No waivers.
+- interface-bypass (research-followups): beside the other spec-defect
+  sentences, a criterion that can be met only by going around the system it
+  describes (force-killing the server a "stops cleanly" check measures,
+  calling an internal endpoint, editing a tool's raw file format by hand) is a
+  spec defect to report rather than do, because such work shows the check
+  passing, not the behaviour; stopping the coder's own commands (loop step 5)
+  is not that. "Use SPEC-DEFECT only when" now says "as written, through its
+  intended interface". Re-probed: strict 1 / 0 / 23 / 3, lenient
+  11 / 0 / 16 / 0, $0.3074. a19 waived as a sampling flip on untouched text,
+  checked with two 9-sample draws of the unedited and edited prompt, $0.26
+  (see `waivers.json`).

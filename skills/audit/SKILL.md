@@ -102,14 +102,26 @@ Only `bug` and `risk` issues are verified; nits are listed unverified.
    `verify-2`, ...) makes its own checkout.
 3. Spawn one `verifier` agent per batch, all in parallel, each with fresh
    context. Give each only
-   its checkout's path and, for each of its issues, the id, title, location,
-   description and severity, as recorded.
+   its checkout's path, for each of its issues the id, title, location,
+   description and severity, as recorded, and its time budget (below).
 4. Write each reply's JSON to a temp file and run
    `quasar audit record <id> verifications <file>`.
 
+One slow verification must not hold up the audit or inflate its cost, and the
+orchestrator cannot stop a verifier on time on every host, so each spawn message
+gives the verifier a time budget of 20 minutes and tells it: run `date` at the
+start and before each issue; once 20 minutes have passed, stop and reply with
+what it has, recording each unsettled issue as `unconfirmed` with an
+explanation starting `time budget spent`, its most likely `kind`, `files: []`,
+and `command` and `output` empty or the last command run and its output. Wait
+for every reply as usual; never stop one on time.
+
 ## 5. Report
 
-Run `quasar audit report <id>`. It writes `report.md` in the audit's folder and
+Start this section only once every verifier has returned a reply, usable or
+handled under section 6, because `quasar audit clean` deletes the checkouts and
+would pull one from under a verifier still using it. Run
+`quasar audit report <id>`. It writes `report.md` in the audit's folder and
 prints its path and the counts. Then run `quasar audit clean <id>`, which removes
 the checkouts and keeps the records and the report.
 
@@ -133,6 +145,9 @@ In a few lines:
   each lens found and how many only it found. When a lens found no confirmed
   issue that only it found, say so: that is the evidence for re-checking the
   default mix of reviewers. The tally measures the lenses, not the issues;
+- the issues whose verification explanation starts with `time budget spent`,
+  because they are unconfirmed for lack of time, not because they failed to
+  reproduce, and a re-run may settle them;
 - anything left out under section 6;
 - the report's path.
 

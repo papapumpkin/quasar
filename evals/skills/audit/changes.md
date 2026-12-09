@@ -31,3 +31,22 @@
   Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 0 / 0 / 26 / 0,
   lenient 2 / 0 / 24 / 0, $0.5610; `results.json` is a copy of it.
   `waivers.json` deleted.
+- verifier-time-budget (research-followups): a paragraph after section 4's
+  steps, opening with its reason, has each spawn message give the verifier a
+  20-minute budget it tracks with `date` at the start and before each issue;
+  once it is spent, the verifier replies with what it has, recording each
+  unsettled issue as `unconfirmed` with an explanation starting `time budget
+  spent`, its most likely `kind`, `files: []`, and empty or last `command` and
+  `output`. The orchestrator still waits for every verifier. Section 5 starts
+  only once every verifier has replied, so `quasar audit clean` never removes
+  a checkout in use, and section 7 names the `time budget spent` issues. The
+  first wording, a long numbered step 4, lost a20 ("Which issues are
+  verified?"): probed alone with 9 samples per draw and a fresh cache, it
+  passed strict 3 and 5 of 9 where the unedited skill passed 9 and 9.
+  Variants located the cause in section 4's addition; the reason-first
+  paragraph passed 8, 7 and 8 of 9 and is the one kept (diagnostic probes
+  $1.49 in all). Re-probed: strict 0 / 0 / 24 / 2, lenient 2 / 0 / 24 / 0,
+  $0.2659 (earlier probes of the superseded wordings $0.2747 and $0.2700).
+  a20 passes. a03 and a16 waived as sampling flips on untouched text, each
+  checked with two 9-sample draws of the unedited and edited skill (see
+  `waivers.json`).
