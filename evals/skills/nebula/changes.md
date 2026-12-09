@@ -40,3 +40,14 @@
   probe of the start commit's SKILL.md ($0.4463) passed it strict 1 of 3. a01
   and a18 are flips on untouched text, failed for omissions and for an
   expected answer step 8 no longer matches (see `waivers.json`).
+- rebaseline (main): file unchanged. Re-atomized with the command in the
+  README (`--count 25`, draw 0) on the pinned Sonnet id, $0.1811: 31 atoms,
+  every section covered. The old set's a01, a15 and a18 expected answers
+  described text that was later reworded, so they kept being waived. New
+  baseline on the pinned ids (Haiku `us.anthropic.claude-haiku-5-5` answering,
+  Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 29 / 1,
+  lenient 7 / 0 / 24 / 0, $0.7332; `results.json` is a copy of it. The old
+  `results.json` came from the `haiku` alias on an older model version: the
+  current file on the old atoms, probed on the pinned ids ($0.6046), changed
+  outcome on 7 of 27 atoms and passed a01, a15 and a18 strictly.
+  `waivers.json` deleted.

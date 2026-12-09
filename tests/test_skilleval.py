@@ -399,7 +399,7 @@ class AtomizeTests(FakeClaudeCase):
         self.assertEqual(doc["skill_text"], SAMPLE.read_text())
         self.assertEqual(doc["skill"], skilleval.stored_path(SAMPLE))
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
-        self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
+        self.assertEqual((doc["model"], doc["draw"]), ("us.anthropic.claude-sonnet-5-5", 0))
         self.assertEqual(doc["dropped_leaks"], 1)
         self.assertEqual(doc["dropped_invalid"], 2)
         atoms = doc["atoms"]
@@ -442,7 +442,7 @@ class AtomizeTests(FakeClaudeCase):
         first = self.calls()[0]
         self.assertIn("about 6 atoms", first["stdin"])
         self.assertIn("   1 | ---", first["stdin"])
-        self.assertIn("sonnet", first["argv"])
+        self.assertIn("us.anthropic.claude-sonnet-5-5", first["argv"])
 
     def test_repeat_run_is_cached_and_free(self):
         self.atomize(self.tmp / "one")
@@ -542,7 +542,7 @@ class ProbeTests(FakeClaudeCase):
         self.assertEqual((doc["method"], doc["context_sha256"], doc["scenarios_file"],
                           doc["scenarios_sha256"]), ("question", None, None, None))
         self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
-        self.assertEqual((doc["answerer"], doc["judge"], doc["samples"]), ("haiku", "sonnet", 3))
+        self.assertEqual((doc["answerer"], doc["judge"], doc["samples"]), ("us.anthropic.claude-haiku-5-5", "us.anthropic.claude-sonnet-5-5", 3))
         # 5 atoms x 2 arms x 3 samples, one answer and one judge call each
         self.assertEqual(len(self.calls()), 60)
         self.assertAlmostEqual(doc["cost_usd"], 60 * 0.0125)
@@ -578,7 +578,7 @@ class ProbeTests(FakeClaudeCase):
         systems = {"with": set(), "without": set()}
         for c in answers:
             argv = c["argv"]
-            self.assertEqual(argv[argv.index("--model") + 1], "haiku")
+            self.assertEqual(argv[argv.index("--model") + 1], "us.anthropic.claude-haiku-5-5")
             self.assertIn(c["stdin"], questions)
             system = argv[argv.index("--system-prompt") + 1]
             systems["with" if skill_text in system else "without"].add(system)
@@ -589,7 +589,7 @@ class ProbeTests(FakeClaudeCase):
         self.assertNotIn("Brewing tea", without_system)
         for c in judges:
             argv = c["argv"]
-            self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+            self.assertEqual(argv[argv.index("--model") + 1], "us.anthropic.claude-sonnet-5-5")
             self.assertEqual(json.loads(argv[argv.index("--json-schema") + 1]), skilleval.JUDGE_SCHEMA)
             self.assertRegex(c["stdin"], r"(?m)^Question: .+\nExpected answer: .+\nGiven answer: .+$")
 
@@ -1339,7 +1339,7 @@ class ScenariosCommandTests(ScenarioCase):
         self.assertEqual(doc["skill_sha256"], skilleval.sha256_file(SAMPLE))
         self.assertEqual(doc["atoms_file"], skilleval.stored_path(self.atoms_file))
         self.assertEqual(doc["atoms_sha256"], skilleval.sha256_file(self.atoms_file))
-        self.assertEqual((doc["model"], doc["draw"]), ("sonnet", 0))
+        self.assertEqual((doc["model"], doc["draw"]), ("us.anthropic.claude-sonnet-5-5", 0))
         # rule 7 has no honest scenario; rule 22's (it holds a backtick) leaks its action
         self.assertEqual((doc["dropped_invalid"], doc["dropped_leaks"]), (1, 1))
         self.assertEqual([sc["id"] for sc in doc["scenarios"]], ["a02", "a03", "a04"])

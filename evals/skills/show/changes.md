@@ -19,3 +19,12 @@
   and spawns the `spec-reviewer` with fresh context and only the listed inputs.
   Re-probed: strict 1 / 0 / 23 / 2, lenient 3 / 0 / 23 / 0, $0.4044; `compare`
   passes with no new regressions and no new waivers.
+- rebaseline (main): file and atoms unchanged. Re-probed on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 21 / 4, lenient
+  7 / 0 / 19 / 0, $0.5618 (the calibration probe, reused through the cache).
+  Against the 2026-12-03 `results.json`, made through the aliases on an older
+  model version, 5 of 26 atoms changed outcome, against about 2 for same-model
+  noise. The new probe is both `results-baseline.json` and `results.json`. a11
+  still expects the return-to-chat step PR #116 replaced and is strict
+  ineffective in the new baseline. `waivers.json` deleted.

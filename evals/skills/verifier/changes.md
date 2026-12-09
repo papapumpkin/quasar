@@ -19,3 +19,11 @@
   edits (among them "Keep your context small"), so this probe covers those
   too. Re-probed: strict 8 / 0 / 18 / 0, no regressions, no
   waivers, $3.1036.
+- rebaseline (main): file and atoms unchanged. The old `results.json` (strict
+  8 / 0 / 18 / 0) was answered and judged by Opus, because managed settings
+  mapped the `haiku` and `sonnet` aliases to it. Re-probed on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 7 / 0 / 18 / 1, lenient
+  19 / 0 / 6 / 1, $0.5847. With the file, a07 passes on Opus and fails here in
+  both modes. The new probe is both `results-baseline.json` and
+  `results.json`. No waivers.

@@ -20,3 +20,14 @@
   lenient 8 / 0 / 17 / 0, $2.7291. a11 waived as a bad atom on untouched text:
   it expects the agent type `quasar:auditor`, which the skill stopped naming in
   neutral-prompts (see `waivers.json`). a20 passed and needed no waiver.
+- rebaseline (main): file unchanged. Re-atomized with the command in the
+  README (`--count 25`, draw 0) on the pinned Sonnet id, $0.1345: 26 atoms,
+  every section covered. The old set's a11 expected the agent type
+  `quasar:auditor`, which the skill no longer names. The old `results.json`
+  (strict 2 / 0 / 22 / 1) was answered and judged by Opus, because managed
+  settings mapped the `haiku` and `sonnet` aliases to it; the same file and
+  old atoms on the pinned ids gave strict 0 / 0 / 24 / 1 ($0.5498). New
+  baseline on the pinned ids (Haiku `us.anthropic.claude-haiku-5-5` answering,
+  Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 0 / 0 / 26 / 0,
+  lenient 2 / 0 / 24 / 0, $0.5610; `results.json` is a copy of it.
+  `waivers.json` deleted.

@@ -72,3 +72,15 @@
   removed; a07 expects `quasar start` and `quasar/<name>...HEAD` on resume,
   which 1486587 replaced; a17 expects SendMessage, which the host-neutral
   rewrite removed (lenient still passes 3 of 3). See `waivers.json`.
+- rebaseline (main): file unchanged. Re-atomized with the command in the
+  README (`--count 40 --draw 2`) on the pinned Sonnet id, $0.2625: 48 atoms,
+  every section covered. The old set's a06, a13, a14 and a34 asked about the
+  fast judge, a07 about `quasar start` on resume and a17 about SendMessage,
+  all removed on purpose. The old `results.json` (strict 1 / 0 / 28 / 12) was
+  answered and judged by Opus, because managed settings mapped the `haiku` and
+  `sonnet` aliases to it; the same file and old atoms on the pinned ids gave
+  strict 0 / 0 / 23 / 18 ($0.9574). New baseline on the pinned ids (Haiku
+  `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 0 / 0 / 45 / 3, lenient
+  4 / 0 / 44 / 0, $1.0881; `results.json` is a copy of it. `waivers.json`
+  deleted.

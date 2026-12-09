@@ -53,3 +53,14 @@
   Request rule in step 3, which these edits didn't touch; all three answers
   give the expected kinds plus that rule, and the judge called it made up in
   two. $1.7649.
+- rebaseline (main): file unchanged. Re-atomized with the command in the
+  README (`--count 25`, draw 0) on the pinned Sonnet id, $0.1537: 28 atoms,
+  every section covered. The old set's a11 and a20 expected answers predated
+  edits made on purpose, so they kept being waived. The old `results.json`
+  (strict 7 / 0 / 18 / 2) was answered and judged by Opus, because managed
+  settings mapped the `haiku` and `sonnet` aliases to it; the same file and
+  old atoms on the pinned ids gave strict 2 / 0 / 22 / 3 ($0.6320). New
+  baseline on the pinned ids (Haiku `us.anthropic.claude-haiku-5-5` answering,
+  Sonnet `us.anthropic.claude-sonnet-5-5` judging): strict 1 / 0 / 25 / 2,
+  lenient 5 / 0 / 23 / 0, $0.6464; `results.json` is a copy of it.
+  `waivers.json` deleted.

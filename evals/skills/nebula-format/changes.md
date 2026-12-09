@@ -44,3 +44,15 @@
   this edit: a probe of the start commit's FORMAT.md ($0.5926) passed them
   strict 1 and 0 of 3 (see `waivers.json`). a13's existing waiver had nothing
   to waive.
+- rebaseline (main): file unchanged. Re-atomized with the command in the
+  README (`--count 35`, draw 0) on the pinned Sonnet id, $0.2086: 39 atoms,
+  every section covered. The old set's a01 and a14 expected answers no longer
+  matched the text, so they kept being waived. New baseline on the pinned ids
+  (Haiku `us.anthropic.claude-haiku-5-5` answering, Sonnet
+  `us.anthropic.claude-sonnet-5-5` judging): strict 2 / 0 / 35 / 2, lenient
+  9 / 0 / 30 / 0, $0.8681; `results.json` is a copy of it. Every call was
+  answered, including the no-skill answers to the default command timeout atom
+  that a safety classifier refused on Opus. The old `results.json` came from
+  the `haiku` alias on an older model version: the current file on the old
+  atoms, probed on the pinned ids ($0.8471), changed outcome on 10 of 38
+  atoms. `waivers.json` deleted.
