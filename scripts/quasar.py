@@ -1686,7 +1686,7 @@ def phase_context(neb: Nebula, pid: str) -> dict:
 def context_line(facts: dict) -> str:
     if facts["unknown"]:
         return f"context: unknown ({facts['unknown']})"
-    size = _sibling("dream_signals").count
+    size = _dream_signals().count
     tokens = "unknown" if facts["tokens"] is None else facts["tokens"]
     line = f"context: {tokens} tokens at the last request; tool results {facts['tool_results']}"
     if facts["tool_results"]:
@@ -2828,8 +2828,12 @@ def cmd_next(args) -> int:
     return 0
 
 
+def _dream_signals():
+    return _sibling("dream_signals")
+
+
 def cmd_signals(args) -> int:
-    dream_signals = _sibling("dream_signals")
+    dream_signals = _dream_signals()
     data = dream_signals.gather(repo_root("."), args.nebulas)
     print(json.dumps(data, indent=2) if args.json else dream_signals.markdown(data))
     return 0
