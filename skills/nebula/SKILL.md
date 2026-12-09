@@ -105,6 +105,17 @@ way.
    Choose the PR shape (see "Pull request shape"): write `pr:` in the
    frontmatter, even for `stacked`, and a one-line Decisions entry giving the
    shape and why.
+   Write each rule a coder would not assume by default (novel, against common
+   practice, or a limit derived from other facts) as a numbered provision in
+   Constraints or Contracts. State a derived value outright (`at most 40
+   lines`, not "within the page budget"), and say in so many words that the
+   rule departs from common practice and from which. Models misapply rules that
+   break a habit or need a limit worked out, and follow numbered provisions
+   with stated limits more often.
+   Name in each phase's Context the tools and commands its work needs (test
+   runner, build, linters, CLIs) and how to run them; installing what git
+   doesn't track is `setup:` (step 2). Coders that must find or install tools
+   themselves fail often, for reasons that have nothing to do with the phase.
 5. **Validate:** `quasar validate <name>`. Fix every error. Fix every `lint`
    warning too, or, when the command is right as it is, end it with
    `# quasar-lint: allow <rule>` and give the reason in the phase or Decisions
@@ -198,6 +209,12 @@ nebula, plus these rules:
   already runs, whose failure message names the fix. Guidance (agent or skill
   prompts, or the repository's `CLAUDE.md` or `AGENTS.md`) only when no check can
   decide it.
+- **Add guidance; don't rewrite around it.** A guidance change adds context to
+  the prompt (the rule, why it exists, and when it does not apply), stated in
+  the changed text itself, and leaves the surrounding prompt as it was instead
+  of rewriting it around the rule. Added context beats rewritten prompts, and
+  a rule that gives its reason and limits is applied better to cases nobody
+  listed.
 - **Clean up the examples.** The same phase removes existing examples of the
   mistake from the repository, so agents stop copying them.
 - **Prove it catches the original mistake.** Each phase's proof shows the new
