@@ -53,6 +53,17 @@ PROOF_KEEP_LINES = 200   # most output lines a proof command may print
 PROOF_PR_LINES = 60      # output lines shown per proof command in a PR body
 VIEW_START_SECONDS = 60  # how long `view` waits for its server; slow machines need it
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# Likely secrets: a few well-known token formats, each searched in one line of text.
+SECRET_KINDS = (
+    ("aws-access-key", re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])")),
+    ("github-token", re.compile(
+        r"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})")),
+    ("anthropic-key", re.compile(r"(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}")),
+    ("openai-key", re.compile(r"(?<![A-Za-z0-9_-])sk-(?!ant-)[A-Za-z0-9_-]{20,}")),
+    ("slack-token", re.compile(r"(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("private-key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
+)
+DIFF_SECRETS_SHOWN = 50  # diff lines the proof's likely-secrets section lists
 
 
 class QuasarError(Exception):
@@ -958,9 +969,75 @@ def run_shell(command: str, cwd: Path, timeout: int, env: dict[str, str]) -> tup
 def print_failure(scope: str, command: str, code: int | None, lines: list[str],
                   timeout: int, tail: int) -> None:
     reason = f"timed out after {timeout}s" if code is None else f"exit {code}"
-    print(f"FAIL [{scope}] {command} ({reason})")
+    print(redact_secrets(f"FAIL [{scope}] {command} ({reason})"))
     for line in lines[-tail:]:
-        print(f"    {line}")
+        print(f"    {redact_secrets(line)}")
+
+
+def secret_kinds(line: str) -> list[str]:
+    """The kinds of likely secret in one line, in SECRET_KINDS order."""
+    return [kind for kind, pattern in SECRET_KINDS if pattern.search(line)]
+
+
+def redact_secrets(text: str) -> str:
+    """`text` with each likely secret replaced by `[redacted <kind>]`."""
+    for kind, pattern in SECRET_KINDS:
+        text = pattern.sub(f"[redacted {kind}]", text)
+    return text
+
+
+def proof_secrets(proof: str) -> list[tuple[str, str]]:
+    """Each command of a proof whose output holds a likely secret, with the kinds found,
+    joined by ", ". Only the output inside each command's fence is read, never the
+    headings or the Commit line. The sandbox runtime's proof has the same format, with
+    step labels as headings and only the approved `<label> pass` rows as output, so the
+    same scan covers it, though few kinds can match a label."""
+    found = []
+    for command in _judge().parse_proof(proof)[1]:
+        kinds = {kind for line in command.lines for kind in secret_kinds(line)}
+        if kinds:
+            found.append((command.command, ", ".join(k for k, _ in SECRET_KINDS if k in kinds)))
+    return found
+
+
+def diff_secrets(diff: str) -> list[str]:
+    """One `` - `<file>:<line>` <kinds> `` item per added line of a `git diff` that holds a
+    likely secret, numbered as in the new file."""
+    found, path, number, in_hunk = [], None, 0, False
+    for line in diff.split("\n"):   # not splitlines(): a \r or \f in a file is not a line break
+        if line.startswith("diff --git "):
+            path, in_hunk = None, False
+        elif line.startswith("@@ "):
+            hunk = re.match(r"^@@ -\S+ \+(\d+)", line)
+            if hunk:
+                number, in_hunk = int(hunk.group(1)), True
+        elif not in_hunk:
+            # git ends the name with a tab when it holds a space, and quotes unusual names.
+            if line.startswith("+++ b/"):
+                path = line[len("+++ b/"):].removesuffix("\t")
+            elif line.startswith('+++ "b/'):
+                path = '"' + line[len('+++ "b/'):].removesuffix("\t")
+        elif line.startswith("+"):
+            kinds = secret_kinds(line[1:])
+            if kinds:
+                found.append(f"- `{path}:{number}` {', '.join(kinds)}")
+            number += 1
+        elif line.startswith(" "):
+            number += 1
+    return found
+
+
+def diff_secrets_section(neb: Nebula, sha: str) -> str:
+    """The proof's section listing likely secrets the phase's diff adds, never their values."""
+    try:
+        found = diff_secrets(phase_diff(neb, sha)[0])
+    except QuasarError as error:
+        body = [f"Could not read the phase's diff: {' '.join(error_text(error).split())}"]
+    else:
+        body = found[:DIFF_SECRETS_SHOWN] or ["none"]
+        if len(found) > DIFF_SECRETS_SHOWN:
+            body.append(f"- ... and {len(found) - DIFF_SECRETS_SHOWN} more")
+    return "\n".join(["", "## Likely secrets in the diff", "", *body, ""])
 
 
 def run_command(scope: str, command: str, cwd: Path, timeout: int, tail: int,
@@ -1049,6 +1126,16 @@ def cmd_check(args) -> int:
                     print("no command checks defined")
             if not failed:
                 proof, failed = run_proof(phase, checkout, head, timeout, args.tail, env)
+    if proof is not None:
+        leaks = proof_secrets(proof)
+        for command, kinds in leaks:
+            print(f"FAIL [proof] {command} printed a likely secret ({kinds}); proof output goes "
+                  "into the pull request, so change the command not to print it")
+        if leaks:
+            failed += [{"scope": "proof", "command": command} for command, _ in leaks]
+            proof = None
+        elif not frozen:
+            proof += diff_secrets_section(neb, head)
     start_check = None
     if not frozen and proof is not None and phase["checks"] and started["start_sha"] != head:
         if mode == "sbx":
@@ -1222,7 +1309,7 @@ def proof_for_pr(neb: Nebula, pid: str, ph: dict) -> str | None:
             shown += 1
             if shown > PROOF_PR_LINES:
                 continue
-        out.append(line.replace("## `", "#### `", 1) if line.startswith("## `") else line)
+        out.append("##" + line if not inside and line.startswith("## ") else line)
     return "\n".join(out).strip()
 
 
