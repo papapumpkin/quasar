@@ -103,19 +103,18 @@ Only `bug` and `risk` issues are verified; nits are listed unverified.
 3. Spawn one `verifier` agent per batch, all in parallel, each with fresh
    context. Give each only
    its checkout's path, for each of its issues the id, title, location,
-   description and severity, as recorded, and its time budget (step 4).
-4. Each spawn message states a time budget of 20 minutes and tells the
-   verifier: run `date` when you start and again before each issue; once 20
-   minutes have passed since the start, stop and reply with what you have.
-   Record each issue not yet settled as `unconfirmed`, with an explanation that
-   starts with `time budget spent`, the most likely `kind`, `files: []`, and
-   `command` and `output` either as empty strings or as the last command you
-   ran for it and its output. A verifier tracks the budget itself because the
-   orchestrator cannot stop one on time on every host, and one slow
-   verification would otherwise hold up the audit and inflate its cost. Wait
-   for every verifier's reply as usual; never stop one on time.
-5. Write each reply's JSON to a temp file and run
+   description and severity, as recorded, and its time budget (below).
+4. Write each reply's JSON to a temp file and run
    `quasar audit record <id> verifications <file>`.
+
+One slow verification must not hold up the audit or inflate its cost, and the
+orchestrator cannot stop a verifier on time on every host, so each spawn message
+gives the verifier a time budget of 20 minutes and tells it: run `date` at the
+start and before each issue; once 20 minutes have passed, stop and reply with
+what it has, recording each unsettled issue as `unconfirmed` with an
+explanation starting `time budget spent`, its most likely `kind`, `files: []`,
+and `command` and `output` empty or the last command run and its output. Wait
+for every reply as usual; never stop one on time.
 
 ## 5. Report
 

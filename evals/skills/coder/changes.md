@@ -62,5 +62,6 @@
   passing, not the behaviour; stopping the coder's own commands (loop step 5)
   is not that. "Use SPEC-DEFECT only when" now says "as written, through its
   intended interface". Re-probed: strict 1 / 0 / 23 / 3, lenient
-  11 / 0 / 16 / 0, $0.3074. a19 waived as a sampling flip on untouched text
+  11 / 0 / 16 / 0, $0.3074. a19 waived as a sampling flip on untouched text,
+  checked with two 9-sample draws of the unedited and edited prompt, $0.26
   (see `waivers.json`).
