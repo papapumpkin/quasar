@@ -121,7 +121,8 @@ Only `bug` and `risk` issues are verified; nits are listed unverified.
 
 Start this section only once every verifier has returned a reply, usable or
 handled under section 6, because `quasar audit clean` deletes the checkouts and
-would pull one from under a verifier still using it. Run `quasar audit report <id>`. It writes `report.md` in the audit's folder and
+would pull one from under a verifier still using it. Run
+`quasar audit report <id>`. It writes `report.md` in the audit's folder and
 prints its path and the counts. Then run `quasar audit clean <id>`, which removes
 the checkouts and keeps the records and the report.
 

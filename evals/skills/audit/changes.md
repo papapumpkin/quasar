@@ -40,5 +40,6 @@
   Section 5 starts only once every verifier has replied, so `quasar audit
   clean` never removes a checkout in use, and section 7 names the
   `time budget spent` issues. Re-probed: strict 0 / 0 / 24 / 2, lenient
-  2 / 0 / 24 / 0, $0.2747. a03 and a20 waived as sampling flips on untouched
-  text (see `waivers.json`).
+  2 / 0 / 24 / 0, $0.2747; re-probed again after rewrapping section 5's first
+  paragraph: strict 0 / 0 / 25 / 1, lenient 2 / 0 / 24 / 0, $0.2700. a20
+  waived as a sampling flip on untouched text (see `waivers.json`).
