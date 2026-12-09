@@ -51,3 +51,15 @@
   current file on the old atoms, probed on the pinned ids ($0.6046), changed
   outcome on 7 of 27 atoms and passed a01, a15 and a18 strictly.
   `waivers.json` deleted.
+- planner-guidance (research-followups): planning step 4 writes a rule the
+  coder would not assume (novel, against common practice, or a derived
+  limit) as a numbered provision in Constraints or Contracts, with the
+  derived value stated and the departure from common practice named, and
+  names in each phase's Context the tools and commands its work needs,
+  pointing to step 2 for `setup:`; "Hardening nebulas" adds guidance as
+  context (the rule, its reason and when it does not apply) instead of
+  rewriting the prompt around it. Each rule gives its reason. Re-probed:
+  strict 1 / 0 / 29 / 1, lenient 7 / 0 / 24 / 0, $0.3715; `compare` passes
+  with one waiver. a30 is a flip on the untouched "Moonshot nebulas"
+  section: all three answers give both labels and pass lenient, and two fail
+  strict for omitting the `measured pass` detail (see `waivers.json`).
