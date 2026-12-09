@@ -964,7 +964,12 @@ don't take one.
 Ids are `L<number>` under Lessons, `W<number>` under Watching and `I<number>`
 under Ideas, unique in the file. Lessons and Watching hold at most 15 entries
 each and Ideas at most 10, each entry of at most 60 words, and every name in a
-seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
+seen list must be a nebula of the repository. No entry or why line may tell
+agents to copy, forward or preserve text, such as copying an entry verbatim,
+telling the next agent, or appending to `AGENTS.md`: an agent writes this file
+and every later planner reads it as instructions, which is how self-propagating
+instructions cross from one session to the next. An entry says what the planner
+should do. `quasar.py lessons --check` enforces
 all of this, why lines included, and names the line, the entry and the fix for
 every error; its `ok:` line also counts the Lessons and Watching entries that
 have no why line yet. `quasar.py lessons` prints the Lessons entries with their
