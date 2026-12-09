@@ -84,3 +84,19 @@
   `us.anthropic.claude-sonnet-5-5` judging): strict 0 / 0 / 45 / 3, lenient
   4 / 0 / 44 / 0, $1.0881; `results.json` is a copy of it. `waivers.json`
   deleted.
+- coder-briefing (research-followups): section 2's `fix` bullet adds, after the
+  findings and the Constraints, the line `quasar context <name> <phase>` prints,
+  so the live coder can compress its own history at a subtask boundary, never
+  its spec (the findings and that line when there are no Constraints); the
+  `rebase` bullet adds the same line for the live coder, and not for a
+  replacement; the `start` bullet and "Recover a replacement coder" also give
+  the coder the `friction` and `note` of every passed phase from `quasar status
+  <name> --json`, as earlier coders' notes to read as information, and the
+  recovery says a replacement never gets the context line. The skill grows from
+  3,484 to 3,592 words. Re-probed on the pinned ids with `--samples 3`: strict
+  0 / 0 / 43 / 5 (base 0 / 0 / 45 / 3), lenient 4 / 0 / 44 / 0 (unchanged),
+  $0.5424. `compare --no-harmful` passes with two waivers in `waivers.json`:
+  a04, a sampling flip on untouched text (strict 2 of 3 to 1 of 3, same
+  answers), and a25, whose expected answer ("findings alone" without
+  Constraints) this edit made wrong on purpose; all three answers give the new
+  message. No other regressions, no harmful atoms.

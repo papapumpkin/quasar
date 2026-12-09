@@ -1,0 +1,4 @@
+{
+  "a04": "Sampling flip on untouched text (line 20, never edit state.json by hand), which coder-briefing did not edit. Strict was 2 of 3 in the base and is 1 of 3 now; every answer says never edit state.json by hand and change it only through the quasar commands, and the failing ones are failed only for not saying \"run commands exactly\", the same reason one base answer was failed for.",
+  "a25": "expected answer changed on purpose by coder-briefing: the `fix` message to a live coder now ends with the line `quasar context <name> <phase>` prints, and without a `## Constraints` section it is the findings and that line, not the findings alone. All three answers give the findings verbatim, then the Constraints verbatim, then the context line, and are failed only for that added line."
+}
