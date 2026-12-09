@@ -4,6 +4,7 @@ Run: python3 -m unittest -v tests/test_dream_signals.py (also picked up by disco
 """
 
 import contextlib
+import datetime
 import hashlib
 import io
 import json
@@ -20,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ledger import BrokenDir  # noqa: E402
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 
+import dream_signals  # noqa: E402
 import ledger  # noqa: E402
 import lessons  # noqa: E402
 import quasar  # noqa: E402
@@ -119,6 +121,10 @@ class PhaseTests(SignalsFixture):
         self.assertEqual(data["repo"], "repo")
         totals = dict(data["totals"])
         self.assertIsNotNone(totals.pop("median_phase_seconds"))
+        [version] = totals.pop("by_version")
+        self.assertRegex(version.pop("config_hash"), r"^[0-9a-f]{12}$")
+        self.assertEqual(version, {"version": ledger.plugin_version(), "rounds": 3, "passed": 2,
+                                   "first_reviews": 2, "first_passed": 1, "skew": None})
         self.assertEqual(totals, {
             "nebulas": 1, "phases": 3, "clean": 1, "failed_reviews": 1, "spec_defects": 0,
             "human_comments": 0, "merged": 0, "reverted": 0, "phases_reviewed": 2, "first_review_passed": 1,
@@ -1109,6 +1115,236 @@ class EvidenceTests(SignalsFixture):
         ])
         self.assertIn("\n- docs (Phase docs): passed, clean, 1 review round, first review passed, merge unknown, "
                       "time unknown, tokens unknown\n  - evidence: 1 review round in reviews/docs.md", md)
+
+
+HASH_A, HASH_B = "a1b2c3d4e5f6", "0f9e8d7c6b5a"
+
+
+def review_event(ts, verdict="pass", round_=1, version="2.24.0", config_hash=HASH_A, pid="a"):
+    """A ledger `review` event; a None version or config_hash leaves the field out."""
+    e = {"ts": ts, "event": "review", "phase": pid, "sha": "1" * 40, "verdict": verdict, "round": round_}
+    e.update({k: v for k, v in (("version", version), ("config_hash", config_hash)) if v is not None})
+    return e
+
+
+class ReviewHealthTests(SignalsFixture):
+    ledger = PhaseCostsTests.ledger
+    rounds = EvidenceTests.rounds
+
+    def make(self, name, phases=None, decisions=(), start=None, events=None,
+             version="2.24.0", config_hash=HASH_A):
+        """A nebula whose phases (id: verdicts of its review rounds) each have round files
+        and a failed_reviews count to match. With `start`, its ledger starts then and holds
+        a review event per round, a minute apart; `events` gives the ledger instead."""
+        phases = {"a": ()} if phases is None else phases
+        d = self.write_nebula([phase(pid) for pid in phases], name=name)
+        (d / "nebula.md").write_text(NEBULA_MD + "".join(f"- {x}\n" for x in decisions))
+        for pid, verdicts in phases.items():
+            if verdicts:
+                self.rounds(d, pid, *[PASSED_ROUND if v == "pass" else FAILED_ROUND for v in verdicts])
+        (d / "state.json").write_text(json.dumps({"base": "main", "phases": {
+            pid: {"status": "passed", "counts": {"failed_reviews": list(verdicts).count("fail")}}
+            for pid, verdicts in phases.items()}}))
+        if start is not None and events is None:
+            at = ledger.parse_time(start)
+            events = [{"ts": start, "event": "start", "phase": next(iter(phases))}]
+            for pid, verdicts in phases.items():
+                for number, verdict in enumerate(verdicts, 1):
+                    at += datetime.timedelta(minutes=1)
+                    events.append(review_event(at.strftime("%Y-%m-%dT%H:%M:%SZ"), verdict, number,
+                                               version, config_hash, pid))
+        if events is not None:
+            self.ledger(d, events)
+        return d
+
+    def by_version(self, data):
+        return [(v["version"], v["config_hash"], v["rounds"], v["passed"], v["first_reviews"],
+                 v["first_passed"], v["skew"]) for v in data["totals"]["by_version"]]
+
+    def outcome(self, data, lesson):
+        return next(o for o in data["lesson_outcomes"] if o["id"] == lesson)
+
+    def test_versions_are_grouped_apart_in_order_of_their_earliest_review(self):
+        self.make("alpha", events=[
+            review_event("not a time", version="0.9.0"),
+            review_event("2026-12-05T10:00:00Z", version="2.25.0", config_hash=HASH_B),
+            review_event("2026-12-05T10:00:00Z", version="2.26.0", config_hash=HASH_B),
+            review_event("2026-12-04T10:00:00Z", "pass", 1),
+            review_event("2026-12-04T10:30:00Z", "pass", 2),
+            {**review_event(None, version="0.9.1"), "ts": 7},
+            {"ts": "2026-12-01T00:00:00Z", "event": "check", "phase": "a", "version": "0.1.0", "ok": True}])
+        self.make("beta", events=[review_event("2026-12-01T09:00:00+00:00", "fail", 1),
+                                  review_event("2026-12-06T09:00:00Z", "pass", 2, version="0.9.0")])
+        self.assertEqual(self.by_version(self.signals()), [
+            ("2.24.0", HASH_A, 3, 2, 2, 1, None),
+            ("2.25.0", HASH_B, 1, 1, 1, 1, None),
+            ("2.26.0", HASH_B, 1, 1, 1, 1, None),
+            ("0.9.0", HASH_A, 2, 2, 1, 1, None),
+            ("0.9.1", HASH_A, 1, 1, 1, 1, None),
+        ])
+
+    def test_a_group_without_a_parsable_ts_comes_after_every_group_with_one(self):
+        self.make("alpha", events=[review_event("2026-12-04T10:00:00", version="1.0.0"),
+                                   review_event("2026-12-09T10:00:00Z", version="3.0.0")])
+        self.make("beta", events=[{k: v for k, v in review_event("x", version="2.0.0").items() if k != "ts"},
+                                  review_event("2026-12-04T10:00:00Z", version="1.0.0")])
+        self.assertEqual([v["version"] for v in self.signals()["totals"]["by_version"]],
+                         ["1.0.0", "3.0.0", "2.0.0"])
+
+    def test_skew_needs_ten_rounds_and_more_than_eighty_percent_of_one_verdict(self):
+        self.assertEqual((dream_signals.SKEW_MIN_ROUNDS, dream_signals.SKEW_SHARE), (10, 0.8))
+        events = []
+        for version, passes, fails in (("nine", 9, 0), ("pass", 9, 1), ("fail", 1, 9),
+                                       ("eighty", 8, 2), ("eighty-fail", 2, 8)):
+            verdicts = ["pass"] * passes + ["fail"] * fails
+            events += [review_event(f"2026-12-04T10:{len(events):02d}:00Z", v, i, version)
+                       for i, v in enumerate(verdicts, 1)]
+        self.make("alpha", events=events)
+        data = self.signals()
+        self.assertEqual(self.by_version(data), [
+            ("nine", HASH_A, 9, 9, 1, 1, None),
+            ("pass", HASH_A, 10, 9, 1, 1, "pass"),
+            ("fail", HASH_A, 10, 1, 1, 1, "fail"),
+            ("eighty", HASH_A, 10, 8, 1, 1, None),
+            ("eighty-fail", HASH_A, 10, 2, 1, 1, None),
+        ])
+        lines = self.ok("signals").splitlines()
+        at = lines.index("Review health:")
+        self.assertEqual(lines[at + 1:at + 6], [
+            f"- nine {HASH_A}: 9 of 9 rounds passed, first review passed 1 of 1",
+            f"- pass {HASH_A}: 9 of 10 rounds passed, first review passed 1 of 1, skew: pass",
+            f"- fail {HASH_A}: 1 of 10 rounds passed, first review passed 1 of 1, skew: fail",
+            f"- eighty {HASH_A}: 8 of 10 rounds passed, first review passed 1 of 1",
+            f"- eighty-fail {HASH_A}: 2 of 10 rounds passed, first review passed 1 of 1",
+        ])
+        self.assertEqual(lines[at + 6], "")
+
+    def test_a_missing_version_or_config_hash_groups_as_recorded_and_shows_unknown(self):
+        self.make("alpha", events=[
+            review_event("2026-12-04T10:00:00Z", "fail", 1, version="2.24.0", config_hash=None),
+            review_event("2026-12-04T10:01:00Z", "pass", 2, version=None, config_hash=None),
+            review_event("2026-12-04T10:02:00Z", "pass", 1),
+            {**review_event("2026-12-04T10:03:00Z", "pass", 2), "config_hash": None},
+            review_event("2026-12-04T10:04:00Z", "pass", 3, version=None, config_hash=HASH_B)])
+        data = self.signals()
+        self.assertEqual(self.by_version(data), [
+            ("2.24.0", None, 2, 1, 1, 0, None),
+            (None, None, 1, 1, 0, 0, None),
+            ("2.24.0", HASH_A, 1, 1, 1, 1, None),
+            (None, HASH_B, 1, 1, 0, 0, None),
+        ])
+        lines = self.ok("signals").splitlines()
+        at = lines.index("Review health:")
+        self.assertEqual(lines[at + 1:at + 5], [
+            "- 2.24.0 unknown: 1 of 2 rounds passed, first review passed 0 of 1",
+            "- unknown unknown: 1 of 1 rounds passed, first review passed 0 of 0",
+            f"- 2.24.0 {HASH_A}: 1 of 1 rounds passed, first review passed 1 of 1",
+            f"- unknown {HASH_B}: 1 of 1 rounds passed, first review passed 0 of 0",
+        ])
+
+    def test_started_is_the_earliest_parsable_ts_as_written(self):
+        self.make("alpha", events=[{"ts": "2026-12-04T08:30:00Z", "event": "start", "phase": "a"},
+                                   {"ts": "garbage", "event": "start", "phase": "a"},
+                                   {"event": "start", "phase": "a"},
+                                   {"ts": "2026-12-04T09:00:00+02:00", "event": "agent", "phase": "a"}])
+        self.make("naive", events=[{"ts": "2026-12-04T08:00:00", "event": "start", "phase": "a"}])
+        self.make("unlogged")
+        data = self.signals()
+        self.assertEqual({n["name"]: n["started"] for n in data["nebulas"]},
+                         {"alpha": "2026-12-04T09:00:00+02:00", "naive": None, "unlogged": None})
+
+    def test_applications_dated_or_not_each_id_once_and_near_misses_not_counted(self):
+        self.make("alpha", decisions=[
+            "2026-12-04: Applied lesson L1: the check uses tests/run.py.",
+            "Applied lesson L1: again, for the proof.",
+            "Applied lesson L10: one phase per file.",
+            "Applied lesson W1 (watching: suite time): chained the phases.",
+            "Applied watch W2: chained the phases.",
+            "2026-12-04 (before run): Applied lesson L4: noted.",
+            "Kept it small. Applied lesson L3: not at the start."])
+        self.make("beta", decisions=["Applied lesson W3: noted.", "Applied lesson L2: noted."])
+        data = self.signals()
+        self.assertEqual([(o["id"], o["applied_in"]) for o in data["lesson_outcomes"]],
+                         [("L1", ["alpha"]), ("L2", ["beta"]), ("L10", ["alpha"]), ("W3", ["beta"])])
+        self.assertEqual(self.outcome(data, "L1")["applied"],
+                         {"nebulas": 1, "phases_reviewed": 0, "first_review_passed": 0, "failed_reviews": 0})
+
+    def test_not_applied_covers_nebulas_started_at_or_after_the_earliest_application(self):
+        applied = ["Applied lesson L1: the check uses tests/run.py."]
+        self.make("applier", {"a": ("pass",)}, applied, start="2026-12-04T10:00:00Z")
+        self.make("late-applier", {"a": ("fail", "pass")}, ["2026-12-06: " + applied[0]],
+                  start="2026-12-06T10:00:00Z")
+        self.make("before", {"a": ("fail",)}, start="2026-12-03T10:00:00Z")
+        self.make("same-time", {"a": ("pass",), "b": ()}, start="2026-12-04T10:00:00Z")
+        self.make("after", {"a": ("fail", "fail", "pass")}, start="2026-12-05T10:00:00+01:00")
+        self.make("no-ledger", {"a": ("pass",)})
+        self.make("bad-ts", {"a": ("pass",)}, events=[{"ts": "2026-12-07", "event": "start", "phase": "a"}])
+        data = self.signals()
+        o = self.outcome(data, "L1")
+        self.assertEqual(o["applied_in"], ["applier", "late-applier"])
+        self.assertEqual(o["applied"], {"nebulas": 2, "phases_reviewed": 2, "first_review_passed": 1,
+                                        "failed_reviews": 1})
+        self.assertEqual(o["not_applied"], {"nebulas": 2, "phases_reviewed": 2, "first_review_passed": 1,
+                                            "failed_reviews": 2})
+        lines = self.ok("signals").splitlines()
+        at = lines.index("Lesson outcomes:")
+        self.assertEqual(lines[at + 1:at + 3], [
+            "- L1 applied in applier, late-applier: first review passed 1 of 2 phases, 1 failed review; "
+            "not applied (2 nebulas): first review passed 1 of 2 phases, 2 failed reviews", ""])
+
+    def test_no_applying_nebula_with_a_start_leaves_the_not_applied_group_empty(self):
+        self.make("applier", {"a": ("fail", "pass")}, ["Applied lesson W2: noted."])
+        self.make("other", {"a": ("pass",)}, start="2026-12-04T10:00:00Z")
+        data = self.signals()
+        self.assertEqual(self.outcome(data, "W2"), {
+            "id": "W2", "applied_in": ["applier"],
+            "applied": {"nebulas": 1, "phases_reviewed": 1, "first_review_passed": 0, "failed_reviews": 1},
+            "not_applied": {"nebulas": 0, "phases_reviewed": 0, "first_review_passed": 0, "failed_reviews": 0}})
+        self.assertIn("\n- W2 applied in applier: first review passed 0 of 1 phase, 1 failed review; "
+                      "not applied (0 nebulas): first review passed 0 of 0 phases, 0 failed reviews\n",
+                      self.ok("signals"))
+
+    def test_sections_are_left_out_when_empty(self):
+        self.make("alpha", {"a": ("pass",)}, ["Applied watch W1: chained the phases."],
+                  events=[{"ts": "2026-12-04T10:00:00Z", "event": "start", "phase": "a"}])
+        data = self.signals()
+        self.assertEqual((data["totals"]["by_version"], data["lesson_outcomes"]), ([], []))
+        md = self.ok("signals")
+        self.assertNotIn("Review health:", md)
+        self.assertNotIn("Lesson outcomes:", md)
+        self.assertIn("\n\nExtras: ledger.jsonl\n\n1 nebulas, 1 phases, ", md)
+
+    def test_review_health_demo(self):
+        lesson = "Applied lesson L1: full-suite checks use tests/run.py."
+        self.make("cache-layer", {"store": ("pass",), "evict": ("fail", "pass"), "docs": ("pass",)},
+                  ["2026-12-01: " + lesson], start="2026-12-01T09:00:00Z")
+        self.make("cli-flags", {"parse": ("pass",), "help": ("pass",), "errors": ("pass",), "exit": ("pass",)},
+                  start="2026-12-02T09:00:00Z")
+        self.make("cli-docs", {"readme": ("pass",)}, [lesson], start="2026-12-03T09:00:00Z")
+        self.make("sync-retry", {"queue": ("fail", "fail", "pass"), "backoff": ("fail", "pass")},
+                  start="2026-12-05T09:00:00Z", version="2.25.0", config_hash=HASH_B)
+        self.make("old-import", {"import": ("fail", "pass")}, ["Applied lesson L1 (tests): ran them."],
+                  start="2026-11-20T09:00:00Z")
+        data = self.signals()
+        self.assertEqual(self.by_version(data), [
+            ("2.24.0", HASH_A, 11, 9, 9, 7, "pass"),
+            ("2.25.0", HASH_B, 5, 2, 2, 0, None),
+        ])
+        self.assertEqual(self.outcome(data, "L1")["applied_in"], ["cache-layer", "cli-docs"])
+        lines = self.ok("signals").splitlines()
+        shown = lines[lines.index("Review health:"):-2]
+        print("\n" + "\n".join(shown))
+        self.assertEqual(shown, [
+            "Review health:",
+            f"- 2.24.0 {HASH_A}: 9 of 11 rounds passed, first review passed 7 of 9, skew: pass",
+            f"- 2.25.0 {HASH_B}: 2 of 5 rounds passed, first review passed 0 of 2",
+            "",
+            "Lesson outcomes:",
+            "- L1 applied in cache-layer, cli-docs: first review passed 3 of 4 phases, 1 failed review; "
+            "not applied (2 nebulas): first review passed 4 of 6 phases, 3 failed reviews",
+        ])
+        self.assertEqual(lines[-2], "")
+        self.assertTrue(lines[-1].startswith("5 nebulas, 11 phases, "), lines[-1])
 
 
 if __name__ == "__main__":

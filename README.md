@@ -277,6 +277,21 @@ transcripts, the defect reports and the diff range; every finding gains its
 round `file` and every failed check the commits it failed at (`shas`). The
 nebula folders sit beside the lessons file (`quasar.py lessons --path`).
 
+Signals also report review health per prompt version: under each plugin
+`version` and `config_hash` that `review` events were recorded with, how many
+review rounds passed and how many phases passed their first review
+(`totals.by_version` in `--json`, a `Review health:` section in the markdown). A
+version is flagged with `skew: pass` or `skew: fail` when it has at least 10
+rounds and more than 80% of them have that verdict: a reviewer that passes almost
+everything may face easy work or may have stopped discriminating, so check the
+outcomes before trusting the rate. Lesson outcomes (`lesson_outcomes`, a
+`Lesson outcomes:` section) compare, for each lesson a nebula's Decisions record
+as `Applied lesson L<n>: ...` (optionally after a `YYYY-MM-DD: ` date), the
+nebulas that applied it with those that didn't and started, by their earliest
+ledger `ts` (`started`), at or after the first of them: phases reviewed, first
+reviews passed and failed reviews. Other phrasings aren't counted, so the
+applications are a floor.
+
 Signals also report what each run cost. A phase's time is wall time, from its
 first `start` to the `land` that passed it; a nebula's runs from its first phase
 start to its last phase pass. Tokens are summed over the agents recorded with

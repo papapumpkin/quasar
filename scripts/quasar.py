@@ -3003,8 +3003,10 @@ def build_parser() -> argparse.ArgumentParser:
                       "first-review pass rate, and each phase's wall time and its agents' tokens "
                       "(from their transcripts, once per request), with where the raw records "
                       "behind them are: review round files, reviewer and coder transcripts, "
-                      "spec-defect reports and the phase's diff range. Reads files and git only; "
-                      "changes nothing.")
+                      "spec-defect reports and the phase's diff range; then review health per prompt "
+                      "version (rounds passed, first reviews passed, a skew flag) and how nebulas "
+                      "that applied each lesson went against those that didn't. Reads files and "
+                      "git only; changes nothing.")
     sp.add_argument("nebulas", nargs="*", metavar="nebula", help="nebulas to cover (default: all)")
     sp.add_argument("--json", action="store_true", help="everything as one JSON object")
     sp.set_defaults(func=cmd_signals)
