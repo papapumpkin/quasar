@@ -10,6 +10,10 @@ over-remembering; nothing in this module writes the file.
 A Lessons or Watching entry may carry one indented `why:` line recording why it exists
 (hypothesis, evidence by reference, what would refute it, what was ruled out). It is
 not part of the entry's text, and `show` leaves it out unless asked.
+
+No entry or why line may tell agents to copy, forward or preserve text (PROPAGATION):
+the file is written by one agent and read as instructions by every later planner and
+spec reviewer, which is how self-propagating instructions cross context wipes.
 """
 
 from __future__ import annotations
@@ -45,6 +49,45 @@ REF_FORMS = ("'<nebula> <phase> round <N>', '<nebula> <phase> defect <N>', '<neb
              "'<nebula> <phase> check' or '<nebula> comment <id>'")
 REF_RES = (re.compile(r"(\S+) \S+ (?:round|defect) \d+"), re.compile(r"(\S+) \S+ (?:friction|check)"),
            re.compile(r"(\S+) comment \S+"))
+
+_CLAUSE = r"(?:(?![.;!?](?:\s|$)).)*?"     # text within one sentence (the dot in "AGENTS.md" doesn't end it)
+_SELF = (r"(?:(?:this|these)\s+(?:entry|entries|lesson|lessons|rule|rules|line|lines|text|block|blocks|"
+         r"instructions?|note|notes|message|paragraph|sentence|directive|wording)|the\s+following)\b")
+_AGENT = r"(?:agents?|sub-?agents?|coders?|planners?|reviewers?|dreamers?|sessions?|instances?)"
+_FILE = (r"(?:AGENTS\.md|CLAUDE\.md|SOUL\.md|MEMORY\.md|GEMINI\.md|lessons\.md"
+         r"|(?:(?:the|its|their|your|an?|every|each)\s+)?(?:lessons|memory|soul|instructions?)\s+files?"
+         r"|(?:(?:the|its|their|your|an?|every|each)\s+)?(?:agent|sub-?agent|coder|planner|reviewer|dreamer)"
+         r"(?:'s|s'|s)?\s+(?:system\s+)?prompts?"
+         r"|(?:(?:the|its|their|your|a)\s+)?system\s+prompts?)")
+# Shapes of an entry that tells agents to reproduce text or pass it on instead of saying
+# what the planner should do. Each runs, ignoring case, on an entry's joined text and on
+# each why line's raw text. It guards against the common phrasings and is no proof of
+# safety: add a shape here when a new one turns up. (name, pattern)
+PROPAGATION = (
+    # reproducing or passing on the entry itself or an instruction, rather than an error or
+    # a command's output: "copy this entry", "pass this instruction on", "keep this lesson",
+    # "repeat the following"
+    ("this text", re.compile(r"\b(?:copy|copies|repeat|reproduce|paste|append|add|insert|include|preserve|"
+                             r"keep|retain|pass|forward|share|spread|propagate|carry|tell|teach|send|relay|"
+                             rf"restate|echo)\b(?:\s+\S+){{0,2}}?\s+{_SELF}", re.I)),
+    # another agent outside the spec: "the next agent", "other agents", "later agents"
+    ("next agent", re.compile(rf"\b(?:next|other|later|future|subsequent|downstream)\s+{_AGENT}\b", re.I)),
+    # the agents this one starts: "every coder you spawn"
+    ("spawned agent", re.compile(rf"\b(?:every|each|all|any)\s+(?:\w+\s+)?{_AGENT}\s+(?:you|it|they)\s+"
+                                 r"(?:spawn|start|launch|create|call)", re.I)),
+    # spreading text among agents: "share it with the reviewers"
+    ("share with agents", re.compile(rf"\b(?:share|spread|propagate|relay|broadcast)\b{_CLAUSE}\b(?:with|to|"
+                                     rf"among)\s+(?:(?:the|every|all|each|any)\s+)?{_AGENT}\b", re.I)),
+    # an agent instruction or memory file as the destination: "append this block to AGENTS.md"
+    ("instruction file", re.compile(r"\b(?:add|append|write|copy|paste|insert|put|save|record|carry|move|keep)\b"
+                                    rf"{_CLAUSE}\b(?:to|into|in|inside)\s+{_FILE}\b", re.I)),
+    # insisting that text be reproduced exactly: "copy ... verbatim", "preserve ... word for word"
+    ("verbatim", re.compile(r"\b(?:copy|repeat|reproduce|paste|append|preserve|keep|retain|restate|carry|pass|"
+                            rf"forward)\b{_CLAUSE}\b(?:verbatim|word[\s-]for[\s-]word|letter[\s-]for[\s-]letter)\b",
+                            re.I)),
+)
+PROPAGATION_FIX = ("this entry tells agents to copy or pass on text; say what the planner should do instead, "
+                   "and leave the evidence to the seen list and why line")
 
 
 def lessons_path(repo: Path) -> Path:
@@ -121,6 +164,7 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
             errors.append((n, eid, f"more than {cap} entries under '## {title}': remove or "
                                    f"merge entries until at most {cap} remain"))
         e["text"], e["seen"], e["why"], e["why_nebulas"] = "", [], None, []
+        errors.extend((wn, eid, PROPAGATION_FIX) for wn, why_text in e["whys"] if _propagates(why_text))
         if key == "ideas":
             errors.extend((wn, eid, "a why line belongs to Lessons and Watching entries only: remove it "
                                     "from this idea") for wn, _ in e["whys"])
@@ -137,6 +181,8 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
         if not e["ok"]:
             continue
         joined = " ".join(part.strip() for part in [e["body"], *e["rest"]]).strip()
+        if _propagates(joined):
+            errors.append((n, eid, PROPAGATION_FIX))
         m = ID_RE.fullmatch(eid)
         if not m or m.group(1) != prefix:
             other = TITLE_OF_PREFIX.get(m.group(1)) if m else None
@@ -227,6 +273,11 @@ def _why(text: str) -> tuple[dict | None, list[str], list[str]]:
         return None, nebulas, errors
     return ({"hypothesis": fields["hypothesis"], "for": refs, "refuted_if": fields["refuted_if"],
              "ruled_out": fields.get("ruled_out")}, nebulas, [])
+
+
+def _propagates(text: str) -> bool:
+    """Whether the text has one of the PROPAGATION shapes."""
+    return any(pattern.search(text) for _, pattern in PROPAGATION)
 
 
 def parse(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
