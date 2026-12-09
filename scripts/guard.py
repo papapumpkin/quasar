@@ -9,11 +9,11 @@ branch (git checkout -B, git switch -C or --force-create, git worktree add -B),
 git fetch and git pull into a local branch (a refspec such as `HEAD:spare` or
 `+main:refs/heads/main`, a --refmap like it, or fetch's --update-head-ok or -u),
 git worktree remove/prune/move, and --no-verify on any git command, as well as
-`commit -n` and `am -n`, which mean it. It reads git's arguments the way git does: after
-git's global options (`git -c k=v push`, `git --git-dir=.git push`), in bundled
-short flags (`git branch -Df x`, `git commit -anm x`) and in abbreviated long
-options (`git branch --forc`, `git commit --no-verif`); words after `--` are
-operands. It does so also after shell keywords and wrappers (`do`, `then`, `{`,
+`commit -n` and `am -n`, which mean it. It reads git's arguments the way git
+does: after git's global options (`git -c k=v push`, `git --git-dir=.git push`),
+in bundled short flags (`git branch -Df x`, `git commit -anm x`) and in
+abbreviated long options (`git branch --forc`, `git commit --no-verif`); words
+after `--` are operands. It does so also after shell keywords and wrappers (`do`, `then`, `{`,
 `!`, `time -p`, `env -i`, `timeout 10`, `sudo -u root`, `xargs -n1` and the
 like). Other commands are never touched. Quoted text and heredoc bodies are
 data, so `git commit -m "do not push"` is allowed, except a heredoc run by a
