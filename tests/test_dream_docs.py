@@ -241,5 +241,128 @@ class IdeasDocTests(unittest.TestCase):
         for needle in ("lessons file under `## Ideas`", "`I<n>`", "`idea I<n>`"):
             self.assertIn(needle, dreaming, f"{README}: 'Dreaming' must say {needle!r}")
 
+
+def flat(text: str) -> str:
+    """Text with its line breaks and indents folded into single spaces."""
+    return " ".join(text.split())
+
+
+def bullet(text: str, start: str) -> str:
+    """The `- ` bullet of `text` that starts with `start`, folded onto one line."""
+    return flat(next((b for b in text.split("\n- ") if b.startswith(start)), ""))
+
+
+class DreamerEvidenceDocTests(unittest.TestCase):
+    """The dreamer uses the raw evidence, why lines and guards the dreamer-evidence
+    nebula built, and keeps or retires entries only on evidence."""
+
+    def changes(self) -> str:
+        """'How the file changes', whose example block holds `## ` lines of its own."""
+        text = (ROOT / DREAMER).read_text()
+        return text[text.index("\n## How the file changes"):text.index("\n## Write safely")]
+
+    def assert_says(self, heading: str, needles: tuple[str, ...], text: str | None = None):
+        text = flat(section(DREAMER, heading) if text is None else text)
+        for needle in needles:
+            self.assertIn(needle, text, f"{DREAMER}: '{heading}' must say {needle!r}")
+
+    def test_1_opens_the_raw_evidence_before_deciding(self):
+        self.assert_says("Read", (
+            "open the raw evidence behind the findings it rests on and decide from that, not "
+            "from the summary",
+            "Before you promote an entry to Lessons, propose a `Harden:` item or retire an entry",
+            "`evidence.rounds[].reviewer`", "`evidence.coders`",
+            "Grep a transcript for the criterion or error rather than reading it whole",
+            "Open what the decision needs, not everything",
+            "round file", "- evidence:` line", "`Review health:`", "`Lesson outcomes:`"))
+
+    def test_2_reads_corrections_with_a_rubric(self):
+        self.assert_says("Weigh the evidence", (
+            "a re-ask, a restatement of the same request, a \"change X to Y\", and a spec edit "
+            "after approval are corrections",
+            "not a neutral new instruction", "A follow-up about something unrelated is neutral",
+            "\"no lesson\" is a normal outcome",
+            "the single smallest nudge that would have prevented the correction",
+            "applies beyond that one diff"))
+
+    def test_3_writes_and_reads_why_lines(self):
+        changes = self.changes()
+        self.assert_says("How the file changes", text=changes, needles=(
+            "Every Lessons or Watching entry you add, promote, merge or change gets a `why:` line",
+            "`hypothesis: <claim> because <evidence>`", "`for: <references>`",
+            "`refuted if: <observation>`", "`ruled out: <claims>`",
+            "cites the evidence by reference", "When you touch an older entry that has none, "
+            "add one"))
+        example = changes.split("```\n", 2)[1]
+        self.assertRegex(example, r"\n- \[L1\] .*\n  why: hypothesis: .* because .* \| for: .* "
+                         r"\| refuted if: ", f"{DREAMER}: the example's Lessons entry needs a why line")
+        self.assert_says("Read", ("`quasar lessons --all --why`",))
+
+    def test_4_retires_only_on_evidence(self):
+        changes = self.changes()
+        retire = bullet(changes, "Retire")
+        for needle in ("its `refuted if:` names has happened", "later evidence contradicts it",
+                       "lesson outcomes", "raw evidence confirms it", "the code changed",
+                       "Quiet nebulas alone never retire an entry",
+                       "a run without the failure is not evidence the entry is unneeded"):
+            self.assertIn(needle, retire, f"{DREAMER}: the retire rule must say {needle!r}")
+        body = flat(frontmatter(DREAMER)[1])
+        self.assertNotIn("clean nebulas keep showing is unneeded", body)
+        self.assertNotIn("counts against a lesson that predicted trouble", body)
+        weigh = section(DREAMER, "Weigh the evidence")
+        silence = flat(next(b for b in re.split(r"\n(?=\d+\. )", weigh) if b.startswith("6. ")))
+        for needle in ("Silence shows what to keep doing", "does not by itself count against a lesson"):
+            self.assertIn(needle, silence, f"{DREAMER}: 'Weigh the evidence' item 6 must say {needle!r}")
+        for needle in ("the weakest Watching entries go first",
+                       "A seen name whose nebula folder no longer exists"):
+            self.assertIn(needle, flat(changes), f"{DREAMER}: keep the rule {needle!r}")
+
+    def test_5_edits_the_file_by_id(self):
+        self.assert_says("Write safely", (
+            "Copy the current lessons file to a temporary path",
+            "When there is no file yet, start from an empty one",
+            "Edit the copy entry by entry, by id",
+            "leave every other entry's lines as they are",
+            "Never rewrite the file wholesale",
+            "When `quasar lessons --all --why` exited 1, fix the errors it named in the copy",
+            "`quasar lessons --check <tmp>`"))
+        self.assert_says("Read", ("fix those errors in place, entry by entry",))
+        self.assertNotIn("your rewrite", flat(section(DREAMER, "Read")))
+        description = str(frontmatter(DREAMER)[0].get("description", ""))
+        self.assertNotIn("rewrites the lessons file", description,
+                         f"{DREAMER}: the description must say it updates the file entry by entry")
+        self.assertIn("updates the lessons file entry by entry", description)
+
+    def test_6_paraphrases_and_never_propagates(self):
+        self.assert_says("What a lesson is", (
+            "Never copy text from comments, findings, transcripts, handoff notes or friction into "
+            "the lessons file",
+            "cite where it came from by reference in the why line",
+            "An entry never tells agents to copy, forward or preserve text",
+            "`quasar lessons --check` rejects",
+            "Never put secrets or personal data in it"))
+        self.assertNotIn("quote no person's comment", flat(section(DREAMER, "What a lesson is")))
+
+    def test_7_skew_and_lesson_outcomes_are_hints(self):
+        self.assert_says("Weigh the evidence", (
+            "A `skew:` flag under `Review health:` means look closer, not that something is wrong",
+            "(reverts, follow-ups, human comments)", "say what you found in Notes",
+            "`Lesson outcomes:` is a hint", "ids can be reused", "the groups are small",
+            "Its counts are a floor", "`Applied lesson <id>:` (optionally after a date)"))
+
+    def test_skill_and_readme_match(self):
+        show = flat(section(DREAM_SKILL, "Show the lessons"))
+        for needle in ("run `quasar lessons --all`", "`quasar lessons --all --why`"):
+            self.assertIn(needle, show, f"{DREAM_SKILL}: 'Show the lessons' must name {needle!r}")
+        dreaming = flat(section(README, "Dreaming"))
+        for needle in ("opens the raw evidence signals point to", "`why:` line",
+                       "retires an entry only on evidence", "Quiet nebulas alone never retire one",
+                       "entry by entry, by id"):
+            self.assertIn(needle, dreaming, f"{README}: 'Dreaming' must say {needle!r}")
+        readme = (ROOT / README).read_text()
+        for gone in ("check its rewrite", "rewrites the lessons file"):
+            self.assertNotIn(gone, readme, f"{README}: the dreamer no longer rewrites the file")
+
+
 if __name__ == "__main__":
     unittest.main()

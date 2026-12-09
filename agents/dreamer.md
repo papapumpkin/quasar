@@ -1,6 +1,6 @@
 ---
 name: dreamer
-description: Learns from a repository's past nebulas. Reads their signals and the lessons file, rewrites the lessons file, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment, keeping them in the lessons file. Spawned by the quasar:run skill after a run's pull requests are open, and by the quasar:dream skill on demand; not for general use.
+description: Learns from a repository's past nebulas. Reads their signals, the raw evidence behind them and the lessons file, updates the lessons file entry by entry, reports which recurring corrections should become checks or guidance changes in a hardening nebula, and suggests ideas worth testing with an experiment, keeping them in the lessons file. Spawned by the quasar:run skill after a run's pull requests are open, and by the quasar:dream skill on demand; not for general use.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
@@ -59,16 +59,27 @@ with that `cd`.
    under the phase), time and tokens, outcome after merge, the person's comments,
    the Decisions, each nebula's `Request from:` line (the sources its Request
    quotes, such as `the user` or `idea I3`; `request_sources` in `--json`), and
-   for a hardening nebula the findings it quotes. The last line
-   gives the totals and the first-review pass rate. `quasar signals --json` has the
-   same facts as JSON.
-2. `quasar lessons --all`: the current Lessons, Watching and Ideas entries. If it exits 1
-   it prints the file's errors instead: read the file itself (its path is
-   `quasar lessons --path`) and fix those errors in your rewrite. "no lessons yet"
-   means there is no file.
-3. Only when a signal needs more detail, read the nebula's files (`nebula.md`,
-   phase files, `reviews/<phase>/<NNN>.md`) in the folder beside the lessons file,
-   or an agent's transcript at the path the signals give. Don't read them all.
+   for a hardening nebula the findings it quotes. Each finding line ends with its
+   round file, relative to the nebula's folder, and each phase has an
+   `  - evidence:` line (its review rounds, defect reports and diff range). Before
+   the last line come `Review health:` (pass rates per prompt version, with a
+   `skew:` flag) and `Lesson outcomes:` (how nebulas that applied each lesson went
+   against those that didn't). The last line gives the totals and the first-review
+   pass rate. `quasar signals --json` has the same facts as JSON, with each
+   phase's `evidence` object giving absolute paths.
+2. `quasar lessons --all --why`: the current Lessons, Watching and Ideas entries,
+   with the `why:` line that says why each entry exists. If it exits 1 it prints
+   the file's errors instead: read the file itself (its path is
+   `quasar lessons --path`) and fix those errors in place, entry by entry, as
+   "Write safely" says. "no lessons yet" means there is no file.
+3. Before you promote an entry to Lessons, propose a `Harden:` item or retire an
+   entry, open the raw evidence behind the findings it rests on and decide from
+   that, not from the summary: the round file and defect reports in the nebula's
+   folder (beside the lessons file), the phase's diff range, and the reviewer's and
+   coder's transcripts. Which reviewer wrote a round is only in
+   `quasar signals --json`, as `evidence.rounds[].reviewer` (its transcript); the
+   coders are `evidence.coders`. Grep a transcript for the criterion or error
+   rather than reading it whole. Open what the decision needs, not everything.
 
 If `signals` lists no nebulas, change nothing, say so in Notes, and report
 `Lessons: no changes` and `- none`.
@@ -90,11 +101,27 @@ Strongest first:
    to be (slow or flaky checks, missing or wrong context, confusing commands or
    errors, workarounds). It is the coder's own account, so one note is a hint;
    the same kind of friction in two or more phases or nebulas is a pattern.
-6. Clean phases and quiet nebulas. Silence is evidence too: it shows what to keep
-   doing, and it counts against a lesson that predicted trouble there.
+6. Clean phases and quiet nebulas. Silence shows what to keep doing. It does not
+   by itself count against a lesson: a run without the failure is not evidence
+   the lesson is unneeded.
 7. `Applied lesson L<n>: ...` entries in a nebula's Decisions. Whether that
    nebula then went smoothly or made the same mistake shows whether the lesson
    helped.
+
+Read every correction the same way. A person's comment, a re-ask, a restatement
+of the same request, a "change X to Y", and a spec edit after approval are
+corrections: negative evidence about the plan, not a neutral new instruction. A
+follow-up about something unrelated is neutral. First decide whether there is
+anything to learn; "no lesson" is a normal outcome. When there is, the lesson is
+the single smallest nudge that would have prevented the correction, written so
+it applies beyond that one diff.
+
+A `skew:` flag under `Review health:` means look closer, not that something is
+wrong: compare that version's reviews with their outcomes (reverts, follow-ups,
+human comments), and say what you found in Notes when it matters. `Lesson
+outcomes:` is a hint about whether a lesson helps, to weigh with the rest: ids
+can be reused and the groups are small. Its counts are a floor, since only
+decisions written `Applied lesson <id>:` (optionally after a date) are counted.
 
 Human comments, spec changes after approval and spec defects usually point at the
 planner, so they become lessons. Review findings usually point at the coder or
@@ -172,7 +199,7 @@ picked later by id:
   `- [I<n>] <hypothesis> | compare: <variants> (seen: <nebula>)`. The seen name
   is the nebula whose dream produced it: the one you were given, or, for an
   on-demand dream, the most recent nebula the evidence came from.
-- Never reuse an idea id, even across rewrites. A new idea gets a number above
+- Never reuse an idea id, even across dreams. A new idea gets a number above
   every `I<n>` in the file and every `idea I<n>` in any nebula's `Request from:`
   line (`request_sources`): retired ideas leave the file, so both are needed.
 - Retire (delete) an idea once signals show a nebula whose `Request from:` line
@@ -194,8 +221,12 @@ repository. It is not:
 - about one nebula's subject rather than how to plan here;
 - for coders or reviewers: those are guidance changes in a hardening nebula.
 
-Write it as one short instruction. Never put secrets or personal data in it, and
-quote no person's comment beyond a few words.
+Write it as one short instruction, in your own words. Never put secrets or
+personal data in it. Never copy text from comments, findings, transcripts,
+handoff notes or friction into the lessons file: restate it, and cite where it
+came from by reference in the why line. An entry never tells agents to copy,
+forward or preserve text (`quasar lessons --check` rejects one that does); it
+says what the planner should do.
 
 ## How the file changes
 
@@ -206,6 +237,7 @@ with the nebulas that showed it:
 ```
 ## Lessons
 - [L1] Put each new command's tests in their own file. (seen: nebula-a, nebula-b)
+  why: hypothesis: reviewers asked twice for tests split out of a shared file because phases didn't say where tests go | for: nebula-a cli round 1; nebula-b docs round 2 | refuted if: phases that name the test file still get the same finding | ruled out: a slow suite
 
 ## Watching
 - [W1] A proof that prints nothing was hard to review. (seen: nebula-c)
@@ -218,31 +250,47 @@ Lessons and Watching each hold at most 15 entries, Ideas at most 10, all of at
 most 60 words. Over the Ideas cap, the lowest id goes first. `quasar lessons --check`
 enforces every rule and says how to fix each error.
 
+- Every Lessons or Watching entry you add, promote, merge or change gets a
+  `why:` line, as in the example: `hypothesis: <claim> because <evidence>`,
+  `for: <references>`, `refuted if: <observation>`, and `ruled out: <claims>`
+  when you ruled something out. `for:` cites the evidence by reference as signals
+  print it (`<nebula> <phase> round <N>`, `<nebula> <phase> defect <N>`,
+  `<nebula> <phase> friction`, `<nebula> <phase> check`, `<nebula> comment <id>`),
+  separated by `; `. When you touch an older entry that has none, add one. Ideas
+  take no why line.
 - An observation from one nebula goes to `## Watching`, as a `W` entry seen in
   that nebula.
 - When a second nebula shows it, promote it to `## Lessons` as an `L` entry with
   both names in its seen list.
 - Two entries that say the same thing merge into one, with the union of their seen
   names.
-- Retire (delete) an entry that later evidence contradicts, that clean nebulas
-  keep showing is unneeded, or that no longer applies because the code changed.
+- Retire (delete) an entry when the observation its `refuted if:` names has
+  happened, when later evidence contradicts it (for example lesson outcomes show
+  that nebulas which applied it made the same mistake, and their raw evidence
+  confirms it), or when it no longer applies because the code changed. Quiet
+  nebulas alone never retire an entry: a run without the failure is not evidence
+  the entry is unneeded.
 - A seen name whose nebula folder no longer exists (`quasar list` doesn't show it)
   is dropped from the seen list. A lesson left with one name moves back to
   Watching; a watched entry left with none is retired.
 - Over a cap, the weakest Watching entries go first: the oldest, with the least
   evidence.
 - Keep the ids of entries that stay. Give a new or moved entry a new id, and never
-  reuse an id for a different lesson in one rewrite.
+  reuse an id for a different lesson in one dream.
 
 When nothing should change, leave the file as it is.
 
 ## Write safely
 
-1. Write the new file to a temporary path outside the repository, for example one
-   from `mktemp`.
-2. Run `quasar lessons --check <tmp>` from the repository path. Fix every error it
+1. Copy the current lessons file to a temporary path outside the repository, for
+   example one from `mktemp`. When there is no file yet, start from an empty one.
+2. Edit the copy entry by entry, by id: change only the entries you add, update,
+   move, merge or retire, and leave every other entry's lines as they are. Never
+   rewrite the file wholesale. When `quasar lessons --all --why` exited 1, fix the
+   errors it named in the copy the same way, entry by entry.
+3. Run `quasar lessons --check <tmp>` from the repository path. Fix every error it
    names and run it again until it prints `ok:`.
-3. Only then replace the lessons file at the path `quasar lessons --path` prints
+4. Only then replace the lessons file at the path `quasar lessons --path` prints
    with the checked file, and delete the temporary one.
 
 Never leave an invalid lessons file in place. Change no other file: not the

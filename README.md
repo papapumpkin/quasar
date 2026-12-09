@@ -469,6 +469,15 @@ planning, records each one it applied in Decisions (`Applied lesson L2: ...`), a
 gives the file to the spec reviewers, so later dreams can see whether a lesson
 helped.
 
+The dreamer doesn't decide from the summary alone: before it promotes, hardens
+or retires on a signal, it opens the raw evidence signals point to (the review
+round files, defect reports, diff range, and the reviewer's and coder's
+transcripts). It records why each lesson or watched entry exists in a `why:`
+line that cites that evidence by reference, and retires an entry only on
+evidence: its `refuted if:` observation happened, later evidence contradicts it,
+or the code changed. Quiet nebulas alone never retire one. It changes the file
+entry by entry, by id, and restates what it learned in its own words.
+
 The dreamer also suggests up to three **ideas worth testing**: changes the
 record hints would make runs more accurate, faster or cheaper, each written as a
 hypothesis and what an [experiment](#experiments) would compare. They appear in
@@ -485,7 +494,7 @@ branch, so pull before dreaming to see merges and reverts.
 Nothing here needs Claude. Signals and lessons are plain script output and a
 plain file: another coding agent can run `quasar.py signals` and
 `quasar.py lessons`, follow `agents/dreamer.md` given the repository path and the
-path to `quasar.py`, and check its rewrite with `quasar.py lessons --check`.
+path to `quasar.py`, and check the file it writes with `quasar.py lessons --check`.
 
 ## Moonshots
 
@@ -1095,7 +1104,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/coder.md` | Coder for one phase |
 | `agents/reviewer.md` | Fresh reviewer for a phase or the whole nebula |
 | `agents/spec-reviewer.md` | Fresh reviewer for the spec, before any code |
-| `agents/dreamer.md` | Learns from past nebulas: rewrites the lessons file and proposes hardening |
+| `agents/dreamer.md` | Learns from past nebulas: updates the lessons file entry by entry and proposes hardening |
 | `agents/auditor.md` | Audit reviewer: reads one scope of a repository through one lens and reports defects |
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
