@@ -1649,6 +1649,64 @@ def cmd_agent(args) -> int:
     return 0
 
 
+def phase_context(neb: Nebula, pid: str) -> dict:
+    """How full the phase's latest coder's context is, from its transcript: the tokens of
+    its last request and what its tool results put there. `unknown` says why there is no
+    transcript to read (no coder recorded, or no transcript found), else it is None."""
+    ledger = _ledger()
+    coders = [e for e in ledger.read_ledger(neb.dir) if e.get("event") == "agent"
+              and e.get("role") == "coder" and e.get("phase") == pid]
+    facts = {"phase": pid, "agent_id": None, "transcript": None, "unknown": None, "tokens": None,
+             "tool_results": None, "tool_result_chars": None, "repeated": None,
+             "repeated_chars": None, "largest_chars": None, "largest_tool": None}
+    if not coders:
+        facts["unknown"] = f"no coder recorded for {pid}"
+        return facts
+    agent_id = coders[-1].get("agent_id")
+    facts["agent_id"] = agent_id if isinstance(agent_id, str) else None
+    recorded = coders[-1].get("transcript")
+    if isinstance(recorded, str) and Path(recorded).is_file():
+        transcript = Path(recorded)
+    else:
+        transcript = ledger.find_transcript(agent_id) if isinstance(agent_id, str) else None
+    if transcript is None:
+        facts["unknown"] = f"no transcript found for coder {agent_id}"
+        return facts
+    facts["transcript"] = str(transcript)
+    facts["tokens"] = ledger.transcript_last_request(transcript)
+    context = ledger.transcript_context(transcript)
+    facts.update({"tool_results": 0, "tool_result_chars": 0, "repeated": 0, "repeated_chars": 0}
+                 if context is None else
+                 {"tool_results": context["results"], "tool_result_chars": context["result_chars"],
+                  "repeated": context["repeated"], "repeated_chars": context["repeated_chars"],
+                  "largest_chars": context["largest_chars"], "largest_tool": context["largest_tool"]})
+    return facts
+
+
+def context_line(facts: dict) -> str:
+    if facts["unknown"]:
+        return f"context: unknown ({facts['unknown']})"
+    size = _sibling("dream_signals").count
+    tokens = "unknown" if facts["tokens"] is None else facts["tokens"]
+    line = f"context: {tokens} tokens at the last request; tool results {facts['tool_results']}"
+    if facts["tool_results"]:
+        line += (f" ({size(facts['tool_result_chars'])}), repeated {facts['repeated']} "
+                 f"({size(facts['repeated_chars'])}), largest {size(facts['largest_chars'])} "
+                 f"from {facts['largest_tool']}")
+    return line
+
+
+def cmd_context(args) -> int:
+    neb = Nebula(args.nebula)
+    if not (neb.dir / "nebula.md").exists():
+        raise QuasarError(f"missing {neb.dir / 'nebula.md'}")
+    if args.phase not in neb.load_spec()[1]:
+        raise QuasarError(f"unknown phase {args.phase!r}")
+    facts = phase_context(neb, args.phase)
+    print(json.dumps(facts, indent=2) if args.json else context_line(facts))
+    return 0
+
+
 def stack_entries(neb: Nebula, phases: dict[str, dict], state: dict) -> list[dict]:
     """Passed phases in the order they landed on the nebula branch, each based on
     the one before. Phases that passed without landing are left out. Raises if
@@ -3158,6 +3216,14 @@ def build_parser() -> argparse.ArgumentParser:
                       "id, and its transcript under $CLAUDE_CONFIG_DIR (or ~/.claude) if it is "
                       "there yet. The phase is a phase id from the spec, or - for an agent that "
                       "serves the whole nebula. Exit 1 on an unknown phase or role.")
+    sp = add("context", cmd_context, "print how full the phase's coder's context is, from its transcript",
+             phase=True)
+    sp.add_argument("--json", action="store_true", help="the same facts as one JSON object")
+    sp.description = ("Read the transcript of the phase's latest coder recorded with `agent` (the "
+                      "recorded path, else a search under $CLAUDE_CONFIG_DIR or ~/.claude) and print "
+                      "one line: the tokens its last request sent, and its tool results by count "
+                      "and size, the repeated ones, and the largest with its tool. Reads only; exit "
+                      "0, or 1 on an unknown nebula or phase.")
     sp = add("summary", cmd_summary, "print a markdown pull request body for the nebula, or one phase")
     sp.add_argument("--phase", help="body for this phase's PR in a stack")
     sp = add("render", cmd_render, "print the whole nebula as one markdown document for review")

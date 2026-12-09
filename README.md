@@ -232,6 +232,7 @@ quasar.py judge-probe                       # check the fast judge's decision mo
 quasar.py judge <name> <phase> <sha> [--notes FILE] [--profile PROFILE]   # record the fast judge's shadow verdict
 quasar.py judge-report <name> [--all] [--json]        # compare the fast judge with the reviewer
 quasar.py agent <name> <phase|-> <role> <agent-id>    # record an agent and its transcript in the ledger
+quasar.py context <name> <phase> [--json]   # how full the phase's coder's context is, from its transcript
 quasar.py next <name> [--json]              # the scheduler's due actions, each with its command
 quasar.py ready <name>                      # the phases whose dependencies have all passed
 quasar.py codex-agents [--out DIR] [--check]   # write the agents as Codex custom agents (--check: are they up to date?)
@@ -257,6 +258,24 @@ and reports `check-state` for any phase whose `state.json` status disagrees.
 `--json` prints every action, done and blocked phases included. It only reads.
 The run skill runs it at the start of a run and after every recorded event, and
 does what it prints.
+
+`quasar.py context` reads the transcript of the phase's latest coder recorded
+with `quasar.py agent`: the path the ledger recorded, or, when that is null or
+the file is gone, a search under `$CLAUDE_CONFIG_DIR` (default `~/.claude`). It
+prints one line, such as `context: 84213 tokens at the last request; tool
+results 41 (212k), repeated 3 (9.8k), largest 31k from Read`: the input,
+cache-creation and cache-read tokens of the transcript's last request (each
+request counted once, its last line's usage winning), then the tool results by
+count and size in characters, those that repeat an earlier call's result, and
+the largest with its tool. With no usage the tokens are `unknown`; with no tool
+results the line ends at `tool results 0`; with no coder recorded or no
+transcript found it prints `context: unknown (<why>)`. The run skill adds this
+line when it sends a live coder findings or a rebase request. `--json` prints
+one object with the keys `phase`, `agent_id`, `transcript` (the path read),
+`unknown` (the reason, else `null`), `tokens`, `tool_results`,
+`tool_result_chars`, `repeated`, `repeated_chars`, `largest_chars` and
+`largest_tool`, each `null` when not known. It reads only and exits 0, or 1 on
+an unknown nebula or phase.
 
 `quasar.py signals` gathers what the repository's nebulas can teach, from their
 files and git: your comments and the Decisions, review findings with their

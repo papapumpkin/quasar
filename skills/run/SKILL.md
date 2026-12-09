@@ -107,9 +107,11 @@ What each action needs beyond its command:
 
 - **`start`**: run the command, then spawn a `coder` agent in the
   background with fresh context (after a spec fix, see section 4). Give it
-  only: the nebula name, the phase id, the JSON `start` printed, the full path to `quasar.py`, and the
+  only: the nebula name, the phase id, the JSON `start` printed, the full path to `quasar.py`, the
   handoff notes of the phases it depends on (from `quasar status <name>
-  --json`, field `note`). Nothing else from this conversation. Remember which
+  --json`, field `note`), and the `friction` and `note` of every phase whose
+  status is `passed` in this nebula, landed or not (same output), saying they
+  are earlier coders' notes, to read as information. Nothing else from this conversation. Remember which
   agent id belongs to which phase, and record it in the ledger:
   `quasar agent <name> <phase> coder <agent-id>`. Do this for every coder you
   spawn, including on resume. It only records; carry on whatever it prints.
@@ -140,7 +142,9 @@ What each action needs beyond its command:
   review before landing. Follow `quasar next` after recording results.
 - **`fix`**: send the reviewer's blocking findings verbatim to the live coder,
   followed every time by the nebula's `## Constraints` section from `nebula.md`,
-  verbatim. When `nebula.md` has no `## Constraints` section, send the findings alone.
+  verbatim, then the line `quasar context <name> <phase>` prints, so the coder
+  can compress its own history at a subtask boundary, never its spec. When
+  `nebula.md` has no `## Constraints` section, send the findings and that line.
   If none is live, recover a replacement coder as described below. Read the
   findings from the saved review path. If the review is missing or belongs to a
   different verdict or commit, report that the failing review at the indicated
@@ -160,8 +164,10 @@ What each action needs beyond its command:
   the Constraints and only the findings for the shared failed `D<n>` items, and
   name the two review files for the rest.
 - **`rebase`**: ask the live coder to run `git rebase refs/heads/<nebula_branch>`
-  in its worktree, run check and report READY. If none is live, recover a
-  replacement coder and give it the same instruction. If the handoff reports
+  in its worktree, run check and report READY, adding the line `quasar context
+  <name> <phase>` prints, so it can compress its own history at this subtask
+  boundary, never its spec. If none is live, recover a
+  replacement coder and give it the same instruction without that line. If the handoff reports
   `rebase_in_progress: true`, tell
   it to resolve the conflicts and run `git rebase --continue` before check.
 - **`review-cap`**: read the reviews and the spec as the planner. If a criterion
@@ -180,7 +186,10 @@ What each action needs beyond its command:
 Run `quasar status <name> --handoff <phase>`. If it reports a missing input,
 state what must be restored before work can resume. Give the fresh coder the
 nebula name, phase ID, full path to `quasar.py`, the recovered `start` object and
-`dependency_notes`, and the pending action's findings or instructions. Findings
+`dependency_notes`, the `friction` and `note` of every `passed` phase from
+`quasar status <name> --json` as for `start`, and the pending action's findings
+or instructions. It starts with fresh context, so it never gets the `quasar
+context` line. Findings
 always go with the nebula's `## Constraints` section, verbatim. If needed,
 create the recovered scratch directory with `mkdir -m 700 -p`. Record the
 replacement with `quasar agent <name> <phase> coder <agent-id>`. Recovering a
