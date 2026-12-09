@@ -156,5 +156,112 @@ class GitArgumentTests(GuardCase):
         self.assertEqual(guard.simple_commands("a 'x|y'| b"), [["a", "x|y"], ["b"]])
 
 
+
+class RefWriteTests(GuardCase):
+    """The git commands that write a named branch directly, or push, beside the everyday forms."""
+
+    def test_copying_over_a_branch_is_blocked(self):
+        self.assert_blocked(["git branch -C quasar-phases/demo/a spare", "git branch -qC a b", "git branch -vC a b",
+                             "git branch -C a", "git branch --copy --force a b", "git branch -cf a b",
+                             "git -C ../b branch -C a b"])
+
+    def test_copying_to_a_new_branch_is_allowed(self):
+        self.assert_allowed(["git branch -c spare copied", "git branch --copy spare copied", "git branch -qc a b",
+                             "git branch --cop a b", "git branch --no-copy topic", "git -C ../b branch -c a b"])
+
+    def test_creating_or_resetting_a_branch_is_blocked(self):
+        self.assert_blocked(["git checkout -B spare", "git checkout -qB spare HEAD", "git checkout -fB spare",
+                             "git checkout -B quasar-phases/demo/a", "git checkout -B spare -- README",
+                             "git switch -C merged", "git switch -qC merged", "git switch --force-create merged",
+                             "git switch --force-create=merged", "git switch --force-c merged",
+                             "git switch --force-cr=merged", "git switch --forc merged",
+                             "git worktree add -B spare ../c", "git worktree add -fB spare ../c HEAD",
+                             "git worktree add --lock -B spare ../c"])
+
+    def test_resets_after_global_options_are_blocked(self):
+        self.assert_blocked([f"git {g} {sub}" for g in ("-C ../b", "-c k=v", "--git-dir=.git", "--work-tree .")
+                             for sub in ("checkout -B spare", "switch -C spare", "worktree add -B spare ../c")])
+
+    def test_new_branches_and_ordinary_checkouts_are_allowed(self):
+        self.assert_allowed(["git checkout -b topic", "git checkout -b topic HEAD~1", "git checkout -qb topic",
+                             "git checkout spare", "git checkout -- README", "git checkout HEAD~1 -- README",
+                             "git checkout -f spare", "git checkout --orphan=fresh", "git checkout -- -B",
+                             "git switch -c topic", "git switch --create topic", "git switch --create=topic",
+                             "git switch --force quasar/demo", "git switch -f spare", "git switch --no-force-create x",
+                             "git switch -c -B", "git switch --detach HEAD~1", "git worktree add ../c",
+                             "git worktree add -b topic ../c", "git worktree add -b -B ../c",
+                             "git worktree add --detach ../c HEAD", "git worktree list", "git -C ../b checkout -b x"])
+
+    def test_the_reset_reason_names_the_alternatives(self):
+        for cmd in ["git checkout -B spare", "git switch -C spare", "git worktree add -B spare ../c"]:
+            with self.subTest(cmd=cmd):
+                reason = guard.violation(cmd, self.WT)
+                for alternative in ["git checkout -b", "git switch -c", "git reset"]:
+                    self.assertIn(alternative, reason)
+
+    def test_fetching_or_pulling_into_a_branch_is_blocked(self):
+        self.assert_blocked(["git fetch . HEAD:spare", "git fetch origin main:main", "git fetch origin +main:main",
+                             "git fetch origin +main:refs/heads/main", "git fetch . 'HEAD:spare'",
+                             "git fetch origin '+refs/heads/*:refs/heads/*'", "git fetch origin a:refs/remotes/o/a b:b",
+                             "git fetch -q origin main:spare", "git fetch --prune origin main:spare",
+                             "git fetch https://example.invalid/r.git main:spare", "git fetch --no-multiple o a:b",
+                             "git -C ../b fetch . HEAD:spare", "git pull . HEAD:spare", "git pull origin main:spare",
+                             "git pull --rebase origin +main:refs/heads/main", "git pull -q origin 'main:spare'"])
+
+    def test_refmaps_into_a_branch_are_blocked(self):
+        self.assert_blocked(["git fetch --refmap=+refs/heads/*:refs/heads/* origin main",
+                             "git fetch --refmap +refs/heads/*:refs/heads/* origin main",
+                             "git fetch --refmap='refs/heads/*:refs/heads/*' origin main",
+                             "git fetch --refm=main:spare origin main", "git pull --refmap=main:spare origin main"])
+
+    def test_update_head_ok_is_blocked(self):
+        self.assert_blocked(["git fetch --update-head-ok origin", "git fetch -u origin", "git fetch -pu origin",
+                             "git fetch -up origin", "git fetch --update-h origin", "git fetch --update-head origin",
+                             "git fetch --update- origin", "git fetch --no-update-head-ok -u origin"])
+
+    def test_ordinary_fetches_and_pulls_are_allowed(self):
+        self.assert_allowed(["git fetch", "git fetch origin", "git fetch -q origin", "git fetch --prune origin",
+                             "git fetch -p origin", "git fetch origin main", "git fetch origin main:",
+                             "git fetch origin main:refs/remotes/origin/main", "git fetch origin '^refs/heads/x'",
+                             "git fetch origin +refs/heads/*:refs/remotes/origin/*", "git fetch --tags origin",
+                             "git fetch origin refs/tags/v1:refs/tags/v1", "git fetch origin tag v1", "git fetch --all",
+                             "git fetch --multiple origin git@example.invalid:o/r.git", "git fetch -m origin upstream",
+                             "git fetch https://example.invalid/r.git main", "git fetch --update-shallow origin",
+                             "git fetch --update-s origin", "git fetch -u --no-update-head-ok origin",
+                             "git fetch -j 2 origin", "git fetch -o u:v origin", "git -c fetch.prune=true fetch origin",
+                             "git fetch --refmap=+refs/heads/*:refs/remotes/origin/* origin main",
+                             "git fetch --refmap= origin main", "git pull", "git pull origin main",
+                             "git pull --rebase origin quasar/demo", "git pull -s ours origin main",
+                             "git pull --ff-only origin refs/heads/main:refs/remotes/origin/main"])
+
+    def test_push_plumbing_is_blocked(self):
+        self.assert_blocked(["git send-pack ../origin.git HEAD:refs/heads/x", "git send-pack --dry-run ../o.git x",
+                             "git send-pack", "git -C ../b send-pack ../o.git x",
+                             "git http-push https://example.invalid/r.git HEAD", "git http-push --dry-run x y",
+                             "git http-push"])
+
+    def test_reading_about_push_plumbing_is_allowed(self):
+        # Every send-pack and http-push pushes, so their neighbours are commands that only name them.
+        self.assert_allowed(["git help send-pack", "git help http-push", "git log --grep=send-pack",
+                             "git commit -m 'git send-pack and git http-push are blocked'",
+                             "git ls-remote ../origin.git", "git grep -n http-push"])
+
+    def test_writes_branch_reads_the_refspec_destination(self):
+        cases = {"HEAD:spare": True, "+main:main": True, "a:refs/heads/b": True, "+refs/heads/*:refs/heads/*": True,
+                 "main": False, "main:": False, "^refs/heads/x": False, "a:refs/remotes/o/a": False,
+                 "refs/tags/v1:refs/tags/v1": False, "a:refs/notes/x": False}
+        self.assertEqual({spec: guard.writes_branch(spec) for spec in cases}, cases)
+
+    def test_git_options_reads_the_new_subcommands(self):
+        self.assertEqual(guard.git_options("checkout", words("-qB spare HEAD")),
+                         ([("-q", None), ("-B", "spare")], ["HEAD"]))
+        self.assertEqual(guard.git_options("switch", words("--force-c=merged -f")),
+                         ([("--force-create", "merged"), ("-f", None)], []))
+        self.assertEqual(guard.git_options("fetch", words("-pu -j2 --refmap x origin a:b")),
+                         ([("-p", None), ("-u", None), ("-j", "2"), ("--refmap", "x")], ["origin", "a:b"]))
+        self.assertEqual(guard.git_options("worktree", words("add -fB spare ../c")),
+                         ([("-f", None), ("-B", "spare")], ["add", "../c"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1046,9 +1046,17 @@ entries, not their reasons; `--why` prints them too, for the dreamer.
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
-`-M`, `--move`, `-f`, `--force` or `--delete-merged` (unless `--dry-run`),
-`git worktree remove`, `prune` or `move`, and `--no-verify` on any git command,
+`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`) and the other
+commands that push (`git send-pack`, `git http-push`), `git update-ref`,
+`git branch` with `-d`, `-D`, `--delete`, `-m`, `-M`, `--move`, `-f`, `--force`,
+`-C` or `--delete-merged` (unless `--dry-run`), the commands that create or
+reset a named branch (`git checkout -B`, `git switch -C` or `--force-create`,
+`git worktree add -B`; use `git checkout -b` or `git switch -c` for a new
+branch, and `git reset` to move your own), `git fetch` and `git pull` into a
+local branch (a refspec such as `HEAD:spare` or `+main:refs/heads/main`, a
+`--refmap` like it, or fetch's `--update-head-ok` or `-u`; fetches into
+`refs/remotes/` or `refs/tags/` are fine), `git worktree remove`, `prune` or
+`move`, and `--no-verify` on any git command,
 as well as `git commit -n` and `git am -n`, which mean it. It reads git's
 arguments the way git does: after git's global options (`git -c k=v push`,
 `git --git-dir=.git push`), in bundled short flags (`git branch -Df x`) and in
@@ -1101,9 +1109,10 @@ permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
 at a heredoc piped into a shell (`cat <<EOF | bash`), past wrapper options other
 than those it knows (`sudo --user root git push`), or at options written in
 quotes: an option whose name is quoted, such as `git branch '-D' x`, is read as
-data. Nor does it catch flags it doesn't list (`git branch -C a b`), other git
-commands that write refs (`git checkout -B b`, `git fetch . HEAD:b`, and
-`git send-pack`, which pushes), or configuration that turns hooks off for later
+data. Nor does it catch commands that move another branch without naming it as
+a ref to write, such as checking it out and committing on it, rebasing it
+(`git rebase main spare`), or committing or resetting in another worktree
+(`git -C ../b commit`), or configuration that turns hooks off for later
 commands, stored (`git config core.hooksPath /dev/null`) or in the environment
 (`GIT_CONFIG_COUNT`). Scripts and git aliases can
 get around it too, and an agent that edits `state.json` can get around the

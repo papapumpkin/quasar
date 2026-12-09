@@ -2,10 +2,14 @@
 """PreToolUse hook for Bash: stops coders' git mistakes in quasar worktrees.
 
 For commands run in QUASAR_HOME (default ~/.quasar), or that mention it, this
-blocks git push, git update-ref, git branch with -d, -D, --delete, -m, -M,
---move, -f, --force or --delete-merged (unless --dry-run), git worktree
-remove/prune/move, and --no-verify on any git command, as well as `commit -n`
-and `am -n`, which mean it. It reads git's arguments the way git does: after
+blocks git push and the other commands that push (git send-pack, git http-push),
+git update-ref, git branch with -d, -D, --delete, -m, -M, --move, -f, --force, -C
+or --delete-merged (unless --dry-run), the commands that create or reset a named
+branch (git checkout -B, git switch -C or --force-create, git worktree add -B),
+git fetch and git pull into a local branch (a refspec such as `HEAD:spare` or
+`+main:refs/heads/main`, a --refmap like it, or fetch's --update-head-ok or -u),
+git worktree remove/prune/move, and --no-verify on any git command, as well as
+`commit -n` and `am -n`, which mean it. It reads git's arguments the way git does: after
 git's global options (`git -c k=v push`, `git --git-dir=.git push`), in bundled
 short flags (`git branch -Df x`, `git commit -anm x`) and in abbreviated long
 options (`git branch --forc`, `git commit --no-verif`); words after `--` are
@@ -22,11 +26,12 @@ This catches mistakes; it is not a sandbox. Known gaps: commands inside
 `bash -c "..."`, `eval` or `$(...)`; a heredoc piped into a shell
 (`cat <<EOF | bash`); wrapper options not in WRAPPERS (such as
 `sudo --user root`, `env -S`); options written in quotes, since an option whose
-name is quoted is read as data (`git branch '-D' x`); flags it doesn't list
-(`git branch -C a b`); other git commands that write refs (`git checkout -B b`,
-`git fetch . HEAD:b`, and `git send-pack`, which pushes); configuration that
-turns hooks off for later commands, stored (`git config core.hooksPath
-/dev/null`) or in the environment (`GIT_CONFIG_COUNT`).
+name is quoted is read as data (`git branch '-D' x`); commands that move
+another branch without naming it as a ref to write, such as checking it out and
+committing on it, rebasing it (`git rebase main spare`), or committing or
+resetting in another worktree (`git -C ../b commit`); configuration that turns
+hooks off for later commands, stored (`git config core.hooksPath /dev/null`) or
+in the environment (`GIT_CONFIG_COUNT`).
 Exit code 2 blocks the command and shows the reason.
 """
 
@@ -44,7 +49,7 @@ HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?\n)?[ \t]*\2
 # any other text (an unmatched quote is text too).
 TOKEN = re.compile(r"""(?P<quoted>"(?:\\.|[^"\\])*"|'[^']*')|(?P<separator>[;&|()\n]+)|(?P<blank>[^\S\n]+)"""
                    r"""|[^\s"';&|()]+|["']""", re.S)
-BRANCH_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force"}
+BRANCH_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force", "-C"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!"}
 # Wrappers that run the command after them: the options that take a separate
@@ -74,7 +79,7 @@ class GitOptions(NamedTuple):
     optional: str             # short options whose value is only the rest of their bundle
     long: dict[str, bool]     # every long option name; True when it takes the next word as value
     guarded: tuple[str, ...]  # long names a check blocks, the first preferred by an ambiguous prefix
-    means: dict[str, str]     # short options that are a guarded long one
+    means: dict[str, str]     # short options that are a long one a check reads
 
 
 def git_spec(values: str, optional: str, long: str, guarded: str = NO_VERIFY,
@@ -158,10 +163,62 @@ GIT_OPTIONS = {
         --no-autostash --no-exec --no-allow-empty-message --no-rebase-merges --no-fork-point
         --no-strategy --no-strategy-option --no-root --no-reschedule-failed-exec
         --no-reapply-cherry-picks"""),
-    # The options of worktree remove, prune and move.
-    "worktree": git_spec("", "", """
-        --dry-run --expire= --force --no-dry-run --no-expire --no-force --no-relative-paths
-        --no-verbose --relative-paths --verbose""", guarded=""),
+    "checkout": git_spec("bBU", "t", """
+        --guess --overlay --auto-advance --quiet --recurse-submodules --progress --merge --conflict=
+        --detach --track --force --orphan= --overwrite-ignore --ignore-other-worktrees --ours
+        --theirs --patch --unified= --inter-hunk-context= --ignore-skip-worktree-bits
+        --pathspec-from-file= --pathspec-file-nul --no-guess --no-overlay --no-auto-advance
+        --no-quiet --no-recurse-submodules --no-progress --no-merge --no-conflict --no-detach
+        --no-track --no-force --no-orphan --no-overwrite-ignore --no-ignore-other-worktrees
+        --no-patch --no-ignore-skip-worktree-bits --no-pathspec-from-file --no-pathspec-file-nul""",
+                         guarded=""),
+    "fetch": git_spec("jo", "", """
+        --verbose --quiet --all --set-upstream --append --atomic --upload-pack= --force --multiple
+        --tags --jobs= --prefetch --prune --prune-tags --recurse-submodules --dry-run --porcelain
+        --write-fetch-head --keep --update-head-ok --progress --depth= --shallow-since=
+        --shallow-exclude= --deepen= --unshallow --refetch --submodule-prefix=
+        --recurse-submodules-default= --update-shallow --refmap= --server-option= --ipv4 --ipv6
+        --negotiation-restrict= --negotiation-tip= --negotiation-include= --negotiate-only
+        --filter= --auto-maintenance --auto-gc --show-forced-updates --write-commit-graph --stdin
+        --no-verbose --no-quiet --no-all --no-set-upstream --no-append --no-atomic
+        --no-upload-pack --no-force --no-multiple --no-tags --no-jobs --no-prefetch --no-prune
+        --no-prune-tags --no-recurse-submodules --no-dry-run --no-porcelain --no-write-fetch-head
+        --no-keep --no-update-head-ok --no-progress --no-depth --no-shallow-since
+        --no-shallow-exclude --no-deepen --no-submodule-prefix --no-recurse-submodules-default
+        --no-update-shallow --no-server-option --no-negotiation-restrict --no-negotiation-tip
+        --no-negotiation-include --no-negotiate-only --no-filter --no-auto-maintenance
+        --no-auto-gc --no-show-forced-updates --no-write-commit-graph --no-stdin""",
+                      guarded="--update-head-ok", means={"-u": "--update-head-ok", "-m": "--multiple"}),
+    "pull": git_spec("sXo", "rSj", """
+        --verbose --quiet --progress --recurse-submodules --rebase --stat --summary
+        --compact-summary --log --signoff --squash --commit --edit --cleanup= --ff --ff-only
+        --verify --verify-signatures --autostash --strategy= --strategy-option= --gpg-sign
+        --allow-unrelated-histories --all --append --upload-pack= --force --tags --prune --jobs
+        --dry-run --keep --depth= --shallow-since= --shallow-exclude= --deepen= --unshallow
+        --update-shallow --refmap= --server-option= --ipv4 --ipv6 --negotiation-restrict=
+        --negotiation-tip= --negotiation-include= --show-forced-updates --set-upstream
+        --no-verbose --no-quiet --no-progress --no-recurse-submodules --no-rebase --no-stat
+        --no-summary --no-compact-summary --no-log --no-signoff --no-squash --no-commit --no-edit
+        --no-cleanup --no-ff --no-verify --no-verify-signatures --no-autostash --no-strategy
+        --no-strategy-option --no-gpg-sign --no-allow-unrelated-histories --no-all --no-append
+        --no-upload-pack --no-force --no-tags --no-prune --no-jobs --no-dry-run --no-keep
+        --no-depth --no-shallow-since --no-shallow-exclude --no-deepen --no-update-shallow
+        --no-server-option --no-ipv4 --no-ipv6 --no-negotiation-restrict --no-negotiation-tip
+        --no-negotiation-include --no-show-forced-updates --no-set-upstream"""),
+    "switch": git_spec("cC", "t", """
+        --create= --force-create= --guess --discard-changes --quiet --recurse-submodules
+        --progress --merge --conflict= --detach --track --force --orphan= --overwrite-ignore
+        --ignore-other-worktrees --no-create --no-force-create --no-guess --no-discard-changes
+        --no-quiet --no-recurse-submodules --no-progress --no-merge --no-conflict --no-detach
+        --no-track --no-force --no-orphan --no-overwrite-ignore --no-ignore-other-worktrees""",
+                       guarded="--force-create"),
+    # The options of every worktree sub-subcommand (add, list, lock, move, prune, remove, repair).
+    "worktree": git_spec("bB", "", """
+        --checkout --detach --dry-run --expire= --force --guess-remote --lock --orphan --porcelain
+        --quiet --reason= --relative-paths --track --verbose --no-checkout --no-detach
+        --no-dry-run --no-expire --no-force --no-guess-remote --no-lock --no-orphan
+        --no-porcelain --no-quiet --no-reason --no-relative-paths --no-track --no-verbose""",
+                         guarded=""),
 }
 
 
@@ -287,6 +344,20 @@ def git_options(sub: str, args: list[Word]) -> tuple[list[tuple[str, str | None]
     return options, operands
 
 
+def in_effect(names: list[str], option: str) -> bool:
+    """Whether a flag is on: given, and not turned off by its --no- form after it."""
+    negated = "--no-" + option[2:]
+    return [name for name in names if name in (option, negated)][-1:] == [option]
+
+
+def writes_branch(refspec: str) -> bool:
+    """Whether a fetch refspec stores into a local branch: its destination is under refs/heads/,
+    or a short name, which git expands to one. A negative refspec (^<src>) stores nothing."""
+    _, colon, dst = refspec.lstrip("+").partition(":")
+    branch = dst.startswith("refs/heads/") or not dst.startswith("refs/")
+    return bool(dst) and branch and not refspec.startswith("^")
+
+
 def git_violation(args: list[Word]) -> str | None:
     _, sub, rest = split_git(args)
     options, operands = git_options(sub, rest)
@@ -294,15 +365,26 @@ def git_violation(args: list[Word]) -> str | None:
     names = [spec.means.get(name, name) if spec else name for name, _ in options]
     if NO_VERIFY in names:
         return "git hooks may not be skipped"
-    if sub == "push":
+    if sub in ("push", "send-pack", "http-push"):
         return "pushing is reserved for the scheduler; coders never push"
     if sub == "update-ref":
         return "moving refs directly is not allowed; the scheduler merges phases"
-    dry_run = [name for name in names if name in ("--dry-run", "--no-dry-run")][-1:] == ["--dry-run"]
-    if sub == "branch" and (BRANCH_FLAGS & set(names) or "--delete-merged" in names and not dry_run):
-        return "deleting, renaming or force-moving branches is not allowed in a phase worktree"
+    deletes_merged = "--delete-merged" in names and not in_effect(names, "--dry-run")
+    if sub == "branch" and (BRANCH_FLAGS & set(names) or deletes_merged):
+        return "deleting, renaming, copying over or force-moving branches is not allowed in a phase worktree"
+    adds = sub == "worktree" and operands[:1] == ["add"]
+    if (sub == "checkout" or adds) and "-B" in names or sub == "switch" and {"-C", "--force-create"} & set(names):
+        return ("resetting a branch is not allowed; use git checkout -b or git switch -c for a new branch,"
+                " or git reset to move your own")
     if sub == "worktree" and operands[:1] in (["remove"], ["prune"], ["move"]):
         return "the scheduler manages worktrees"
+    if sub in ("fetch", "pull"):
+        # The first operand is the repository; with --multiple or --all every operand is one.
+        repositories_only = sub == "fetch" and (in_effect(names, "--multiple") or in_effect(names, "--all"))
+        refspecs = [value for name, value in options if name == "--refmap" and value]
+        refspecs += [] if repositories_only else operands[1:]
+        if in_effect(names, "--update-head-ok") or any(writes_branch(r) for r in refspecs):
+            return "fetching into a local branch is not allowed; fetch into refs/remotes/ instead"
     return None
 
 
