@@ -3,6 +3,8 @@
 Run: python3 -m unittest -v tests/test_lessons.py
 """
 
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -51,7 +53,7 @@ def words(n: int) -> str:
     return " ".join(f"w{i}" for i in range(n))
 
 
-class LessonsTests(Fixture):
+class LessonsFixture(Fixture):
     def setUp(self):
         super().setUp()
         self.root = quasar.quasar_home() / quasar.repo_key(quasar.repo_root("."))
@@ -76,6 +78,8 @@ class LessonsTests(Fixture):
         code, out = self.run_cli("lessons", "--check")
         self.assertEqual((code, out), (1, errs[0] + "\n"))
 
+
+class LessonsTests(LessonsFixture):
     # -- module API ------------------------------------------------------
 
     def test_path_and_constants(self):
@@ -89,11 +93,11 @@ class LessonsTests(Fixture):
         self.assertEqual(errs, [])
         self.assertEqual(entries, [
             {"id": "L1", "section": "lessons", "text": "Split a phase that touches the parser and the page.",
-             "seen": ["alpha", "beta"], "line": 6},
+             "seen": ["alpha", "beta"], "line": 6, "why": None},
             {"id": "L3", "section": "lessons",
              "text": "A longer entry may wrap onto continuation lines indented by two spaces.",
-             "seen": ["alpha", "gamma", "beta"], "line": 7},
-            {"id": "W1", "section": "watching", "text": "Seen once so far.", "seen": ["beta"], "line": 12},
+             "seen": ["alpha", "gamma", "beta"], "line": 7, "why": None},
+            {"id": "W1", "section": "watching", "text": "Seen once so far.", "seen": ["beta"], "line": 12, "why": None},
         ])
         self.write(VALID)
         self.assertEqual(lessons.check(self.path, {"alpha", "beta", "gamma"}), [])
@@ -159,7 +163,7 @@ class LessonsTests(Fixture):
         self.write(filled)
         self.assertEqual(self.run_cli("lessons"), (0, filled.split("## Watching")[0]))
         code, out = self.run_cli("lessons", "--check")
-        self.assertEqual((code, out), (0, "ok: 1 lessons, 1 watching, 0 ideas\n"))
+        self.assertEqual((code, out), (0, "ok: 1 lessons, 1 watching, 0 ideas; 2 entries without a why line\n"))
         print(out, end="")
 
     def test_unknown_nebula(self):
@@ -240,8 +244,10 @@ class LessonsTests(Fixture):
 
     def test_ideas_shown_by_all_and_counted_in_summary(self):
         self.write(VALID_IDEAS)
-        self.assertEqual(self.run_cli("lessons", "--check"), (0, "ok: 1 lessons, 1 watching, 2 ideas\n"))
-        self.assertEqual(lessons.summary(self.path), "ok: 1 lessons, 1 watching, 2 ideas")
+        self.assertEqual(self.run_cli("lessons", "--check"),
+                         (0, "ok: 1 lessons, 1 watching, 2 ideas; 2 entries without a why line\n"))
+        self.assertEqual(lessons.summary(self.path),
+                         "ok: 1 lessons, 1 watching, 2 ideas; 2 entries without a why line")
         code, out = self.run_cli("lessons")
         self.assertEqual((code, out), (0, "## Lessons\n- [L1] Twice. (seen: alpha, beta)\n"))
         code, out = self.run_cli("lessons", "--all")
@@ -277,7 +283,7 @@ class LessonsTests(Fixture):
     def test_lessons_prints_entries_with_ids(self):
         self.write(VALID)
         code, out = self.run_cli("lessons", "--check")
-        self.assertEqual((code, out), (0, "ok: 2 lessons, 1 watching, 0 ideas\n"))
+        self.assertEqual((code, out), (0, "ok: 2 lessons, 1 watching, 0 ideas; 3 entries without a why line\n"))
         lessons_part = ("## Lessons\n"
                         "- [L1] Split a phase that touches the parser and the page. (seen: alpha, beta)\n"
                         "- [L3] A longer entry may wrap onto continuation lines\n"
@@ -337,6 +343,221 @@ class LessonsTests(Fixture):
         self.assertEqual([line.split("\t")[0] for line in out.splitlines()],
                          ["alpha", "beta", "gamma", "notes"])
         self.assertNotIn("lessons", out)
+
+
+WHY = ("why: hypothesis: coders re-ran the full suite while iterating because Context named no faster "
+       "command | for: alpha parser round 2; beta docs round 1 | refuted if: phases whose Context names "
+       "one still run the full suite while iterating | ruled out: a slow machine")
+
+WITH_WHY = f"""\
+## Lessons
+- [L2] Name the targeted test command in each phase's Context. (seen: alpha, beta)
+  {WHY}
+
+## Watching
+- [W1] A proof that prints nothing was hard to review. (seen: gamma)
+
+## Ideas
+- [I1] Naming the test command in Context saves a check run | compare: with vs
+  without it (seen: gamma)
+"""
+
+
+def why_entry(why: str, eid: str = "W1") -> str:
+    """A Watching entry whose why line, `why`, is on line 3."""
+    return f"## Watching\n- [{eid}] Once. (seen: alpha)\n  {why}\n"
+
+
+class WhyLineTests(LessonsFixture):
+    def usage_error(self, *argv) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            quasar.main(["lessons", *argv])
+        return cm.exception.code, err.getvalue()
+
+    def test_example_is_valid_and_parsed(self):
+        entries, errs = lessons.parse(WITH_WHY)
+        self.assertEqual(errs, [])
+        self.assertEqual(entries[0], {
+            "id": "L2", "section": "lessons", "line": 2, "seen": ["alpha", "beta"],
+            "text": "Name the targeted test command in each phase's Context.",
+            "why": {"line": 3,
+                    "hypothesis": "coders re-ran the full suite while iterating because Context named no "
+                                  "faster command",
+                    "for": ["alpha parser round 2", "beta docs round 1"],
+                    "refuted_if": "phases whose Context names one still run the full suite while iterating",
+                    "ruled_out": "a slow machine"}})
+        self.assertEqual([e["why"] for e in entries[1:]], [None, None])
+        self.assertEqual(self.errors(WITH_WHY), [])
+        for text in (VALID, VALID_IDEAS):
+            with self.subTest(text=text):
+                self.assertEqual(self.errors(text), [])
+
+    def test_every_reference_form_and_optional_ruled_out(self):
+        refs = ("alpha parser round 2; beta docs defect 1; gamma api friction; alpha api check; "
+                "beta comment c7")
+        why = f"why: hypothesis: a because b | for: {refs} | refuted if: c"
+        self.assertEqual(self.errors(why_entry(why)), [])
+        entry = lessons.parse(why_entry(why))[0][0]
+        self.assertEqual(entry["why"], {"line": 3, "hypothesis": "a because b", "for": refs.split("; "),
+                                        "refuted_if": "c", "ruled_out": None})
+
+    def test_why_line_is_not_entry_text(self):
+        long_why = (f"why: hypothesis: {words(80)} because {words(60)} | for: alpha p round 1 | "
+                    f"refuted if: {words(20)} | ruled out: {words(10)}")
+        self.assertLess(len(long_why), 1024)
+        plain = f"## Watching\n- [W1] {words(30)}\n  {words(30)}\n  (seen: alpha, beta)\n"
+        middle = f"## Watching\n- [W1] {words(30)}\n  {long_why}\n  {words(30)}\n  (seen: alpha, beta)\n"
+        last = plain + f"  {long_why}\n"
+        expected = lessons.parse(plain)[0][0]
+        self.assertEqual(len(expected["text"].split()), 60)
+        for text, line in ((middle, 3), (last, 5)):
+            with self.subTest(line=line):
+                self.assertEqual(self.errors(text), [])
+                entry = lessons.parse(text)[0][0]
+                self.assertEqual({**entry, "why": None}, expected)
+                self.assertEqual(entry["why"]["line"], line)
+
+    def test_ok_line_counts_entries_without_a_why_line(self):
+        self.write(WITH_WHY)
+        self.assertEqual(self.run_cli("lessons", "--check"),
+                         (0, "ok: 1 lessons, 1 watching, 1 ideas; 1 entry without a why line\n"))
+        self.write(WITH_WHY.replace("(seen: gamma)\n\n## Ideas", f"(seen: gamma)\n  {WHY}\n\n## Ideas"))
+        self.assertEqual(self.run_cli("lessons", "--check"), (0, "ok: 1 lessons, 1 watching, 1 ideas\n"))
+
+    # -- each rule alone -------------------------------------------------
+
+    def test_missing_required_field(self):
+        for label, why in (("hypothesis:", "why: for: alpha p round 1 | refuted if: c"),
+                           ("for:", "why: hypothesis: a because b | refuted if: c"),
+                           ("refuted if:", "why: hypothesis: a because b | for: alpha p round 1")):
+            with self.subTest(label=label):
+                self.assert_one_error(why_entry(why), 3, "W1", f"the why line has no '{label}' field: add it")
+        errs = self.errors(why_entry("why:"))
+        self.assertEqual(len(errs), 3, errs)
+
+    def test_fields_out_of_order(self):
+        self.assert_one_error(why_entry("why: for: alpha p round 1 | hypothesis: a because b | refuted if: c"),
+                              3, "W1", "'hypothesis:' comes after 'for:': write the why line's fields in the "
+                                       "order 'hypothesis:', 'for:', 'refuted if:' and 'ruled out:'")
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: alpha p round 1 | ruled out: d | "
+                                        "refuted if: c"), 3, "W1", "'refuted if:' comes after 'ruled out:'")
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: alpha p round 1 | "
+                                        "refuted if: c | for: beta p check"), 3, "W1",
+                              "'for:' appears twice in the why line: keep one")
+
+    def test_empty_field(self):
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: alpha p round 1 | refuted if:"),
+                              3, "W1", "the why line's 'refuted if:' field is empty: write what it records")
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: alpha p round 1 | refuted if: c "
+                                        "| ruled out:"),
+                              3, "W1", "the why line's 'ruled out:' field is empty: remove the field")
+
+    def test_field_that_is_none(self):
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: alpha p round 1 | refuted if: c "
+                                        "| ruled out: None"),
+                              3, "W1", "the why line's 'ruled out:' field is 'None': remove the field")
+        self.assert_one_error(why_entry("why: hypothesis: a because b | for: NONE | refuted if: c"),
+                              3, "W1", "the why line's 'for:' field is 'NONE': write what it records")
+
+    def test_hypothesis_without_because(self):
+        self.assert_one_error(why_entry("why: hypothesis: phases ran long | for: alpha p round 1 | "
+                                        "refuted if: c"),
+                              3, "W1", "the hypothesis has no ' because ': write it as 'hypothesis: <claim> "
+                                       "because <evidence>'")
+
+    def test_reference_in_none_of_the_forms(self):
+        for ref in ("alpha p round two", "alpha round 1", "the alpha run", "alpha p review 2"):
+            with self.subTest(ref=ref):
+                self.assert_one_error(why_entry(f"why: hypothesis: a because b | for: {ref} | refuted if: c"),
+                                      3, "W1", f"'{ref}' in the why line's 'for:' field is not a reference: "
+                                               "write each as '<nebula> <phase> round <N>', '<nebula> "
+                                               "<phase> defect <N>', '<nebula> <phase> friction', "
+                                               "'<nebula> <phase> check' or '<nebula> comment <id>', "
+                                               "separated by '; '")
+
+    def test_reference_to_a_folder_that_is_not_a_nebula(self):
+        for name in ("notes", "zeta"):
+            with self.subTest(name=name):
+                self.assert_one_error(why_entry(f"why: hypothesis: a because b | for: alpha p check; "
+                                                f"{name} p round 1 | refuted if: c"), 3, "W1",
+                                      f"'{name}' in the why line's 'for:' field is not a nebula of this "
+                                      "repository: use a nebula folder name (quasar.py list)")
+
+    def test_two_why_lines_in_one_entry(self):
+        why = "why: hypothesis: a because b | for: alpha p check | refuted if: c"
+        self.assert_one_error(f"## Lessons\n- [L1] Twice\n  {why}\n  more text. (seen: alpha, beta)\n  {why}\n",
+                              5, "L1", "a second why line (the first is on line 3): keep one why line per "
+                                       "entry and remove the other")
+
+    def test_why_line_under_ideas(self):
+        self.assert_one_error("## Ideas\n- [I1] A | compare: b\n  vs c (seen: alpha)\n"
+                              "  why: hypothesis: a because b | for: alpha p check | refuted if: c\n",
+                              4, "I1", "a why line belongs to Lessons and Watching entries only: remove it "
+                                       "from this idea")
+
+    def test_why_line_over_1024_characters(self):
+        head = "why: hypothesis: a because b | for: alpha p check | refuted if: "
+        self.assertEqual(self.errors(why_entry(head + "c" * (1024 - len(head)) + "   ")), [])
+        self.assert_one_error(why_entry(head + "c" * (1025 - len(head))), 3, "W1",
+                              "the why line is 1025 characters, over the 1024-character limit: shorten it")
+
+    def test_unknown_field_label(self):
+        allowed = ("a why line holds 'hypothesis:', 'for:', 'refuted if:' and 'ruled out:', in that order, "
+                   "separated by ' | '")
+        for extra, name in (("evidence: logs", "evidence:"), ("ruled-out: x", "ruled-out:"),
+                            ("plain words", "plain words")):
+            with self.subTest(extra=extra):
+                self.assert_one_error(why_entry(f"why: hypothesis: a because b | for: alpha p check | "
+                                                f"refuted if: c | {extra}"),
+                                      3, "W1", f"unknown why field '{name}': {allowed}")
+
+    # -- commands --------------------------------------------------------
+
+    def test_why_lines_shown_only_with_why(self):
+        self.write(WITH_WHY)
+        hidden = WITH_WHY.replace(f"  {WHY}\n", "")
+        self.assertEqual(self.run_cli("lessons"), (0, hidden.split("\n\n## Watching")[0] + "\n"))
+        self.assertEqual(self.run_cli("lessons", "--why"), (0, WITH_WHY.split("\n\n## Watching")[0] + "\n"))
+        self.assertEqual(lessons.show(self.path), hidden.split("\n\n## Watching")[0])
+        self.assertEqual(lessons.show(self.path, every=True, why=True), WITH_WHY.rstrip("\n"))
+        code, out = self.run_cli("lessons", "--all")
+        self.assertEqual((code, out), (0, hidden))
+        self.assertNotIn("why:", out)
+        print("$ quasar.py lessons --all\n" + out, end="")
+        code, out = self.run_cli("lessons", "--all", "--why")
+        self.assertEqual((code, out), (0, WITH_WHY))
+        print("$ quasar.py lessons --all --why\n" + out, end="")
+
+    def test_why_with_check_or_path_is_a_usage_error(self):
+        self.write(WITH_WHY)
+        for argv in (["--why", "--check"], ["--check", "--why"], ["--why", "--check", str(self.path)],
+                     ["--path", "--why"]):
+            with self.subTest(argv=argv):
+                code, err = self.usage_error(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("usage: quasar.py lessons", err)
+                self.assertIn("--why goes with the default listing or --all, not with --check or --path", err)
+
+    def test_check_reports_bad_why_lines(self):
+        self.write("## Lessons\n"
+                   "- [L1] Name the test command in Context. (seen: alpha, beta)\n"
+                   "  why: hypothesis: coders ran the full suite | for: alpha parser round 2 | "
+                   "evidence: the logs\n"
+                   "## Watching\n"
+                   "- [W1] Proofs that print nothing are hard to review. (seen: gamma)\n"
+                   "  why: hypothesis: reviewers asked for output because proofs were empty | "
+                   "for: gamma docs review 1; zeta api check | refuted if: none\n"
+                   "## Ideas\n"
+                   "- [I1] Smaller phases pass faster | compare: one vs two (seen: alpha)\n"
+                   "  why: hypothesis: a because b | for: alpha p check | refuted if: c\n")
+        code, out = self.run_cli("lessons", "--check")
+        self.assertEqual(code, 1)
+        out = out.replace(str(self.path), "lessons.md")
+        self.assertEqual([line.split(": ", 2)[:2] for line in out.splitlines()],
+                         [["lessons.md:3", "L1"]] * 3 + [["lessons.md:6", "W1"]] * 3 + [["lessons.md:9", "I1"]])
+        print("$ quasar.py lessons --check\n" + out, end="")
 
 
 if __name__ == "__main__":

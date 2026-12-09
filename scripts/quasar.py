@@ -2568,6 +2568,8 @@ def _lessons():
 
 
 def cmd_lessons(args) -> int:
+    if args.why and (args.check is not None or args.path):
+        args.parser.error("--why goes with the default listing or --all, not with --check or --path")
     lessons = _lessons()
     repo = repo_root(".")
     shown = args.check if isinstance(args.check, str) else str(lessons.lessons_path(repo))
@@ -2586,7 +2588,10 @@ def cmd_lessons(args) -> int:
         print(e)
     if errors:
         return EXIT_FAIL
-    print(lessons.summary(path) if args.check is not None else lessons.show(path, every=args.all))
+    if args.check is not None:
+        print(lessons.summary(path))
+    else:
+        print(lessons.show(path, every=args.all, why=args.why))
     return 0
 
 
@@ -3003,7 +3008,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_signals)
     sp = sub.add_parser("lessons", help="print the repository's lessons for an agent, or check the file")
     sp.description = ("Print the ## Lessons entries of the repository's lessons file (with --all, the "
-                      "## Watching and ## Ideas entries too). --check [FILE] checks the file's format, evidence rule "
+                      "## Watching and ## Ideas entries too), without their why lines unless --why is given. "
+                      "--check [FILE] checks the file's format, why lines, evidence rule "
                       "and caps; --path prints where the file lives. Exit 1 when the file is invalid, "
                       "or missing under --check. Changes nothing.")
     mode = sp.add_mutually_exclusive_group()
@@ -3011,7 +3017,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="check FILE (default: the repository's lessons file) and print every error")
     mode.add_argument("--path", action="store_true", help="print the lessons file's path")
     mode.add_argument("--all", action="store_true", help="also print the ## Watching and ## Ideas entries")
-    sp.set_defaults(func=cmd_lessons)
+    sp.add_argument("--why", action="store_true",
+                    help="also print each entry's why line (not with --check or --path)")
+    sp.set_defaults(func=cmd_lessons, parser=sp)
     sp = sub.add_parser("codex-agents", help="write quasar's agents as Codex custom agents")
     sp.description = ("Write each of the plugin's agents/<file>.md as DIR/quasar-<role>.toml, a Codex "
                       "custom agent, and remove files it wrote for roles that are gone. Run it after "

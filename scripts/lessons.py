@@ -6,6 +6,10 @@ three short lists: `## Lessons` (each seen in at least two nebulas), `## Watchin
 (observations seen in one so far) and `## Ideas` (the dreamer's ideas worth testing,
 each naming the nebula whose dream produced it). The checks here are the rule against
 over-remembering; nothing in this module writes the file.
+
+A Lessons or Watching entry may carry one indented `why:` line recording why it exists
+(hypothesis, evidence by reference, what would refute it, what was ruled out). It is
+not part of the entry's text, and `show` leaves it out unless asked.
 """
 
 from __future__ import annotations
@@ -30,6 +34,17 @@ ALLOWED = ", ".join(f"'## {t}'" for t in list(SECTIONS)[:-1]) + f" and '## {list
 ENTRY_RE = re.compile(r"- \[([^\]\s]+)\] (.*)")
 ID_RE = re.compile(r"([A-Z])(\d+)")
 SEEN_RE = re.compile(r"\(seen:([^()]*)\)\s*$")
+
+WHY = "why:"
+MAX_WHY = 1024
+# (label, key in the parsed why, required)
+WHY_FIELDS = (("hypothesis:", "hypothesis", True), ("for:", "for", True),
+              ("refuted if:", "refuted_if", True), ("ruled out:", "ruled_out", False))
+WHY_LABELS = ", ".join(f"'{label}'" for label, *_ in WHY_FIELDS[:-1]) + f" and '{WHY_FIELDS[-1][0]}'"
+REF_FORMS = ("'<nebula> <phase> round <N>', '<nebula> <phase> defect <N>', '<nebula> <phase> friction', "
+             "'<nebula> <phase> check' or '<nebula> comment <id>'")
+REF_RES = (re.compile(r"(\S+) \S+ (?:round|defect) \d+"), re.compile(r"(\S+) \S+ (?:friction|check)"),
+           re.compile(r"(\S+) comment \S+"))
 
 
 def lessons_path(repo: Path) -> Path:
@@ -74,7 +89,8 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
         if line.startswith("- "):
             m = ENTRY_RE.fullmatch(line)
             current = {"id": m.group(1) if m else "-", "section": section, "line": n,
-                       "raw": [line], "ok": bool(m), "body": m.group(2) if m else ""}
+                       "raw": [line], "ok": bool(m), "body": m.group(2) if m else "", "rest": [],
+                       "whys": []}
             entries.append(current)
             if not m:
                 prefix = SECTIONS[TITLE_OF[section]][1]
@@ -83,6 +99,11 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
             continue
         if current is not None and line[:1].isspace():
             current["raw"].append(line)
+            stripped = line.strip()
+            if stripped == WHY or stripped.startswith(WHY + " "):
+                current["whys"].append((n, stripped))
+            else:
+                current["rest"].append(line)
             continue
         errors.append((n, "-", "line is not part of an entry: start an entry with '- [<id>] ', indent "
                                "it by two spaces to continue the entry above (with no blank line "
@@ -99,10 +120,23 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
         if counts[key] == cap + 1:
             errors.append((n, eid, f"more than {cap} entries under '## {title}': remove or "
                                    f"merge entries until at most {cap} remain"))
-        e["text"], e["seen"] = "", []
+        e["text"], e["seen"], e["why"], e["why_nebulas"] = "", [], None, []
+        if key == "ideas":
+            errors.extend((wn, eid, "a why line belongs to Lessons and Watching entries only: remove it "
+                                    "from this idea") for wn, _ in e["whys"])
+        else:
+            for wn, _ in e["whys"][1:]:
+                errors.append((wn, eid, f"a second why line (the first is on line {e['whys'][0][0]}): "
+                                        "keep one why line per entry and remove the other"))
+            if e["whys"]:
+                wn, why_text = e["whys"][0]
+                fields, e["why_nebulas"], why_errors = _why(why_text)
+                errors.extend((wn, eid, msg) for msg in why_errors)
+                if fields is not None:
+                    e["why"] = {"line": wn, **fields}
         if not e["ok"]:
             continue
-        joined = " ".join(part.strip() for part in [e["body"], *e["raw"][1:]]).strip()
+        joined = " ".join(part.strip() for part in [e["body"], *e["rest"]]).strip()
         m = ID_RE.fullmatch(eid)
         if not m or m.group(1) != prefix:
             other = TITLE_OF_PREFIX.get(m.group(1)) if m else None
@@ -141,36 +175,101 @@ def _read(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
     return entries, errors
 
 
+def _why(text: str) -> tuple[dict | None, list[str], list[str]]:
+    """A why line's fields (None unless it is well-formed), the nebulas its references
+    name, and what to fix in it."""
+    errors: list[str] = []
+    if len(text) > MAX_WHY:
+        errors.append(f"the why line is {len(text)} characters, over the {MAX_WHY}-character limit: "
+                      "shorten it")
+    fields: dict[str, str] = {}
+    last = -1
+    body = text[len(WHY):].strip()
+    for part in body.split(" | ") if body else []:
+        part = part.strip()
+        at = next((i for i, (label, *_) in enumerate(WHY_FIELDS) if part.startswith(label)), None)
+        if at is None:
+            name = part.split(":", 1)[0][:40] + (":" if ":" in part else "")
+            what = f"unknown why field '{name}'" if name else "an empty part between ' | ' separators"
+            errors.append(f"{what}: a why line holds {WHY_LABELS}, in that order, separated by ' | '")
+            continue
+        label, key, _ = WHY_FIELDS[at]
+        if key in fields:
+            errors.append(f"'{label}' appears twice in the why line: keep one")
+            continue
+        if at < last:
+            errors.append(f"'{label}' comes after '{WHY_FIELDS[last][0]}': write the why line's fields "
+                          f"in the order {WHY_LABELS}")
+        last = max(last, at)
+        value = fields[key] = part[len(label):].strip()
+        if not value or value.lower() == "none":
+            fix = "remove the field" if not WHY_FIELDS[at][2] else "write what it records"
+            state = "empty" if not value else f"'{value}'"
+            errors.append(f"the why line's '{label}' field is {state}: {fix}")
+    for label, key, required in WHY_FIELDS:
+        if required and key not in fields:
+            errors.append(f"the why line has no '{label}' field: add it, keeping the order {WHY_LABELS}")
+    hypothesis = fields.get("hypothesis", "")
+    if hypothesis and hypothesis.lower() != "none" and " because " not in hypothesis:
+        errors.append("the hypothesis has no ' because ': write it as 'hypothesis: <claim> because "
+                      "<evidence>'")
+    refs = [r.strip() for r in fields["for"].split("; ")] if fields.get("for") else []
+    nebulas = []
+    if fields.get("for", "").lower() != "none":
+        for ref in refs:
+            m = next((m for r in REF_RES if (m := r.fullmatch(ref))), None)
+            if m:
+                nebulas.append(m.group(1))
+            else:
+                errors.append(f"'{ref}' in the why line's 'for:' field is not a reference: write each as "
+                              f"{REF_FORMS}, separated by '; '")
+    if errors:
+        return None, nebulas, errors
+    return ({"hypothesis": fields["hypothesis"], "for": refs, "refuted_if": fields["refuted_if"],
+             "ruled_out": fields.get("ruled_out")}, nebulas, [])
+
+
 def parse(text: str) -> tuple[list[dict], list[tuple[int, str, str]]]:
-    """Entries {"id", "section", "text", "seen", "line"} and format errors as
-    (line, id or "-", message). The seen names are not checked against nebulas here."""
+    """Entries {"id", "section", "text", "seen", "line", "why"} and format errors as
+    (line, id or "-", message). "why" is None, or for a well-formed why line {"line",
+    "hypothesis", "for", "refuted_if", "ruled_out"}. Nebula names are not checked here."""
     entries, errors = _read(text)
-    return [{k: e[k] for k in ("id", "section", "text", "seen", "line")} for e in entries], errors
+    return [{k: e[k] for k in ("id", "section", "text", "seen", "line", "why")} for e in entries], errors
 
 
 def check(path: str | Path, nebula_names: set[str]) -> list[str]:
     """Every rule the file breaks, as '<path>:<line>: <id or ->: <what to fix>' lines,
     with the path written as given."""
-    entries, errors = parse(Path(path).read_text())
+    entries, errors = _read(Path(path).read_text())
     for e in entries:
         for name in e["seen"]:
             if name not in nebula_names:
                 errors.append((e["line"], e["id"], f"'{name}' in the seen list is not a nebula of this "
                                                     "repository: use a nebula folder name "
                                                     "(quasar.py list)"))
+        for name in dict.fromkeys(e["why_nebulas"]):
+            if name not in nebula_names:
+                errors.append((e["whys"][0][0], e["id"], f"'{name}' in the why line's 'for:' field is not "
+                                                          "a nebula of this repository: use a nebula folder "
+                                                          "name (quasar.py list)"))
     errors.sort(key=lambda err: err[0])
     return [f"{path}:{n}: {eid}: {msg}" for n, eid, msg in errors]
 
 
 def summary(path: Path) -> str:
-    """The ok line for a valid file."""
+    """The ok line for a valid file, counting the Lessons and Watching entries that have
+    no why line yet."""
     entries, _ = parse(path.read_text())
-    return "ok: " + ", ".join(f"{sum(e['section'] == key for e in entries)} {key}" for key in TITLE_OF)
+    line = "ok: " + ", ".join(f"{sum(e['section'] == key for e in entries)} {key}" for key in TITLE_OF)
+    missing = sum(e["section"] != "ideas" and e["why"] is None for e in entries)
+    if missing:
+        line += f"; {missing} {'entry' if missing == 1 else 'entries'} without a why line"
+    return line
 
 
-def show(path: Path, every: bool = False) -> str:
+def show(path: Path, every: bool = False, why: bool = False) -> str:
     """The Lessons entries (and with `every`, the Watching and Ideas entries too) as they
-    are in a valid file, for an agent to read."""
+    are in a valid file, for an agent to read; their why lines only with `why`."""
     entries, _ = _read(path.read_text())
     keys = list(TITLE_OF) if every else ["lessons"]
     blocks = []
@@ -178,7 +277,7 @@ def show(path: Path, every: bool = False) -> str:
         lines = [HEADING_OF[key]]
         for e in entries:
             if e["section"] == key:
-                lines.extend(e["raw"])
+                lines.extend(e["raw"] if why else [e["raw"][0], *e["rest"]])
         if len(lines) == 1:
             lines.append("(none)")
         blocks.append("\n".join(lines))

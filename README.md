@@ -224,7 +224,7 @@ quasar.py render <name>                     # the whole nebula as plain Markdown
 quasar.py findings [<name> ...] [--json]    # what reviewers rejected, and the first-review pass rate
 quasar.py signals [<name> ...] [--json]     # what past nebulas teach: comments, findings, failed checks, outcomes, time, tokens, friction
 quasar.py land <name> <phase> <sha> [--note TEXT] [--friction TEXT]   # pass a reviewed phase, keeping the coder's handoff and friction
-quasar.py lessons [--all]                   # the repository's lessons, for the planner (--all: watch list and ideas too)
+quasar.py lessons [--all] [--why]           # the repository's lessons, for the planner (--all: watch list and ideas too; --why: each entry's why line, for the dreamer)
 quasar.py lessons --check [FILE]            # check the lessons file; --path prints where it lives
 quasar.py judge-setup [--dry-run] [--enable] [--home DIR] # install, start and configure the fast judge's local model (opt-in)
 quasar.py judge-stop [--home DIR]           # unload it, and stop its server if judge-setup started it
@@ -928,13 +928,36 @@ it:
   without it (seen: nebula-c)
 ```
 
+A Lessons or Watching entry can also carry one **why line**, an indented
+continuation line starting with `why:` that records why the entry exists, so
+it can later be kept or pruned on its reasons rather than on memory:
+
+```
+- [L2] Name the targeted test command in each phase's Context. (seen: nebula-a, nebula-b)
+  why: hypothesis: coders re-ran the full suite while iterating because Context named no faster command | for: nebula-a parser round 2; nebula-b docs round 1 | refuted if: phases whose Context names one still run the full suite while iterating | ruled out: a slow machine
+```
+
+Its fields come in this order, separated by ` | `: `hypothesis: <claim> because
+<evidence>`, `for: <references>`, `refuted if: <observation>` and, optionally,
+`ruled out: <claims>`. `for:` cites the evidence by reference rather than quoting
+it, as `signals` prints it, separated by `; `: `<nebula> <phase> round <N>`,
+`<nebula> <phase> defect <N>`, `<nebula> <phase> friction`, `<nebula> <phase>
+check` or `<nebula> comment <id>`, each naming a nebula of the repository. No
+field may be empty or `none` (leave out `ruled out:` instead), and the line is
+at most 1024 characters, on one line. The why line is optional, is not part of
+the entry's text (it doesn't count toward the 60 words), and Ideas entries
+don't take one.
+
 Ids are `L<number>` under Lessons, `W<number>` under Watching and `I<number>`
 under Ideas, unique in the file. Lessons and Watching hold at most 15 entries
 each and Ideas at most 10, each entry of at most 60 words, and every name in a
 seen list must be a nebula of the repository. `quasar.py lessons --check` enforces
-all of this and names the line, the entry and the fix for every error.
-`quasar.py lessons` prints the Lessons entries with their ids for an agent to
-read (`--all` adds Watching and Ideas), and refuses an invalid file.
+all of this, why lines included, and names the line, the entry and the fix for
+every error; its `ok:` line also counts the Lessons and Watching entries that
+have no why line yet. `quasar.py lessons` prints the Lessons entries with their
+ids for an agent to read (`--all` adds Watching and Ideas), and refuses an
+invalid file. It leaves the why lines out, since the planner acts on the
+entries, not their reasons; `--why` prints them too, for the dreamer.
 
 ## Safety
 
