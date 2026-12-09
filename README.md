@@ -1055,7 +1055,11 @@ The `skill-eval` skill measures what a skill or agent prompt actually teaches a
 model, and `scripts/skilleval.py` does the work. It splits the file into about
 25 atoms (a question and the answer the file implies), asks Haiku each question
 without and with the file in context, and has Sonnet judge every answer
-leniently (the idea) and strictly (the exact details). Each atom is then
+leniently (the idea) and strictly (the exact details). The default models are
+the explicit ids `us.anthropic.claude-haiku-5-5` and
+`us.anthropic.claude-sonnet-5-5`, not the aliases `haiku` and `sonnet`, which
+managed settings can remap to another model; pass `--answerer`, `--judge` or
+`--model` to use others. Each atom is then
 `redundant` (known anyway: may be cut), `harmful` (the file made things worse:
 fix first), `novel` (the file teaches it: keep) or `ineffective` (the file fails
 to teach it: rewrite). Ask your agent to evaluate a skill, or run the commands

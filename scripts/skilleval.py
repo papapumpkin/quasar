@@ -53,6 +53,11 @@ DEFAULT_TIMEOUT = 300    # seconds allowed for each model call
 # key, so a change to the isolation never reuses answers given under the old one.
 CONTEXT = "isolated-1"
 DEFAULT_JOBS = 4
+# Default models, as explicit Bedrock ids rather than the aliases haiku and sonnet: managed
+# settings can remap an alias to another model (they once pinned all three to Opus), and the
+# results would then silently measure the wrong model.
+HAIKU = "us.anthropic.claude-haiku-5-5"
+SONNET = "us.anthropic.claude-sonnet-5-5"
 
 ATOMIZE_SCHEMA = {
     "type": "object",
@@ -3052,7 +3057,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("skill", metavar="SKILL", help="the skill or prompt file to split")
     sp.add_argument("--out", required=True, metavar="DIR", help="directory to write atoms.json in")
     sp.add_argument("--count", type=positive_int, default=25, help="about how many atoms to ask for (default 25)")
-    sp.add_argument("--model", default="sonnet", help="atomizer and leak-check model (default sonnet)")
+    sp.add_argument("--model", default=SONNET, help=f"atomizer and leak-check model (default {SONNET})")
     sp.add_argument("--draw", type=non_negative_int, default=0, metavar="N",
                     help="draw number: a different N gives a fresh, separately cached set of atoms (default 0)")
     add_model_options(sp)
@@ -3080,7 +3085,7 @@ as ~/... when under the home directory."""
     sp.add_argument("skill", metavar="SKILL", help="the skill file the atoms were made from")
     sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
     sp.add_argument("--out", required=True, metavar="DIR", help="directory to write scenarios.json in")
-    sp.add_argument("--model", default="sonnet", help="scenario writer and leak-check model (default sonnet)")
+    sp.add_argument("--model", default=SONNET, help=f"scenario writer and leak-check model (default {SONNET})")
     sp.add_argument("--draw", type=non_negative_int, default=0, metavar="N",
                     help="draw number: a different N gives a fresh, separately cached set of scenarios "
                          "(default 0)")
@@ -3103,8 +3108,8 @@ as ~/... when under the home directory."""
                     help="the skill file to probe (may be an edited version of the atomized one)")
     sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
     sp.add_argument("--out", required=True, metavar="RESULTS_JSON", help="the results file to write")
-    sp.add_argument("--answerer", default="haiku", help="model that answers the questions (default haiku)")
-    sp.add_argument("--judge", default="sonnet", help="model that grades the answers (default sonnet)")
+    sp.add_argument("--answerer", default=HAIKU, help=f"model that answers the questions (default {HAIKU})")
+    sp.add_argument("--judge", default=SONNET, help=f"model that grades the answers (default {SONNET})")
     sp.add_argument("--samples", type=positive_int, default=1, metavar="N",
                     help="answers per arm per atom; an arm passes by strict majority (default 1)")
     sp.add_argument("--scenarios", metavar="SCENARIOS_JSON",
@@ -3240,9 +3245,9 @@ directory."""
     sp.add_argument("--atom", required=True, metavar="ID", help="the id of the atom to break")
     sp.add_argument("--kind", required=True, metavar="KIND", help="delete, bury or contradict")
     sp.add_argument("--filler", metavar="FILE", help="text to bury the atom's lines under (kind bury)")
-    sp.add_argument("--model", default="sonnet",
+    sp.add_argument("--model", default=SONNET,
                     help="model that rewrites lines for contradict and makes the --check-restated check "
-                         "(default sonnet)")
+                         f"(default {SONNET})")
     sp.add_argument("--check-restated", action="store_true",
                     help="for kind delete, ask --model whether the mutant still states the atom's rule "
                          "and record restated and restated_lines in the sidecar")
@@ -3324,15 +3329,15 @@ relative and as ~/... when under the home directory."""
                     help="catchable atoms to mutate in every kind (default 6; all when fewer)")
     sp.add_argument("--seed", type=int, default=0, help="seed that picks the atoms (default 0)")
     sp.add_argument("--filler", metavar="FILE", help="text to bury atoms' lines under (kind bury)")
-    sp.add_argument("--model", default="sonnet",
+    sp.add_argument("--model", default=SONNET,
                     help="model that rewrites lines for contradict and makes the --check-restated checks "
-                         "(default sonnet)")
+                         f"(default {SONNET})")
     sp.add_argument("--check-restated", action="store_true",
                     help="ask --model whether each delete mutant still states its atom's rule, and "
                          "report the catch rate of those that do not")
     sp.add_argument("--keep", metavar="DIR", help="keep the mutants, their sidecars and all probe results here")
-    sp.add_argument("--answerer", default="haiku", help="probe answerer model (default haiku)")
-    sp.add_argument("--judge", default="sonnet", help="probe judge model (default sonnet)")
+    sp.add_argument("--answerer", default=HAIKU, help=f"probe answerer model (default {HAIKU})")
+    sp.add_argument("--judge", default=SONNET, help=f"probe judge model (default {SONNET})")
     sp.add_argument("--samples", type=positive_int, default=1, metavar="N",
                     help="answers per arm per atom; an arm passes by strict majority (default 1)")
     sp.add_argument("--scenarios", metavar="SCENARIOS_JSON",
@@ -3416,7 +3421,7 @@ shows these results; `compare` refuses them."""
                     help="grade only the N most recently modified sessions in use")
     sp.add_argument("--chunks-out", metavar="FILE",
                     help="also write the scrubbed chunks the judge saw (keep it uncommitted)")
-    sp.add_argument("--judge", default="sonnet", help="model that grades the chunks (default sonnet)")
+    sp.add_argument("--judge", default=SONNET, help=f"model that grades the chunks (default {SONNET})")
     add_model_options(sp)
     sp.set_defaults(func=cmd_transcripts)
 
@@ -3578,7 +3583,7 @@ file exits 2. `report` shows these results; `compare` refuses them."""
     sp.add_argument("--arms", default="without,inline", metavar="ARM[:PATH],...",
                     help=f"arms to run: {', '.join(TASK_ARMS)} (default without,inline)")
     sp.add_argument("--trials", type=positive_int, default=3, metavar="K", help="runs per task and arm (default 3)")
-    sp.add_argument("--model", default="sonnet", help="the agent's model (default sonnet)")
+    sp.add_argument("--model", default=SONNET, help=f"the agent's model (default {SONNET})")
     sp.add_argument("--max-turns", type=positive_int, default=40, metavar="N",
                     help="the agent's turn limit, passed to claude --max-turns (default 40)")
     sp.add_argument("--run-timeout", type=positive_int, default=900, metavar="SECONDS",

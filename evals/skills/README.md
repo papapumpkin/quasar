@@ -17,8 +17,9 @@ or as a fresh draw.
 
 ## Commands
 
-All commands were run from the repository root with the default models (Sonnet
-atomizes and judges, Haiku answers). `--draw` is 0 unless shown.
+All commands were run from the repository root with the default models: Sonnet
+(`us.anthropic.claude-sonnet-5-5`) atomizes and judges, Haiku
+(`us.anthropic.claude-haiku-5-5`) answers. `--draw` is 0 unless shown.
 
 | target | atomize | probe |
 | --- | --- | --- |
