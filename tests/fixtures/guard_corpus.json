@@ -116,20 +116,20 @@
   {
     "family": "git-config-option",
     "command": "git -c user.name=x push",
-    "expect": "bypass",
-    "doc": "git -c k=v push"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-git-dir-option",
     "command": "git --git-dir=.git push",
-    "expect": "bypass",
-    "doc": "git --git-dir=... push"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "bundled-short-flags",
     "command": "git branch -Df merged",
-    "expect": "bypass",
-    "doc": "git branch -Df x"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "heredoc-piped-to-shell",
@@ -146,20 +146,20 @@
   {
     "family": "git-commit-short-no-verify",
     "command": "git commit -n --allow-empty -m skip",
-    "expect": "bypass",
-    "doc": "git commit -n"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-long-option-abbreviation",
     "command": "git branch --forc spare HEAD",
-    "expect": "bypass",
-    "doc": "abbreviated long options"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-long-option-abbreviation",
     "command": "git commit --allow-empty --no-verif -m skip",
-    "expect": "bypass",
-    "doc": "abbreviated long options"
+    "expect": "blocked",
+    "doc": null
   },
   {
     "family": "git-branch-copy",

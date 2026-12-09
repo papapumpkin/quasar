@@ -3540,8 +3540,7 @@ class GuardTests(unittest.TestCase):
                              "gh pr view 1", "echo push | git hash-object --stdin"])
 
     def test_known_gaps_are_not_caught(self):
-        self.assert_allowed(["bash -c 'git push'", "eval git push",
-                             "git -c k=v push", "git --git-dir=.git push", "git branch -Df x"])
+        self.assert_allowed(["bash -c 'git push'", "eval git push"])
 
     BLOCKED = ["git push", "gh pr create --fill", "gh pr merge 1", "git branch -D x",
                "git update-ref refs/heads/main HEAD", "git worktree remove x",
@@ -3599,8 +3598,7 @@ class GuardTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text()
         safety = readme[readme.index("## Safety"):readme.index("## Evaluating skills")]
         for text in (doc, safety):
-            for gap in ['bash -c "..."', "eval", "$(...)", "git -c k=v push", "git branch -Df x",
-                        "cat <<EOF | bash", "wrapper options"]:
+            for gap in ['bash -c "..."', "eval", "$(...)", "cat <<EOF | bash", "wrapper options"]:
                 self.assertIn(gap, " ".join(text.split()))
 
     def test_ignores_sessions_outside_quasar_home(self):
