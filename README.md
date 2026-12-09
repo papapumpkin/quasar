@@ -1067,6 +1067,16 @@ also refuses a report given to `review --report`, `set --report` or
 `judge --notes` when the file itself is a symlink, so a link planted at that path
 can't become the evidence for a verdict.
 
+Proof output goes into pull request bodies, so `check` looks for likely secrets:
+AWS access keys, GitHub, Anthropic, OpenAI and Slack tokens, and private key
+headers. It refuses a proof whose command output holds one, naming the command
+and the kind but never the value, and saves no proof. In the output tail it
+prints for a failing setup, check or proof command, it replaces each one with
+`[redacted <kind>]`. Every proof it saves has a "Likely secrets in the diff"
+section that lists, by file, line and kind, the phase's added lines holding one;
+these never fail the check, since a test fixture may look like a key. The kinds
+are a short list of well-known formats, not a full secret scanner.
+
 Setup, check and proof commands get no input and have a time limit: 600 seconds
 each, or `timeout:` in `nebula.md`. The script can't tell whether a reviewer really
 gave an approval; the scheduler's instructions cover that.
