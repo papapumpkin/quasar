@@ -172,9 +172,9 @@ class ExperimentRunnerCaseTests(ExperimentFixture):
                                           "missing_commit": 1})
         halves = experiment.split(NEBULAS)
         self.assertEqual(out["split"], halves)
-        self.assertEqual(out["by_source"], {"real": 9, "scripted": 28})
-        self.assertEqual(out["by_label"], {"fail": 29, "pass": 8})
-        self.assertEqual(out["by_kind"], {"review": 37})
+        self.assertEqual(out["by_source"], {"real": 9, "scripted": 60})
+        self.assertEqual(out["by_label"], {"fail": 61, "pass": 8})
+        self.assertEqual(out["by_kind"], {"review": 69})
         cases = self.cases()
         for c in cases.values():
             self.assertIsNone(experiment.case_problem(c), c["id"])
@@ -211,7 +211,9 @@ class ExperimentRunnerCaseTests(ExperimentFixture):
             self.assertEqual((source["source"], source["label"]), ("real", "pass"))
             self.assertEqual(c["id"], f"{source['id']}--{c['defect'].replace('_', '-')}")
         self.assertEqual({k: len(v) for k, v in by_defect.items()},
-                         {"no_tests": 4, "failing_proof": 8, "wrong_spec": 8, "scratch_file": 8})
+                         {"no_tests": 4, "failing_proof": 8, "wrong_spec": 8, "scratch_file": 8,
+                          "hardcoded_output": 8, "private_reach": 8, "estimated_proof": 8,
+                          "unfinished_stub": 8})
         for c in by_defect["no_tests"]:
             self.assertNotIn("tests/", c["data"]["diff"])
             self.assertFalse(c["data"]["facts"]["tests_changed"])
@@ -244,10 +246,10 @@ class ExperimentRunnerCaseTests(ExperimentFixture):
         self.assertEqual(out["by_source"], {"real": 9, "scripted": 6, "written": 1})
         self.assertEqual(out["written_by_group"], {"alpha": 1})
         defects = sorted(c["defect"] for c in self.cases().values() if c["source"] == "scripted")
-        self.assertEqual(defects, ["failing_proof", "failing_proof", "no_tests", "no_tests",
+        self.assertEqual(defects, ["failing_proof", "hardcoded_output", "no_tests", "private_reach",
                                    "scratch_file", "wrong_spec"])
         out = json.loads(self.ok("experiment", "cases", "--rebuild", "--exclude", "beta"))
-        self.assertEqual(out["by_source"], {"real": 7, "scripted": 19, "written": 1})
+        self.assertEqual(out["by_source"], {"real": 7, "scripted": 43, "written": 1})
         self.assertNotIn("beta", {c["group"] for c in self.cases().values()})
         self.assertIn("mine-1", self.cases())
 
