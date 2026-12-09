@@ -3,7 +3,9 @@
 `gather(repo, names)` reads each nebula's spec, state.json, comments.json, review
 rounds, defect reports, ledger and judgements, and asks git what became of each landed
 phase on the base branch. Each phase also points to the raw records behind its signals
-(round files, reviewer and coder transcripts, defect reports, its diff range).
+(round files, reviewer and coder transcripts, defect reports, its diff range). Across
+nebulas it reports review health per prompt version and how nebulas that applied each
+lesson went against those that didn't.
 `markdown(data)` writes the same facts for an agent to read. Nothing
 here writes a file or moves a ref, and a broken nebula is reported as far as it can
 be read, never as an error.
@@ -25,8 +27,11 @@ from quasar import COUNTS, Nebula, QuasarError, git
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
 REQUEST_RE = re.compile(r"> \(([^,()]+),([^()]*)\)")
 QUOTE_RE = re.compile(r"(?<![\w-])([a-z0-9][a-z0-9-]*)\s+([a-z0-9][a-z0-9-]*)\s+round\s+(\d+)(?!\d)")
+APPLIED_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}: )?Applied lesson ([LW]\d+):")
 FOLLOW_UP_DAYS = 30
 FOLLOW_UP_MAX = 5
+SKEW_MIN_ROUNDS = 10
+SKEW_SHARE = 0.8
 
 
 # --------------------------------------------------------------------------
@@ -397,7 +402,14 @@ def _checked_phase(neb_name: str, pid: str, st: dict) -> dict:
     return st
 
 
-def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
+def started(events: list[dict]) -> str | None:
+    """The earliest `ts` among the events that `ledger.parse_time` can parse, as written."""
+    times = [e["ts"] for e in events if ledger.parse_time(e.get("ts")) is not None]
+    return min(times, key=ledger.parse_time) if times else None
+
+
+def nebula_signals(neb: Nebula, nebulas: set[str]) -> tuple[dict, list[dict]]:
+    """A nebula's signals, and its ledger's `review` events for `review_health`."""
     meta, body = _spec(neb)
     state = _read_json(neb.state_path, {})
     states = state.get("phases") if isinstance(state.get("phases"), dict) else {}
@@ -451,6 +463,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
     nebula_agents = agents(events, "-")
     return {
         "name": neb.name, "title": _text(meta.get("title"), neb.name), "base": base,
+        "started": started(events),
         "approval": quasar.approval_status(neb, state), "hardening": hardening,
         "quotes": hardening_quotes(files, nebulas) if hardening else [],
         "request_sources": request_sources(body),
@@ -459,7 +472,72 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> dict:
         "time": nebula_time([p["time"] for p in phases]),
         "tokens": tokens([a for p in phases for a in p["agents"]] + nebula_agents),
         "extras": {"ledger": (neb.dir / ledger.LEDGER_FILE).is_file(), "judgements": judgement_lines(neb)},
-    }
+    }, [e for e in events if e.get("event") == "review"]
+
+
+def _recorded(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _skew(rounds: int, passed: int) -> str | None:
+    if rounds < SKEW_MIN_ROUNDS:
+        return None
+    for verdict, n in (("pass", passed), ("fail", rounds - passed)):
+        if n > SKEW_SHARE * rounds:
+            return verdict
+    return None
+
+
+def review_health(reviews: list[dict]) -> list[dict]:
+    """Review rounds grouped by the (version, config_hash) they were recorded under, in
+    the order of each group's earliest parsable `ts`; groups without one come last.
+    `reviews` holds every nebula's `review` events, in nebula then ledger order."""
+    groups: dict[tuple, dict] = {}
+    for e in reviews:
+        key = (_recorded(e.get("version")), _recorded(e.get("config_hash")))
+        g = groups.setdefault(key, {"version": key[0], "config_hash": key[1], "rounds": 0, "passed": 0,
+                                    "first_reviews": 0, "first_passed": 0, "earliest": None})
+        passed = e.get("verdict") == "pass"
+        first = type(e.get("round")) is int and e["round"] == 1
+        g["rounds"] += 1
+        g["passed"] += passed
+        g["first_reviews"] += first
+        g["first_passed"] += first and passed
+        ts = ledger.parse_time(e.get("ts"))
+        if ts is not None and (g["earliest"] is None or ts < g["earliest"]):
+            g["earliest"] = ts
+    ordered = sorted(groups.values(), key=lambda g: (1,) if g["earliest"] is None else (0, g["earliest"]))
+    return [{**{k: v for k, v in g.items() if k != "earliest"}, "skew": _skew(g["rounds"], g["passed"])}
+            for g in ordered]
+
+
+def applied_lessons(decision_list: list[str]) -> set[str]:
+    """The lesson ids a nebula's Decisions record applying (`Applied lesson L<n>: ...`)."""
+    return {m.group(2) for d in decision_list for m in [APPLIED_RE.match(d)] if m}
+
+
+def _group(nebs: list[dict]) -> dict:
+    phases = [p for n in nebs for p in n["phases"]]
+    return {"nebulas": len(nebs), "phases_reviewed": sum(p["rounds"] > 0 for p in phases),
+            "first_review_passed": sum(p["first_review_pass"] is True for p in phases),
+            "failed_reviews": sum(p["counts"]["failed_reviews"] for p in phases)}
+
+
+def lesson_outcomes(nebs: list[dict]) -> list[dict]:
+    """For each lesson some nebula applied, those nebulas against the ones that didn't
+    and started at or after the earliest start among them."""
+    applied = {n["name"]: applied_lessons(n["decisions"]) for n in nebs}
+    ids = sorted({i for found in applied.values() for i in found}, key=lambda i: (i[0], int(i[1:]), i))
+    out = []
+    for lesson in ids:
+        users = [n for n in nebs if lesson in applied[n["name"]]]
+        starts = [ledger.parse_time(n["started"]) for n in users if n["started"] is not None]
+        earliest = min(starts) if starts else None
+        others = [n for n in nebs if lesson not in applied[n["name"]] and earliest is not None
+                  and n["started"] is not None and ledger.parse_time(n["started"]) >= earliest]
+        out.append({"id": lesson, "applied_in": sorted(n["name"] for n in users),
+                    "applied": _group(users), "not_applied": _group(others)})
+    return out
 
 
 def gather(repo: Path, names: list[str]) -> dict:
@@ -471,7 +549,8 @@ def gather(repo: Path, names: list[str]) -> dict:
             if name not in nebulas:
                 raise QuasarError(f"no nebula named {name}")
     chosen = sorted(set(names) if names else nebulas)
-    out = [nebula_signals(Nebula(name, cwd=repo), nebulas) for name in chosen]
+    gathered = [nebula_signals(Nebula(name, cwd=repo), nebulas) for name in chosen]
+    out = [n for n, _ in gathered]
     phases = [p for n in out for p in n["phases"]]
     totals = {
         "nebulas": len(out), "phases": len(phases),
@@ -485,11 +564,12 @@ def gather(repo: Path, names: list[str]) -> dict:
         "phases_reviewed": sum(p["rounds"] > 0 for p in phases),
         "first_review_passed": sum(p["first_review_pass"] is True for p in phases),
         "tokens": sum_tokens([n["tokens"] for n in out]),
+        "by_version": review_health([e for _, reviews in gathered for e in reviews]),
     }
     timed = [p["time"]["wall_seconds"] for p in phases if p["time"]["wall_seconds"] is not None]
     totals["phases_timed"] = len(timed)
     totals["median_phase_seconds"] = statistics.median(timed) if timed else None
-    return {"repo": repo.name, "nebulas": out, "totals": totals}
+    return {"repo": repo.name, "nebulas": out, "totals": totals, "lesson_outcomes": lesson_outcomes(out)}
 
 
 # --------------------------------------------------------------------------
@@ -580,6 +660,22 @@ def _agent_line(a: dict) -> str:
     return f"{a['role']} {a['agent_id']}: {cost}, " + (a["transcript"] or "no transcript found")
 
 
+def _version_line(v: dict) -> str:
+    line = (f"- {v['version'] or 'unknown'} {v['config_hash'] or 'unknown'}: {v['passed']} of {v['rounds']} "
+            f"rounds passed, first review passed {v['first_passed']} of {v['first_reviews']}")
+    return line + (f", skew: {v['skew']}" if v["skew"] else "")
+
+
+def _outcome_text(g: dict) -> str:
+    return (f"first review passed {g['first_review_passed']} of {_plural(g['phases_reviewed'], 'phase')}, "
+            f"{_plural(g['failed_reviews'], 'failed review')}")
+
+
+def _lesson_line(o: dict) -> str:
+    return (f"- {o['id']} applied in {', '.join(o['applied_in'])}: {_outcome_text(o['applied'])}; "
+            f"not applied ({_plural(o['not_applied']['nebulas'], 'nebula')}): {_outcome_text(o['not_applied'])}")
+
+
 def markdown(data: dict) -> str:
     lines = [f"# Signals for {data['repo']}"]
     for n in data["nebulas"]:
@@ -624,6 +720,10 @@ def markdown(data: dict) -> str:
         if shown:
             lines += ["", "Extras: " + ", ".join(shown)]
     t = data["totals"]
+    if t["by_version"]:
+        lines += ["", "Review health:"] + [_version_line(v) for v in t["by_version"]]
+    if data["lesson_outcomes"]:
+        lines += ["", "Lesson outcomes:"] + [_lesson_line(o) for o in data["lesson_outcomes"]]
     lines += ["", f"{t['nebulas']} nebulas, {t['phases']} phases, {t['clean']} clean, "
                   f"{t['failed_reviews']} failed reviews, {t['spec_defects']} spec defects, "
                   f"{t['human_comments']} human comments, {t['merged']} merged, {t['reverted']} reverted; "
