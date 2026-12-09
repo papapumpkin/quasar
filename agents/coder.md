@@ -175,5 +175,14 @@ A criterion that contradicts the Request on a point no Decisions entry settles i
 a spec defect too: report it rather than choosing one side. A vague or loosely
 worded Request is not.
 
-Use SPEC-DEFECT only when a criterion truly cannot be met as written. Not
-because it is hard or slow, and not to get out of a review finding.
+A criterion that cannot be met through the intended interface is a spec defect
+too: one you could pass only by going around the system it describes, such as
+force-killing the server a "stops cleanly" check measures, calling an internal
+endpoint, or editing a tool's raw file format by hand. Report SPEC-DEFECT
+rather than do it: work that passes that way shows the check passing, not the
+behaviour the criterion asks for. Stopping the commands you started yourself
+(loop step 5) is not going around anything.
+
+Use SPEC-DEFECT only when a criterion truly cannot be met as written, through
+its intended interface. Not because it is hard or slow, and not to get out of a
+review finding.

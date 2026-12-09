@@ -102,14 +102,26 @@ Only `bug` and `risk` issues are verified; nits are listed unverified.
    `verify-2`, ...) makes its own checkout.
 3. Spawn one `verifier` agent per batch, all in parallel, each with fresh
    context. Give each only
-   its checkout's path and, for each of its issues, the id, title, location,
-   description and severity, as recorded.
-4. Write each reply's JSON to a temp file and run
+   its checkout's path, for each of its issues the id, title, location,
+   description and severity, as recorded, and its time budget (step 4).
+4. Each spawn message states a time budget of 20 minutes and tells the
+   verifier: run `date` when you start and again before each issue; once 20
+   minutes have passed since the start, stop and reply with what you have.
+   Record each issue not yet settled as `unconfirmed`, with an explanation that
+   starts with `time budget spent`, the most likely `kind`, `files: []`, and
+   `command` and `output` either as empty strings or as the last command you
+   ran for it and its output. A verifier tracks the budget itself because the
+   orchestrator cannot stop one on time on every host, and one slow
+   verification would otherwise hold up the audit and inflate its cost. Wait
+   for every verifier's reply as usual; never stop one on time.
+5. Write each reply's JSON to a temp file and run
    `quasar audit record <id> verifications <file>`.
 
 ## 5. Report
 
-Run `quasar audit report <id>`. It writes `report.md` in the audit's folder and
+Start this section only once every verifier has returned a reply, usable or
+handled under section 6, because `quasar audit clean` deletes the checkouts and
+would pull one from under a verifier still using it. Run `quasar audit report <id>`. It writes `report.md` in the audit's folder and
 prints its path and the counts. Then run `quasar audit clean <id>`, which removes
 the checkouts and keeps the records and the report.
 
@@ -133,6 +145,9 @@ In a few lines:
   each lens found and how many only it found. When a lens found no confirmed
   issue that only it found, say so: that is the evidence for re-checking the
   default mix of reviewers. The tally measures the lenses, not the issues;
+- the issues whose verification explanation starts with `time budget spent`,
+  because they are unconfirmed for lack of time, not because they failed to
+  reproduce, and a re-run may settle them;
 - anything left out under section 6;
 - the report's path.
 
