@@ -302,9 +302,10 @@ rebase-merging keep the stack intact; squash-merging means each next PR needs a
 rebase. For `none`, it names the nebula branch (`nebula_branch`), says the branch is
 kept (cleanup removes worktrees only) and that it can be a later nebula's `base:`
 or be merged by the user. When nothing landed on it because every phase is in
-`not_landed` (a moonshot whose only phase is its `lands: false` attempt), the
-nebula branch holds nothing new: instead name each `not_landed` phase's branch
-and say to keep it until the distill runs. If you stopped above because a `summary` failed or
+`not_landed` (a moonshot whose phases are its judge trial and its `lands: false`
+attempts, one or several), the nebula branch holds nothing new: instead name each
+`not_landed` phase's branch, every attempt's and the trial's, and say to keep them
+until the distill runs. If you stopped above because a `summary` failed or
 proof showed secrets, the final message says why instead of giving PR links.
 
 ## 7. Dream and harden
@@ -354,11 +355,18 @@ pull requests, or what section 6 handed the user instead.
      in `## Request` with the source `idea I<n>`. Any of them can also be taken
      as a moonshot ("Moonshot nebulas" in the nebula skill). Offer that;
      never plan or start one;
-   - for a `-moonshot` nebula, the attempt's result: its target, its floor, the
-     number reached and which stop rule ended it, from the proof and the
-     attempt's committed log, saying which numbers the host verified (in the
-     sandbox runtime only that the floor was reached; the rest is the coder's
-     own report). Offer to plan the distill, `<name>-distill`, with the
+   - for a `-moonshot` nebula, each attempt's result: its target, its floor, the
+     number reached, which stop rule ended it, and whether it passed the floor
+     or was kept as a failure, from its proof and the attempt's committed log,
+     saying which numbers the host verified (in the sandbox runtime only that
+     the floor was reached, or for a kept failure that it was measured; the
+     rest is the coder's own report); and its cost, the wall time and tokens the
+     host measured for that attempt phase, from `quasar signals <name> --json`:
+     in `nebulas[0].phases`, the entry whose `id` is the phase id, fields
+     `time.wall_seconds` and `tokens.total`. That `--json` call is a separate
+     one, for the attempt phases; it doesn't replace the two plain calls for the
+     pass rates below. The per-approach times in the log are the coder's own
+     report. Offer to plan the distill, `<name>-distill`, with the
      `quasar:nebula` skill (never plan it), and say to keep the moonshot's
      branches (no `quasar clean --all`) until the distill has run;
    - the dreamer's `Notes:` when they are not "none";

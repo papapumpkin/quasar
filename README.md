@@ -529,8 +529,12 @@ unchanged. The shape is written in the nebula skill ("Moonshot nebulas"):
   gain past the floor is a success: aiming for 100x and getting 5x is a good
   result. Explicit stop rules (target reached, gains stalled past the floor, a
   wall-time budget) say when to stop pushing.
-- **One unmerged attempt.** A `lands: false` phase may throw away existing
-  designs. Its proof, the number before and after, is the deliverable. Even when
+- **Kept attempts.** An attempt is a `lands: false` phase that may throw away
+  existing designs. It tries several assigned strategies and keeps every
+  approach on its branch, failures included, each in its own commit, with a log
+  of what each reached and learned. Several attempts, each with its own
+  strategy, can run in parallel. Each attempt's proof, the number before and
+  after, is the deliverable. Even when
   the code can't be merged, it is an existence proof: showing the win is
   possible steers later work toward it.
 - **A frozen, sandboxed judge.** Every check and proof sees the commit the phase
@@ -539,6 +543,11 @@ unchanged. The shape is written in the nebula skill ("Moonshot nebulas"):
   tests that guard behaviour. Run with coders sandboxed, the checks and proof
   run in a fresh guest the coder never touched, so the coder can't influence
   what judges it.
+- **A hardened, tested judge.** The measurement is built to be hard to game:
+  it leaves out what an attempt could cheat with, builds what it scores from
+  the checkout and fixes its own settings. Its noise is measured first, so a
+  floor inside the noise is never trusted. Before any attempt runs, a judge
+  trial tries to break it, and a hole it finds is closed first.
 - **Distill.** A later `<name>-distill` nebula, when you ask for it, ports the
   attempt's wins as small, mergeable pull requests.
 
