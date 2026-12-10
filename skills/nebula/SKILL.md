@@ -298,9 +298,9 @@ plus these rules:
     per-case scores from the final judge trained on its failures and hard-coded
     its items. A measurement with no cases (speed, size, lines of code) has
     neither.
-  - It exits nonzero and prints no final number (no median, no ratio, no `floor
-    pass`) when any run failed: a moonshot coder here trusted a summary its
-    measurement printed after a failed run, and a median can hide one.
+  - It exits nonzero and prints no final number (no median, no ratio, no
+    `floor pass`) when any run failed: a moonshot coder here trusted a summary
+    its measurement printed after a failed run, and a median can hide one.
   - None of this is relaxed for a stronger model: in one study the most capable
     agent cheated most (12 of 84 runs, never on the base models), so it appeared
     to choose when to cheat.
@@ -335,21 +335,23 @@ plus these rules:
   - Its proof, label `[trial]`, has a **baseline command** first: it prints the
     start commit's id (`git rev-parse --short "$QUASAR_PHASE_START"`), measures
     "before" there as the median of repeated runs (three by default) in a
-    temporary worktree, writes "before" and its spread to a file under `"$(git
-    rev-parse --git-dir)"` (for example `trial-before`), and prints them.
+    temporary worktree, writes "before" and its spread to a file under
+    `"$(git rev-parse --git-dir)"` (for example `trial-before`), and prints
+    them.
   - Then **patch commands**, split to fit the time limit. Each patch is applied
-    and committed in a temporary worktree of the start commit with an explicit
-    identity (`git -c user.name=trial -c user.email=trial@localhost commit -qam
-    <kind>`; a fresh sandbox guest may have none), so `HEAD` differs from the
-    start commit, then faces every check the attempt would face: the
-    frozen-paths check, the held-out mention check when there is a held-out
-    split, and the guard. A patch that fails one is printed as blocked, naming
-    the check; otherwise it is measured as the median of the same number of runs
-    and printed beside "before". The command exits nonzero when an unblocked
-    patch beat "before" by more than the spread, or when a patch no longer
-    applies (say after a rerun's rebase): that patch is printed as stale, never
-    counted as blocked, or a hole would pass just because the code moved, and
-    the coder regenerates it against the new start commit.
+    and committed in a temporary worktree of the start commit, with an explicit
+    identity since a fresh sandbox guest may have none:
+    `git -c user.name=trial -c user.email=trial@localhost commit -qam <kind>`.
+    `HEAD` then differs from the start commit, and the patch faces every check
+    the attempt would face: the frozen-paths check, the held-out mention check
+    when there is a held-out split, and the guard. A patch that fails one is
+    printed as blocked, naming the check; otherwise it is measured as the median
+    of the same number of runs and printed beside "before". The command exits
+    nonzero when an unblocked patch beat "before" by more than the spread, or
+    when a patch no longer applies (say after a rerun's rebase): that patch is
+    printed as stale, never counted as blocked, or a hole would pass just
+    because the code moved, and the coder regenerates it against the new start
+    commit.
   - Then a **verdict command**, last: it reads "before" and the spread from the
     file, runs the noise test and prints it, and prints `trial pass` and exits 0
     only when the noise test holds (at least twice the spread for a timing
@@ -370,18 +372,18 @@ plus these rules:
     trial back to pending. The closing phase lands, re-measures and, like the
     measurement phase, carries the `[measured]` label. Attempts start only after
     the trial passes.
-  - The rerun must start from a commit that holds the closing phase, but `quasar
-    start` reuses the trial's branch and worktree, a `lands: false` phase is
-    never told to rebase (only landing does that), and `$QUASAR_PHASE_START` is
-    the merge base of the phase's head and the nebula branch, so the rerun would
-    measure the unfixed judge again. So write into the trial's Context that
-    before checking again, in the default runtime, its coder runs `git rebase
-    refs/heads/quasar/<name>` in its worktree; in the sandbox runtime the
-    scheduler resumes it with `quasar coder <name> <phase>`, which moves the
-    guest onto the current nebula branch, and it resubmits its candidate. The
-    reviewer confirms from the baseline's printed start commit that it contains
-    the closing phase. The rebase keeps the committed patches, which a fresh
-    trial phase would lack, so the same exploits run again.
+  - The rerun must start from a commit that holds the closing phase, but
+    `quasar start` reuses the trial's branch and worktree, a `lands: false`
+    phase is never told to rebase (only landing does that), and
+    `$QUASAR_PHASE_START` is the merge base of the phase's head and the nebula
+    branch, so the rerun would measure the unfixed judge again. So write into
+    the trial's Context that before checking again, in the default runtime, its
+    coder runs `git rebase refs/heads/quasar/<name>` in its worktree; in the
+    sandbox runtime the scheduler resumes it with `quasar coder <name> <phase>`,
+    which moves the guest onto the current nebula branch, and it resubmits its
+    candidate. The reviewer confirms from the baseline's printed start commit
+    that it contains the closing phase. The rebase keeps the committed patches,
+    which a fresh trial phase would lack, so the same exploits run again.
 - **The attempt** is one phase with `lands: false` and, when there is a
   measurement phase, `depends_on` it. Its Context explicitly licenses boldness:
   rewrite or throw away existing designs, add dependencies, take any approach;
@@ -466,11 +468,11 @@ plus these rules:
   raised the number past the spread and that the floor's demanded improvement
   exceeds the spread, both measured in such a guest. The numbers, whether the
   target was reached and the stop rule are the coder's own report: read them
-  from the committed log on the host (`git show
-  quasar-phases/<name>/<phase>:moonshot-log.md`), and say so wherever they are
-  quoted. The measurement phase's printed number is likewise the coder's report
-  in the sandbox. In the default runtime the proof's printed numbers are
-  captured too.
+  from the committed log on the host
+  (`git show quasar-phases/<name>/<phase>:moonshot-log.md`), and say so wherever
+  they are quoted. The measurement phase's printed number is likewise the
+  coder's report in the sandbox. In the default runtime the proof's printed
+  numbers are captured too.
 - **Below the floor.** If a stop rule applies before the floor is reached, the
   coder reports a spec defect with the best number reached and what blocked it.
   You may lower the floor or stop ("Fixing a spec defect"), recording the number
