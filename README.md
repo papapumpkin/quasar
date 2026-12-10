@@ -1141,16 +1141,32 @@ managed settings can remap to another model; pass `--answerer`, `--judge` or
 `--model` to use others. Each atom is then
 `redundant` (known anyway: may be cut), `harmful` (the file made things worse:
 fix first), `novel` (the file teaches it: keep) or `ineffective` (the file fails
-to teach it: rewrite). Ask your agent to evaluate a skill, or run the commands
-yourself from the root of the repository that holds it:
+to teach it: rewrite). With `--placebo FILE`, `probe` also asks every question
+with an unrelated instruction document in place of the file (`evals/placebo.md`
+is the recommended one), fitted to the file's word count, and an atom the
+placebo teaches too is `nonspecific` instead of `novel`: any instructions in
+context get it right, so there is no evidence that this file teaches it. Ask
+your agent to evaluate a skill, or run the commands yourself from the root of
+the repository that holds it:
 
 ```bash
 skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (--draw N or --count N for a fresh set)
-skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3
+skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3 [--placebo evals/placebo.md]
 skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
-skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3
+skilleval.py stats evals/skills/<target>/results-baseline.json [--alpha A] [--json]   # p, q and borderline per atom
+skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3 [--placebo evals/placebo.md]
 skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
 ```
+
+`report` also has a `## Significance` section after the outcome counts, and
+`stats` prints its full table, with no model call: for each novel, nonspecific
+and harmful atom, a one-sided Fisher exact p on its strict verdicts (against the
+without arm, and the placebo arm when there is one) and a Benjamini–Hochberg
+q-value across the file's atoms; whether the atom is borderline (one changed
+verdict would change its outcome); and the smallest p the sample count allows,
+which is 0.05 at `--samples 3`, so few atoms can be supported once corrected.
+These numbers sit beside the verdicts and never change an outcome or an exit
+status.
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
 `--samples 3` roughly triples that. Each call runs in an empty temporary
@@ -1159,11 +1175,12 @@ the skill, never your project memory or repository. Every call is cached on
 disk, so re-running on unchanged files is free; a malformed reply is not cached,
 so the next run asks again. `compare` exits 1 if the edited file stopped
 teaching anything the original taught (strict, with the file in context), or,
-with `--no-harmful`, if it has a harmful atom; a waivers file is a JSON object
-of atom id to reason, for sampling flips and bad atoms only. Under each waiver
-`compare` prints the atom's base and new strict and lenient verdicts in both
-arms, and checks the reason's claims about the with-skill arm in four fixed
-forms (`every answer passes strict`, `strict is 1 of 3 in both`,
+with `--no-harmful`, if it has a harmful atom, and refuses (exit 2) two probes
+that differ in their placebo file or in having one; a waivers file is a JSON
+object of atom id to reason, for sampling flips and bad atoms only. Under each
+waiver `compare` prints the atom's base and new strict and lenient verdicts in
+both arms, and checks the reason's claims about the with-skill arm in four
+fixed forms (`every answer passes strict`, `strict is 1 of 3 in both`,
 `strict is 1 of 3 against 3 of 3 in the base`,
 `strict was 2 of 3 in the base and is 1 of 3 now`, in either mode); a claim the
 record contradicts makes `compare` exit 1. A probe cannot see

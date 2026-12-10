@@ -156,6 +156,12 @@ class WaiverLinesTests(WaiverCase):
         extra = {**FLAT_NOVEL, "placebo": ("FFF", "TTT")}
         self.pair({"a1": extra, "a2": FLAT_NOVEL, "a3": FLAT_NOVEL},
                   {"a1": extra, "a2": FLAT_NOVEL, "a3": FLAT_NOVEL})
+        for path in (self.base, self.new):
+            doc = json.loads(path.read_text())
+            for atom in doc["atoms"]:
+                atom.setdefault("placebo", atom["with"])
+            doc.update(placebo_file="evals/placebo.md", placebo_sha256=skilleval.sha256_file("evals/placebo.md"))
+            path.write_text(json.dumps(doc))
         _, out = self.compare({"a1": "bad atom"})
         self.assertEqual([line.split(":")[0] for line in self.waived(out)],
                          ["- a1 (nothing to waive in this run)", "  - with, base", "  - with, new",

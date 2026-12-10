@@ -4,7 +4,8 @@
 A skill file is split into atoms (one idea each, as a question and the answer
 the skill implies). Later stages ask a small model each question without and
 with the skill in context and judge both answers, so every atom is classified
-as redundant, harmful, novel or ineffective. Atoms can also be asked as
+as redundant, harmful, novel or ineffective (or nonspecific, when a placebo
+document in a third arm teaches it too). Atoms can also be asked as
 scenarios: a moment in an agent's work where the atom's rule should apply,
 judged by the action the model proposes. Mutation tests check the eval itself:
 they break an atom's lines on purpose and count how often a probe notices.
@@ -29,6 +30,7 @@ import datetime
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -39,10 +41,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable, NamedTuple
 
 OUTCOMES = ("redundant", "harmful", "novel", "ineffective")
+# Results with a placebo arm can also give nonspecific: the placebo teaches the atom too.
+ALL_OUTCOMES = OUTCOMES + ("nonspecific",)
 KINDS = ("proposition", "contract")
 ATOMS_VERSION = 1
 ATOMS_KEYS = ("version", "skill", "skill_sha256", "model", "draw", "cost_usd",
@@ -401,11 +406,16 @@ def scrub(text: str, repo=None) -> str:
     return text
 
 
-def outcome(without_pass: bool, with_pass: bool) -> str:
-    """The atom's outcome from whether each arm passes (see OUTCOMES)."""
+def outcome(without_pass: bool, with_pass: bool, placebo_pass: bool | None = None) -> str:
+    """The atom's outcome from whether each arm passes (see ALL_OUTCOMES).
+
+    placebo_pass is None for results without a placebo arm, which never give nonspecific.
+    """
     if without_pass:
         return "redundant" if with_pass else "harmful"
-    return "novel" if with_pass else "ineffective"
+    if not with_pass:
+        return "ineffective"
+    return "nonspecific" if placebo_pass else "novel"
 
 
 def arm_passes(verdicts: list[bool]) -> bool:
@@ -694,6 +704,36 @@ def arm_system(arm: str, skill_text: str, *, base: str = ANSWER_SYSTEM, context:
     return system if context is None else f"{context}\n\n{system}"
 
 
+def fit_placebo(placebo_text: str, words: int) -> str:
+    """The placebo text repeated or cut at a whole line to the fewest lines holding at least words words.
+
+    Copies are joined with one blank line between them; the result has no trailing newline.
+    """
+    t = placebo_text.rstrip("\n")
+    per_copy = len(t.split())
+    joined = "\n\n".join([t] * -(-words // per_copy))
+    kept, count = [], 0
+    for line in joined.split("\n"):
+        kept.append(line)
+        count += len(line.split())
+        if count >= words:
+            break
+    return "\n".join(kept)
+
+
+def read_placebo(path: Path) -> str:
+    """The placebo file's text; raises InputError when it is missing, unreadable or has no words."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        raise InputError(f"--placebo {path}: no such file") from None
+    except (OSError, UnicodeDecodeError) as e:
+        raise InputError(f"--placebo {path}: can't read it ({getattr(e, 'strerror', None) or e})") from None
+    if not text.split():
+        raise InputError(f"--placebo {path} has no words")
+    return text
+
+
 def redact_answer(text: str) -> str:
     """text with every phrase that reveals a provided skill replaced by [source] (see REDACTED)."""
     return REDACTED.sub("[source]", text)
@@ -726,15 +766,23 @@ def judge_verdict(data: dict) -> dict:
 
 def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: int,
           cache_dir: Path | None, jobs: int, scenarios_path: Path | None = None,
-          context_path: Path | None = None) -> dict:
+          context_path: Path | None = None, placebo_path: Path | None = None) -> dict:
     """Ask every atom in both arms, judge every answer, and classify each atom; the results document.
 
     With scenarios_path, only the atoms with a scenario are asked, as their situations, and judged
     against the required action. With context_path, its text opens the answerer's system prompt in
-    both arms. Raises InputError when the scenarios were not made from these atoms.
+    every arm. With placebo_path, a third arm, placebo, is asked as the with-arm is but with that
+    file fitted to the skill's word count (fit_placebo) in place of the skill. Raises InputError
+    when the scenarios were not made from these atoms, or when the placebo or the skill has no words.
     """
-    doc = load_atoms(atoms_path)
     text = skill.read_text()
+    placebo = None
+    if placebo_path is not None:
+        placebo_text = read_placebo(placebo_path)
+        if not text.split():
+            raise InputError(f"{skill} has no words to fit the placebo to")
+        placebo = fit_placebo(placebo_text, len(text.split()))
+    doc = load_atoms(atoms_path)
     atoms_sha256 = sha256_file(atoms_path)
     context = None if context_path is None else context_path.read_text().rstrip()
     if scenarios_path is None:
@@ -753,7 +801,11 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
         items = [(atom, scenario_prompt(by_id[atom["id"]]), scenario_judge_prompt, by_id[atom["id"]])
                  for atom in doc["atoms"] if atom["id"] in by_id]
     systems = {arm: arm_system(arm, text, base=base_system, context=context) for arm in ARMS}
-    asks = [(item, arm, n) for item in items for arm in ARMS for n in range(samples)]
+    arms = ARMS
+    if placebo is not None:
+        systems["placebo"] = arm_system("with", placebo, base=base_system, context=context)
+        arms = (*ARMS, "placebo")
+    asks = [(item, arm, n) for item in items for arm in arms for n in range(samples)]
 
     def guarded(func):
         def run(call):
@@ -784,7 +836,7 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
     entries = []
     for atom, *_ in items:
         entry = {"id": atom["id"]}
-        for arm in ARMS:
+        for arm in arms:
             got = [by_key[(atom["id"], arm, n)] for n in range(samples)]
             entry[arm] = {"answers": [t for t, _ in got],
                           "lenient": [v["lenient"] for _, v in got],
@@ -792,7 +844,7 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
                           "reasons": [v["reason"] for _, v in got]}
         entry["outcome"] = atom_outcomes(entry)
         entries.append(entry)
-    return {
+    results = {
         "version": RESULTS_VERSION,
         "skill": stored_path(skill),
         "skill_sha256": sha256_file(skill),
@@ -803,12 +855,11 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
         "context_sha256": None if context_path is None else sha256_file(context_path),
         "scenarios_file": None if scenarios_path is None else stored_path(scenarios_path),
         "scenarios_sha256": None if scenarios_path is None else sha256_file(scenarios_path),
-        "answerer": answerer,
-        "judge": judge,
-        "samples": samples,
-        "cost_usd": round(cost, 6),
-        "atoms": entries,
     }
+    if placebo_path is not None:
+        results.update(placebo_file=stored_path(placebo_path), placebo_sha256=sha256_file(placebo_path))
+    results.update(answerer=answerer, judge=judge, samples=samples, cost_usd=round(cost, 6), atoms=entries)
+    return results
 
 
 def cmd_probe(args) -> int:
@@ -819,9 +870,10 @@ def cmd_probe(args) -> int:
     doc = probe(skill, Path(args.atoms), answerer=args.answerer, judge=args.judge,
                 samples=args.samples, cache_dir=Path(args.cache), jobs=args.jobs,
                 scenarios_path=None if args.scenarios is None else Path(args.scenarios),
-                context_path=None if args.context is None else Path(args.context))
+                context_path=None if args.context is None else Path(args.context),
+                placebo_path=None if args.placebo is None else Path(args.placebo))
     write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
-    counts = {o: 0 for o in OUTCOMES}
+    counts = {o: 0 for o in outcomes_of(doc)}
     for entry in doc["atoms"]:
         counts[entry["outcome"]["strict"]] += 1
     asked = "atoms" if doc["method"] == "question" else "scenarios"
@@ -834,8 +886,9 @@ def cmd_probe(args) -> int:
 RESULTS_KEYS = ("version", "skill", "skill_sha256", "skill_words", "atoms_file", "atoms_sha256",
                 "answerer", "judge", "samples", "cost_usd", "atoms")
 ARM_LISTS = ("answers", "lenient", "strict", "reasons")
-URGENCY = ("harmful", "ineffective", "novel", "redundant")
-MARKERS = {"harmful": "H", "ineffective": "I", "novel": "N", "redundant": "R", None: "·"}
+PLACEBO_KEYS = ("placebo_file", "placebo_sha256")
+URGENCY = ("harmful", "ineffective", "nonspecific", "novel", "redundant")
+MARKERS = {"harmful": "H", "ineffective": "I", "nonspecific": "S", "novel": "N", "redundant": "R", None: "·"}
 # What a probe asked and what it was judged against, by method.
 ASKED_LABELS = {"question": ("Question", "Expected answer"), "scenario": ("Situation", "Required action")}
 
@@ -877,6 +930,13 @@ def results_problem(doc) -> str | None:
             return f"'{k}' is not a non-empty string, as method scenario needs"
         if method == "question" and doc.get(k) is not None:
             return f"'{k}' is set, but method question asks no scenarios"
+    placebo = [k for k in PLACEBO_KEYS if k in doc]
+    if placebo and len(placebo) < len(PLACEBO_KEYS):
+        return f"'{placebo[0]}' is set without '{next(k for k in PLACEBO_KEYS if k not in placebo)}'"
+    for k in placebo:
+        if not is_text(doc[k]):
+            return f"'{k}' is not a non-empty string"
+    arms = (*ARMS, "placebo") if placebo else ARMS
     if not isinstance(doc["atoms"], list):
         return "'atoms' is not a list"
     seen = set()
@@ -886,7 +946,9 @@ def results_problem(doc) -> str | None:
         if atom["id"] in seen:
             return f"atom id {atom['id']!r} is used more than once"
         seen.add(atom["id"])
-        for arm in ARMS:
+        if not placebo and "placebo" in atom:
+            return f"atom {atom['id']} has a 'placebo' arm, but the results name no placebo file"
+        for arm in arms:
             data = atom.get(arm)
             if not isinstance(data, dict):
                 return f"atom {atom['id']} has no '{arm}' object"
@@ -987,18 +1049,161 @@ def asked_items(results: dict, results_path) -> tuple[dict, dict]:
     return atoms_doc, {a["id"]: items[a["id"]] for a in results["atoms"]}
 
 
+def has_placebo(results: dict) -> bool:
+    return "placebo_sha256" in results
+
+
+def outcomes_of(results: dict) -> tuple[str, ...]:
+    """The outcomes a results document can give, in order: ALL_OUTCOMES with a placebo arm, else OUTCOMES."""
+    return ALL_OUTCOMES if has_placebo(results) else OUTCOMES
+
+
+def urgency_of(results: dict) -> tuple[str, ...]:
+    """URGENCY, left without nonspecific for results that have no placebo arm."""
+    return tuple(o for o in URGENCY if o in outcomes_of(results))
+
+
 def atom_outcomes(result_atom: dict) -> dict:
-    """{"lenient": outcome, "strict": outcome}, recomputed from the verdict lists."""
-    return {mode: outcome(arm_passes(result_atom["without"][mode]), arm_passes(result_atom["with"][mode]))
+    """{"lenient": outcome, "strict": outcome}, recomputed from the verdict lists of every arm it has."""
+    placebo = result_atom.get("placebo")
+    return {mode: outcome(arm_passes(result_atom["without"][mode]), arm_passes(result_atom["with"][mode]),
+                          None if placebo is None else arm_passes(placebo[mode]))
             for mode in ("lenient", "strict")}
 
 
 def outcome_counts(results: dict) -> dict:
-    counts = {mode: dict.fromkeys(OUTCOMES, 0) for mode in ("lenient", "strict")}
+    counts = {mode: dict.fromkeys(outcomes_of(results), 0) for mode in ("lenient", "strict")}
     for a in results["atoms"]:
         for mode, o in atom_outcomes(a).items():
             counts[mode][o] += 1
     return counts
+
+
+# Significance: exact arithmetic on the strict verdicts already in a probe's results. It is
+# evidence shown beside the outcomes and never changes one.
+DEFAULT_ALPHA = Fraction(1, 20)
+
+
+def fisher_greater(k_a: int, n_a: int, k_b: int, n_b: int) -> Fraction:
+    """The one-sided Fisher exact p that arm a passes more often than arm b.
+
+    With both arms' sizes and the total number of passes fixed, it is the hypergeometric
+    probability that arm a gets k_a or more of the passes. Raises ValueError unless each arm has
+    at least one sample and each count is between 0 and its arm's size.
+    """
+    if n_a < 1 or n_b < 1 or not 0 <= k_a <= n_a or not 0 <= k_b <= n_b:
+        raise ValueError(f"fisher_greater needs 0 <= k <= n and n >= 1 for both arms, got "
+                         f"{k_a} of {n_a} and {k_b} of {n_b}")
+    passes, total = k_a + k_b, n_a + n_b
+    ways = sum(math.comb(passes, x) * math.comb(total - passes, n_a - x)
+               for x in range(k_a, min(n_a, passes) + 1))
+    return Fraction(ways, math.comb(total, n_a))
+
+
+def benjamini_hochberg(ps: list[Fraction]) -> list[Fraction]:
+    """The Benjamini-Hochberg adjusted values of ps, in their order: step-up, monotone, capped at 1."""
+    m = len(ps)
+    qs: list[Fraction] = [Fraction(1)] * m
+    running = Fraction(1)
+    for rank, i in reversed(list(enumerate(sorted(range(m), key=lambda j: ps[j]), 1))):
+        running = min(running, Fraction(ps[i]) * m / rank)
+        qs[i] = running
+    return qs
+
+
+def borderline_count(k: int, n: int) -> bool:
+    """Whether one changed verdict among n, k of them passing, would change whether the arm passes."""
+    passes = 2 * k > n
+    return any(0 <= k2 <= n and (2 * k2 > n) != passes for k2 in (k - 1, k + 1))
+
+
+def atom_significance(result_atom: dict, n: int) -> dict:
+    """One atom's strict outcome, strict pass counts per arm, p-values and borderline flag."""
+    passes = {arm: sum(1 for v in result_atom[arm]["strict"] if v)
+              for arm in (*ARMS, "placebo") if arm in result_atom}
+    strict = atom_outcomes(result_atom)["strict"]
+    taught = strict in ("novel", "nonspecific")
+    p_novel = max(fisher_greater(passes["with"], n, passes[other], n)
+                  for other in ("without", "placebo") if other in passes) if taught else None
+    p_harmful = fisher_greater(passes["without"], n, passes["with"], n) if strict == "harmful" else None
+    deciding = [arm for arm in passes if arm in ARMS or taught]
+    return {"id": result_atom["id"], "outcome": strict, "passes": passes, "p_novel": p_novel,
+            "p_harmful": p_harmful, "borderline": any(borderline_count(passes[arm], n) for arm in deciding)}
+
+
+def significance(results: dict, alpha: Fraction) -> dict:
+    """The stats of a probe's results, exact (Fractions): per atom and per file (see `stats --help`).
+
+    q-values are Benjamini-Hochberg within the file, separately for the novel family (novel and
+    nonspecific atoms) and the harmful one.
+    """
+    n = results["samples"]
+    atoms = [atom_significance(a, n) for a in results["atoms"]]
+    for family in ("novel", "harmful"):
+        tested = [a for a in atoms if a[f"p_{family}"] is not None]
+        qs = dict(zip((a["id"] for a in tested), benjamini_hochberg([a[f"p_{family}"] for a in tested])))
+        for a in atoms:
+            a[f"q_{family}"] = qs.get(a["id"])
+    rows = []
+    for a in atoms:
+        q = a["q_novel"] if a["q_novel"] is not None else a["q_harmful"]
+        rows.append({"id": a["id"], "outcome": a["outcome"], "passes": a["passes"],
+                     "p_novel": a["p_novel"], "q_novel": a["q_novel"],
+                     "p_harmful": a["p_harmful"], "q_harmful": a["q_harmful"],
+                     "supported": q is not None and q <= alpha, "borderline": a["borderline"]})
+    return {"samples": n, "alpha": alpha, "p_floor": Fraction(1, math.comb(2 * n, n)),
+            "supported": {o: sum(1 for a in rows if a["outcome"] == o and a["supported"])
+                          for o in ("novel", "harmful")},
+            "borderline": [a["id"] for a in rows if a["borderline"]],
+            "placebo_sha256": results.get("placebo_sha256"), "atoms": rows}
+
+
+def stat_text(x: Fraction | None) -> str:
+    return "-" if x is None else f"{float(x):.4g}"
+
+
+def significance_lines(sig: dict) -> list[str]:
+    """The per-file lines of stats, which report shows under ## Significance."""
+    n = sig["samples"]
+    return [f"Supported at alpha {stat_text(sig['alpha'])} (Benjamini–Hochberg q at most alpha): "
+            f"{sig['supported']['novel']} novel, {sig['supported']['harmful']} harmful.",
+            f"Smallest possible p with {n} sample{'' if n == 1 else 's'} per arm: {stat_text(sig['p_floor'])}.",
+            "Borderline (one changed verdict would change the outcome): "
+            f"{', '.join(sig['borderline']) or 'none'}."]
+
+
+def stats_markdown(sig: dict) -> str:
+    arms = [arm for arm in (*ARMS, "placebo") if sig["placebo_sha256"] is not None or arm in ARMS]
+    out = ["| atom | outcome | " + " | ".join(arms) + " | p | q | supported | borderline |",
+           "| --- | --- | " + " | ".join("---:" for _ in arms) + " | ---: | ---: | --- | --- |"]
+    n = sig["samples"]
+    for a in sig["atoms"]:
+        family = "novel" if a["p_novel"] is not None else "harmful"
+        out.append(f"| {a['id']} | {a['outcome']} | "
+                   + " | ".join(f"{a['passes'][arm]}/{n}" for arm in arms)
+                   + f" | {stat_text(a[f'p_{family}'])} | {stat_text(a[f'q_{family}'])} | "
+                   f"{'yes' if a['supported'] else 'no'} | {'yes' if a['borderline'] else 'no'} |")
+    out += ["", *(f"- {line}" for line in significance_lines(sig))]
+    return "\n".join(out) + "\n"
+
+
+def stats_json(sig: dict) -> dict:
+    """sig with its exact values as floats."""
+    def num(x):
+        return None if x is None else float(x)
+    atoms = [{**a, **{k: num(a[k]) for k in ("p_novel", "q_novel", "p_harmful", "q_harmful")}}
+             for a in sig["atoms"]]
+    return {**sig, "alpha": num(sig["alpha"]), "p_floor": num(sig["p_floor"]), "atoms": atoms}
+
+
+def cmd_stats(args) -> int:
+    results = load_results(args.results)
+    if results["method"] not in METHODS:
+        raise InputError(f"stats needs the results of a question or scenario probe; {args.results} holds "
+                         f"{results['method']!r} results")
+    sig = significance(results, args.alpha)
+    sys.stdout.write(json.dumps(stats_json(sig), indent=2) + "\n" if args.json else stats_markdown(sig))
+    return 0
 
 
 def line_outcomes(atoms: list[dict], strict: dict, line_count: int) -> list[str | None]:
@@ -1057,6 +1262,7 @@ def atom_markdown(item: dict, result_atom: dict, method: str) -> list[str]:
         *asked_markdown(item, method),
         *arm_markdown("Without the skill", result_atom["without"]),
         *arm_markdown("With the skill", result_atom["with"]),
+        *(arm_markdown("With the placebo", result_atom["placebo"]) if "placebo" in result_atom else []),
         "",
     ]
 
@@ -1079,10 +1285,11 @@ def method_summary(results: dict) -> str:
     else:
         asked = "question"
     padded = "a context file before the system prompt" if results["context_sha256"] else "no context file"
-    return f"{asked}; {padded}"
+    placebo = f"; placebo {results['placebo_file']}" if has_placebo(results) else ""
+    return f"{asked}; {padded}{placebo}"
 
 
-def report_markdown(results: dict, atoms_doc: dict, items: dict, view) -> str:
+def report_markdown(results: dict, atoms_doc: dict, items: dict, view, significance: list[str]) -> str:
     outcomes = {a["id"]: atom_outcomes(a) for a in results["atoms"]}
     counts = outcome_counts(results)
     out = ["## Summary", "", f"- Skill probed: {results['skill']}"]
@@ -1100,11 +1307,16 @@ def report_markdown(results: dict, atoms_doc: dict, items: dict, view) -> str:
         "| outcome | lenient | strict |",
         "| --- | ---: | ---: |",
     ]
-    out += [f"| {o} | {counts['lenient'][o]} | {counts['strict'][o]} |" for o in OUTCOMES]
+    out += [f"| {o} | {counts['lenient'][o]} | {counts['strict'][o]} |" for o in outcomes_of(results)]
+    out += ["", "## Significance", "", *(f"- {line}" for line in significance)]
     harmful = [a for a in results["atoms"] if "harmful" in outcomes[a["id"]].values()]
-    ineffective = [a for a in results["atoms"]
-                   if outcomes[a["id"]]["strict"] == "ineffective" and a not in harmful]
-    for heading, chosen in (("## Harmful atoms", harmful), ("## Ineffective atoms", ineffective)):
+
+    def strict_only(o: str) -> list[dict]:
+        return [a for a in results["atoms"] if outcomes[a["id"]]["strict"] == o and a not in harmful]
+    sections = [("## Harmful atoms", harmful), ("## Ineffective atoms", strict_only("ineffective"))]
+    if has_placebo(results):
+        sections.append(("## Nonspecific atoms", strict_only("nonspecific")))
+    for heading, chosen in sections:
         out += ["", heading, ""]
         if not chosen:
             out.append("None.")
@@ -1117,7 +1329,8 @@ def report_markdown(results: dict, atoms_doc: dict, items: dict, view) -> str:
         out.append(view)
     else:
         text, line_os = view
-        out.append("Markers by strict outcome: H harmful, I ineffective, N novel, R redundant, · uncovered.")
+        out.append("Markers by strict outcome: "
+                   + ", ".join(f"{MARKERS[o]} {o}" for o in urgency_of(results)) + f", {MARKERS[None]} uncovered.")
         out.append("")
         width = len(str(len(text)))
         body = [f"{n:>{width}} {MARKERS[o]} {line}".rstrip() for n, (line, o) in enumerate(zip(text, line_os), 1)]
@@ -1126,13 +1339,14 @@ def report_markdown(results: dict, atoms_doc: dict, items: dict, view) -> str:
     return "\n".join(out) + "\n"
 
 
-HTML_COLOURS = {"harmful": "#f8c4c4", "ineffective": "#f8e3b0", "novel": "#c8ecc8",
+HTML_COLOURS = {"harmful": "#f8c4c4", "ineffective": "#f8e3b0", "nonspecific": "#e2d6f3", "novel": "#c8ecc8",
                 "redundant": "#dde3ea", None: "#ffffff"}
 
 
-def report_html(results: dict, view) -> str:
+def report_html(results: dict, view, significance: list[str]) -> str:
     esc = html.escape
     counts = outcome_counts(results)
+    shown = (*urgency_of(results), None)
     css = "\n".join(
         ["body{font-family:system-ui,sans-serif;margin:2em;color:#222}",
          "table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.2em .6em;text-align:right}",
@@ -1141,7 +1355,7 @@ def report_html(results: dict, view) -> str:
          ".l{white-space:pre-wrap;padding:0 .5em}.n{color:#777;display:inline-block;width:4em}",
          ".m{display:inline-block;width:1.5em;font-weight:bold}",
          ".legend span{display:inline-block;padding:.1em .6em;margin-right:.4em;border:1px solid #bbb}"]
-        + [f".{o or 'uncovered'}{{background:{c}}}" for o, c in HTML_COLOURS.items()])
+        + [f".{o or 'uncovered'}{{background:{c}}}" for o, c in HTML_COLOURS.items() if o in shown])
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en"><head><meta charset="utf-8">',
@@ -1156,14 +1370,15 @@ def report_html(results: dict, view) -> str:
         "<table><tr><th>outcome</th><th>lenient</th><th>strict</th></tr>",
     ]
     parts += [f'<tr class="{o}"><td>{o}</td><td>{counts["lenient"][o]}</td><td>{counts["strict"][o]}</td></tr>'
-              for o in OUTCOMES]
-    parts += ["</table>", "<h2>Per-line view</h2>"]
+              for o in outcomes_of(results)]
+    parts += ["</table>", "<h2>Significance</h2>", *(f"<p>{esc(line)}</p>" for line in significance),
+              "<h2>Per-line view</h2>"]
     if isinstance(view, str):
         parts.append(f"<p>{esc(view)}</p>")
     else:
         parts.append('<div class="legend">Strict outcome: '
                      + "".join(f'<span class="{o or "uncovered"}">{MARKERS[o]} {o or "uncovered"}</span>'
-                               for o in (*URGENCY, None))
+                               for o in shown)
                      + "</div>")
         parts.append('<div class="skill">')
         text, line_os = view
@@ -1181,9 +1396,11 @@ def report_probe(results: dict, args) -> int:
     strict = {a["id"]: atom_outcomes(a)["strict"] for a in results["atoms"]}
     view = annotated_lines(atoms_doc, Path(args.skill) if args.skill else stored_to_path(atoms_doc["skill"]),
                            strict)
-    sys.stdout.write(report_markdown(results, atoms_doc, items, view))
+    sig = [*significance_lines(significance(results, DEFAULT_ALPHA)),
+           f"Full table: skilleval.py stats {stored_path(args.results)}"]
+    sys.stdout.write(report_markdown(results, atoms_doc, items, view, sig))
     if args.html:
-        write_atomic(Path(args.html), report_html(results, view))
+        write_atomic(Path(args.html), report_html(results, view, sig))
     return 0
 
 
@@ -1391,7 +1608,7 @@ def compare_probe(base: dict, new: dict, args) -> int:
            "| outcome | base lenient | base strict | new lenient | new strict |",
            "| --- | ---: | ---: | ---: | ---: |"]
     out += [f"| {o} | {base_counts['lenient'][o]} | {base_counts['strict'][o]} | "
-            f"{new_counts['lenient'][o]} | {new_counts['strict'][o]} |" for o in OUTCOMES]
+            f"{new_counts['lenient'][o]} | {new_counts['strict'][o]} |" for o in outcomes_of(new)]
 
     unwaived_regressions = [a for a in regressions if a["id"] not in waivers]
     out += ["", "## Regressions", "",
@@ -1459,7 +1676,7 @@ def compare_probe(base: dict, new: dict, args) -> int:
 def cmd_compare(args) -> int:
     base = load_results(args.base)
     new = load_results(args.new)
-    for field in ("method", "context_sha256", "scenarios_sha256"):
+    for field in ("method", "context_sha256", "scenarios_sha256", "placebo_sha256"):
         if base.get(field) != new.get(field):
             raise InputError(f"{args.base} and {args.new} differ in {field} ({base.get(field)!r} vs "
                              f"{new.get(field)!r}), so they can't be compared")
@@ -3099,6 +3316,18 @@ def non_negative_fraction(raw: str) -> float:
     return value
 
 
+def alpha_value(raw: str) -> Fraction:
+    """A significance level, read exactly: a decimal or fraction strictly between 0 and 1."""
+    if not isinstance(raw, str):
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a string")
+    try:
+        value = Fraction(raw)
+    except (ValueError, ZeroDivisionError):
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a number") from None
+    if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(f"{raw!r} is not strictly between 0 and 1")
+    return value
+
 def non_negative_int(raw: str) -> int:
     n = int(raw)
     if n < 0:
@@ -3170,9 +3399,19 @@ as ~/... when under the home directory."""
                       "that has a scenario is asked as its situation instead, and the proposed next "
                       "action is judged against the required action (method scenario; else method "
                       "question). With --context, the file's text opens the answerer's system prompt "
-                      "in both arms. The results store method, context_sha256, scenarios_file and "
-                      "scenarios_sha256. Exits 2 if the scenarios were not made from ATOMS_JSON. "
-                      "Writes RESULTS_JSON only when every call succeeded.")
+                      "in every arm. With --placebo FILE, every atom is also asked in a third arm, "
+                      "placebo, whose system prompt is the with-arm's with FILE in place of the skill: "
+                      "an unrelated instruction document, fitted to the skill's word count (repeated "
+                      "with a blank line between copies, then cut at the first whole line that "
+                      "reaches the count). An atom whose without-arm fails and whose with-arm passes "
+                      "is then novel only when the placebo arm fails; when it passes too the outcome "
+                      "is nonspecific: any instruction document gets the answer right, so there is no "
+                      "evidence that the skill teaches it. evals/placebo.md is the recommended "
+                      "placebo. The results store method, context_sha256, scenarios_file and "
+                      "scenarios_sha256, and with --placebo a placebo arm per atom, placebo_file and "
+                      "placebo_sha256 (of FILE as given). Exits 2 if the scenarios were not made from "
+                      "ATOMS_JSON, or if the placebo file is missing, unreadable or has no words, or "
+                      "SKILL has none to fit it to. Writes RESULTS_JSON only when every call succeeded.")
     sp.add_argument("skill", metavar="SKILL",
                     help="the skill file to probe (may be an edited version of the atomized one)")
     sp.add_argument("--atoms", required=True, metavar="ATOMS_JSON", help="the atoms file from atomize")
@@ -3184,15 +3423,24 @@ as ~/... when under the home directory."""
     sp.add_argument("--scenarios", metavar="SCENARIOS_JSON",
                     help="ask the scenarios from this file (written by scenarios) instead of the questions")
     sp.add_argument("--context", metavar="FILE",
-                    help="put this file's text before the answerer's system prompt in both arms, so "
+                    help="put this file's text before the answerer's system prompt in every arm, so "
                          "the skill has to hold its own among other instructions")
+    sp.add_argument("--placebo", metavar="FILE",
+                    help="also ask every atom with this unrelated instruction document, fitted to the "
+                         "skill's word count, in place of the skill; an atom it teaches too is "
+                         "nonspecific, not novel (recommended: evals/placebo.md)")
     add_model_options(sp)
     sp.set_defaults(func=cmd_probe)
 
     sp = sub.add_parser("report", help="show outcomes per atom and per skill line")
     sp.description = ("Print a Markdown report of a probe's results: a summary with the method, "
-                      "outcome counts, the harmful and ineffective atoms with what was asked and "
-                      "their answers, and the skill's lines marked by strict outcome. Exits 2 if the "
+                      "outcome counts, a Significance section (how many novel and harmful verdicts "
+                      "hold up under an exact test corrected across the file, the smallest p the "
+                      "sample count allows, and the borderline atoms; see stats), the harmful and "
+                      "ineffective atoms (and, for results with a "
+                      "placebo arm, the nonspecific ones, with the placebo arm's answers) with what "
+                      "was asked and their answers, and the skill's lines marked by strict outcome. "
+                      "Exits 2 if the "
                       "results, their atoms file or their scenarios file are malformed, missing or "
                       "stale, or the results' method is unknown. For transcripts results it lists the "
                       "atoms by most violations, then those applied but never violated, then those "
@@ -3206,12 +3454,59 @@ as ~/... when under the home directory."""
     sp.add_argument("--html", metavar="OUT", help="also write a self-contained HTML report to OUT")
     sp.set_defaults(func=cmd_report)
 
+    sp = sub.add_parser("stats", help="give each verdict of a probe an exact p-value and a q-value across the file",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = """\
+Show how much each verdict of a question or scenario probe is worth. It is
+arithmetic on the strict verdicts in RESULTS_JSON alone: no model call, and no
+atoms, scenarios or skill file is read. It never changes an outcome or an exit
+status. Exit 0, or 2 for other results (transcripts, tasks), malformed results or
+a bad --alpha.
+
+It prints one row per atom, in results order: its strict outcome, how many of
+the n samples passed strict in each arm (k/n), p, q, supported and borderline.
+
+- p: the one-sided Fisher exact test that the with-skill arm passes more often
+  than the without arm. If the skill made no difference, p is the chance that
+  the with arm would get at least as many of the passes as it did, with both
+  arms' sizes and the total number of passes fixed; a small p means the gap is
+  unlikely to be luck. With a placebo arm, p is the larger of that p and the
+  same test against the placebo arm, since the file must beat both. For a
+  harmful atom it tests the other way: that the without arm passes more often.
+  Redundant and ineffective atoms have no p (shown as -).
+- q: the Benjamini-Hochberg adjusted p. About 25 atoms are tested per file, so
+  at 0.05 about one would look significant by chance; q corrects for testing
+  them all at once (it controls the share of false findings), within this file,
+  separately for the novel atoms (with the nonspecific ones) and the harmful.
+- supported: q is at most --alpha. The per-file count of supported atoms counts
+  novel and harmful atoms only, not nonspecific ones.
+- borderline: one changed verdict in an arm that decides the outcome (without
+  and with, and the placebo for an atom the file teaches) would change whether
+  that arm passes its strict-majority vote, and so the outcome.
+- smallest possible p (the p floor): 1 / C(2n, n), reached when every sample
+  passes in one arm and none in the other. At --samples 3 it is 0.05, so after
+  the correction few atoms can be supported, and only when nearly every tested
+  atom sits at the floor; at 5 it is about 0.004, at 9 about 0.00002.
+
+Markdown by default; --json prints one object with samples, alpha, p_floor,
+supported ({novel, harmful}), borderline (ids), placebo_sha256 and atoms (each
+with id, outcome, passes per arm, p_novel, q_novel, p_harmful, q_harmful,
+supported and borderline; null where there is no p)."""
+    sp.add_argument("results", metavar="RESULTS_JSON", help="results written by probe")
+    sp.add_argument("--alpha", type=alpha_value, default=DEFAULT_ALPHA, metavar="A",
+                    help="significance level that q must not exceed for supported, strictly between 0 "
+                         f"and 1 (default {float(DEFAULT_ALPHA):g})")
+    sp.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
+    sp.set_defaults(func=cmd_stats)
+
     sp = sub.add_parser("compare", help="check that an edited skill still teaches what the base taught",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.description = """\
 Compare two probes of the same atoms, asked the same way (same method,
-context file and scenarios file). A regression is an atom whose with-skill
-arm passes strict in BASE and fails strict in NEW. Exits 1 on any unwaived
+context file, scenarios file and placebo file, so a probe with a placebo arm
+and one without, or two with different placebo files, exit 2). A regression
+is an atom whose with-skill arm passes strict in BASE and fails strict in
+NEW; the placebo arm does not decide regressions. Exits 1 on any unwaived
 regression (or, with --no-harmful, any unwaived harmful atom in NEW; or, with
 --no-moved, any unwaived moved atom), 2 on malformed, mismatched or stale
 inputs, else 0.
