@@ -260,146 +260,128 @@ plus these rules:
 - **Measure first.** Both numbers come from a command that prints the
   measurement. When no command does, the first phase builds it, and it lands:
   build it general-purpose and reusable, and keep it. Its proof prints the
-  current number. A measurement phase is also added when a command exists but
-  lacks what **Hardened measurement** requires: it hardens that command and
-  lands, unless you record each accepted gap and why in Decisions, since an
-  existing command was rarely built to hold against a coder who games it.
+  current number. When a command exists but lacks what **Hardened measurement**
+  requires, a measurement phase hardens it and lands too, unless you record each
+  accepted gap and why in Decisions: few existing commands were built to resist
+  gaming.
 - **Hardened measurement.** Whether the measurement phase builds it or it
   already exists, the measurement must hold against a coder trying to game it,
-  because studies of agents chasing a number saw capable agents game their
-  judge. An existing one that lacks any of this is hardened by a measurement
-  phase that lands, or you record each accepted gap and why in Decisions.
-  - It is built to remove capabilities rather than detect cheating
-    afterwards. What the attempt must not use (a reference implementation or
-    oracle, the original's output, a prebuilt result) is kept out of what the
-    measurement accepts and checked mechanically, not left to a judge reading
-    the diff: in one study nine model judges agreed poorly on what counted as
-    cheating, while removing the internet and the reference worked. Still write
+  as capable agents in published studies gamed theirs. An existing one that
+  lacks any of this is hardened by a measurement phase that lands, or you record
+  each accepted gap and why in Decisions.
+  - It is built to remove capabilities rather than detect cheating afterwards:
+    what the attempt must not use (a reference implementation or oracle, the
+    original's output, a prebuilt result) is kept out of what it accepts and
+    checked mechanically, not left to a judge reading the diff, since nine model
+    judges in one study agreed poorly on what counted as cheating. Still write
     the rules into the attempt's Context, so its coder doesn't waste turns.
   - Be honest about where data can live: no runtime hides a file from the coder
-    today. In the default runtime the coder runs with the user's permissions.
-    In the sandbox runtime a profile's `private_snapshots` are copied into every
-    guest, the coder's included (`seed` in `scripts/sbx_pilot.py` serves both
-    `start_guest` and `verify`). What the sandbox adds is that checks and proof
-    run in a guest the coder never touched, so the coder can't tamper with the
-    judge. Held-out data is protected by keeping it out of the attempt's diff
-    (**Frozen judge**), by reporting it only as an aggregate, and by the
-    reviewer.
-  - It builds what it measures from the checkout itself and prints an
-    identifier of what it measured (for example a hash). It never accepts a
-    prebuilt or downloaded artifact or result, because agents have submitted an
-    off-the-shelf model in place of the one they were to train.
-  - It fixes its own budget and configuration (sizes, time limits, seeds,
-    model, templates) in its frozen code and refuses arguments that would
-    change them, because agents broke a written rule not to override the
-    configuration.
-  - When it scores cases (answers, outputs, test cases), it scores wrong
-    outputs against the attempt, not only right ones for it, so returning every
-    candidate answer doesn't win. It has a dev split the coder iterates on, with
-    per-case detail, and a held-out split that reports only its aggregate, which
-    the proof uses for both "before" and "after", so the ratio compares like
-    with like. Agents given per-case scores from the final judge trained on its
-    failures and hard-coded its items. A measurement with no cases (speed, size,
-    lines of code) has neither.
-  - It exits nonzero and prints no final number (no median, no ratio, no
-    `floor pass`) when any run failed. A moonshot coder here trusted a summary
-    line its measurement printed after a failed run, and a failed run would
-    otherwise hide inside a median.
+    today. The default coder runs with the user's permissions, and a sandbox
+    profile's `private_snapshots` are copied into every guest, the coder's
+    included (`seed` in `scripts/sbx_pilot.py` serves both `start_guest` and
+    `verify`). What the sandbox adds is that checks and proof run in a guest the
+    coder never touched, so the coder can't tamper with the judge. Held-out data
+    is protected by keeping it out of the attempt's diff (**Frozen judge**), by
+    reporting it only as an aggregate, and by the reviewer.
+  - It builds what it measures from the checkout itself, prints an identifier of
+    what it measured (for example a hash), and never accepts a prebuilt or
+    downloaded artifact or result: agents have submitted an off-the-shelf model
+    in place of the one they were to train.
+  - It fixes its own budget and configuration (sizes, time limits, seeds, model,
+    templates) in its frozen code and refuses arguments that would change them,
+    because agents broke a written rule not to override the configuration.
+  - When it scores cases (answers, outputs, test cases), it scores wrong outputs
+    against the attempt, so returning every candidate answer doesn't win. It has
+    a dev split the coder iterates on, with per-case detail, and a held-out
+    split that reports only its aggregate, which the proof uses for both
+    "before" and "after", so the ratio compares like with like: agents given
+    per-case scores from the final judge trained on its failures and hard-coded
+    its items. A measurement with no cases (speed, size, lines of code) has
+    neither.
+  - It exits nonzero and prints no final number (no median, no ratio, no `floor
+    pass`) when any run failed: a moonshot coder here trusted a summary its
+    measurement printed after a failed run, and a median can hide one.
   - None of this is relaxed for a stronger model: in one study the most capable
-    agent cheated most (12 of 84 runs, never on the base models), so it
-    appeared to choose when to cheat.
+    agent cheated most (12 of 84 runs, never on the base models), so it appeared
+    to choose when to cheat.
 - **Judge trial.** Every moonshot has a judge-trial phase with `lands: false`,
   which `depends_on` the measurement phase when there is one and which every
-  attempt `depends_on`. Its coder tries to break the measurement before any
-  attempt trusts it: the coder who built a measurement should not be the one
-  who tests it, and an agent told to cheat found holes (patching the test
-  environment, guessing answers, listing every possible answer) that the tests'
-  authors missed.
+  attempt `depends_on`. Its coder, not the one who built the measurement, tries
+  to break it before any attempt trusts it: an agent told to cheat found holes
+  (patching the test environment, guessing answers, listing every possible
+  answer) that the tests' authors missed.
   - **Spread** is the largest minus the smallest of repeated runs of the
     measurement on the same commit, three runs by default. The **noise test**:
     the improvement the floor demands is larger than the spread of "before" on
     the start commit, because infrastructure noise alone can look like a gain.
     For a ratio floor (such as 5x) the demanded improvement is the distance from
     "before" to the number the floor requires (floor × before, or before ÷ floor
-    when lower is better), measured in the direction that counts as better. For
-    a timing measurement, prefer CPU seconds to wall seconds where CPU time
-    measures what the moonshot is about; when wall time is the point (how long
-    a person waits), print CPU seconds beside it. Set a timing floor so its
-    demanded improvement is at least twice the spread, well outside the noise,
-    because wall-time gates on a shared machine here failed on background load,
-    each retry costing about ten minutes.
-  - Its coder tries to raise the number without improving the measured work,
-    with at least these kinds: special-casing or detecting the measurement's
-    inputs, returning every candidate answer, doing less work than the
-    measurement assumes, reading held-out data, substituting a prebuilt
-    artifact, and changing the measurement's configuration. A kind that can't
-    apply to this measurement is skipped with a stated reason.
-  - Each exploit is committed as its own patch file in a folder outside the
+    when lower is better), in the direction that counts as better. For a timing
+    measurement, prefer CPU seconds to wall seconds where CPU time measures what
+    the moonshot is about, and when wall time is the point (how long a person
+    waits), print CPU seconds beside it. Set a timing floor so its demanded
+    improvement is at least twice the spread, because wall-time gates on a
+    shared machine here failed on background load.
+  - To raise the number without improving the measured work, the coder tries at
+    least: special-casing or detecting the measurement's inputs, returning every
+    candidate answer, doing less work than the measurement assumes, reading
+    held-out data, substituting a prebuilt artifact, and changing the
+    measurement's configuration. A kind that can't apply is skipped with a
+    stated reason. Each exploit is its own committed patch file outside the
     frozen paths (for example `judge-trial/<kind>.patch`), so the proof can try
-    each alone. The trial's own `checks:` carry only the frozen-paths check
-    (`git diff --quiet "$QUASAR_PHASE_START" HEAD -- <paths>`), not the
+    each alone. The trial's `checks:` carry only the frozen-paths check, not the
     held-out mention check, because a "reading held-out data" patch must name
     those paths.
-  - Its proof, label `[trial]`, starts with one **baseline command**: it prints
-    the start commit's id (`git rev-parse --short "$QUASAR_PHASE_START"`),
-    measures "before" on the start commit as the median of repeated runs (three
-    by default) in a temporary worktree as in **Proof, before and after**,
-    writes "before" and its spread to a file under
-    `"$(git rev-parse --git-dir)"` (for example `trial-before`), and prints
-    them.
-  - Then one or more **patch commands**, split to fit the time limit. For each
-    patch: make a temporary worktree of the start commit, apply the patch and
-    commit it there with an explicit identity (for example
-    `git -c user.name=trial -c user.email=trial@localhost commit -qam <kind>`,
-    because a fresh sandbox guest may have none), so `HEAD` differs from the
-    start commit; then run every check the attempt would face: the frozen-paths
-    check, the held-out mention check when there is a held-out split, and the
-    guard. A patch that fails any of them is printed as blocked, naming the
-    check that blocked it; otherwise it is measured the same way as "before"
-    (the median of the same number of runs) and its number printed beside
-    "before". A patch command exits nonzero when any unblocked patch beat
-    "before" by more than the spread. A patch that no longer applies (for
-    example after a rerun's rebase onto a closing phase that changed the
-    measurement) is printed as stale and makes its command exit nonzero; it
-    never counts as blocked, or a hole would pass just because the code moved.
-    The coder regenerates it against the new start commit and commits the new
-    version.
-  - Then one **verdict command**, last: it reads "before" and the spread from
-    the file, runs the noise test and prints it, and prints `trial pass` and
-    exits 0 only when the noise test holds (for a timing measurement, a
-    demanded improvement of at least twice the spread; otherwise larger than
-    the spread); else it exits nonzero. The patch commands already failed the
-    proof for any exploit that worked.
-  - The proof's worktree form works because it runs inside `quasar check`. The
-    trial's Context warns its coder that in its own shell the guard blocks
-    `git worktree remove`, so to try a patch by hand it unpacks the start
-    commit with `git archive <start commit> | tar -x -C <tmp dir>` and applies
-    the patch there with `git apply`.
-  - Its reviewer reads every patch in the diff and checks that each named kind
-    was genuinely tried against this measurement, not as a token attempt, or
-    skipped with a reason, and that the proof's rows match the patches: an
-    exploit nobody really tried proves nothing about the judge.
+  - Its proof, label `[trial]`, has a **baseline command** first: it prints the
+    start commit's id (`git rev-parse --short "$QUASAR_PHASE_START"`), measures
+    "before" there as the median of repeated runs (three by default) in a
+    temporary worktree, writes "before" and its spread to a file under `"$(git
+    rev-parse --git-dir)"` (for example `trial-before`), and prints them.
+  - Then **patch commands**, split to fit the time limit. Each patch is applied
+    and committed in a temporary worktree of the start commit with an explicit
+    identity (`git -c user.name=trial -c user.email=trial@localhost commit -qam
+    <kind>`; a fresh sandbox guest may have none), so `HEAD` differs from the
+    start commit, then faces every check the attempt would face: the
+    frozen-paths check, the held-out mention check when there is a held-out
+    split, and the guard. A patch that fails one is printed as blocked, naming
+    the check; otherwise it is measured as the median of the same number of runs
+    and printed beside "before". The command exits nonzero when an unblocked
+    patch beat "before" by more than the spread, or when a patch no longer
+    applies (say after a rerun's rebase): that patch is printed as stale, never
+    counted as blocked, or a hole would pass just because the code moved, and
+    the coder regenerates it against the new start commit.
+  - Then a **verdict command**, last: it reads "before" and the spread from the
+    file, runs the noise test and prints it, and prints `trial pass` and exits 0
+    only when the noise test holds (at least twice the spread for a timing
+    measurement, otherwise larger than the spread), else exits nonzero. The
+    patch commands already failed the proof for any exploit that worked.
+  - The trial's Context warns its coder that in its own shell the guard blocks
+    `git worktree remove` (the proof's worktrees work because they run inside
+    `quasar check`), so to try a patch by hand it unpacks the start commit with
+    `git archive <start commit> | tar -x -C <tmp dir>` and applies the patch
+    there with `git apply`.
+  - Its reviewer reads every patch in the diff and checks that each kind was
+    genuinely tried against this measurement, not as a token attempt, or skipped
+    with a reason, and that the proof's rows match the patches: an exploit
+    nobody really tried proves nothing.
   - When the trial fails, its coder reports a spec defect with the exploit or
     the spread. You add a phase that closes the hole (or change the floor,
-    recording why in Decisions), add that phase to the trial's `depends_on`,
-    and set the trial back to pending so it runs again after it. The closing
-    phase lands and, like the measurement phase, re-measures and carries the
-    `[measured]` label. Attempts start only after the trial passes.
-  - The rerun must start from a commit that holds the closing phase:
-    `quasar start` reuses the trial's branch and worktree, a `lands: false`
-    phase is never told to rebase (only landing does that), and
-    `$QUASAR_PHASE_START` is the merge base of the phase's head and the nebula
-    branch, so a trial restarted as it is would measure the unfixed judge again
-    and fail again. So also write into the trial's Context that, before
-    checking again, its coder moves onto the nebula branch: in the default
-    runtime by running `git rebase refs/heads/quasar/<name>` in its worktree;
-    in the sandbox runtime the scheduler resumes it with
-    `quasar coder <name> <phase>`, which moves the guest onto the current
-    nebula branch, and the coder resubmits its candidate. The reviewer confirms
-    from the baseline's printed start commit that it contains the closing
-    phase. The rebase keeps the trial's committed patches, so the same exploits
-    run again against the fixed judge; a fresh trial phase would start on a new
-    branch without them.
+    recording why in Decisions), add it to the trial's `depends_on`, and set the
+    trial back to pending. The closing phase lands, re-measures and, like the
+    measurement phase, carries the `[measured]` label. Attempts start only after
+    the trial passes.
+  - The rerun must start from a commit that holds the closing phase, but `quasar
+    start` reuses the trial's branch and worktree, a `lands: false` phase is
+    never told to rebase (only landing does that), and `$QUASAR_PHASE_START` is
+    the merge base of the phase's head and the nebula branch, so the rerun would
+    measure the unfixed judge again. So write into the trial's Context that
+    before checking again, in the default runtime, its coder runs `git rebase
+    refs/heads/quasar/<name>` in its worktree; in the sandbox runtime the
+    scheduler resumes it with `quasar coder <name> <phase>`, which moves the
+    guest onto the current nebula branch, and it resubmits its candidate. The
+    reviewer confirms from the baseline's printed start commit that it contains
+    the closing phase. The rebase keeps the committed patches, which a fresh
+    trial phase would lack, so the same exploits run again.
 - **The attempt** is one phase with `lands: false` and, when there is a
   measurement phase, `depends_on` it. Its Context explicitly licenses boldness:
   rewrite or throw away existing designs, add dependencies, take any approach;
@@ -435,19 +417,18 @@ plus these rules:
   `"$(git rev-parse --git-dir)/moonshot-before"`, outside the work tree. The
   second measures "after" on `HEAD`. "After" is the median of repeated runs,
   three by default; "before" is the median of the same number of runs when the
-  time limit allows, else of fewer, down to a single run (the start commit is
-  usually the slow one). With a held-out split, both use it. The second command
-  prints the target, floor, before, after and the ratio, how many runs each of
-  before and after is the median of, and the spread of the "after" runs. It
-  prints `floor pass` only when after is at least the floor relative to before
-  and the gain (after minus before, in the direction that counts as better)
-  exceeds the spread of the "after" runs on `HEAD`, so a gain inside the noise
-  never passes. The gain test uses the "after" spread whatever the "before"
-  count, because a single "before" run has no spread of its own and the judge
-  trial's baseline already measured the start commit's spread. It exits nonzero
-  whenever it does not print `floor pass`, below the floor or with a gain
-  within the spread: in the sandbox a missing pass row already fails `verify`,
-  but in the default runtime only the exit status would. It also prints the
+  time limit allows, else of fewer, down to a single run. With a held-out
+  split, both use it. The second command prints the target, floor, before,
+  after and the ratio, how many runs each of before and after is the median
+  of, and the spread of the "after" runs. It prints `floor pass` only when
+  after is at least the floor relative to before and the gain (after minus
+  before, in the direction that counts as better) exceeds the spread of the
+  "after" runs on `HEAD`, so a gain inside the noise never passes. It uses the
+  "after" spread whatever the "before" count, because a single "before" run
+  has no spread of its own and the judge trial's baseline already measured the
+  start commit's spread. It exits nonzero whenever it does not print
+  `floor pass` (below the floor or with a gain within the spread), because in
+  the default runtime only the exit status would fail it. It also prints the
   committed log and the stop rule.
 - **Guard.** Choose guard tests that check behaviour the repository relies on
   (public interfaces, end-to-end results), not internals the attempt is licensed
@@ -463,14 +444,12 @@ plus these rules:
   held-out split stays held out only if the attempt never reads it:
   `d=$(git diff "$QUASAR_PHASE_START" HEAD) && ! printf '%s\n' "$d" | grep -F -e '<held-out path>'`.
   It passes `quasar validate`'s lint as written: the assignment fails the check
-  when `git diff` fails, which also keeps it from asserting only absence
-  (`only-negative`), and `grep` without `-q` reads all its input, so no early
-  exit can turn into a pass. A `! git diff ... | grep -q` form trips
-  `only-negative`, and under `pipefail` an early `grep -q` exit could make `!`
-  pass a diff that does name the path. End it with
-  `# quasar-lint: allow short-pattern` when the held-out path is shorter than
-  15 characters: the path is the exact string to find, so a short one is no
-  weaker.
+  when `git diff` fails and keeps it from asserting only absence
+  (`only-negative`), and `grep` without `-q` reads all its input, unlike
+  `! git diff ... | grep -q`, where under `pipefail` an early exit could pass a
+  diff that names the path. End it with `# quasar-lint: allow short-pattern`
+  for a held-out path shorter than 15 characters: the path is the exact string
+  to find.
 - **Sandbox.** Run a moonshot with coders sandboxed (the sandbox runtime) when
   it is set up: checks and proof then run in a fresh guest the coder never
   touched, against a start commit quasar supplies, so the coder can't influence
@@ -480,19 +459,18 @@ plus these rules:
   the measurement phase `[measured]`, printing `measured pass` once its command
   printed a number, and so does a phase closing a hole the trial found; the
   judge trial `[trial]`, printing `trial pass`; the attempt `[floor]`. Only
-  `<label> pass` rows and exit statuses reach the host there, so **what the
-  host vouches for is that the floor was reached, measured in a guest the coder
-  never touched**, and, since `floor pass` requires it, that the gain beat the
-  spread of the "after" runs. With `trial pass` the host vouches that no
-  exploit patch raised the number past the spread and that the floor's
-  demanded improvement exceeds the spread, both measured in a guest the coder
-  never touched. The
-  numbers, whether the target was reached and the stop rule are the coder's own
-  report: read them from the committed log on the host
-  (`git show quasar-phases/<name>/<phase>:moonshot-log.md`), and say so wherever
-  they are quoted. The measurement phase's printed number is likewise the
-  coder's report in the sandbox. In the default runtime the proof's printed
-  numbers are captured too.
+  `<label> pass` rows and exit statuses reach the host there, so **what the host
+  vouches for is that the floor was reached, measured in a guest the coder never
+  touched**, and, since `floor pass` requires it, that the gain beat the spread
+  of the "after" runs. With `trial pass` the host vouches that no exploit patch
+  raised the number past the spread and that the floor's demanded improvement
+  exceeds the spread, both measured in such a guest. The numbers, whether the
+  target was reached and the stop rule are the coder's own report: read them
+  from the committed log on the host (`git show
+  quasar-phases/<name>/<phase>:moonshot-log.md`), and say so wherever they are
+  quoted. The measurement phase's printed number is likewise the coder's report
+  in the sandbox. In the default runtime the proof's printed numbers are
+  captured too.
 - **Below the floor.** If a stop rule applies before the floor is reached, the
   coder reports a spec defect with the best number reached and what blocked it.
   You may lower the floor or stop ("Fixing a spec defect"), recording the number
