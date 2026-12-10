@@ -315,8 +315,8 @@ class PlaceboReportTests(PlaceboResultsCase):
         _, _, results = self.placebo_case(self.SKILL, self.SPECS)
         out = self.report(results)
         headings = [line for line in out.splitlines() if line.startswith("## ")]
-        self.assertEqual(headings, ["## Summary", "## Outcome counts", "## Harmful atoms", "## Ineffective atoms",
-                                    "## Nonspecific atoms", "## Per-line view"])
+        self.assertEqual(headings, ["## Summary", "## Outcome counts", "## Significance", "## Harmful atoms",
+                                    "## Ineffective atoms", "## Nonspecific atoms", "## Per-line view"])
         section = self.section(out, "## Nonspecific atoms")
         self.assertEqual([line for line in section.splitlines() if line.startswith("### ")],
                          ["### a1 (contract, line 1)"])
