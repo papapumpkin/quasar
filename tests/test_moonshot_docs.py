@@ -78,7 +78,144 @@ class MoonshotSectionTests(unittest.TestCase):
         self.needs(rule(self.body, "Measure first"),
                    ["a command that prints the measurement", "the first phase builds it",
                     "it lands", "general-purpose and reusable", "keep it",
-                    "Its proof prints the current number"], "the measure-first rule")
+                    "Its proof prints the current number",
+                    "lacks what **Hardened measurement** requires", "it hardens that command and lands",
+                    "unless you record each accepted gap and why in Decisions",
+                    "rarely built to hold against a coder who games it"], "the measure-first rule")
+
+    def test_hardened_measurement(self):
+        self.needs(rule(self.body, "Hardened measurement"),
+                   ["**Hardened measurement.**", "Whether the measurement phase builds it or it already exists",
+                    "hardened by a measurement phase that lands",
+                    "record each accepted gap and why in Decisions",
+                    "saw capable agents game their judge",
+                    "remove capabilities", "rather than detect cheating afterwards",
+                    "a reference implementation or oracle, the original's output, a prebuilt result",
+                    "checked mechanically, not left to a judge reading the diff",
+                    "nine model judges agreed poorly on what counted as cheating",
+                    "Still write the rules into the attempt's Context",
+                    "doesn't waste turns",
+                    "no runtime hides a file from the coder",
+                    "the coder runs with the user's permissions", "private_snapshots",
+                    "copied into every guest, the coder's included",
+                    "`seed` in `scripts/sbx_pilot.py` serves both `start_guest` and `verify`",
+                    "run in a guest the coder never touched, so the coder can't tamper with the judge",
+                    "reporting it only as an aggregate",
+                    "builds what it measures from the checkout itself",
+                    "prints an identifier of what it measured",
+                    "never accepts a prebuilt or downloaded artifact or result",
+                    "an off-the-shelf model in place of the one they were to train",
+                    "fixes its own budget and configuration",
+                    "in its frozen code and refuses arguments that would change them",
+                    "broke a written rule not to override the configuration",
+                    "When it scores cases", "scores wrong outputs against the attempt",
+                    "returning every candidate answer doesn't win",
+                    "a dev split the coder iterates on, with per-case detail",
+                    "held-out split", "reports only its aggregate",
+                    "uses for both \"before\" and \"after\"", "compares like with like",
+                    "trained on its failures and hard-coded its items",
+                    "A measurement with no cases (speed, size, lines of code) has neither",
+                    "exits nonzero and prints no final number", "any run failed",
+                    "trusted a summary line its measurement printed after a failed run",
+                    "hide inside a median",
+                    "None of this is relaxed for a stronger model",
+                    "the most capable agent cheated most", "appeared to choose when to cheat"],
+                   "the hardened-measurement rule")
+
+    def test_hardened_measurement_and_judge_trial_follow_measure_first(self):
+        names = [m.group(1) for m in re.finditer(r"^- \*\*([^*]+)\*\*", self.body, re.M)]
+        at = names.index("Measure first.")
+        self.assertEqual(names[at + 1:at + 3], ["Hardened measurement.", "Judge trial."],
+                         f"{PLANNER}: put '**Hardened measurement.**' then '**Judge trial.**' "
+                         "right after '**Measure first.**'")
+
+    def test_judge_trial_is_a_gate_before_every_attempt(self):
+        self.needs(rule(self.body, "Judge trial"),
+                   ["**Judge trial.**", "Every moonshot has a judge-trial phase with `lands: false`",
+                    "`depends_on` the measurement phase when there is one",
+                    "which every attempt `depends_on`",
+                    "should not be the one who tests it", "an agent told to cheat found holes",
+                    "special-casing or detecting the measurement's inputs",
+                    "returning every candidate answer",
+                    "doing less work than the measurement assumes", "reading held-out data",
+                    "substituting a prebuilt artifact", "changing the measurement's configuration",
+                    "skipped with a stated reason",
+                    "its own patch file in a folder outside the frozen paths",
+                    "judge-trial/<kind>.patch", "the proof can try each alone",
+                    "carry only the frozen-paths check",
+                    "not the held-out mention check, because a \"reading held-out data\" patch "
+                    "must name those paths"],
+                   "the judge-trial rule")
+
+    def test_judge_trial_defines_spread_and_the_noise_test(self):
+        self.needs(rule(self.body, "Judge trial"),
+                   ["**Spread** is the largest minus the smallest of repeated runs",
+                    "largest minus the smallest", "on the same commit, three runs by default",
+                    "The **noise test**",
+                    "the improvement the floor demands is larger than the spread of \"before\" "
+                    "on the start commit",
+                    "infrastructure noise alone can look like a gain",
+                    "For a ratio floor", "floor × before, or before ÷ floor when lower is better",
+                    "in the direction that counts as better",
+                    "prefer CPU seconds to wall seconds", "CPU seconds",
+                    "when wall time is the point", "print CPU seconds beside it",
+                    "demanded improvement is at least twice the spread",
+                    "wall-time gates on a shared machine here failed on background load"],
+                   "the judge-trial rule's spread and noise test")
+
+    def test_judge_trial_proof_commands(self):
+        self.needs(rule(self.body, "Judge trial"),
+                   ["label `[trial]`", "[trial]", "one **baseline command**",
+                    '`git rev-parse --short "$QUASAR_PHASE_START"`',
+                    "the median of repeated runs (three by default)",
+                    'writes "before" and its spread to a file under `"$(git rev-parse --git-dir)"`',
+                    "one or more **patch commands**", "split to fit the time limit",
+                    "make a temporary worktree of the start commit",
+                    "with an explicit identity",
+                    "`git -c user.name=trial -c user.email=trial@localhost commit -qam <kind>`",
+                    "a fresh sandbox guest may have none", "so `HEAD` differs from the start commit",
+                    "run every check the attempt would face",
+                    "the held-out mention check when there is a held-out split, and the guard",
+                    "printed as blocked, naming the check that blocked it",
+                    "the median of the same number of runs",
+                    "exits nonzero when any unblocked patch beat \"before\" by more than the spread",
+                    "printed as stale and makes its command exit nonzero", "never counts as blocked",
+                    "a hole would pass just because the code moved",
+                    "regenerates it against the new start commit",
+                    "one **verdict command**, last", "reads \"before\" and the spread from the file",
+                    "runs the noise test and prints it", "trial pass",
+                    "exits 0 only when the noise test holds",
+                    "at least twice the spread; otherwise larger than the spread",
+                    "runs inside `quasar check`",
+                    "the guard blocks `git worktree remove`",
+                    "git archive", "`git archive <start commit> | tar -x -C <tmp dir>`",
+                    "with `git apply`"],
+                   "the judge-trial rule's proof")
+
+    def test_judge_trial_review_failure_and_rerun(self):
+        self.needs(rule(self.body, "Judge trial"),
+                   ["reads every patch in the diff", "genuinely tried against this measurement",
+                    "not as a token attempt", "the proof's rows match the patches",
+                    "reports a spec defect with the exploit or the spread",
+                    "a phase that closes the hole", "or change the floor, recording why in Decisions",
+                    "add that phase to the trial's `depends_on`", "set the trial back to pending",
+                    "The closing phase lands", "carries the `[measured]` label",
+                    "Attempts start only after the trial passes",
+                    "The rerun must start from a commit that holds the closing phase",
+                    "`quasar start` reuses the trial's branch and worktree",
+                    "a `lands: false` phase is never told to rebase",
+                    "`$QUASAR_PHASE_START` is the merge base of the phase's head and the nebula branch",
+                    "would measure the unfixed judge again",
+                    "write into the trial's Context",
+                    "git rebase refs/heads/quasar/<name>",
+                    "`git rebase refs/heads/quasar/<name>` in its worktree",
+                    "quasar coder", "`quasar coder <name> <phase>`",
+                    "moves the guest onto the current nebula branch",
+                    "the coder resubmits its candidate",
+                    "confirms from the baseline's printed start commit that it contains the closing phase",
+                    "keeps the trial's committed patches",
+                    "a fresh trial phase would start on a new branch without them"],
+                   "the judge-trial rule's failure and rerun")
 
     def test_attempt_is_lands_false_and_licensed(self):
         self.needs(rule(self.body, "The attempt"),
@@ -116,7 +253,22 @@ class MoonshotSectionTests(unittest.TestCase):
                           '`"$(git rev-parse --git-dir)/moonshot-before"`', "outside the work tree",
                           "on `HEAD`", "target, floor, before, after and the ratio",
                           "`floor pass` only when after is at least the floor",
-                          "exits nonzero below the floor", "the committed log and the stop rule"],
+                          "the committed log and the stop rule",
+                          "\"After\" is the median of repeated runs, three by default",
+                          "the median of the same number of runs when the time limit allows",
+                          "down to a single run",
+                          "how many runs each of before and after is the median of",
+                          "the spread of the \"after\" runs",
+                          "exceeds the spread of the \"after\" runs on `HEAD`",
+                          "in the direction that counts as better",
+                          "a gain inside the noise never passes",
+                          "uses the \"after\" spread whatever the \"before\" count",
+                          "a single \"before\" run has no spread of its own",
+                          "the judge trial's baseline already measured the start commit's spread",
+                          "With a held-out split, both use it",
+                          "exits nonzero whenever it does not print `floor pass`",
+                          "below the floor or with a gain within the spread",
+                          "in the default runtime only the exit status would"],
                    "the proof rule")
 
     def test_guard_is_behavioural(self):
@@ -130,7 +282,17 @@ class MoonshotSectionTests(unittest.TestCase):
                    ['`git diff --quiet "$QUASAR_PHASE_START" HEAD -- <paths>`',
                     "the measurement and of the guard's tests",
                     "can't change what judges it", "not the base",
-                    "Changing the measurement is a separate phase or nebula"],
+                    "Changing the measurement is a separate phase or nebula",
+                    "the held-out mention check",
+                    "fails when the attempt's diff names the held-out split's paths",
+                    "stays held out only if the attempt never reads it",
+                    "`d=$(git diff \"$QUASAR_PHASE_START\" HEAD) && ! printf '%s\\n' \"$d\" "
+                    "| grep -F -e '<held-out path>'`",
+                    "passes `quasar validate`'s lint as written",
+                    "fails the check when `git diff` fails", "(`only-negative`)",
+                    "`grep` without `-q` reads all its input",
+                    "`# quasar-lint: allow short-pattern`", "shorter than 15 characters",
+                    "the path is the exact string to find"],
                    "the frozen-judge rule")
 
     def test_sandbox_proof_labels_and_what_the_host_vouches_for(self):
@@ -139,6 +301,12 @@ class MoonshotSectionTests(unittest.TestCase):
                     "start commit quasar supplies", "could in principle tamper",
                     "every phase declares `proof_labels`", "`verify` refuses a phase without them",
                     "`[measured]`", "`measured pass`", "`[floor]`",
+                    "and so does a phase closing a hole the trial found",
+                    "[trial]", "trial pass", "the judge trial `[trial]`, printing `trial pass`",
+                    "that the gain beat the spread of the \"after\" runs",
+                    "With `trial pass` the host vouches that no exploit patch raised the number "
+                    "past the spread",
+                    "the floor's demanded improvement exceeds the spread",
                     "Only `<label> pass` rows and exit statuses reach the host",
                     "**what the host vouches for is that the floor was reached, measured in "
                     "a guest the coder never touched**",
@@ -168,7 +336,11 @@ class MoonshotSectionTests(unittest.TestCase):
 
     def test_pr_shape_carries_the_attempts_proof(self):
         self.needs(rule(self.body, "PR shape"),
-                   ["`single` when a measurement phase lands", "`none` when nothing lands",
+                   ["`single` when any phase lands", "a phase closing a hole the trial found",
+                    "`none` when nothing lands",
+                    "add a landing closing phase to a moonshot whose `pr:` is `none`",
+                    "switch `pr:` to `single` and record that in Decisions",
+                    "the landed fix reaches a pull request",
                     "the PR body carries the attempt's proof", "`quasar summary`",
                     "existence proof", "the log must hold nothing private", "usually `stacked`"],
                    "the PR shape rule")
@@ -231,7 +403,9 @@ class MoonshotFormatAndReadmeTests(unittest.TestCase):
         text = flat(section(README, "## Moonshots"))
         for needle in ("opt-in", "the stars", "the moon", "aiming for 100x and getting 5x",
                        "`$QUASAR_PHASE_START`", "sandboxed", "can't influence",
-                       "existence proof", "`lands: false`", "`<name>-distill`"):
+                       "existence proof", "`lands: false`", "`<name>-distill`",
+                       "hard to game", "noise", "a floor inside the noise is never trusted",
+                       "judge trial", "Before any attempt runs, a judge trial tries to break it"):
             self.assertIn(needle, text, f"{README}: 'Moonshots' must say {needle!r}")
 
 

@@ -539,6 +539,11 @@ unchanged. The shape is written in the nebula skill ("Moonshot nebulas"):
   tests that guard behaviour. Run with coders sandboxed, the checks and proof
   run in a fresh guest the coder never touched, so the coder can't influence
   what judges it.
+- **A hardened, tested judge.** The measurement is built to be hard to game:
+  it leaves out what an attempt could cheat with, builds what it scores from
+  the checkout and fixes its own settings. Its noise is measured first, so a
+  floor inside the noise is never trusted. Before any attempt runs, a judge
+  trial tries to break it, and a hole it finds is closed first.
 - **Distill.** A later `<name>-distill` nebula, when you ask for it, ports the
   attempt's wins as small, mergeable pull requests.
 
