@@ -529,8 +529,12 @@ unchanged. The shape is written in the nebula skill ("Moonshot nebulas"):
   gain past the floor is a success: aiming for 100x and getting 5x is a good
   result. Explicit stop rules (target reached, gains stalled past the floor, a
   wall-time budget) say when to stop pushing.
-- **One unmerged attempt.** A `lands: false` phase may throw away existing
-  designs. Its proof, the number before and after, is the deliverable. Even when
+- **Kept attempts.** An attempt is a `lands: false` phase that may throw away
+  existing designs. It tries several assigned strategies and keeps every
+  approach on its branch, failures included, each in its own commit, with a log
+  of what each reached and learned. Several attempts, each with its own
+  strategy, can run in parallel. Each attempt's proof, the number before and
+  after, is the deliverable. Even when
   the code can't be merged, it is an existence proof: showing the win is
   possible steers later work toward it.
 - **A frozen, sandboxed judge.** Every check and proof sees the commit the phase

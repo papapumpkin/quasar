@@ -384,26 +384,64 @@ plus these rules:
     candidate. The reviewer confirms from the baseline's printed start commit
     that it contains the closing phase. The rebase keeps the committed patches,
     which a fresh trial phase would lack, so the same exploits run again.
-- **The attempt** is one phase with `lands: false` and, when there is a
-  measurement phase, `depends_on` it. Its Context explicitly licenses boldness:
-  rewrite or throw away existing designs, add dependencies, take any approach;
-  nothing it writes is merged; keep pushing toward the target after the floor is
-  passed, until a stop rule below says stop.
+- **The attempt** is a phase with `lands: false` that `depends_on` the judge
+  trial, the single default attempt included (the trial depends on the
+  measurement phase when there is one). Its Context explicitly licenses
+  boldness: rewrite or throw away existing designs, add dependencies, take any
+  approach; nothing it writes is merged; keep pushing toward the target after
+  the floor is passed, until a stop rule below says stop.
+  - Write into its Context a short list of distinct strategies (different
+    mechanisms, not variations of one), and have it try each before it
+    settles, because asking for "different" approaches does not by itself
+    produce them. With several attempt phases, each attempt's list holds its
+    one strategy, and its approaches are different ways of carrying it out.
+    Stop rule (2) counts approaches within what the attempt was assigned: a
+    single-strategy attempt's three stalled approaches all sit within its
+    strategy, and a multi-strategy attempt can't claim rule (2) before it has
+    tried every assigned strategy.
+  - Keep every approach. Each starts from the start commit or from the best
+    earlier approach, chosen explicitly and logged; it builds on the latest
+    only when the latest is the best, and the log says so. In one study a loop
+    that always built on its latest version scored 0.0 where the same loop
+    keeping an archive of earlier versions scored 0.710. Each approach ends in
+    its own commit, whose message starts with the label the log gives that
+    approach (for example `approach 3:`), so the reviewer can match each log
+    entry to its commit. The attempt never rewrites its branch's history: to
+    return to an earlier approach it commits that state on top, so every
+    approach, failures included, stays on the branch for the distill.
+  - Optionally, write several attempt phases, each `lands: false`, each with
+    one assigned strategy, all depending on the judge trial, so they run in
+    parallel. That is worth it only when the strategies are genuinely different
+    and the sub-metrics they move are not nearly collinear: the gain from
+    diverse attempts vanishes when the sub-metrics move together. One attempt
+    stays the default.
 - **Where to stop.** Write three stop rules into the attempt's Context and
   Decisions: (1) the target is reached; (2) past the floor, gains stalled: three
   approaches in a row each improved the number by less than a step you set (10%
-  by default); (3) a wall-time budget for the coder's work runs out (you set it;
-  8 hours by default). The coder keeps a log of each approach, with its number
-  and the time, in a file committed on the attempt's branch (for example
-  `moonshot-log.md`, outside the frozen paths), and stops at the first rule that
-  applies. The proof prints that log and the stop rule, so the result outlives
-  the run's scratch notes. At a stop the attempt passes when the number is past
+  by default), and the last of them attacked the cause the log named as the
+  ceiling; (3) a wall-time budget for the coder's work runs out (you set it;
+  8 hours by default). Rule (2) counts only with that challenge, and the log
+  says how the last approach attacked the ceiling, because a ceiling a team
+  claims is often only that team's ceiling. The coder keeps a log in a file
+  committed on the attempt's branch (for example `moonshot-log.md`, outside the
+  frozen paths) recording, for each approach, its label, its number, its wall
+  time and the ceiling the coder believes limits it, and stops at the first
+  rule that applies. The log starts with a `## Learnings` section that the
+  coder updates after each approach and re-reads before the next, because in
+  one study a recommendation written in one round's report was ignored for
+  three rounds until it moved into a learnings file every round reads. The
+  proof prints that log and the stop rule, so the result outlives the run's
+  scratch notes. At a stop the attempt passes when the number is past
   the floor; below the floor it is a spec defect (below). The push past reason
   lives here and only here: aim absurdly high, but stop on the rules.
 - **Done when** for the attempt, each judgeable by the reviewer:
   - the measurement reached the target; or it reached at least the floor and the
     committed log shows stop rule (2) or (3) was met (the reviewer reads the log
     in the diff);
+  - when the log claims stop rule (2), it shows the last stalled approach
+    attacked the ceiling the log named;
+  - no approach was dropped from the branch: the reviewer matches each log
+    entry to its commit by the label its message starts with;
   - the guard holds (the tests and behaviour the repository relies on, run as
     checks);
   - the gain is real: it comes from the measured work getting better, not from
@@ -460,7 +498,10 @@ plus these rules:
   phase declares `proof_labels`, because `verify` refuses a phase without them:
   the measurement phase `[measured]`, printing `measured pass` once its command
   printed a number, and so does a phase closing a hole the trial found; the
-  judge trial `[trial]`, printing `trial pass`; the attempt `[floor]`. Only
+  judge trial `[trial]`, printing `trial pass`; the attempt `[floor]`; a kept
+  failure (**Below the floor**) `[kept]`, printing `kept pass`, with which the
+  host vouches only that the attempt was measured, never that it passed the
+  floor. Only
   `<label> pass` rows and exit statuses reach the host there, so **what the host
   vouches for is that the floor was reached, measured in a guest the coder never
   touched**, and, since `floor pass` requires it, that the gain beat the spread
@@ -476,13 +517,28 @@ plus these rules:
 - **Below the floor.** If a stop rule applies before the floor is reached, the
   coder reports a spec defect with the best number reached and what blocked it.
   You may lower the floor or stop ("Fixing a spec defect"), recording the number
-  and why in Decisions; never by touching the frozen paths.
+  and why in Decisions. With several attempts, when one stops below the floor
+  and another passed, close the failed one out as a **kept failure** through
+  the same spec-defect path. In that attempt's phase file only, replace the
+  floor proof command with one that runs the same "after" measurement, prints
+  the numbers, the committed log and the stop rule, and prints `kept pass` and
+  exits 0 when the measurement ran, whatever the number; change its
+  `proof_labels` from `[floor]` to `[kept]`; and change its Done when to: a
+  stop rule applied and the log records the best number. Record the attempt's
+  best number and why in Decisions, then set the phase pending. The host then
+  vouches only that the attempt was measured, never that it passed the floor.
+  Lowering the floor to the attempt's best number would not close it out,
+  since `floor pass` also needs a gain beyond the spread, which a failed
+  attempt usually lacks. Either way, never by touching the frozen paths.
 - **Distill.** After a moonshot runs, the next step, when the user asks, is a
   nebula named `<name>-distill`. Its Request quotes the user's ask. On the host,
-  read the attempt: its branch `quasar-phases/<name>/<phase>`
-  (`git diff <start>..<branch>`, where `<start>` is the phase's `start_sha` from
-  `quasar status <name> --json`), its committed log, and its proof
-  (`proofs/<phase>.md` in the moonshot's folder). Each distill phase's Context
+  read every attempt, kept failures included: its branch
+  `quasar-phases/<name>/<phase>` (`git diff <start>..<branch>`, where `<start>`
+  is the phase's `start_sha` from `quasar status <name> --json`, and
+  `git log <start>..<branch>` for each approach's commit), its committed log
+  with its `## Learnings` section, and its proof (`proofs/<phase>.md` in the
+  moonshot's folder). A failed approach is worth reading too: it shows what not
+  to port. Each distill phase's Context
   then quotes what its coder needs: the paths, the relevant hunks or a summary
   of the approach, and the numbers. Coders don't read the attempt's branch
   themselves, since a sandboxed coder has no host refs. Each phase ports one win
@@ -494,9 +550,11 @@ plus these rules:
   distill has run: it deletes the attempt's branch.
 - **PR shape.** The moonshot: `single` when any phase lands (a measurement
   phase, or a phase closing a hole the trial found), `none` when nothing lands.
-  When you add a landing closing phase to a moonshot whose `pr:` is `none`,
-  switch `pr:` to `single` and record that in Decisions, so the landed fix
-  reaches a pull request. With `single`, the PR body carries the attempt's proof
+  The judge trial and every attempt, however many run, are `lands: false`, so
+  they never change this. When you add a landing closing phase to a moonshot
+  whose `pr:` is `none`, switch `pr:` to `single` and record that in Decisions,
+  so the landed fix reaches a pull request. With `single`, the PR body carries
+  every attempt's proof
   (numbers, log, stop rule) through `quasar summary`; that is intended, as the
   existence proof reviewers should see, so the log must hold nothing private.
   The distill: whatever fits, usually `stacked`.

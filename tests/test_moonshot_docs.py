@@ -225,6 +225,49 @@ class MoonshotSectionTests(unittest.TestCase):
                     "keep pushing toward the target after the floor is passed"],
                    "the attempt rule")
 
+    def test_every_attempt_depends_on_the_judge_trial(self):
+        self.needs(rule(self.body, "The attempt"),
+                   ["`depends_on` the judge trial", "the single default attempt included",
+                    "the trial depends on the measurement phase when there is one"],
+                   "the attempt rule")
+
+    def test_attempt_tries_assigned_distinct_strategies(self):
+        self.needs(rule(self.body, "The attempt"),
+                   ["distinct strategies", "different mechanisms, not variations of one",
+                    "try each before it settles",
+                    "asking for \"different\" approaches does not by itself produce them",
+                    "several attempt phases",
+                    "each attempt's list holds its one strategy",
+                    "its approaches are different ways of carrying it out",
+                    "Stop rule (2) counts approaches within what the attempt was assigned",
+                    "three stalled approaches all sit within its strategy",
+                    "can't claim rule (2) before it has tried every assigned strategy"],
+                   "the attempt rule's strategies")
+
+    def test_attempt_keeps_every_approach(self):
+        self.needs(rule(self.body, "The attempt"),
+                   ["Keep every approach",
+                    "starts from the start commit or from the best earlier approach",
+                    "chosen explicitly and logged",
+                    "builds on the latest only when the latest is the best, and the log says so",
+                    "scored 0.0", "keeping an archive of earlier versions scored 0.710",
+                    "ends in its own commit",
+                    "whose message starts with the label the log gives that approach",
+                    "`approach 3:`", "match each log entry to its commit",
+                    "never rewrites its branch's history",
+                    "commits that state on top",
+                    "every approach, failures included, stays on the branch for the distill"],
+                   "the attempt rule's kept approaches")
+
+    def test_several_attempts_run_in_parallel(self):
+        self.needs(rule(self.body, "The attempt"),
+                   ["write several attempt phases, each `lands: false`",
+                    "each with one assigned strategy", "all depending on the judge trial",
+                    "so they run in parallel", "the strategies are genuinely different",
+                    "not nearly collinear", "vanishes when the sub-metrics move together",
+                    "One attempt stays the default"],
+                   "the attempt rule's several attempts")
+
     def test_three_stop_rules_and_the_committed_log(self):
         self.needs(rule(self.body, "Where to stop"),
                    ["(1) the target is reached", "(2) past the floor, gains stalled",
@@ -235,6 +278,19 @@ class MoonshotSectionTests(unittest.TestCase):
                     "below the floor it is a spec defect", "stop on the rules"],
                    "the stop rules")
 
+    def test_stop_rules_keep_learnings_and_challenge_the_ceiling(self):
+        self.needs(rule(self.body, "Where to stop"),
+                   ["## Learnings", "The log starts with a `## Learnings` section",
+                    "updates after each approach and re-reads before the next",
+                    "ignored for three rounds until it moved into a learnings file every round reads",
+                    "its label, its number, its wall time and the ceiling",
+                    "ceiling", "the ceiling the coder believes limits it",
+                    "the last of them attacked the cause the log named as the ceiling",
+                    "Rule (2) counts only with that challenge",
+                    "the log says how the last approach attacked the ceiling",
+                    "only that team's ceiling"],
+                   "the stop rules' learnings and ceiling")
+
     def test_done_when_includes_the_no_gaming_criterion(self):
         text = rule(self.body, "Done when")
         self.needs(text, ["reached the target", "at least the floor",
@@ -242,7 +298,12 @@ class MoonshotSectionTests(unittest.TestCase):
                           "the guard holds", "the gain is real", "detecting the measurement",
                           "special-casing its inputs",
                           "doing less work than the measurement assumes",
-                          "The reviewer reads the diff for this"], "the attempt's Done when")
+                          "The reviewer reads the diff for this",
+                          "when the log claims stop rule (2)",
+                          "the last stalled approach attacked the ceiling the log named",
+                          "no approach was dropped from the branch",
+                          "matches each log entry to its commit by the label"],
+                   "the attempt's Done when")
 
     def test_proof_is_two_commands_before_and_after(self):
         text = rule(self.body, "Proof")
@@ -313,7 +374,10 @@ class MoonshotSectionTests(unittest.TestCase):
                     "a guest the coder never touched**",
                     "the coder's own report",
                     "`git show quasar-phases/<name>/<phase>:moonshot-log.md`",
-                    "say so wherever they are quoted"],
+                    "say so wherever they are quoted",
+                    "[kept]", "a kept failure (**Below the floor**) `[kept]`, printing `kept pass`",
+                    "the host vouches only that the attempt was measured, never that it passed "
+                    "the floor"],
                    "the sandbox rule")
 
     def test_below_the_floor_is_a_spec_defect(self):
@@ -321,6 +385,26 @@ class MoonshotSectionTests(unittest.TestCase):
                    ["spec defect with the best number reached", "lower the floor or stop",
                     "Fixing a spec defect", "in Decisions", "never by touching the frozen paths"],
                    "the below-the-floor rule")
+
+    def test_below_the_floor_kept_failure_for_several_attempts(self):
+        self.needs(rule(self.body, "Below the floor"),
+                   ["With several attempts, when one stops below the floor and another passed",
+                    "kept failure", "**kept failure**", "the same spec-defect path",
+                    "In that attempt's phase file only",
+                    "replace the floor proof command with one that runs the same \"after\" "
+                    "measurement",
+                    "the numbers, the committed log and the stop rule",
+                    "kept pass", "prints `kept pass` and exits 0 when the measurement ran, "
+                    "whatever the number",
+                    "`proof_labels` from `[floor]` to `[kept]`",
+                    "a stop rule applied and the log records the best number",
+                    "Record the attempt's best number and why in Decisions",
+                    "set the phase pending",
+                    "The host then vouches only that the attempt was measured, never that it "
+                    "passed the floor",
+                    "`floor pass` also needs a gain beyond the spread",
+                    "Either way, never by touching the frozen paths"],
+                   "the below-the-floor rule's kept failure")
 
     def test_distill_quotes_what_its_coders_need(self):
         self.needs(rule(self.body, "Distill"),
@@ -332,7 +416,11 @@ class MoonshotSectionTests(unittest.TestCase):
                     "a sandboxed coder has no host refs", "ports one win",
                     "the same `$QUASAR_PHASE_START` method", "the guard and frozen check as checks",
                     "`quasar experiment`", "decision rule written in Decisions before any data",
-                    "Don't run `quasar clean --all` on the moonshot until the distill has run"],
+                    "Don't run `quasar clean --all` on the moonshot until the distill has run",
+                    "read every attempt, kept failures included",
+                    "`git log <start>..<branch>` for each approach's commit",
+                    "its committed log with its `## Learnings` section",
+                    "A failed approach is worth reading too"],
                    "the distill rule")
 
     def test_pr_shape_carries_the_attempts_proof(self):
@@ -342,7 +430,9 @@ class MoonshotSectionTests(unittest.TestCase):
                     "add a landing closing phase to a moonshot whose `pr:` is `none`",
                     "switch `pr:` to `single` and record that in Decisions",
                     "the landed fix reaches a pull request",
-                    "the PR body carries the attempt's proof", "`quasar summary`",
+                    "the PR body carries every attempt's proof", "`quasar summary`",
+                    "The judge trial and every attempt, however many run, are `lands: false`",
+                    "they never change this",
                     "existence proof", "the log must hold nothing private", "usually `stacked`"],
                    "the PR shape rule")
 
@@ -366,7 +456,19 @@ class MoonshotRunAndDreamTests(unittest.TestCase):
     def test_run_skill_reports_the_attempt_and_offers_the_distill(self):
         for needle in ("for a `-moonshot` nebula", "its target, its floor, the number reached",
                        "which stop rule ended it", "the attempt's committed log",
-                       "which numbers the host verified", "Offer to plan the distill",
+                       "which numbers the host verified", "each attempt's result",
+                       "whether it passed the floor or was kept as a failure",
+                       "kept as a failure", "for a kept failure that it was measured",
+                       "its cost", "quasar signals <name> --json",
+                       "`quasar signals <name> --json`", "`nebulas[0].phases`",
+                       "the entry whose `id` is the phase id", "wall_seconds",
+                       "`time.wall_seconds`", "tokens.total", "`tokens.total`",
+                       "That `--json` call is a separate one, for the attempt phases",
+                       "it doesn't replace the two plain calls for the pass rates",
+                       "The per-approach times in the log are the coder's own report",
+                       "the last line only of each of `quasar signals <name> | tail -n 1` and "
+                       "`quasar signals | tail -n 1`",
+                       "Offer to plan the distill",
                        "`<name>-distill`", "`quasar:nebula` skill (never plan it)",
                        "keep the moonshot's branches (no `quasar clean --all`) until the distill "
                        "has run"):
@@ -374,9 +476,11 @@ class MoonshotRunAndDreamTests(unittest.TestCase):
 
     def test_pr_none_names_the_attempts_branch(self):
         for needle in ("every phase is in `not_landed`", "`lands: false` attempt",
+                       "its judge trial and its `lands: false` attempts, one or several",
+                       "every attempt's and the trial's",
                        "the nebula branch holds nothing new",
                        "name each `not_landed` phase's branch",
-                       "keep it until the distill runs"):
+                       "keep them until the distill runs"):
             self.assertIn(needle, self.pull_requests,
                           f"{RUN_SKILL}: section 6's `none` final message must say {needle!r}")
 
@@ -406,8 +510,12 @@ class MoonshotFormatAndReadmeTests(unittest.TestCase):
                        "`$QUASAR_PHASE_START`", "sandboxed", "can't influence",
                        "existence proof", "`lands: false`", "`<name>-distill`",
                        "hard to game", "noise", "a floor inside the noise is never trusted",
-                       "judge trial", "Before any attempt runs, a judge trial tries to break it"):
+                       "judge trial", "Before any attempt runs, a judge trial tries to break it",
+                       "every approach", "failures included", "each in its own commit",
+                       "several assigned strategies", "in parallel"):
             self.assertIn(needle, text, f"{README}: 'Moonshots' must say {needle!r}")
+        self.assertNotIn("One unmerged attempt", text,
+                         f"{README}: 'Moonshots' must no longer say 'One unmerged attempt'")
 
 
 if __name__ == "__main__":
