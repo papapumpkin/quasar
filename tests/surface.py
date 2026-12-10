@@ -68,8 +68,9 @@ def flatten(suite):
 tests, classes, failed = set(), set(), []
 for test in flatten(unittest.TestLoader().discover(tests_dir, top_level_dir=tests_dir)):
     if type(test).__name__ == "_FailedTest":
-        error = getattr(test, "_exception", None)
-        failed.append(f"{test._testMethodName}: {type(error).__name__}: {error}")
+        # The exception's text is the whole traceback; its last line names the error.
+        lines = str(getattr(test, "_exception", "")).strip().splitlines() or ["no error text"]
+        failed.append(f"{test._testMethodName}: {lines[-1]}")
     elif isinstance(test, unittest.TestCase):
         test_id = unittest.TestCase.id(test)
         tests.add(test_id)
@@ -304,6 +305,7 @@ def cmd_compare(args):
         lines.append(f"assertions dropped: before {before.assertions}, after {after.assertions}")
 
     passed = not lines
+    lines = [line for entry in lines for line in entry.splitlines()]
     if len(lines) > DIFF_LINES:
         lines = lines[:DIFF_LINES - 1] + [f"... {len(lines) - DIFF_LINES + 1} more lines"]
     lines += [

@@ -248,6 +248,15 @@ class CompareTests(TreeCase):
         self.assertFails(self.compare(self.tree("a"), after),
                          "after snapshot failed: test discovery: a test module failed to import: test_broken")
 
+    def test_many_broken_test_modules_print_one_line_each_within_150_lines(self):
+        broken = {f"test_broken_{i}.py": f"import no_such_module_{i}\n" for i in range(30)}
+        after = self.tree("b", tests={"test_sample.py": SAMPLE_TESTS, **broken})
+        proc = self.compare(self.tree("a"), after)
+        self.assertFails(proc, "after snapshot failed: test discovery: a test module failed to import:"
+                         " test_broken_7: ModuleNotFoundError: No module named 'no_such_module_7'\n")
+        self.assertNotIn("Traceback", proc.stdout)
+        self.assertEqual(sum("failed to import" in line for line in proc.stdout.splitlines()), 30)
+
     def test_a_long_difference_is_cut_to_150_lines(self):
         many = "\n".join(f"    def test_{i}(self):\n        pass\n" for i in range(300))
         before = self.tree("a", tests={"test_many.py": "import unittest\n\n\nclass ManyTests(unittest.TestCase):\n"
