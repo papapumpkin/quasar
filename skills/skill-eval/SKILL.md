@@ -42,7 +42,9 @@ format.
 Probing calls real models through `claude -p` and costs money: a few dollars per
 skill at most with Haiku answering and Sonnet judging. `--samples 3` roughly
 triples the probe's cost. Every call is cached on disk, so re-running on
-unchanged files is free.
+unchanged files is free. Re-sampling a regression (`resample`, 9 samples of
+each file) costs about $0.07 per regressed atom on the default models, and a
+larger `--samples` pays only for the extra samples.
 
 ## Where results live
 
@@ -53,6 +55,7 @@ kebab-case name for a file without one:
 - `atoms.json`: the atom set, a permanent eval set; never edit it by hand;
 - `results-baseline.json`: the probe of the original file;
 - `results.json`: the probe of the edited file;
+- `resample.json`: the re-sample of `compare`'s regressions, if there were any;
 - `waivers.json`: only if you needed waivers.
 
 Commit them so later edits can be compared against the baseline.
@@ -92,8 +95,16 @@ Commit them so later edits can be compared against the baseline.
    It exits 1 if an atom the baseline taught (strict, with the file) is no
    longer taught, or if the edited file has a harmful atom; 2 if inputs are
    malformed, mismatched or stale (the file changed since it was probed:
-   probe again). On 1, restore or rewrite what was lost and repeat steps 5–6.
-   A pass is evidence, not proof: see below.
+   probe again). On 1 with regressions, three samples can't tell a sampling
+   flip from a real loss, so re-sample the regressed atoms with fresh samples:
+   `skilleval.py resample evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --out evals/skills/<target>/resample.json`
+   and compare again with `--resample evals/skills/<target>/resample.json`
+   added. Under `## Re-sampled regressions` each atom is a `flip` (it no longer
+   fails and needs no waiver), a `loss` (the edit lost it: restore or rewrite
+   what was lost and repeat steps 5–6) or `unresolved` (the samples can't
+   decide yet, and it still fails: rerun `resample` with a larger `--samples`,
+   for example `--samples 18`, before deciding). A new probe in step 5 needs a
+   new re-sample. A pass is evidence, not proof: see below.
 
 ## What a pass shows
 
@@ -129,7 +140,7 @@ none of these. Do not rely on them to approve an edit:
 ## Waivers
 
 Some failures can't be fixed by editing the file: a sampling flip on text you
-didn't edit, or a bad atom (its expected answer is wrong or it tests something
+didn't edit that you can't re-sample, or a bad atom (its expected answer is wrong or it tests something
 the file doesn't say). For those only, pass
 `--waivers evals/skills/<target>/waivers.json`: a JSON object mapping atom id to
 the reason, for example `{"a07": "sampling flip; its lines were not edited"}`.
@@ -145,6 +156,10 @@ checks: `every answer passes <mode>`, `<mode> is K of N in both`,
 `<mode> was K of N in the base and is K2 of N2 now`, with `<mode>` strict or
 lenient and the counts in digits. A claim the record contradicts fails
 `compare`, even though the atom stays waived.
+
+A regression the re-sample calls `loss` is never waived as a sampling flip:
+with `--resample`, a reason that says `sampling flip` on a `loss` is a
+contradicted claim. A `flip` needs no waiver.
 
 ## Report back
 

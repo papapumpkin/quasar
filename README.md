@@ -1135,6 +1135,8 @@ skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   #
 skilleval.py stats evals/skills/<target>/results-baseline.json [--alpha A] [--json]   # p, q and borderline per atom
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3 [--placebo evals/placebo.md]
 skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
+skilleval.py resample evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --out evals/skills/<target>/resample.json [--samples N]
+skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful --resample evals/skills/<target>/resample.json
 ```
 
 `report` also has a `## Significance` section after the outcome counts, and
@@ -1162,7 +1164,19 @@ both arms, and checks the reason's claims about the with-skill arm in four
 fixed forms (`every answer passes strict`, `strict is 1 of 3 in both`,
 `strict is 1 of 3 against 3 of 3 in the base`,
 `strict was 2 of 3 in the base and is 1 of 3 now`, in either mode); a claim the
-record contradicts makes `compare` exit 1. A probe cannot see
+record contradicts makes `compare` exit 1. Three samples cannot tell a
+sampling flip from a real loss, so `resample` asks only the atoms `compare`
+found regressed again, in the with-skill arm, with 9 fresh samples of each
+file by default (sample indices after the probes' own, so they are independent
+of the samples that flagged the atom), about $0.07 per regressed atom on the
+default models. `compare --resample FILE` then gives each a one-sided Fisher
+exact p that the original passes more often, a Benjamini–Hochberg q across
+the re-sampled atoms, and a verdict under `## Re-sampled regressions`: `loss`
+(q at most alpha, still fails), `flip` (the fresh samples don't reproduce the
+regression; it no longer fails and needs no waiver) or `unresolved` (still
+fails: rerun `resample` with a larger `--samples`, which pays only for the
+extra samples). A waiver reason saying `sampling flip` on a `loss` is a
+contradicted claim. A probe cannot see
 that a rule was moved, so `compare` also lists, under `## Moved atoms` and with
 no model call, each atom whose lines the edit reordered relative to the other
 atoms or pushed down the file by more than `--push-threshold` (default 0.10 of

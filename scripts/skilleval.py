@@ -5,7 +5,9 @@ A skill file is split into atoms (one idea each, as a question and the answer
 the skill implies). Later stages ask a small model each question without and
 with the skill in context and judge both answers, so every atom is classified
 as redundant, harmful, novel or ineffective (or nonspecific, when a placebo
-document in a third arm teaches it too). Atoms can also be asked as
+document in a third arm teaches it too). When an edit seems to lose an atom,
+re-sampling asks it again with fresh samples of both files, to tell a sampling
+flip from a real loss. Atoms can also be asked as
 scenarios: a moment in an agent's work where the atom's rule should apply,
 judged by the action the model proposes. Mutation tests check the eval itself:
 they break an atom's lines on purpose and count how often a probe notices.
@@ -764,6 +766,71 @@ def judge_verdict(data: dict) -> dict:
     return data
 
 
+def probe_items(atoms: list[dict], scenarios: dict | None) -> tuple[str, str, str, list[tuple]]:
+    """How a probe asks atoms: (method, answerer's base prompt, judge's system prompt, items).
+
+    scenarios is {atom id: scenario} for a scenario probe, else None. Each item is (atom, what the
+    answerer is asked, the judge prompt's builder, what it is judged against), one per atom asked:
+    every atom, or for a scenario probe those with a scenario.
+    """
+    if scenarios is None:
+        return ("question", ANSWER_SYSTEM, JUDGE_SYSTEM,
+                [(atom, atom["question"], judge_prompt, atom) for atom in atoms])
+    return ("scenario", SCENARIO_SYSTEM, SCENARIO_JUDGE_SYSTEM,
+            [(atom, scenario_prompt(scenarios[atom["id"]]), scenario_judge_prompt, scenarios[atom["id"]])
+             for atom in atoms if atom["id"] in scenarios])
+
+
+def ask_and_judge(asks: list[tuple], systems: dict, *, answerer: str, judge: str, judge_system: str,
+                  cache_dir: Path | None, jobs: int) -> tuple[dict, float]:
+    """Ask each (item, key, n) of asks (items as probe_items makes them) with system prompt
+    systems[key] at sample n, and judge each answer at the same sample.
+
+    Answers that give the same judge prompt at the same sample are judged by one call, since they
+    share its cache key. Returns ({(atom id, key, n): (answer, verdict)}, cost in USD). Raises
+    ModelError, naming the atom, when a call fails.
+    """
+    def guarded(func):
+        def run(call):
+            try:
+                return func(call)
+            except ModelError as e:
+                raise ModelError(f"atom {call[0][0]['id']}: {e}", e.cost_usd) from None
+        return run
+
+    @guarded
+    def ask(call):
+        (_, prompt, _, _), key, n = call
+        return call_model(answerer, systems[key], prompt, cache_dir=cache_dir, sample=n)
+
+    answers = parallel(ask, asks, jobs)
+    judged = {}
+    for (item, _, n), r in zip(asks, answers):
+        _, _, make_prompt, target = item
+        judged.setdefault((make_prompt(target, r["text"]), n), item)
+
+    @guarded
+    def grade(call):
+        item, (prompt, n) = call
+        return call_model(judge, judge_system, prompt, JUDGE_SCHEMA, cache_dir=cache_dir, sample=n,
+                          validate=judge_verdict)
+
+    grades = dict(zip(judged, parallel(grade, [(item, key) for key, item in judged.items()], jobs)))
+    cost = sum(r["cost_usd"] for r in answers) + sum(g["cost_usd"] for g in grades.values())
+    by_key = {}
+    for (item, key, n), r in zip(asks, answers):
+        _, _, make_prompt, target = item
+        by_key[(item[0]["id"], key, n)] = (r["text"], grades[(make_prompt(target, r["text"]), n)]["data"])
+    return by_key, cost
+
+
+def arm_record(by_key: dict, atom_id: str, key: str, indices: range) -> dict:
+    """One arm of a result atom, from ask_and_judge's answers and verdicts at the sample indices."""
+    got = [by_key[(atom_id, key, n)] for n in indices]
+    return {"answers": [t for t, _ in got], "lenient": [v["lenient"] for _, v in got],
+            "strict": [v["strict"] for _, v in got], "reasons": [v["reason"] for _, v in got]}
+
+
 def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: int,
           cache_dir: Path | None, jobs: int, scenarios_path: Path | None = None,
           context_path: Path | None = None, placebo_path: Path | None = None) -> dict:
@@ -785,11 +852,8 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
     doc = load_atoms(atoms_path)
     atoms_sha256 = sha256_file(atoms_path)
     context = None if context_path is None else context_path.read_text().rstrip()
-    if scenarios_path is None:
-        method, base_system, judge_system = "question", ANSWER_SYSTEM, JUDGE_SYSTEM
-        items = [(atom, atom["question"], judge_prompt, atom) for atom in doc["atoms"]]
-    else:
-        method, base_system, judge_system = "scenario", SCENARIO_SYSTEM, SCENARIO_JUDGE_SYSTEM
+    by_id = None
+    if scenarios_path is not None:
         scenarios = load_scenarios(scenarios_path)
         if scenarios["atoms_sha256"] != atoms_sha256:
             raise InputError(f"{scenarios_path} was not made from {atoms_path} (its atoms_sha256 "
@@ -798,50 +862,18 @@ def probe(skill: Path, atoms_path: Path, *, answerer: str, judge: str, samples: 
         unknown = sorted(set(by_id) - {a["id"] for a in doc["atoms"]})
         if unknown:
             raise InputError(f"{scenarios_path}: scenario id(s) {', '.join(unknown)} are not in {atoms_path}")
-        items = [(atom, scenario_prompt(by_id[atom["id"]]), scenario_judge_prompt, by_id[atom["id"]])
-                 for atom in doc["atoms"] if atom["id"] in by_id]
+    method, base_system, judge_system, items = probe_items(doc["atoms"], by_id)
     systems = {arm: arm_system(arm, text, base=base_system, context=context) for arm in ARMS}
     arms = ARMS
     if placebo is not None:
         systems["placebo"] = arm_system("with", placebo, base=base_system, context=context)
         arms = (*ARMS, "placebo")
-    asks = [(item, arm, n) for item in items for arm in arms for n in range(samples)]
-
-    def guarded(func):
-        def run(call):
-            try:
-                return func(call)
-            except ModelError as e:
-                raise ModelError(f"atom {call[0][0]['id']}: {e}", e.cost_usd) from None
-        return run
-
-    @guarded
-    def ask(call):
-        (_, prompt, _, _), arm, n = call
-        return call_model(answerer, systems[arm], prompt, cache_dir=cache_dir, sample=n)
-
-    answers = parallel(ask, asks, jobs)
-
-    @guarded
-    def grade(call):
-        (_, _, make_prompt, target), n, answer = call
-        return call_model(judge, judge_system, make_prompt(target, answer), JUDGE_SCHEMA,
-                          cache_dir=cache_dir, sample=n, validate=judge_verdict)
-
-    grades = parallel(grade, [(item, n, r["text"]) for (item, _, n), r in zip(asks, answers)], jobs)
-    cost = sum(r["cost_usd"] for r in answers) + sum(g["cost_usd"] for g in grades)
-
-    by_key = {(item[0]["id"], arm, n): (r["text"], g["data"])
-              for (item, arm, n), r, g in zip(asks, answers, grades)}
+    by_key, cost = ask_and_judge([(item, arm, n) for item in items for arm in arms for n in range(samples)],
+                                 systems, answerer=answerer, judge=judge, judge_system=judge_system,
+                                 cache_dir=cache_dir, jobs=jobs)
     entries = []
     for atom, *_ in items:
-        entry = {"id": atom["id"]}
-        for arm in arms:
-            got = [by_key[(atom["id"], arm, n)] for n in range(samples)]
-            entry[arm] = {"answers": [t for t, _ in got],
-                          "lenient": [v["lenient"] for _, v in got],
-                          "strict": [v["strict"] for _, v in got],
-                          "reasons": [v["reason"] for _, v in got]}
+        entry = {"id": atom["id"], **{arm: arm_record(by_key, atom["id"], arm, range(samples)) for arm in arms}}
         entry["outcome"] = atom_outcomes(entry)
         entries.append(entry)
     results = {
@@ -1575,25 +1607,56 @@ def move_markdown(move: Move) -> str:
             f"shift {move.shift:+.1%}, {how}")
 
 
+def check_comparable(base: dict, new: dict, base_path, new_path) -> None:
+    """Raise InputError unless BASE and NEW were asked the same way: the same method, context file,
+    scenarios file and placebo file."""
+    for field in ("method", "context_sha256", "scenarios_sha256", "placebo_sha256"):
+        if base.get(field) != new.get(field):
+            raise InputError(f"{base_path} and {new_path} differ in {field} ({base.get(field)!r} vs "
+                             f"{new.get(field)!r}), so they can't be compared")
+
+
+def compared_items(base: dict, new: dict, base_path, new_path) -> tuple[dict, dict]:
+    """asked_items for NEW, once BASE and NEW are probes of the same atoms; raises InputError
+    when their atoms differ or NEW's atoms (or scenarios) file is missing, stale or malformed."""
+    if base["atoms_sha256"] != new["atoms_sha256"]:
+        raise InputError(f"{base_path} and {new_path} were probed with different atoms "
+                         "(their atoms_sha256 differ), so they can't be compared")
+    atoms_doc, items = asked_items(new, new_path)
+    if [a["id"] for a in base["atoms"]] != list(items):
+        raise InputError(f"{base_path}: its atoms don't match the atoms in {new['atoms_file']}")
+    return atoms_doc, items
+
+
+def check_skill_file(flag: str, path, results: dict, results_path) -> None:
+    """Raise InputError unless path, given as flag, is the file results were probed on."""
+    if not Path(path).is_file():
+        raise InputError(f"{flag} {path}: no such file")
+    if sha256_file(path) != results["skill_sha256"]:
+        raise InputError(f"{results_path} is stale: {path} has changed since it was probed "
+                         "(its hash differs from skill_sha256)")
+
+
+def regressions_of(base: dict, new: dict) -> list[dict]:
+    """NEW's atoms, in its order, whose with-skill arm passes strict in BASE and fails strict in NEW."""
+    base_by_id = {a["id"]: a for a in base["atoms"]}
+    return [a for a in new["atoms"]
+            if arm_passes(base_by_id[a["id"]]["with"]["strict"]) and not arm_passes(a["with"]["strict"])]
+
+
 def compare_probe(base: dict, new: dict, args) -> int:
     """compare for question and scenario probes."""
-    if base["atoms_sha256"] != new["atoms_sha256"]:
-        raise InputError(f"{args.base} and {args.new} were probed with different atoms "
-                         "(their atoms_sha256 differ), so they can't be compared")
-    atoms_doc, items = asked_items(new, args.new)
-    if [a["id"] for a in base["atoms"]] != list(items):
-        raise InputError(f"{args.base}: its atoms don't match the atoms in {new['atoms_file']}")
+    atoms_doc, items = compared_items(base, new, args.base, args.new)
     if args.skill is not None:
-        if not Path(args.skill).is_file():
-            raise InputError(f"--skill {args.skill}: no such file")
-        if sha256_file(args.skill) != new["skill_sha256"]:
-            raise InputError(f"{args.new} is stale: {args.skill} has changed since it was probed "
-                             "(its hash differs from skill_sha256)")
+        check_skill_file("--skill", args.skill, new, args.new)
     waivers = load_waivers(args.waivers, set(items))
 
     base_by_id = {a["id"]: a for a in base["atoms"]}
-    regressions = [a for a in new["atoms"]
-                   if arm_passes(base_by_id[a["id"]]["with"]["strict"]) and not arm_passes(a["with"]["strict"])]
+    regressions = regressions_of(base, new)
+    resampled = None if args.resample is None else load_resample(
+        args.resample, base, new, args.base, args.new, [a["id"] for a in regressions])
+    verdicts = {} if resampled is None else resample_verdicts(resampled)
+    flips = [atom_id for atom_id, v in verdicts.items() if v["verdict"] == "flip"]
     harmful = [a for a in new["atoms"] if "harmful" in atom_outcomes(a).values()]
     base_counts, new_counts = outcome_counts(base), outcome_counts(new)
     moved_skipped = moved_skip_reason(base, atoms_doc, args)
@@ -1610,7 +1673,7 @@ def compare_probe(base: dict, new: dict, args) -> int:
     out += [f"| {o} | {base_counts['lenient'][o]} | {base_counts['strict'][o]} | "
             f"{new_counts['lenient'][o]} | {new_counts['strict'][o]} |" for o in outcomes_of(new)]
 
-    unwaived_regressions = [a for a in regressions if a["id"] not in waivers]
+    unwaived_regressions = [a for a in regressions if a["id"] not in waivers and a["id"] not in flips]
     out += ["", "## Regressions", "",
             "Atoms whose with-skill arm passed strict in base and fails strict in new.", ""]
     if not unwaived_regressions:
@@ -1644,6 +1707,11 @@ def compare_probe(base: dict, new: dict, args) -> int:
         out.append(f"- {atom_id}{status}: {indented(reason, '  ')}")
         out += waiver_vectors(base_by_id[atom_id], new_by_id[atom_id])
         claims = waiver_claims(reason, base_by_id[atom_id], new_by_id[atom_id])
+        v = verdicts.get(atom_id)
+        if v is not None and v["verdict"] != "unresolved" and "sampling flip" in reason.lower():
+            n = resampled["samples"]
+            claims.append(("sampling flip", v["verdict"] == "flip",
+                           f"re-sampled: {v['verdict']}, base strict {v['kb']}/{n}, new strict {v['kn']}/{n}"))
         out += [f'  - claim "{text}": ' + ("holds" if holds else f"contradicted ({deciding})")
                 for text, holds, deciding in claims]
         contradicted_waivers += any(not holds for _, holds, _ in claims)
@@ -1658,6 +1726,24 @@ def compare_probe(base: dict, new: dict, args) -> int:
         out.append(f"{located} atom(s) located, {len(moved)} moved"
                    + (f" ({waived} waived)" if waived else "") + f", {not_located} not located.")
 
+    if resampled is not None:
+        out += ["", "## Re-sampled regressions", ""]
+        if not resampled["atoms"]:
+            out.append("None.")
+        else:
+            out += [f"Only the with-skill arm was asked again, {resampled['samples']} fresh samples of each "
+                    f"file from sample {resampled['first_sample']}: p is the one-sided Fisher exact p that "
+                    "the base file passes strict more often than the new one, q is p corrected "
+                    "(Benjamini–Hochberg) across the atoms below, and an atom is a loss when q is at most "
+                    f"alpha {resampled['alpha']}, a flip when the fresh samples don't reproduce the "
+                    "regression (the new file passes by strict majority or the base file fails by it), "
+                    "else unresolved.", ""]
+            out += [resample_line(a, verdicts[a["id"]], a["id"] in waivers) for a in resampled["atoms"]]
+            if any(v["verdict"] == "unresolved" for v in verdicts.values()):
+                out += ["", "Unresolved atoms still count as regressions: rerun resample with a larger "
+                        "--samples (for example 18), which reuses the samples already cached and pays "
+                        "only for the new ones."]
+
     failures = []
     if unwaived_regressions:
         failures.append(f"{len(unwaived_regressions)} regression(s)")
@@ -1667,8 +1753,10 @@ def compare_probe(base: dict, new: dict, args) -> int:
         failures.append(f"{len(unwaived_moved)} moved atom(s) with --no-moved")
     if contradicted_waivers:
         failures.append(f"{contradicted_waivers} waiver reason(s) contradicted by the record")
-    out +=["", "## Result", "",
+    out += ["", "## Result", "",
             f"FAIL: {', '.join(failures)}." if failures else "PASS: nothing the base taught was lost."]
+    if flips:
+        out.append(f"Re-sampled as sampling flips: {', '.join(flips)}.")
     sys.stdout.write("\n".join(out) + "\n")
     return 1 if failures else 0
 
@@ -1676,14 +1764,202 @@ def compare_probe(base: dict, new: dict, args) -> int:
 def cmd_compare(args) -> int:
     base = load_results(args.base)
     new = load_results(args.new)
-    for field in ("method", "context_sha256", "scenarios_sha256", "placebo_sha256"):
-        if base.get(field) != new.get(field):
-            raise InputError(f"{args.base} and {args.new} differ in {field} ({base.get(field)!r} vs "
-                             f"{new.get(field)!r}), so they can't be compared")
+    check_comparable(base, new, args.base, args.new)
     compare = RESULTS_KINDS[new["method"]].compare
     if compare is None:
         raise InputError(f"compare does not support results of method {new['method']!r}")
     return compare(base, new, args)
+
+
+# Re-sampling: the atoms compare finds regressed, asked again in the with-skill arm of both files
+# with fresh samples, and the verdicts compare --resample gives them (see `resample --help`).
+RESAMPLE_VERSION = 1
+RESAMPLE_KEYS = ("version", "method", "base", "base_sha256", "new", "new_sha256", "base_skill_sha256",
+                 "new_skill_sha256", "answerer", "judge", "samples", "first_sample", "alpha", "cost_usd", "atoms")
+RESAMPLED = ("base", "new")
+DEFAULT_RESAMPLES = 9
+# Model names that managed settings can remap: results recording one may not have been measured by it.
+ALIASES = ("haiku", "sonnet", "opus")
+
+
+def alpha_text(raw: str) -> str:
+    """raw as written, once alpha_value accepts it, so a file can store the level exactly as given."""
+    alpha_value(raw)
+    return raw
+
+
+def resample_inputs(args) -> tuple[dict, dict, dict, str, str | None]:
+    """resample's inputs, checked in the order `resample --help` gives: (BASE, NEW, the atoms
+    document, the text BASE was probed on, the context text or None). Raises InputError."""
+    base, new = load_results(args.base), load_results(args.new)
+    for path, results in ((args.base, base), (args.new, new)):
+        if results["method"] not in METHODS:
+            raise InputError(f"resample needs the results of question or scenario probes; {path} holds "
+                             f"{results['method']!r} results")
+    check_comparable(base, new, args.base, args.new)
+    atoms_doc, _ = compared_items(base, new, args.base, args.new)
+    for field in ("answerer", "judge"):
+        if base[field] != new[field]:
+            raise InputError(f"{args.base} and {args.new} were probed with different {field} models "
+                             f"({base[field]!r} vs {new[field]!r}), so one model's samples can't stand for both")
+    for field in ("answerer", "judge"):
+        if new[field] in ALIASES:
+            raise InputError(f"{args.base} and {args.new} record the {field} as the bare alias {new[field]!r}, "
+                             "which managed settings may have remapped to another model, so fresh samples "
+                             "would not be comparable with them: probe both files again with pinned model ids")
+    if base["skill_sha256"] == new["skill_sha256"]:
+        raise InputError(f"{args.base} and {args.new} were probed on the same file (their skill_sha256 are "
+                         "equal), so their samples share cache keys and there is nothing to tell apart")
+    check_skill_file("--skill", args.skill, new, args.new)
+    if args.base_skill is not None:
+        check_skill_file("--base-skill", args.base_skill, base, args.base)
+        base_text = Path(args.base_skill).read_text()
+    elif "skill_text" in atoms_doc and atoms_doc["skill_sha256"] == base["skill_sha256"]:
+        base_text = atoms_doc["skill_text"]
+    else:
+        raise InputError(f"the atoms file {base['atoms_file']} does not record the text of the file "
+                         f"{args.base} was probed on: give that file with --base-skill")
+    if new["context_sha256"] is None:
+        if args.context is not None:
+            raise InputError(f"--context {args.context} was given, but {args.base} and {args.new} were "
+                             "probed without a context file")
+        return base, new, atoms_doc, base_text, None
+    if args.context is None:
+        raise InputError(f"{args.base} and {args.new} were probed with a context file: give it with --context")
+    if not Path(args.context).is_file():
+        raise InputError(f"--context {args.context}: no such file")
+    if sha256_file(args.context) != new["context_sha256"]:
+        raise InputError(f"--context {args.context} has changed since {args.new} was probed "
+                         "(its hash differs from context_sha256)")
+    return base, new, atoms_doc, base_text, Path(args.context).read_text().rstrip()
+
+
+def resample_verdicts(doc: dict) -> dict[str, dict]:
+    """{atom id: {"kb", "kn", "p", "q", "verdict"}} for a resample file, exact, in its order.
+
+    p is the one-sided Fisher exact p that BASE passes strict more often than NEW, q is
+    Benjamini-Hochberg across the file's atoms. The verdict is loss when q is at most the file's
+    alpha, else flip when the samples don't reproduce the regression by compare's rule (NEW passes
+    by strict majority, or BASE fails by it), else unresolved.
+    """
+    n, alpha = doc["samples"], alpha_value(doc["alpha"])
+    counts = [(a["id"], *(sum(1 for v in a[side]["strict"] if v) for side in RESAMPLED)) for a in doc["atoms"]]
+    ps = [fisher_greater(kb, n, kn, n) for _, kb, kn in counts]
+    verdicts = {}
+    for (atom_id, kb, kn), p, q in zip(counts, ps, benjamini_hochberg(ps)):
+        verdict = "loss" if q <= alpha else "flip" if 2 * kn > n or 2 * kb <= n else "unresolved"
+        verdicts[atom_id] = {"kb": kb, "kn": kn, "p": p, "q": q, "verdict": verdict}
+    return verdicts
+
+
+def resample_line(atom: dict, verdict: dict, waived: bool = False) -> str:
+    return (f"- {atom['id']}{' (waived)' if waived else ''}: "
+            f"base {verdict_vector('strict', atom['base']['strict'])}, "
+            f"new {verdict_vector('strict', atom['new']['strict'])}, "
+            f"p {stat_text(verdict['p'])}, q {stat_text(verdict['q'])}: {verdict['verdict']}")
+
+
+def cmd_resample(args) -> int:
+    base, new, atoms_doc, base_text, context = resample_inputs(args)
+    regressed = {a["id"] for a in regressions_of(base, new)}
+    scenarios = scenarios_for(new, args.new) if new["method"] == "scenario" else None
+    _, base_system, judge_system, items = probe_items(atoms_doc["atoms"], scenarios)
+    items = [item for item in items if item[0]["id"] in regressed]
+    systems = {"base": arm_system("with", base_text, base=base_system, context=context),
+               "new": arm_system("with", Path(args.skill).read_text(), base=base_system, context=context)}
+    first = max(base["samples"], new["samples"])
+    indices = range(first, first + args.samples)
+    by_key, cost = ask_and_judge([(item, side, n) for item in items for side in RESAMPLED for n in indices],
+                                 systems, answerer=new["answerer"], judge=new["judge"],
+                                 judge_system=judge_system, cache_dir=Path(args.cache), jobs=args.jobs)
+    doc = {"version": RESAMPLE_VERSION, "method": "resample",
+           "base": stored_path(args.base), "base_sha256": sha256_file(args.base),
+           "new": stored_path(args.new), "new_sha256": sha256_file(args.new),
+           "base_skill_sha256": base["skill_sha256"], "new_skill_sha256": new["skill_sha256"],
+           "answerer": new["answerer"], "judge": new["judge"], "samples": args.samples, "first_sample": first,
+           "alpha": args.alpha, "cost_usd": round(cost, 6),
+           "atoms": [{"id": atom["id"], **{side: arm_record(by_key, atom["id"], side, indices) for side in RESAMPLED}}
+                     for atom, *_ in items]}
+    write_atomic(Path(args.out), json.dumps(doc, indent=2) + "\n")
+    verdicts = resample_verdicts(doc)
+    for atom in doc["atoms"]:
+        print(resample_line(atom, verdicts[atom["id"]]))
+    print(f"resample: {len(doc['atoms'])} atom(s), {args.samples} samples per file from sample {first}, "
+          f"cost ${doc['cost_usd']:.4f}")
+    return 0
+
+
+def resample_problem(doc) -> str | None:
+    """What is wrong with a resample document, or None."""
+    if not isinstance(doc, dict):
+        return "the top level is not an object"
+    missing = [k for k in RESAMPLE_KEYS if k not in doc]
+    if missing:
+        return f"missing top-level key(s) {', '.join(missing)}"
+    if doc["version"] != RESAMPLE_VERSION:
+        return f"version is {doc['version']!r}, expected {RESAMPLE_VERSION}"
+    if doc["method"] != "resample":
+        return f"'method' is {doc['method']!r}, not 'resample'"
+    for k in ("base", "base_sha256", "new", "new_sha256", "base_skill_sha256", "new_skill_sha256",
+              "answerer", "judge", "alpha"):
+        if not is_text(doc[k]):
+            return f"'{k}' is not a non-empty string"
+    for k, least in (("samples", 1), ("first_sample", 0)):
+        if not isinstance(doc[k], int) or isinstance(doc[k], bool) or doc[k] < least:
+            return f"'{k}' is {doc[k]!r}, not an integer of at least {least}"
+    if not is_number(doc["cost_usd"]):
+        return "'cost_usd' is not a number"
+    try:
+        alpha_value(doc["alpha"])
+    except argparse.ArgumentTypeError as e:
+        return f"'alpha' is not a significance level: {e}"
+    if not isinstance(doc["atoms"], list):
+        return "'atoms' is not a list"
+    seen = set()
+    for i, atom in enumerate(doc["atoms"], 1):
+        if not isinstance(atom, dict) or not is_text(atom.get("id")):
+            return f"atom {i} is not an object with a non-empty string id"
+        if atom["id"] in seen:
+            return f"atom id {atom['id']!r} is used more than once"
+        seen.add(atom["id"])
+        for side in RESAMPLED:
+            if not isinstance(atom.get(side), dict):
+                return f"atom {atom['id']} has no '{side}' object"
+            for key in ARM_LISTS:
+                values = atom[side].get(key)
+                if not isinstance(values, list) or len(values) != doc["samples"]:
+                    return f"atom {atom['id']} '{side}.{key}' is not a list of {doc['samples']}"
+                kind = str if key in ("answers", "reasons") else bool
+                if not all(isinstance(v, kind) for v in values):
+                    return f"atom {atom['id']} '{side}.{key}' holds a value that isn't a {kind.__name__}"
+    return None
+
+
+def load_resample(path, base: dict, new: dict, base_path, new_path, regressed: list[str]) -> dict:
+    """compare --resample's file, checked against BASE, NEW and the ids of the regressions compare
+    finds, in NEW's order; raises InputError when it is missing, malformed or made from other inputs."""
+    try:
+        doc = json.loads(Path(path).read_text())
+    except OSError as e:
+        raise InputError(f"--resample {path}: can't read it ({e.strerror or e})") from None
+    except ValueError as e:
+        raise InputError(f"--resample {path}: not valid JSON ({e})") from None
+    problem = resample_problem(doc)
+    first = max(base["samples"], new["samples"])
+    if problem is None and doc["first_sample"] != first:
+        problem = (f"'first_sample' is {doc['first_sample']}, not {first}, the larger of the probes' samples, "
+                   "so its samples may be the ones that flagged the atoms")
+    if problem:
+        raise InputError(f"--resample {path}: malformed: {problem}")
+    for side, results_path in (("base", base_path), ("new", new_path)):
+        if doc[f"{side}_sha256"] != sha256_file(results_path):
+            raise InputError(f"--resample {path} was not made from {results_path} (its {side}_sha256 differs "
+                             "from that file's hash): run resample again")
+    ids = [a["id"] for a in doc["atoms"]]
+    if ids != regressed:
+        raise InputError(f"--resample {path} re-sampled {', '.join(ids) or 'no atom'}, but the regressions "
+                         f"are {', '.join(regressed) or 'none'}: run resample again")
+    return doc
 
 
 CONTRADICT_SCHEMA = {
@@ -3558,7 +3834,20 @@ the two it is, then one line counts the atoms located, moved and not located.
 The check needs --skill, an atoms file that records the baseline's text
 (atomize writes it as skill_text; older atoms files have none) and a BASE
 probed on that baseline file. Otherwise one line says the check was skipped
-and why, and the exit status is as without it."""
+and why, and the exit status is as without it.
+
+With --resample FILE, written by resample for this BASE and NEW, a new
+section "## Re-sampled regressions" (after "## Moved atoms") gives each
+regression's fresh samples, p, q and verdict (see resample --help), waived
+atoms marked "(waived)". A flip no longer counts as a regression, is left out
+of "## Regressions" and is named on a line "Re-sampled as sampling flips:"
+under the result; a loss or an unresolved atom still fails unless waived. A
+waiver reason saying "sampling flip" is a claim too: it holds on a flip and is
+contradicted on a loss (undecided, with no claim line, on an unresolved atom).
+Exits 2 when FILE is missing or malformed (including an alpha that is not
+strictly between 0 and 1, or a first_sample other than the larger of the
+probes' samples), was made from other BASE or NEW files, or re-sampled other
+atoms than the regressions. Without --resample nothing of this appears."""
     sp.add_argument("base", metavar="BASE_JSON", help="results.json of the original skill")
     sp.add_argument("new", metavar="NEW_JSON", help="results.json of the edited skill")
     sp.add_argument("--skill", metavar="FILE",
@@ -3577,7 +3866,74 @@ and why, and the exit status is as without it."""
                          "and a waived moved atom is listed with the waivers (a missing file means "
                          "no waivers); each is shown with its atom's verdicts, and a reason's "
                          "contradicted claim exits 1 (see above)")
+    sp.add_argument("--resample", metavar="RESAMPLE_JSON",
+                    help="the file resample wrote for BASE and NEW: sampling flips it finds no longer "
+                         "fail the comparison, and real losses still do (see above)")
     sp.set_defaults(func=cmd_compare)
+
+    sp = sub.add_parser("resample", help="ask compare's regressed atoms again with fresh samples of both files",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.description = f"""\
+Re-ask only the atoms compare BASE NEW lists as regressions (waived or not),
+with more, fresh samples of the base file and of the edited one, and write
+them to RESAMPLE_JSON for compare --resample, which decides from them which
+regressions were sampling flips. Three samples per arm cannot tell a flip
+from a real loss on a borderline atom; this command can, for about $0.07
+per regressed atom at 9 samples on the default models.
+
+What is asked: each regressed atom's question (or, for scenario probes, its
+situation) in the with-skill arm, --samples times with BASE's file (--base-skill)
+in the system prompt and --samples times with NEW's file (--skill), built
+exactly as probe built it (same method, --context and judge), by the
+answerer and judge recorded in the results. Only the with-skill arm is asked:
+a regression is defined by that arm alone, and the without arm's prompt does
+not depend on the file. No placebo arm and no other atom is asked.
+
+The samples use indices S to S+N-1, with S the larger of BASE's and NEW's
+samples and N --samples. The sample index is part of the cache key, so these
+answers are independent of the ones that flagged the atom (a test on those
+would be biased toward confirming the regression), a rerun is free, and a
+larger --samples pays only for the extra samples.
+
+The verdict, which compare --resample computes from the strict verdicts (the
+file stores no verdict), with kb and kn passes of N for BASE and NEW:
+  p           the one-sided Fisher exact p that BASE passes more often than NEW
+  q           p corrected by Benjamini-Hochberg across the re-sampled atoms
+  loss        q is at most --alpha: the edit lost it (even when NEW still
+              passes by majority, it passes significantly less often)
+  flip        not a loss, and the fresh samples do not reproduce the regression
+              by compare's rule: NEW passes by strict majority (2kn > N) or
+              BASE fails by it (2kb <= N). Only a flip clears the gate.
+  unresolved  neither: the samples cannot decide yet, and the atom still fails
+              compare. Rerun with a larger --samples (for example 18), which
+              reuses the samples already cached, before deciding.
+
+It prints one line per atom and a summary line, and exits 0 whenever it
+writes RESAMPLE_JSON, whatever the verdicts; 1 when a model call fails (no
+file is written); 2, before any model call, when BASE or NEW is missing,
+malformed or not a question or scenario probe; when they are not comparable
+by compare's rules (method, context, scenarios and placebo files, atoms and
+atoms file); when they record different answerer or judge models, or a bare
+alias ({', '.join(ALIASES)}) that settings may have remapped; when they were
+probed on the same file; when --skill, --base-skill or --context is not the
+file the results were probed with (or --context is given for results probed
+without one). Without --base-skill, the atoms file's recorded text is used
+when BASE was probed on the file the atoms were made from."""
+    sp.add_argument("base", metavar="BASE_JSON", help="results.json of the original skill")
+    sp.add_argument("new", metavar="NEW_JSON", help="results.json of the edited skill")
+    sp.add_argument("--skill", required=True, metavar="FILE", help="the edited file NEW was probed on")
+    sp.add_argument("--base-skill", metavar="FILE",
+                    help="the file BASE was probed on (default: the atoms file's recorded text, when "
+                         "BASE was probed on the file the atoms were made from)")
+    sp.add_argument("--out", required=True, metavar="RESAMPLE_JSON", help="the file to write")
+    sp.add_argument("--samples", type=positive_int, default=DEFAULT_RESAMPLES, metavar="N",
+                    help=f"fresh samples per file per atom (default {DEFAULT_RESAMPLES})")
+    sp.add_argument("--alpha", type=alpha_text, default=f"{float(DEFAULT_ALPHA):g}", metavar="A",
+                    help="significance level that q must not exceed for a loss, strictly between 0 and 1; "
+                         f"stored in the file, which compare uses (default {float(DEFAULT_ALPHA):g})")
+    sp.add_argument("--context", metavar="FILE", help="the context file BASE and NEW were probed with")
+    add_model_options(sp)
+    sp.set_defaults(func=cmd_resample)
 
     sp = sub.add_parser("mutate", help="write a copy of a skill with one atom broken on purpose",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
