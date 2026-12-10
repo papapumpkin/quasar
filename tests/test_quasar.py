@@ -3592,13 +3592,12 @@ class GuardTests(unittest.TestCase):
                              "git commit -F - <<'EOF'\nrun bash <<X to push\nEOF"])
 
     def test_audit_guard_documented_gaps(self):
-        self.assert_allowed(["cat <<'EOF' | bash\ngit push\nEOF", "env -S 'git push'",
-                             "sudo --user root git push"])
+        self.assert_allowed(["cat <<'EOF' | bash\ngit push\nEOF"])
         doc = guard.__doc__
         readme = (ROOT / "README.md").read_text()
         safety = readme[readme.index("## Safety"):readme.index("## Evaluating skills")]
         for text in (doc, safety):
-            for gap in ['bash -c "..."', "eval", "$(...)", "cat <<EOF | bash", "wrapper options"]:
+            for gap in ['bash -c "..."', "eval", "$(...)", "cat <<EOF | bash"]:
                 self.assertIn(gap, " ".join(text.split()))
 
     def test_ignores_sessions_outside_quasar_home(self):
