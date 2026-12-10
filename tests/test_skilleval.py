@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_claude  # noqa: E402
-import skilleval  # noqa: E402
+from quasar_core import skilleval  # noqa: E402
 
 FAKE = ROOT / "tests" / "fake_claude.py"
 SAMPLE = ROOT / "tests" / "fixtures" / "skilleval" / "sample-skill.md"

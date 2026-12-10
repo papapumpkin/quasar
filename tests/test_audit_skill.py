@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import audit  # noqa: E402
-import quasar  # noqa: E402
+from quasar_core import audit  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 SKILL = "skills/audit/SKILL.md"
 LENSES = ("general", "edge-cases", "safety")

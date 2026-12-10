@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Mapping
 
-import judge
+from quasar_core import judge
 
 SERVER_WAIT_SECONDS = 30
 STOP_GRACE_SECONDS = 10

@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import quasar  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 AUDITOR = "agents/auditor.md"
 VERIFIER = "agents/verifier.md"

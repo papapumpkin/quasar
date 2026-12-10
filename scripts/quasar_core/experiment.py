@@ -31,15 +31,15 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable
 
-import audit
-import judge
-import judge_replay
-import ledger
-import lessons
-import quasar
-import scheduler
-import skilleval
-from quasar import QuasarError, git
+from quasar_core import audit
+from quasar_core import judge
+from quasar_core import judge_replay
+from quasar_core import ledger
+from quasar_core import lessons
+from quasar_core import quasar
+from quasar_core import scheduler
+from quasar_core import skilleval
+from quasar_core.quasar import QuasarError, git
 
 NAME_RE = quasar.NAME_RE
 SOURCES = ("real", "scripted", "written")

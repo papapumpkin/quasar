@@ -1,4 +1,4 @@
-"""Tests for scripts/ledger.py and the ledger events quasar.py records.
+"""Tests for scripts/quasar_core/ledger.py and the ledger events quasar.py records.
 
 Run: python3 -m unittest -v tests/test_ledger.py (also picked up by discovery).
 """
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, ROOT, phase, sh  # noqa: E402
 
-import ledger  # noqa: E402
+from quasar_core import ledger  # noqa: E402
 
 COMMON = {"ts", "version", "config_hash", "phase", "event"}
 FIELDS = {

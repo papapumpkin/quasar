@@ -9,9 +9,10 @@ import shutil
 import tempfile
 from urllib.parse import urlsplit
 
-import quasar
-from sbx_git import Git, WORKSPACE, TREE_LIMIT
-from sbx_runtime import CODEX_VERSION, HOST, SHA, BoundaryError, Runtime, bounded, digest, require, trusted_json
+from quasar_core import ledger
+from quasar_core import quasar
+from quasar_core.sbx_git import Git, WORKSPACE, TREE_LIMIT
+from quasar_core.sbx_runtime import CODEX_VERSION, HOST, SHA, BoundaryError, Runtime, bounded, digest, require, trusted_json
 
 
 PROFILE_KEYS = {"https", "private_snapshots", "publish_remote", "publish_ref"}
@@ -221,14 +222,14 @@ def worker_operation(nebula, pid, operation, command=None):
         candidate = store.import_patch(base, patch)
         old = phase["sbx_candidate"]
         if base == phase["sbx_parent"] and store.diff(base, old) == store.diff(base, candidate):
-            quasar._ledger().record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": old})
+            ledger.record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": old})
             return {"candidate": old}
         store.update(quasar.branch_ref(phase["branch"]), candidate, old)
         phase.update(sbx_candidate=candidate, sbx_parent=base)
         for key in ("checked_sha", "proof_hash", "approved_sha", "sbx_verification"):
             phase.pop(key, None)
         nebula.save_state(state)
-        quasar._ledger().record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": candidate})
+        ledger.record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": candidate})
         return {"candidate": candidate}
 
 
@@ -297,6 +298,6 @@ def publish(nebula, state, sha, remote, ref):
 
 
 def coder_turn(nebula, phase, prompt):
-    from sbx_session import turn
+    from quasar_core.sbx_session import turn
 
     return turn(nebula, phase, prompt)

@@ -14,10 +14,10 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import audit
-import judge
-import ledger
-import quasar
+from quasar_core import audit
+from quasar_core import judge
+from quasar_core import ledger
+from quasar_core import quasar
 
 KIND = "judge-replay"
 CONFLICTS_FILE = "replay-conflicts.json"
@@ -483,11 +483,16 @@ def facts_to_changes(facts):
                    (("A", "added"), ("M", "modified"), ("D", "deleted")) for path in facts.get(key, []))
 
 
+def worker_command() -> list[str]:
+    """The argv of the worker that runs one arm on one case, read as JSON on stdin."""
+    return quasar.program_command("judge_replay")
+
+
 def bounded_arm(options, case, seconds):
     # The subprocess deadline bounds an HTTP peer that keeps sending partial responses.
     started = time.monotonic()
     try:
-        proc = subprocess.run([sys.executable, __file__], input=json.dumps([options, case]),
+        proc = subprocess.run(worker_command(), input=json.dumps([options, case]),
                               capture_output=True, text=True, timeout=seconds)
         if proc.returncode == 0:
             return json.loads(proc.stdout)

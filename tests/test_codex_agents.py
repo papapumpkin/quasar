@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import codex_agents  # noqa: E402
-import quasar  # noqa: E402
+from quasar_core import codex_agents  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 TRICKY_BODY = ('\nOpen with """ and keep going: \\n is not a newline, C:\\path\\ and \\"\n'
                'a tab\there, two quotes "" then four """", accents: café, naïve, 日本語, emoji 🚀\n'
@@ -192,9 +192,7 @@ class CodexAgentsTest(unittest.TestCase):
         plugin = self.fake_plugin({
             "demo.md": "---\nname: demo\ndescription: Synthetic agent\n---\nDemo prompt\n",
         })
-        (plugin / "scripts").mkdir()
-        for module in ("quasar.py", "codex_agents.py"):
-            shutil.copyfile(SCRIPTS / module, plugin / "scripts" / module)
+        shutil.copytree(SCRIPTS, plugin / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
         repo = self.base / "repo"
         subprocess.run(["git", "init", "--quiet", str(repo)], check=True,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=60)

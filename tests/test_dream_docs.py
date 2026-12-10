@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import quasar  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 DREAMER = "agents/dreamer.md"
 DREAM_SKILL = "skills/dream/SKILL.md"

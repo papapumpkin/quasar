@@ -1,4 +1,4 @@
-"""Tests for `quasar.py experiment` (scripts/experiment.py). Run: python3 -m unittest discover tests"""
+"""Tests for `quasar.py experiment` (scripts/quasar_core/experiment.py). Run: python3 -m unittest discover tests"""
 
 import json
 import os
@@ -13,13 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 
-import audit  # noqa: E402
-import experiment  # noqa: E402
-import judge  # noqa: E402
-import judge_replay  # noqa: E402
-import quasar  # noqa: E402
-import scheduler  # noqa: E402
-import skilleval  # noqa: E402
+from quasar_core import audit  # noqa: E402
+from quasar_core import experiment  # noqa: E402
+from quasar_core import judge  # noqa: E402
+from quasar_core import judge_replay  # noqa: E402
+from quasar_core import quasar  # noqa: E402
+from quasar_core import scheduler  # noqa: E402
+from quasar_core import skilleval  # noqa: E402
 
 NEBULAS = ("alpha", "beta", "gamma", "delta")
 

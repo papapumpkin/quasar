@@ -1,4 +1,4 @@
-"""Tests for the check and proof linter: scripts/check_lint.py and its warnings in
+"""Tests for the check and proof linter: scripts/quasar_core/check_lint.py and its warnings in
 `quasar.py validate`.
 
 Run: python3 -m unittest -v tests/test_check_lint.py
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture  # noqa: E402
 
-import check_lint  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import check_lint  # noqa: E402  (test_quasar puts scripts/ on sys.path)
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "check-lint"
 

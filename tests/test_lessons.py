@@ -1,4 +1,4 @@
-"""Tests for the lessons file: scripts/lessons.py and `quasar.py lessons`.
+"""Tests for the lessons file: scripts/quasar_core/lessons.py and `quasar.py lessons`.
 
 Run: python3 -m unittest -v tests/test_lessons.py
 """
@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture  # noqa: E402
 
-import lessons  # noqa: E402  (test_quasar puts scripts/ on sys.path)
-import quasar  # noqa: E402
+from quasar_core import lessons  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import quasar  # noqa: E402
 
 VALID = """\
 # Lessons

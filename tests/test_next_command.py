@@ -1,4 +1,4 @@
-"""Tests for scripts/scheduler.py and `quasar.py next`. Run: python3 -m unittest discover tests"""
+"""Tests for scripts/quasar_core/scheduler.py and `quasar.py next`. Run: python3 -m unittest discover tests"""
 
 import hashlib
 import json
@@ -14,10 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, phase  # noqa: E402
 
-import experiment  # noqa: E402
-import ledger  # noqa: E402
-import quasar  # noqa: E402
-import scheduler  # noqa: E402
+from quasar_core import experiment  # noqa: E402
+from quasar_core import ledger  # noqa: E402
+from quasar_core import quasar  # noqa: E402
+from quasar_core import scheduler  # noqa: E402
 
 
 def sha(n):

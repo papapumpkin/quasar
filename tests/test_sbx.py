@@ -16,14 +16,16 @@ from unittest import mock
 
 from test_quasar import Fixture, phase
 
-import experiment
-import quasar
-import sbx_pilot
-import sbx_git
-import sbx_runtime
-import sbx_session
-from sbx_git import Git, validate_path
-from sbx_runtime import BoundaryError, Runtime, object_json
+from quasar_core import experiment
+from quasar_core import ledger
+from quasar_core import quasar
+from quasar_core import sbx_pilot
+from quasar_core import sbx_git
+from quasar_core import sbx_runtime
+from quasar_core import sbx_session
+from quasar_core import scheduler
+from quasar_core.sbx_git import Git, validate_path
+from quasar_core.sbx_runtime import BoundaryError, Runtime, object_json
 
 
 PHASE = "pilot"
@@ -627,8 +629,8 @@ class Pilot(IsolatedFixture):
         self.assertEqual(actions[0]["action"], "review")
         self.assertEqual(self.cli("land", PHASE, head)[0], quasar.EXIT_REVIEW)
         self.assertEqual(self.cli("review", PHASE, head, "pass")[0], 0)
-        raw = quasar._ledger().read_ledger(self.directory)
-        specs = quasar._sibling("scheduler").phase_specs(self.neb)
+        raw = ledger.read_ledger(self.directory)
+        specs = scheduler.phase_specs(self.neb)
         cases, _ = experiment.ledger_next_cases("demo", specs, raw)
         item = next(c for c in cases if c["label"] == "review" and c["data"]["events"][-1].get("sha") == head)
         self.assertEqual(experiment.next_arm({}, item)["output"]["label"], "review")
@@ -1044,7 +1046,7 @@ class Pilot(IsolatedFixture):
         return reply["result"]
 
     def blocked_events(self, name):
-        events = quasar._ledger().read_ledger(quasar.Nebula(name).dir)
+        events = ledger.read_ledger(quasar.Nebula(name).dir)
         return [{key: event[key] for key in ("event", "phase", "operation", "reason", "cause")}
                 for event in events if event.get("event") == "broker-blocked"]
 
@@ -1112,7 +1114,7 @@ class Pilot(IsolatedFixture):
         error = BoundaryError("guest transport failed", detail)
         error.__notes__ = [REMOVAL_NOTE]
         cause = f"guest transport failed (sbx: {detail}); {REMOVAL_NOTE}"
-        record = quasar._ledger().record
+        record = ledger.record
 
         def locked_record(directory, event):
             with open(self.neb.dir / ".lock", "w") as other:
@@ -1120,7 +1122,7 @@ class Pilot(IsolatedFixture):
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
             record(directory, event)
 
-        with mock.patch.object(quasar._ledger(), "record", side_effect=locked_record) as recorded:
+        with mock.patch.object(ledger, "record", side_effect=locked_record) as recorded:
             reply = sbx_session.blocked(self.neb, PHASE, "guest_command", error)
             other = sbx_session.blocked(self.neb, PHASE, None, quasar.QuasarError(f"cannot read {host}/state"))
         self.assertEqual(recorded.call_count, 2)
@@ -1256,7 +1258,7 @@ class Pilot(IsolatedFixture):
         code, output = self.cli("check", PHASE)
         self.assertEqual(code, 1)
         self.assertIn("fail [check] exit 127: check-candidate", output)
-        checks = [e for e in quasar._ledger().read_ledger(self.directory) if e["event"] == "check"]
+        checks = [e for e in ledger.read_ledger(self.directory) if e["event"] == "check"]
         self.assertEqual(checks[-1]["failed"], [{"scope": "check", "command": "check-candidate"}])
         self.runtime.validate(guest)
         self.shell.assert_not_called()
@@ -1377,7 +1379,7 @@ for raw in sys.stdin:
         self.assertEqual(code, 0, source)
         self.assertEqual(json.loads(source)["source"], "verified\n")
         self.assertEqual(self.cli("candidate", "-", "--source", "candidate")[0], 1)
-        role = (Path(quasar.__file__).resolve().parent.parent / "agents" / "reviewer.md").read_text()
+        role = (Path(quasar.__file__).resolve().parents[2] / "agents" / "reviewer.md").read_text()
         isolated = role.split("## Isolated mode", 1)[1].split("## Phase mode", 1)[0]
         for requirement in ("coder_runtime: sbx", "quasar candidate <name> -",
                             "quasar candidate <name> <phase> --source", "quasar check"):
@@ -1462,7 +1464,7 @@ for raw in sys.stdin:
         self.assertEqual(self.cli("land", PHASE, sha)[0], 0)
         self.assertEqual(self.cli("review", "-", sha, "pass")[0], 0)
         files = [self.neb.state_path, self.neb.proofs_dir / f"{PHASE}.md",
-                 self.directory / quasar._ledger().LEDGER_FILE]
+                 self.directory / ledger.LEDGER_FILE]
         snapshot = [file.read_bytes() for file in files]
         old_verifier = self.neb.load_state()["phases"][PHASE]["sbx_verification"]["guest"]
         code, output = self.cli("check", PHASE)

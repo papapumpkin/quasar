@@ -1,5 +1,5 @@
 """Tests for the review case kind's scripted defects of faked success, and the
-accuracy scorer's cases that carry no signal (scripts/experiment.py).
+accuracy scorer's cases that carry no signal (scripts/quasar_core/experiment.py).
 Run: python3 -m unittest tests.test_experiment_defects"""
 
 import re
@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from test_experiment import ExperimentFixture, proof_text  # noqa: E402
 
-import experiment  # noqa: E402
-import judge  # noqa: E402
+from quasar_core import experiment  # noqa: E402
+from quasar_core import judge  # noqa: E402
 
 NEW_DEFECTS = ("hardcoded_output", "private_reach", "missing_file", "estimated_proof",
                "unfinished_stub")

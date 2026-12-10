@@ -14,9 +14,10 @@ import sys
 import tempfile
 import time
 
-import quasar
-from sbx_pilot import worker_operation
-from sbx_runtime import CODEX_VERSION, BoundaryError, bounded, object_json, require
+from quasar_core import ledger
+from quasar_core import quasar
+from quasar_core.sbx_pilot import worker_operation
+from quasar_core.sbx_runtime import CODEX_VERSION, BoundaryError, bounded, object_json, require
 
 
 MODEL = "gpt-6-astra"
@@ -37,6 +38,13 @@ def send(stream, value):
 
 def config(key, value):
     return ["-c", f"{key}={json.dumps(value)}"]
+
+
+def broker_config(nebula_name: str, phase: str, repository: str) -> list[str]:
+    """The Codex flags that start this module as the phase's MCP broker."""
+    return (config("mcp_servers.broker.command", sys.executable)
+            + config("mcp_servers.broker.args",
+                     quasar.program_command("sbx_session", nebula_name, phase, repository)[1:]))
 
 
 class AppServer:
@@ -154,10 +162,7 @@ def turn(nebula, phase, prompt):
         model.pop("multi_agent_version", None)
         catalog.write_text(json.dumps({"models": [model]}))
         profile += permissions(binary, workspace) + config("model_catalog_json", str(catalog))
-        profile += config("mcp_servers.broker.command", sys.executable)
-        profile += config("mcp_servers.broker.args", [
-            str(Path(__file__).resolve()), nebula.name, phase, str(nebula.repo)
-        ])
+        profile += broker_config(nebula.name, phase, str(nebula.repo))
         profile += config("mcp_servers.broker.env_vars",
                           ["QUASAR_HOME", "QUASAR_SBX_PROFILE", "QUASAR_SBX_EVIDENCE", "PATH", "HOME"])
         for key in ("QUASAR_HOME", "QUASAR_SBX_PROFILE", "QUASAR_SBX_EVIDENCE"):
@@ -231,8 +236,8 @@ def blocked(nebula, phase, operation, error):
     """
     try:
         with nebula.lock():
-            quasar._ledger().record(nebula.dir, {"event": "broker-blocked", "phase": phase, "operation": operation,
-                                                 "reason": str(error), "cause": quasar.error_text(error)})
+            ledger.record(nebula.dir, {"event": "broker-blocked", "phase": phase, "operation": operation,
+                                       "reason": str(error), "cause": quasar.error_text(error)})
     except OSError as exc:
         print(f"warning: ledger: {exc}", file=sys.stderr)
     text = f"Broker operation blocked: {error}" if isinstance(error, BoundaryError) else "Broker operation blocked."

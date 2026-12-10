@@ -19,9 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, sh  # noqa: E402
 
-import judge  # noqa: E402  (test_quasar puts scripts/ on sys.path)
-import quasar  # noqa: E402
-import sbx_pilot  # noqa: E402
+from quasar_core import judge  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import quasar  # noqa: E402
+from quasar_core import sbx_pilot  # noqa: E402
 import test_sbx  # noqa: E402
 from test_phase_start import commit_on_main  # noqa: E402
 

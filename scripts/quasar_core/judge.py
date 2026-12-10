@@ -580,7 +580,7 @@ def number_done_when(text: str) -> str:
 
 def phase_done_when(phase: dict) -> list[str]:
     """The phase file's Done when items."""
-    from quasar import sections
+    from quasar_core.quasar import sections
     return done_when_items(sections(phase.get("body", "")).get("done when", ""))
 
 

@@ -19,10 +19,10 @@ import statistics
 import sys
 from pathlib import Path
 
-import ledger
-import lessons
-import quasar
-from quasar import COUNTS, Nebula, QuasarError, git
+from quasar_core import ledger
+from quasar_core import lessons
+from quasar_core import quasar
+from quasar_core.quasar import COUNTS, Nebula, QuasarError, git
 
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
 REQUEST_RE = re.compile(r"> \(([^,()]+),([^()]*)\)")
