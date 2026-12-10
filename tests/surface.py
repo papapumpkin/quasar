@@ -185,17 +185,22 @@ def run_help(snap, env, script, path):
     except subprocess.TimeoutExpired:
         snap.errors.append(f"{name} --help: timed out after {HELP_TIMEOUT}s")
         return f"timed out after {HELP_TIMEOUT}s", None
-    out = snap.scrub(proc.stdout.decode("utf-8", "backslashreplace")).rstrip("\n")
-    err = snap.scrub(proc.stderr.decode("utf-8", "backslashreplace")).rstrip("\n")
-    parts = [out] if out else []
-    if err:
-        parts += ["stderr:", err]
-    parts.append(f"exit status {proc.returncode}")
+    out = snap.scrub(proc.stdout.decode("utf-8", "backslashreplace"))
+    err = snap.scrub(proc.stderr.decode("utf-8", "backslashreplace"))
+    block = as_lines(out) + (f"stderr:\n{as_lines(err)}" if err else "") + f"exit status {proc.returncode}"
     if proc.returncode != 0:
         tail = err.splitlines()[-1:] or ["no output on stderr"]
         snap.errors.append(f"{name} --help: exit status {proc.returncode}: {tail[0]}")
-        return "\n".join(parts), None
-    return "\n".join(parts), out
+        return block, None
+    return block, out
+
+
+def as_lines(text):
+    """text as whole lines, with a missing final newline marked, so the block
+    tells every output apart."""
+    if not text or text.endswith("\n"):
+        return text
+    return text + "\n(no newline at end of output)\n"
 
 
 def subcommands(help_text):
