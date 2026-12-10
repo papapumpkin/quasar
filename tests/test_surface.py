@@ -345,6 +345,17 @@ class SplitTests(TreeCase):
         self.assertIn("8 names checked: 7 identical, 1 differ", proc.stdout)
         self.assertEqual(proc.stdout.splitlines()[-1], "split pass")
 
+    def test_only_the_attribute_on_a_plain_name_is_reduced(self):
+        old, new = self.files(old="def f(self):\n    return self.cache.get(1)\n",
+                              new="def f(self):\n    return self.other.get(1)\n")
+        proc = surface("split", old, new)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("differ from the old definition: f\n", proc.stdout)
+        self.assertIn("1 names checked: 0 identical, 1 differ", proc.stdout)
+        old, new = self.files(old="def g():\n    return quasar.os.path.join(1)\n",
+                              new="def g():\n    return x.join(1)\n")
+        self.assertIn("differ from the old definition: g\n", surface("split", old, new).stdout)
+
     def test_a_dropped_definition_fails_naming_it(self):
         dropped = COMMANDS.replace("TABLE: dict = {}\n", "")
         proc = surface("split", *self.files(old=OLD, gitops=GITOPS, commands=dropped))

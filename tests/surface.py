@@ -27,11 +27,15 @@ differences and exits 1.
 split checks that every top-level name the old file defines is defined at top
 level in exactly one of the new files, and reports which definitions are
 identical after normalization (attribute accesses on a plain name reduced to
-the attribute, docstrings dropped). Only missing or duplicated names fail it.
+the attribute, so `self.cache.get` becomes `cache.get`; docstrings dropped).
+Only statements directly in the module body count: a definition inside a
+top-level `if` or `try` is not checked. Only missing or duplicated names fail
+it.
 """
 import argparse
 import ast
 import concurrent.futures
+import copy
 import difflib
 import json
 import os
@@ -353,9 +357,9 @@ class Normalize(ast.NodeTransformer):
     same."""
 
     def visit_Attribute(self, node):
-        self.generic_visit(node)
         if isinstance(node.value, ast.Name):
             return ast.Name(id=node.attr, ctx=node.ctx)
+        self.generic_visit(node)
         return node
 
     def drop_docstring(self, node):
@@ -370,7 +374,7 @@ class Normalize(ast.NodeTransformer):
 
 
 def normalized(stmts):
-    return [ast.dump(Normalize().visit(stmt)) for stmt in stmts]
+    return [ast.dump(Normalize().visit(copy.deepcopy(stmt))) for stmt in stmts]
 
 
 def parse_file(path):
