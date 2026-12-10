@@ -709,8 +709,8 @@ FIXTURES = ROOT / "tests" / "fixtures" / "skilleval"
 BASE = "tests/fixtures/skilleval/results-base.json"
 REGRESSED = "tests/fixtures/skilleval/results-regressed.json"
 ATOMS_SAMPLE = "tests/fixtures/skilleval/atoms-sample.json"
-REPORT_HEADINGS = ["## Summary", "## Outcome counts", "## Harmful atoms", "## Ineffective atoms",
-                   "## Per-line view"]
+REPORT_HEADINGS = ["## Summary", "## Outcome counts", "## Significance", "## Harmful atoms",
+                   "## Ineffective atoms", "## Per-line view"]
 ARM_PASSES = {"redundant": (True, True), "harmful": (True, False),
               "novel": (False, True), "ineffective": (False, False)}
 

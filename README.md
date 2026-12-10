@@ -1132,9 +1132,20 @@ the repository that holds it:
 skilleval.py atomize <file> --out evals/skills/<target>     # write atoms.json (--draw N or --count N for a fresh set)
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results-baseline.json --samples 3 [--placebo evals/placebo.md]
 skilleval.py report evals/skills/<target>/results-baseline.json [--html OUT]   # outcomes per atom and per line
+skilleval.py stats evals/skills/<target>/results-baseline.json [--alpha A] [--json]   # p, q and borderline per atom
 skilleval.py probe <file> --atoms evals/skills/<target>/atoms.json --out evals/skills/<target>/results.json --samples 3 [--placebo evals/placebo.md]
 skilleval.py compare evals/skills/<target>/results-baseline.json evals/skills/<target>/results.json --skill <file> --no-harmful [--no-moved] [--waivers FILE]
 ```
+
+`report` also has a `## Significance` section after the outcome counts, and
+`stats` prints its full table, with no model call: for each novel, nonspecific
+and harmful atom, a one-sided Fisher exact p on its strict verdicts (against the
+without arm, and the placebo arm when there is one) and a Benjamini–Hochberg
+q-value across the file's atoms; whether the atom is borderline (one changed
+verdict would change its outcome); and the smallest p the sample count allows,
+which is 0.05 at `--samples 3`, so few atoms can be supported once corrected.
+These numbers sit beside the verdicts and never change an outcome or an exit
+status.
 
 Probing calls real models through `claude -p`, a few dollars per skill at most;
 `--samples 3` roughly triples that. Each call runs in an empty temporary
