@@ -2,16 +2,28 @@
 """PreToolUse hook for Bash: stops coders' git mistakes in quasar worktrees.
 
 For commands run in QUASAR_HOME (default ~/.quasar), or that mention it, this
-blocks git push, git update-ref, git branch with -d, -D, --delete, -m, -M,
---move, -f, --force or --delete-merged (unless --dry-run), git worktree
-remove/prune/move, and --no-verify on any git command, as well as `commit -n`
-and `am -n`, which mean it. It reads git's arguments the way git does: after
-git's global options (`git -c k=v push`, `git --git-dir=.git push`), in bundled
-short flags (`git branch -Df x`, `git commit -anm x`) and in abbreviated long
-options (`git branch --forc`, `git commit --no-verif`); words after `--` are
-operands. It does so also after shell keywords and wrappers (`do`, `then`, `{`,
-`!`, `time -p`, `env -i`, `timeout 10`, `sudo -u root`, `xargs -n1` and the
-like). Other commands are never touched. Quoted text and heredoc bodies are
+blocks git push and the other commands that push (git send-pack, git http-push),
+git update-ref, git branch with -d, -D, --delete, -m, -M, --move, -f, --force, -C
+or --delete-merged (unless --dry-run), the commands that create or reset a named
+branch (git checkout -B, git switch -C or --force-create, git worktree add -B),
+git fetch and git pull into a local branch (a refspec such as `HEAD:spare` or
+`+main:refs/heads/main`, a --refmap like it, or fetch's --update-head-ok or -u),
+git worktree remove/prune/move, and --no-verify on any git command, as well as
+`commit -n` and `am -n`, which mean it. It also blocks configuration that turns
+hooks off: setting core.hooksPath with git config (any scope or file, legacy or
+`set` form, --add, --replace-all), `git -c core.hooksPath=...` or
+`git --config-env core.hooksPath=...`, or through GIT_CONFIG_KEY_<n> or
+GIT_CONFIG_PARAMETERS in the environment, whether assigned before a command, on
+its own, after env, or by export, declare -x or typeset -x; reading or unsetting
+the key is fine. It reads git's arguments the way git does: after git's global
+options (`git -c k=v push`, `git --git-dir=.git push`), in bundled short flags
+(`git branch -Df x`, `git commit -anm x`) and in abbreviated long options
+(`git branch --forc`, `git commit --no-verif`); words after `--` are operands.
+It does so also after shell keywords and wrappers with their options (`do`,
+`then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `sudo -u root`,
+`sudo --user root`, `xargs -n1`, `xargs --max-args 1` and the like), and in the
+string that `env -S 'git push'` or `env --split-string=...` splits and runs.
+Other commands are never touched. Quoted text and heredoc bodies are
 data, so `git commit -m "do not push"` is allowed, except a heredoc run by a
 shell (`bash <<EOF`), whose lines are checked as commands. It also blocks gh pr
 create/merge, but only for commands run in QUASAR_HOME or that cd into it: gh
@@ -20,13 +32,14 @@ under QUASAR_HOME (a PR body in a nebula's scratch folder) from the repository.
 
 This catches mistakes; it is not a sandbox. Known gaps: commands inside
 `bash -c "..."`, `eval` or `$(...)`; a heredoc piped into a shell
-(`cat <<EOF | bash`); wrapper options not in WRAPPERS (such as
-`sudo --user root`, `env -S`); options written in quotes, since an option whose
-name is quoted is read as data (`git branch '-D' x`); flags it doesn't list
-(`git branch -C a b`); other git commands that write refs (`git checkout -B b`,
-`git fetch . HEAD:b`, and `git send-pack`, which pushes); configuration that
-turns hooks off for later commands, stored (`git config core.hooksPath
-/dev/null`) or in the environment (`GIT_CONFIG_COUNT`).
+(`cat <<EOF | bash`); scripts and git aliases, whose commands aren't in the
+command line; wrappers it doesn't know (such as `stdbuf` or `flock`); options
+written in quotes, since an option whose name is quoted is read as data
+(`git branch '-D' x`); commands that move another branch without naming it as a
+ref to write, such as checking it out and committing on it, rebasing it
+(`git rebase main spare`), or committing or resetting in another worktree
+(`git -C ../b commit`); hooks turned off through configuration it can't read,
+such as an edited config file, a GIT_CONFIG_GLOBAL file or an `[include]`.
 Exit code 2 blocks the command and shows the reason.
 """
 
@@ -44,22 +57,47 @@ HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?\n)?[ \t]*\2
 # any other text (an unmatched quote is text too).
 TOKEN = re.compile(r"""(?P<quoted>"(?:\\.|[^"\\])*"|'[^']*')|(?P<separator>[;&|()\n]+)|(?P<blank>[^\S\n]+)"""
                    r"""|[^\s"';&|()]+|["']""", re.S)
-BRANCH_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force"}
+BRANCH_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force", "-C"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!"}
-# Wrappers that run the command after them: the options that take a separate
-# value, and how many positional words (timeout's duration) come before the command.
+# Shell builtins whose NAME=value arguments set variables (export, declare -x and the like).
+DECLARATIONS = {"export", "declare", "typeset", "local", "readonly"}
+ASSIGNMENT = re.compile(r"^\w+=")
+
+
+class Wrapper(NamedTuple):
+    """A command that runs the command after its options (see WRAPPERS)."""
+    values: str                 # short options that take the rest of their bundle or the next word
+    long: frozenset[str]        # long options that take a value from `=` or the next word
+    positional: int             # positional words (timeout's duration) before the command
+    split: frozenset[str]       # options whose value is split into words that run (env -S)
+
+
+def wrapper(values: str, long: str, positional: int = 0, split: str = "") -> Wrapper:
+    return Wrapper(values, frozenset(long.split()), positional, frozenset(split.split()))
+
+
+# Wrappers that run the command after them, with the union of the GNU and BSD options that take
+# a value (from their man pages). Other options are flags.
 WRAPPERS = {
-    "env": ({"-u", "--unset", "-C", "--chdir"}, 0),
-    "timeout": ({"-k", "--kill-after", "-s", "--signal"}, 1),
-    "nice": ({"-n", "--adjustment"}, 0),
-    "nohup": (set(), 0),
-    "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"}, 0),
-    "command": (set(), 0),
-    "exec": ({"-a"}, 0),
-    "xargs": ({"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"}, 0),
-    "time": (set(), 0),
+    "env": wrapper("uCSPLUa", "--unset --chdir --split-string --argv0", split="-S --split-string"),
+    "timeout": wrapper("ks", "--kill-after --signal", 1),
+    "nice": wrapper("n", "--adjustment"),
+    "nohup": wrapper("", ""),
+    "sudo": wrapper("ughpCDRTUrt", """--user --group --host --prompt --close-from --chdir --chroot
+                    --command-timeout --other-user --role --type"""),
+    "command": wrapper("", ""),
+    "exec": wrapper("a", ""),
+    "xargs": wrapper("nILPdEsaJRS", """--max-args --max-lines --max-procs --delimiter --arg-file
+                     --max-chars --process-slot-var"""),
+    "time": wrapper("of", "--output --format"),
 }
+HOOKS_PATH = "core.hookspath"   # git config keys are case-insensitive
+HOOKS_OFF = "git hooks may not be turned off; leave core.hooksPath as the repository sets it"
+CONFIG_SUBCOMMANDS = {"list", "get", "set", "unset", "rename-section", "remove-section", "edit"}
+# git config's legacy actions that only read, list, edit or remove, so their operands set no key.
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--unset", "--unset-all", "--list",
+                "-l", "--edit", "-e", "--rename-section", "--remove-section", "--get-color", "--get-colorbool"}
 # git's global options (`git -h`) that take a value: "next" from the next word only, "either"
 # from `=` or the next word, "attached" from `=` only. The others are flags.
 GIT_GLOBAL_VALUES = {"-C": "next", "-c": "next", "--git-dir": "either", "--work-tree": "either",
@@ -74,7 +112,7 @@ class GitOptions(NamedTuple):
     optional: str             # short options whose value is only the rest of their bundle
     long: dict[str, bool]     # every long option name; True when it takes the next word as value
     guarded: tuple[str, ...]  # long names a check blocks, the first preferred by an ambiguous prefix
-    means: dict[str, str]     # short options that are a guarded long one
+    means: dict[str, str]     # short options that are a long one a check reads
 
 
 def git_spec(values: str, optional: str, long: str, guarded: str = NO_VERIFY,
@@ -132,6 +170,18 @@ GIT_OPTIONS = {
         --no-only --no-dry-run --no-short --no-branch --no-ahead-behind --no-porcelain --no-long
         --no-null --no-amend --no-untracked-files --no-pathspec-from-file --no-pathspec-file-nul
         --no-allow-empty --no-allow-empty-message""", means={"-n": NO_VERIFY}),
+    # From `git config -h` (the legacy form's actions) and `git config <sub> -h` for list, get,
+    # set, unset, rename-section, remove-section and edit: the completion helper lists only those.
+    "config": git_spec("ft", "", """
+        --global --system --local --worktree --file= --blob= --get --get-all --get-regexp
+        --get-urlmatch --replace-all --add --unset --unset-all --rename-section --remove-section
+        --list --edit --get-color --get-colorbool --null --name-only --show-origin --show-scope
+        --show-names --type= --bool --int --bool-or-int --bool-or-str --path --expiry-date
+        --default= --comment= --fixed-value --includes --all --regexp --value= --url= --append
+        --no-global --no-system --no-local --no-worktree --no-file --no-blob --no-null
+        --no-name-only --no-show-origin --no-show-scope --no-show-names --no-type --no-default
+        --no-comment --no-fixed-value --no-includes --no-all --no-regexp --no-value --no-url
+        --no-append""", guarded=""),
     # --file takes a value (`git merge -h`: `-F, --file <path>`), though completion omits its "=".
     "merge": git_spec("sXmF", "S", """
         --stat --summary --compact-summary --log --squash --commit --edit --cleanup= --ff
@@ -158,10 +208,62 @@ GIT_OPTIONS = {
         --no-autostash --no-exec --no-allow-empty-message --no-rebase-merges --no-fork-point
         --no-strategy --no-strategy-option --no-root --no-reschedule-failed-exec
         --no-reapply-cherry-picks"""),
-    # The options of worktree remove, prune and move.
-    "worktree": git_spec("", "", """
-        --dry-run --expire= --force --no-dry-run --no-expire --no-force --no-relative-paths
-        --no-verbose --relative-paths --verbose""", guarded=""),
+    "checkout": git_spec("bBU", "t", """
+        --guess --overlay --auto-advance --quiet --recurse-submodules --progress --merge --conflict=
+        --detach --track --force --orphan= --overwrite-ignore --ignore-other-worktrees --ours
+        --theirs --patch --unified= --inter-hunk-context= --ignore-skip-worktree-bits
+        --pathspec-from-file= --pathspec-file-nul --no-guess --no-overlay --no-auto-advance
+        --no-quiet --no-recurse-submodules --no-progress --no-merge --no-conflict --no-detach
+        --no-track --no-force --no-orphan --no-overwrite-ignore --no-ignore-other-worktrees
+        --no-patch --no-ignore-skip-worktree-bits --no-pathspec-from-file --no-pathspec-file-nul""",
+                         guarded=""),
+    "fetch": git_spec("jo", "", """
+        --verbose --quiet --all --set-upstream --append --atomic --upload-pack= --force --multiple
+        --tags --jobs= --prefetch --prune --prune-tags --recurse-submodules --dry-run --porcelain
+        --write-fetch-head --keep --update-head-ok --progress --depth= --shallow-since=
+        --shallow-exclude= --deepen= --unshallow --refetch --submodule-prefix=
+        --recurse-submodules-default= --update-shallow --refmap= --server-option= --ipv4 --ipv6
+        --negotiation-restrict= --negotiation-tip= --negotiation-include= --negotiate-only
+        --filter= --auto-maintenance --auto-gc --show-forced-updates --write-commit-graph --stdin
+        --no-verbose --no-quiet --no-all --no-set-upstream --no-append --no-atomic
+        --no-upload-pack --no-force --no-multiple --no-tags --no-jobs --no-prefetch --no-prune
+        --no-prune-tags --no-recurse-submodules --no-dry-run --no-porcelain --no-write-fetch-head
+        --no-keep --no-update-head-ok --no-progress --no-depth --no-shallow-since
+        --no-shallow-exclude --no-deepen --no-submodule-prefix --no-recurse-submodules-default
+        --no-update-shallow --no-server-option --no-negotiation-restrict --no-negotiation-tip
+        --no-negotiation-include --no-negotiate-only --no-filter --no-auto-maintenance
+        --no-auto-gc --no-show-forced-updates --no-write-commit-graph --no-stdin""",
+                      guarded="--update-head-ok", means={"-u": "--update-head-ok", "-m": "--multiple"}),
+    "pull": git_spec("sXo", "rSj", """
+        --verbose --quiet --progress --recurse-submodules --rebase --stat --summary
+        --compact-summary --log --signoff --squash --commit --edit --cleanup= --ff --ff-only
+        --verify --verify-signatures --autostash --strategy= --strategy-option= --gpg-sign
+        --allow-unrelated-histories --all --append --upload-pack= --force --tags --prune --jobs
+        --dry-run --keep --depth= --shallow-since= --shallow-exclude= --deepen= --unshallow
+        --update-shallow --refmap= --server-option= --ipv4 --ipv6 --negotiation-restrict=
+        --negotiation-tip= --negotiation-include= --show-forced-updates --set-upstream
+        --no-verbose --no-quiet --no-progress --no-recurse-submodules --no-rebase --no-stat
+        --no-summary --no-compact-summary --no-log --no-signoff --no-squash --no-commit --no-edit
+        --no-cleanup --no-ff --no-verify --no-verify-signatures --no-autostash --no-strategy
+        --no-strategy-option --no-gpg-sign --no-allow-unrelated-histories --no-all --no-append
+        --no-upload-pack --no-force --no-tags --no-prune --no-jobs --no-dry-run --no-keep
+        --no-depth --no-shallow-since --no-shallow-exclude --no-deepen --no-update-shallow
+        --no-server-option --no-ipv4 --no-ipv6 --no-negotiation-restrict --no-negotiation-tip
+        --no-negotiation-include --no-show-forced-updates --no-set-upstream"""),
+    "switch": git_spec("cC", "t", """
+        --create= --force-create= --guess --discard-changes --quiet --recurse-submodules
+        --progress --merge --conflict= --detach --track --force --orphan= --overwrite-ignore
+        --ignore-other-worktrees --no-create --no-force-create --no-guess --no-discard-changes
+        --no-quiet --no-recurse-submodules --no-progress --no-merge --no-conflict --no-detach
+        --no-track --no-force --no-orphan --no-overwrite-ignore --no-ignore-other-worktrees""",
+                       guarded="--force-create"),
+    # The options of every worktree sub-subcommand (add, list, lock, move, prune, remove, repair).
+    "worktree": git_spec("bB", "", """
+        --checkout --detach --dry-run --expire= --force --guess-remote --lock --orphan --porcelain
+        --quiet --reason= --relative-paths --track --verbose --no-checkout --no-detach
+        --no-dry-run --no-expire --no-force --no-guess-remote --no-lock --no-orphan
+        --no-porcelain --no-quiet --no-reason --no-relative-paths --no-track --no-verbose""",
+                         guarded=""),
 }
 
 
@@ -287,22 +389,67 @@ def git_options(sub: str, args: list[Word]) -> tuple[list[tuple[str, str | None]
     return options, operands
 
 
+def in_effect(names: list[str], option: str) -> bool:
+    """Whether a flag is on: given, and not turned off by its --no- form after it."""
+    negated = "--no-" + option[2:]
+    return [name for name in names if name in (option, negated)][-1:] == [option]
+
+
+def writes_branch(refspec: str) -> bool:
+    """Whether a fetch refspec stores into a local branch: its destination is under refs/heads/,
+    or a short name, which git expands to one. A negative refspec (^<src>) stores nothing."""
+    _, colon, dst = refspec.lstrip("+").partition(":")
+    branch = dst.startswith("refs/heads/") or not dst.startswith("refs/")
+    return bool(dst) and branch and not refspec.startswith("^")
+
+
+def config_writes(names: list[str], operands: list[Word]) -> list[Word]:
+    """The key a git config command sets: `set`'s name, or the legacy form's name given a value."""
+    if operands[:1] == ["set"]:
+        return operands[1:2]
+    legacy = operands[:1] and operands[0] not in CONFIG_SUBCOMMANDS
+    return operands[:1] if legacy and len(operands) > 1 and not CONFIG_READS & set(names) else []
+
+
+def sets_hooks_path(assignment: str) -> bool:
+    """Whether a shell assignment configures core.hooksPath for git through the environment."""
+    name, _, value = assignment.partition("=")
+    if re.fullmatch(r"GIT_CONFIG_KEY_\d+", name):
+        return value.lower() == HOOKS_PATH
+    return name == "GIT_CONFIG_PARAMETERS" and HOOKS_PATH in value.lower()
+
+
 def git_violation(args: list[Word]) -> str | None:
-    _, sub, rest = split_git(args)
+    global_options, sub, rest = split_git(args)
     options, operands = git_options(sub, rest)
     spec = GIT_OPTIONS.get(sub)
     names = [spec.means.get(name, name) if spec else name for name, _ in options]
     if NO_VERIFY in names:
         return "git hooks may not be skipped"
-    if sub == "push":
+    keys = [value.partition("=")[0] for name, value in global_options if name in ("-c", "--config-env") and value]
+    keys += config_writes(names, operands) if sub == "config" else []
+    if any(key.lower() == HOOKS_PATH for key in keys):
+        return HOOKS_OFF
+    if sub in ("push", "send-pack", "http-push"):
         return "pushing is reserved for the scheduler; coders never push"
     if sub == "update-ref":
         return "moving refs directly is not allowed; the scheduler merges phases"
-    dry_run = [name for name in names if name in ("--dry-run", "--no-dry-run")][-1:] == ["--dry-run"]
-    if sub == "branch" and (BRANCH_FLAGS & set(names) or "--delete-merged" in names and not dry_run):
-        return "deleting, renaming or force-moving branches is not allowed in a phase worktree"
+    deletes_merged = "--delete-merged" in names and not in_effect(names, "--dry-run")
+    if sub == "branch" and (BRANCH_FLAGS & set(names) or deletes_merged):
+        return "deleting, renaming, copying over or force-moving branches is not allowed in a phase worktree"
+    adds = sub == "worktree" and operands[:1] == ["add"]
+    if (sub == "checkout" or adds) and "-B" in names or sub == "switch" and {"-C", "--force-create"} & set(names):
+        return ("resetting a branch is not allowed; use git checkout -b or git switch -c for a new branch,"
+                " or git reset to move your own")
     if sub == "worktree" and operands[:1] in (["remove"], ["prune"], ["move"]):
         return "the scheduler manages worktrees"
+    if sub in ("fetch", "pull"):
+        # The first operand is the repository; with --multiple or --all every operand is one.
+        repositories_only = sub == "fetch" and (in_effect(names, "--multiple") or in_effect(names, "--all"))
+        refspecs = [value for name, value in options if name == "--refmap" and value]
+        refspecs += [] if repositories_only else operands[1:]
+        if in_effect(names, "--update-head-ok") or any(writes_branch(r) for r in refspecs):
+            return "fetching into a local branch is not allowed; fetch into refs/remotes/ instead"
     return None
 
 
@@ -320,11 +467,14 @@ def gh_violation(args: list[Word]) -> str | None:
     return None
 
 
-def simple_commands(command: str) -> list[list[Word]]:
-    """Split a command line at its separators (outside quotes) into simple commands of Words."""
+def simple_commands(command: str, separators: bool = True) -> list[list[Word]]:
+    """Split a command line at its separators (outside quotes) into simple commands of Words.
+    With separators=False they are ordinary text, as in the string env -S splits into words."""
     commands, words, text, quoted_at = [], [], None, None
     for m in TOKEN.finditer(command):
         kind, token = m.lastgroup, m.group()
+        if kind == "separator" and not separators:
+            kind = None
         if kind in ("separator", "blank"):
             if text is not None:
                 words.append(Word(text, quoted_at))
@@ -345,31 +495,53 @@ def simple_commands(command: str) -> list[list[Word]]:
     return commands + [words]
 
 
-def strip_prefixes(words: list[Word]) -> list[Word]:
-    """Drop assignments, shell keywords and wrappers with their options, up to the real command."""
+def wrapped_command(spec: Wrapper, words: list[Word]) -> list[Word]:
+    """The words after a wrapper's options and positional words. A string given to a split option
+    (env -S 'git push') becomes words in its place, which env reads as more of its arguments."""
+    while words and words[0].startswith("-") and words[0] != "-":
+        word, words = words[0], words[1:]
+        if word == "--":
+            break
+        if word.startswith("--"):
+            name, eq, value = word.partition("=")
+            if not eq and name in spec.long and words:
+                value, words = words[0], words[1:]
+        else:
+            # A bundle's options run to its first letter that takes a value: the rest, or the next word.
+            k = next((k for k, letter in enumerate(word[1:], 1) if letter in spec.values), None)
+            if k is None:
+                continue
+            name, value = "-" + word[k], word[k + 1:]
+            if not value and words:
+                value, words = words[0], words[1:]
+        if name in spec.split:
+            words = simple_commands(value, separators=False)[0] + words
+    return words[spec.positional:]
+
+
+def strip_prefixes(words: list[Word]) -> tuple[list[Word], list[Word]]:
+    """The assignments before the real command (FOO=bar git push, env FOO=bar git push), and the
+    command, with them, shell keywords and wrappers with their options dropped."""
+    assignments = []
     while words:
         name = os.path.basename(words[0])
-        if re.match(r"^\w+=", words[0]) or words[0] in KEYWORDS:   # FOO=bar git push, do git push
+        if ASSIGNMENT.match(words[0]):
+            assignments.append(words[0])
+            words = words[1:]
+        elif words[0] in KEYWORDS:   # do git push
             words = words[1:]
         elif name in WRAPPERS:
-            takes_value, positional = WRAPPERS[name]
-            words = words[1:]
-            while words and words[0].startswith("-") and words[0] != "-":
-                done = words[0] == "--"
-                words = words[2:] if words[0] in takes_value else words[1:]
-                if done:
-                    break
-            words = words[positional:]
+            words = wrapped_command(WRAPPERS[name], words[1:])
         else:
             break
-    return words
+    return assignments, words
 
 
 def drop_heredocs(command: str) -> str:
     """Remove heredoc bodies, which are data, except those fed to a shell, which run as commands."""
     def replace(m: re.Match) -> str:
         line = m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]
-        words = strip_prefixes(simple_commands(line)[-1])
+        _, words = strip_prefixes(simple_commands(line)[-1])
         runs = bool(words) and os.path.basename(words[0]) in SHELLS
         return m.group(3) + ("\n" + drop_heredocs(m.group(4) or "") if runs else "")
     return HEREDOC.sub(replace, command)
@@ -378,9 +550,11 @@ def drop_heredocs(command: str) -> str:
 def command_violation(command: str, gh: bool = True) -> str | None:
     # Heredoc bodies are data: drop them, then split into commands.
     for words in simple_commands(drop_heredocs(command.replace("\\\n", " "))):
-        words = strip_prefixes(words)
+        assignments, words = strip_prefixes(words)
         name, args = (os.path.basename(words[0]), words[1:]) if words else ("", [])
-        reason = (git_violation(args) if name == "git"
+        assignments += [arg for arg in args if ASSIGNMENT.match(arg)] if name in DECLARATIONS else []
+        reason = (HOOKS_OFF if any(sets_hooks_path(a) for a in assignments)
+                  else git_violation(args) if name == "git"
                   else gh_violation(args) if name == "gh" and gh else None)
         if reason:
             return reason

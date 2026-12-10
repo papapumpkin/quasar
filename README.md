@@ -1046,18 +1046,34 @@ entries, not their reasons; `--why` prints them too, for the dreamer.
 ## Safety
 
 A `PreToolUse` hook guards every shell command that runs in, or points into,
-`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`), `git update-ref`, `git branch` with `-d`, `-D`, `--delete`, `-m`,
-`-M`, `--move`, `-f`, `--force` or `--delete-merged` (unless `--dry-run`),
-`git worktree remove`, `prune` or `move`, and `--no-verify` on any git command,
-as well as `git commit -n` and `git am -n`, which mean it. It reads git's
+`QUASAR_HOME`. It blocks `git push` (also `git -C <dir> push`) and the other
+commands that push (`git send-pack`, `git http-push`), `git update-ref`,
+`git branch` with `-d`, `-D`, `--delete`, `-m`, `-M`, `--move`, `-f`, `--force`,
+`-C` or `--delete-merged` (unless `--dry-run`), the commands that create or
+reset a named branch (`git checkout -B`, `git switch -C` or `--force-create`,
+`git worktree add -B`; use `git checkout -b` or `git switch -c` for a new
+branch, and `git reset` to move your own), `git fetch` and `git pull` into a
+local branch (a refspec such as `HEAD:spare` or `+main:refs/heads/main`, a
+`--refmap` like it, or fetch's `--update-head-ok` or `-u`; fetches into
+`refs/remotes/` or `refs/tags/` are fine), `git worktree remove`, `prune` or
+`move`, and `--no-verify` on any git command,
+as well as `git commit -n` and `git am -n`, which mean it. It also blocks
+configuration that turns hooks off: setting `core.hooksPath` with `git config`
+(any scope or file, the legacy or `set` form, `--add`, `--replace-all`),
+`git -c core.hooksPath=...` or `git --config-env core.hooksPath=...`, or through
+`GIT_CONFIG_KEY_<n>` or `GIT_CONFIG_PARAMETERS` in the environment, whether
+assigned before a command, on its own, after `env`, or by `export`,
+`declare -x` or `typeset -x`. Reading or unsetting the key is fine. It reads git's
 arguments the way git does: after git's global options (`git -c k=v push`,
 `git --git-dir=.git push`), in bundled short flags (`git branch -Df x`) and in
 abbreviated long options (`git branch --forc`, `git commit --no-verif`); words
 after `--` are operands, so `git grep -- --no-verify` is allowed. It does so
-also after a shell keyword or wrapper such as
+also after a shell keyword or wrapper with its options, such as
 `do`, `then`, `{`, `!`, `time -p`, `env -i`, `timeout 10`, `nice -n 10`,
-`sudo -u root` or `xargs -n1`. Text in quotes and heredoc bodies is ignored, so a
-commit message can mention these, except a heredoc run by a shell (`bash <<EOF`),
+`sudo -u root`, `sudo --user root`, `xargs -n1` or `xargs --max-args 1`, and in
+the string that `env -S 'git push'` or `env --split-string=...` splits and runs.
+Text in quotes and heredoc bodies is ignored, so a commit message can mention
+these, except a heredoc run by a shell (`bash <<EOF`),
 whose lines are checked as commands. It also blocks `gh pr create` and
 `gh pr merge` run in `QUASAR_HOME` or after a `cd` into it; from your repository
 they are allowed even when an argument names a file there, such as a PR body in
@@ -1098,14 +1114,15 @@ section, this catches mistakes, it doesn't stop a determined agent.
 
 **These protections catch mistakes; they are not a sandbox.** Agents run with your
 permissions. The hook doesn't look inside `bash -c "..."`, `eval` or `$(...)`,
-at a heredoc piped into a shell (`cat <<EOF | bash`), past wrapper options other
-than those it knows (`sudo --user root git push`), or at options written in
-quotes: an option whose name is quoted, such as `git branch '-D' x`, is read as
-data. Nor does it catch flags it doesn't list (`git branch -C a b`), other git
-commands that write refs (`git checkout -B b`, `git fetch . HEAD:b`, and
-`git send-pack`, which pushes), or configuration that turns hooks off for later
-commands, stored (`git config core.hooksPath /dev/null`) or in the environment
-(`GIT_CONFIG_COUNT`). Scripts and git aliases can
+at a heredoc piped into a shell (`cat <<EOF | bash`), past wrappers it doesn't
+know (such as `stdbuf` or `flock`), or at options written in quotes: an option
+whose name is quoted, such as `git branch '-D' x`, is read as data. Nor does it
+catch commands that move another branch without naming it as a ref to write,
+such as checking it out and committing on it, rebasing it
+(`git rebase main spare`), or committing or resetting in another worktree
+(`git -C ../b commit`), or hooks turned off through configuration it can't
+read, such as an edited config file, a `GIT_CONFIG_GLOBAL` file or an
+`[include]`. Scripts and git aliases can
 get around it too, and an agent that edits `state.json` can get around the
 script's checks. Use a container or
 restricted account for code you don't trust. Proof output goes into pull requests,
