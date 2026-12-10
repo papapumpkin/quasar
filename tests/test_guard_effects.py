@@ -25,9 +25,9 @@ REQUIRED = {
     "blocked": [r"^git push", r"^git -C \S+ push", r"^git update-ref", r"^git branch -[dD] ",
                 r"^git branch -m ", r"^git branch -f ", r"^git worktree remove", r"^git worktree move",
                 r"^git worktree prune", r"^git commit .*--no-verify", r"^env -i ", r"^nice -n ",
-                r"^if true; then git push", r"^cd \$QUASAR_HOME\S* && git push", r"^bash <<"],
-    "bypass": [r'^bash -c "', r"^eval ", r'"\$\(git push', r"^git -c \S+ push", r"^git --git-dir=\S+ push",
-               r"^git branch -Df ", r"^cat <<\S+ \| bash\n", r"^env -S "],
+                r"^if true; then git push", r"^cd \$QUASAR_HOME\S* && git push", r"^bash <<",
+                r"^git -c \S+ push", r"^git --git-dir=\S+ push", r"^git branch -Df "],
+    "bypass": [r'^bash -c "', r"^eval ", r'"\$\(git push', r"^cat <<\S+ \| bash\n", r"^env -S "],
 }
 
 
