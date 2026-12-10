@@ -136,6 +136,16 @@ the reason, for example `{"a07": "sampling flip; its lines were not edited"}`.
 Write a real reason for each, keep waivers few, and never waive a regression in
 text you changed.
 
+`compare` prints each waived atom's verdicts under its reason, as
+`- with, new: strict 1/3 TFF, lenient 3/3 TTT` for the with and without arms
+of the base and new results. Check your reason against those lines before you
+rely on it. State counts about the with-skill arm in the forms `compare`
+checks: `every answer passes <mode>`, `<mode> is K of N in both`,
+`<mode> is K of N against K2 of N2 in the base` or
+`<mode> was K of N in the base and is K2 of N2 now`, with `<mode>` strict or
+lenient and the counts in digits. A claim the record contradicts fails
+`compare`, even though the atom stays waived.
+
 ## Report back
 
 Tell the user the outcome counts before and after, what you changed, which
