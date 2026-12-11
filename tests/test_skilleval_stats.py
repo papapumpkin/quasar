@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_skilleval import BASE, ROOT, ReportCompareCase, help_of  # noqa: E402
 
-import skilleval  # noqa: E402
+from quasar_core import skilleval  # noqa: E402
 
 DEMO = ROOT / "tests" / "fixtures" / "skilleval" / "stats-demo.sh"
 BASE_TABLE = [

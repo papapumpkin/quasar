@@ -99,7 +99,7 @@ class MoonshotSectionTests(unittest.TestCase):
                     "no runtime hides a file from the coder",
                     "default coder runs with the user's permissions", "private_snapshots",
                     "copied into every guest, the coder's included",
-                    "`seed` in `scripts/sbx_pilot.py` serves both `start_guest` and `verify`",
+                    "`seed` in `scripts/quasar_core/sbx_pilot.py` serves both `start_guest` and `verify`",
                     "run in a guest the coder never touched, so the coder can't tamper with the judge",
                     "reporting it only as an aggregate",
                     "builds what it measures from the checkout itself",

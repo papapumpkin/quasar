@@ -7,7 +7,7 @@ import re
 import tempfile
 import unicodedata
 
-from sbx_runtime import SHA, bounded, require
+from quasar_core.sbx_runtime import SHA, bounded, require
 
 
 GIT = "/usr/bin/git"

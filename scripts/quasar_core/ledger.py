@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
 LEDGER_FILE = "ledger.jsonl"
 TOKEN_KINDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 PROMPT_DIRS = ("agents", "skills")

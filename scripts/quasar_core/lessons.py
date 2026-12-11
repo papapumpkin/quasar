@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import quasar
+from quasar_core import quasar
 
 MAX_ENTRIES = 15
 MAX_IDEAS = 10

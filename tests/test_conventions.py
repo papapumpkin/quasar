@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import quasar  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 PARAGRAPH_START = "- **Never run a command that can wait forever.**"
 PARAGRAPH_END = "variable or give a shell function a short name like `g`."
@@ -92,10 +92,9 @@ def doc_files() -> list[Path]:
 class ConventionTests(unittest.TestCase):
 
     def test_scripts_import_only_standard_library(self):
-        siblings = {p.stem for p in SCRIPTS.glob("*.py")}
-        allowed = set(sys.stdlib_module_names) | siblings
+        allowed = set(sys.stdlib_module_names) | {"quasar_core"}
         problems = []
-        for path in sorted(SCRIPTS.glob("*.py")):
+        for path in sorted(SCRIPTS.rglob("*.py")):
             rel = path.relative_to(ROOT)
             tree = ast.parse(path.read_text(), filename=str(rel))
             for node in ast.walk(tree):
@@ -114,8 +113,8 @@ class ConventionTests(unittest.TestCase):
                         problems.append(f"{rel}:{node.lineno}: imports '{name}'")
         self.assertFalse(problems, (
             "Scripts under scripts/ must use the Python standard library only (README.md: "
-            "'python3 (standard library only)'), and may import each other by plain module "
-            "name. Not allowed:\n  " + "\n  ".join(problems) + "\n"
+            "'python3 (standard library only)'), and import one another as "
+            "`from quasar_core import <module>`. Not allowed:\n  " + "\n  ".join(problems) + "\n"
             "Fix: remove the import and do the same with the standard library, or copy the "
             "small piece you need into the script. Don't add a dependency."))
 
@@ -262,7 +261,8 @@ HOST_ONLY = [
      "the role, as in 'a `reviewer` agent'"),
     (r"/quasar:", "the skill's name, as in 'the `quasar:run` skill'"),
 ]
-HOST_NEUTRAL_SCRIPTS = ["scripts/scheduler.py", "scripts/view.py", "scripts/quasar.py"]
+HOST_NEUTRAL_SCRIPTS = ["scripts/quasar_core/scheduler.py", "scripts/quasar_core/view.py",
+                        "scripts/quasar_core/quasar.py"]
 
 
 def host_neutral_files() -> list[Path]:

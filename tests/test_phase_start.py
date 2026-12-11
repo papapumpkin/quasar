@@ -16,11 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, sh  # noqa: E402
 
-import quasar  # noqa: E402  (test_quasar puts scripts/ on sys.path)
-import sbx_git  # noqa: E402
-import sbx_pilot  # noqa: E402
+from quasar_core import quasar  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import sbx_git  # noqa: E402
+from quasar_core import sbx_pilot  # noqa: E402
 import test_sbx  # noqa: E402
-from sbx_git import Git  # noqa: E402
+from quasar_core.sbx_git import Git  # noqa: E402
 
 FROZEN = 'git diff --quiet "$QUASAR_PHASE_START" HEAD -- frozen.txt'
 # Counts data.txt's lines in a temporary worktree of the start and on HEAD; passes if HEAD has more.

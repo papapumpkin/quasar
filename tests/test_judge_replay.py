@@ -10,11 +10,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "../scripts"))
 
-import audit
-import experiment
-import judge
-import judge_replay as replay
-import quasar
+from quasar_core import audit
+from quasar_core import experiment
+from quasar_core import judge
+from quasar_core import judge_replay as replay
+from quasar_core import quasar
 
 DEFINITION = Path(__file__).resolve().parent.parent / "evals/fast-judge-evidence.json"
 

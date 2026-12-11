@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from quasar import QuasarError, error_text
+from quasar_core.quasar import QuasarError, error_text
 
 
 VERSION = "0.55.0"

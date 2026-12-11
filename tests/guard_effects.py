@@ -202,7 +202,7 @@ def collapse(text: str) -> str:
 def documented_in() -> tuple[str, str]:
     """README's "## Safety" section and guard.__doc__, whitespace collapsed."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import guard
+    from quasar_core import guard
     readme = (ROOT / "README.md").read_text()
     safety = readme[readme.index("## Safety"):readme.index("## Evaluating skills")]
     return collapse(safety), collapse(guard.__doc__)

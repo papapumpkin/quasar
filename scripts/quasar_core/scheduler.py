@@ -14,7 +14,7 @@ in angle brackets are left for the scheduler to fill.
 
 from __future__ import annotations
 
-import quasar
+from quasar_core import quasar
 
 FINAL = "-"   # the phase of the whole-nebula action
 

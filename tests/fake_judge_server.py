@@ -41,7 +41,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 QUASAR = ROOT / "scripts" / "quasar.py"
 sys.path.insert(0, str(ROOT / "scripts"))
-from view import LoopbackServer  # noqa: E402  (no 35s reverse DNS lookup on bind)
+from quasar_core.view import LoopbackServer  # noqa: E402  (no 35s reverse DNS lookup on bind)
 
 
 def noul(p: float) -> dict:
@@ -419,7 +419,7 @@ def run_quasar(args: list[str], env: dict[str, str], timeout: float = 120) -> su
 def demo() -> int:
     """Run `quasar.py judge-probe` against a fake server that answers the probe right."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import judge
+    from quasar_core import judge
     with FakeJudge(answers={judge.PROBE_ID: noul(0.02)}, usage=True, input_tokens=1496) as fake, \
             tempfile.TemporaryDirectory() as home:
         env = {**judge_env(QUASAR_JUDGE_URL=fake.url), "QUASAR_HOME": home}
@@ -608,7 +608,7 @@ def judge_line(sha: str, accept: float, answers: dict[str, float] | None = None,
     default thresholds. `accept` is p(accept); redo takes the rest. With `error`,
     the record of a judge that could not answer."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import judge
+    from quasar_core import judge
     config = judge.JudgeConfig(url=judge.DEFAULT_URL, model=judge.DEFAULT_MODEL, api_key=None,
                                timeout=judge.DEFAULT_TIMEOUT, accept=judge.DEFAULT_ACCEPT,
                                reject=judge.DEFAULT_REJECT, max_chars=judge.DEFAULT_MAX_CHARS,
@@ -695,7 +695,7 @@ def demo_report() -> int:
 def demo_setup() -> int:
     """Run `quasar.py judge-setup` on three fake machines, and `judge-stop` after the first."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import judge
+    from quasar_core import judge
     recorded = json.dumps({"started_by": "quasar", "method": "brew", "pid": None,
                            "at": "2026-12-02T10:00:00Z"}) + "\n"
     scenarios = [
@@ -780,7 +780,7 @@ def demo_page() -> int:
         os.environ.update(env)
         os.chdir(repo)
         try:
-            import quasar
+            from quasar_core import quasar
             neb = quasar.Nebula("demo")
             neb.dir.mkdir(parents=True)
             (neb.dir / "nebula.md").write_text(PAGE_NEBULA)

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_skilleval import ROOT, SAMPLE, FakeClaudeCase, help_of, run_main  # noqa: E402
 
-import skilleval  # noqa: E402
+from quasar_core import skilleval  # noqa: E402
 
 DEMO = ROOT / "tests" / "fixtures" / "skilleval" / "resample-demo.sh"
 # The fake model's a03 asks for line 16, "2 minutes for green, 4 minutes for black": changing it

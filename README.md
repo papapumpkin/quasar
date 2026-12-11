@@ -911,7 +911,7 @@ decision, made from the case's phases and events: the focus phase's action, or f
 `-` the nebula's (`done` when it has none). It costs nothing.
 
 **Extending it.** Case kinds, arm kinds and scorers are registries in
-`scripts/experiment.py`, so a new idea is a new entry:
+`scripts/quasar_core/experiment.py`, so a new idea is a new entry:
 
 - `register_case_kind(kind, check, build=None, labels=None)`: `check(data)`
   raises `ValueError` on a bad `data`; `build(repo, exclude)`, if given, returns
@@ -1238,19 +1238,24 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
 | `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
-| `scripts/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
-| `scripts/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
-| `scripts/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
-| `scripts/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
-| `scripts/audit.py` | An audit's records, checkouts and report, behind `audit` |
-| `scripts/experiment.py` | Experiments behind `experiment`: case kinds, arm kinds and scorers as registries, runs and reports |
-| `scripts/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
-| `scripts/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
-| `scripts/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
-| `scripts/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
-| `scripts/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
-| `scripts/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
-| `scripts/guard.py` | The safety hook |
+| `scripts/quasar.py`, `scripts/guard.py`, `scripts/skilleval.py` | Entry scripts, the paths skills, agents and the hook run: thin wrappers over `quasar_core.quasar`, `quasar_core.guard` and `quasar_core.skilleval` |
+| `scripts/quasar_core/` | The Python package (standard library only) that holds all the code; its modules import one another as `from quasar_core import <module>` |
+| `scripts/quasar_core/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/quasar_core/scheduler.py` | The scheduler's next step, decided from a nebula's phases and ledger, behind `next` |
+| `scripts/quasar_core/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
+| `scripts/quasar_core/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
+| `scripts/quasar_core/judge.py` | The fast judge: Jev API client, questions, decision rule and `judge-report` |
+| `scripts/quasar_core/judge_replay.py` | Exact-commit replay and the preregistered paired shadow-judge analysis |
+| `scripts/quasar_core/audit.py` | An audit's records, checkouts and report, behind `audit` |
+| `scripts/quasar_core/experiment.py` | Experiments behind `experiment`: case kinds, arm kinds and scorers as registries, runs and reports |
+| `scripts/quasar_core/lessons.py` | The lessons file: its path, format and checks behind `lessons` |
+| `scripts/quasar_core/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
+| `scripts/quasar_core/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
+| `scripts/quasar_core/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
+| `scripts/quasar_core/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
+| `scripts/quasar_core/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
+| `scripts/quasar_core/guard.py` | The safety hook |
+| `scripts/quasar_core/sbx_pilot.py`, `sbx_runtime.py`, `sbx_git.py`, `sbx_session.py` | Isolated phases: the host-side coordinator, the pinned Docker Sandboxes transport, data-only Git transfer, and the restricted Codex session and its broker |
 
 ## Development
 

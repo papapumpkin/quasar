@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_next_command import RUN_SKILL, flat, skill_section  # noqa: E402
 from test_quasar import NEBULA_MD, phase, quasar, template_repo  # noqa: E402
 
-import ledger  # noqa: E402
+from quasar_core import ledger  # noqa: E402
 
 # Request A's usage is repeated over lines 2 and 6, around request B on line 4, so A's
 # last line comes last: A is the last request, and its last line's usage wins.

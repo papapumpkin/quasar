@@ -1,4 +1,4 @@
-"""Tests for `quasar.py signals` (scripts/dream_signals.py).
+"""Tests for `quasar.py signals` (scripts/quasar_core/dream_signals.py).
 
 Run: python3 -m unittest -v tests/test_dream_signals.py (also picked up by discovery).
 """
@@ -21,10 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ledger import BrokenDir  # noqa: E402
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 
-import dream_signals  # noqa: E402
-import ledger  # noqa: E402
-import lessons  # noqa: E402
-import quasar  # noqa: E402
+from quasar_core import dream_signals  # noqa: E402
+from quasar_core import ledger  # noqa: E402
+from quasar_core import lessons  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 FAILED_ROUND = """\
 Verdict: fail at {sha}
@@ -550,7 +550,7 @@ class AuditLearningTests(SignalsFixture):
             data = self.signals()
         names.assert_called_once_with(quasar.repo_root("."))
         self.assertEqual([n["name"] for n in data["nebulas"]], ["demo", "other"])
-        source = (Path(__file__).resolve().parent.parent / "scripts" / "dream_signals.py").read_text()
+        source = (Path(__file__).resolve().parent.parent / "scripts" / "quasar_core" / "dream_signals.py").read_text()
         self.assertNotIn("iterdir()", source.split("def gather")[1].split("\ndef ")[0])
 
 
@@ -712,7 +712,7 @@ class PhaseCostsTests(SignalsFixture):
                          "tokens 4.2M (output 66k), median phase time 18m over 3 phases")
 
     def test_phase_costs_duration_and_count_formats(self):
-        import dream_signals
+        from quasar_core import dream_signals
         self.assertEqual([dream_signals.duration(s) for s in (None, 0, 44.6, 59.4, 60, 240, 3599, 4320, 90000)],
                          ["unknown", "0s", "45s", "59s", "1m", "4m", "59m", "1h 12m", "25h 0m"])
         self.assertEqual([dream_signals.count(n) for n in (0, 999, 1000, 1234, 66000, 162400, 999_499, 999_500,
@@ -861,13 +861,13 @@ class ContextTests(SignalsFixture):
         self.assertIn(f"\n  - agent coder aa: tokens 11k (output 500), time 0s, context: 3 results (42k chars), "
                       f"largest 21k chars (Read), 1 repeated (21k chars), 1 images, {t}\n", md)
         self.assertIn("\n  - agent reviewer gone: tokens unknown, time unknown, no transcript found\n", md)
-        import dream_signals
+        from quasar_core import dream_signals
         for text in (raw_json, md, dream_signals.markdown(json.loads(raw_json))):
             self.assertNotIn(secret, text)
             self.assertNotIn("/repo/", text)
 
     def test_agent_line_without_context_key(self):
-        import dream_signals
+        from quasar_core import dream_signals
         self.assertEqual(dream_signals._agent_line({"role": "coder", "agent_id": "x", "transcript": None,
                                                     "usage": None}),
                          "coder x: tokens unknown, time unknown, no transcript found")

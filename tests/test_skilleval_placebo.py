@@ -17,7 +17,7 @@ from test_skilleval import (  # noqa: E402
     system_of,
 )
 
-import skilleval  # noqa: E402
+from quasar_core import skilleval  # noqa: E402
 
 PLACEBO = ROOT / "evals" / "placebo.md"
 DEMO = ROOT / "tests" / "fixtures" / "skilleval" / "placebo-demo.sh"

@@ -30,10 +30,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_judge_server  # noqa: E402
-import guard  # noqa: E402
-import judge  # noqa: E402
-import quasar  # noqa: E402
-import view  # noqa: E402
+from quasar_core import guard  # noqa: E402
+from quasar_core import judge  # noqa: E402
+from quasar_core import ledger  # noqa: E402
+from quasar_core import quasar  # noqa: E402
+from quasar_core import view  # noqa: E402
 
 
 def sh(*args, cwd, env=None) -> str:
@@ -187,27 +188,22 @@ except SystemExit:
     while tb.tb_frame.f_code.co_filename != path or tb.tb_frame.f_code.co_name != "<module>":
         tb = tb.tb_next
     g = tb.tb_frame.f_globals
-neb = g["Nebula"]("demo")
+running = g["quasar"]
+neb = running.Nebula("demo")
 neb.dir.mkdir(parents=True)
 (neb.dir / "nebula.md").write_text("---\ntitle: x\n---\n")
 loaded = {}
 for _ in range(2):
-    loaded["lessons"] = g["_lessons"]()
-    loaded["ledger"] = g["_ledger"]()
-    loaded["view"] = g["_viewer"](neb)
-    loaded["judge"] = g["_judge"]()
-    loaded["judge_setup"] = g["_judge_setup"]()
-    loaded["audit"] = g["_audit"]()
-    loaded["experiment"] = g["_experiment"]()
-    loaded["scheduler"] = g["_sibling"]("scheduler")
-    loaded["codex_agents"] = g["_sibling"]("codex_agents")
-    loaded["sbx_pilot"] = g["_sbx"]()
+    from quasar_core import lessons, ledger, view, judge, judge_setup, audit, experiment
+    from quasar_core import scheduler, codex_agents, sbx_pilot
+    loaded.update(lessons=lessons, ledger=ledger, view=view, judge=judge, judge_setup=judge_setup,
+                  audit=audit, experiment=experiment, scheduler=scheduler, codex_agents=codex_agents,
+                  sbx_pilot=sbx_pilot)
     with contextlib.redirect_stdout(io.StringIO()):
-        g["cmd_signals"](argparse.Namespace(nebulas=[], json=True))
-import audit, codex_agents, dream_signals, experiment, judge, lessons, scheduler, sbx_pilot, sbx_runtime
-running = sys.modules["quasar"]
+        running.cmd_signals(argparse.Namespace(nebulas=[], json=True))
+from quasar_core import dream_signals, sbx_runtime
 print(json.dumps({
-    "registered": running.__dict__ is g,
+    "registered": running is sys.modules["quasar_core.quasar"],
     "lessons": lessons.quasar is running,
     "dream_signals": dream_signals.quasar is running,
     "audit": audit.quasar is running,
@@ -216,12 +212,11 @@ print(json.dumps({
     "codex_agents": codex_agents.quasar is running,
     "sbx_pilot": sbx_pilot.quasar is running,
     "one_error": (lessons.quasar.QuasarError is dream_signals.QuasarError
-                  is sbx_runtime.QuasarError is g["QuasarError"]),
-    "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"]
-                      and running.sections is g["sections"],
+                  is sbx_runtime.QuasarError is running.QuasarError),
+    "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"],
     "copies": sorted(n for n, m in sys.modules.items()
-                     if getattr(m, "__file__", None) == path and n != "__main__"),
-    "same_modules": all(loaded[n] is sys.modules[n] for n in loaded),
+                     if getattr(m, "__file__", None) in (path, running.__file__) and n != "__main__"),
+    "same_modules": all(loaded[n] is sys.modules["quasar_core." + n] for n in loaded),
     "path_entries": sys.path.count(str(__import__("pathlib").Path(path).parent)),
 }))
 """
@@ -309,10 +304,12 @@ class AuditLearningLoaderTests(Fixture):
         self.assertEqual(json.loads(proc.stdout), {
             "registered": True, "lessons": True, "dream_signals": True, "audit": True,
             "experiment": True, "scheduler": True, "codex_agents": True, "sbx_pilot": True, "one_error": True,
-            "judge_sections": True, "copies": ["quasar"], "same_modules": True, "path_entries": 1})
+            "judge_sections": True, "copies": ["quasar_core.quasar"], "same_modules": True,
+            "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
-        self.assertEqual(len(re.findall(r'_sibling\("', source)), 12)
+        for module in (ROOT / "scripts" / "quasar_core").rglob("*.py"):
+            self.assertIsNone(re.search(r"_sibling|sys\.modules|importlib", module.read_text()), module)
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -756,7 +753,6 @@ class FlowTests(Fixture):
                     self.out("git", "branch", "-D", obstruction)
                     evidence.append("Failed ref creation left the saved state and active proof intact")
 
-                    ledger = quasar._ledger()
                     events = ledger.read_ledger(d)
                     with failing_checkout(d):
                         self.assertIn("Worktree retained",
@@ -1013,7 +1009,7 @@ class FlowTests(Fixture):
         hook.unlink()
         saved = self.phase_state(ignored_dir, "build")
         self.assertFalse(any(event.get("event") == "start"
-                             for event in quasar._ledger().read_ledger(ignored_dir)))
+                             for event in ledger.read_ledger(ignored_dir)))
         self.assertEqual(self.out("git", "check-ignore", "hook-output.txt", cwd=saved["worktree"]),
                          "hook-output.txt")
         self.assertEqual(Path(saved["worktree"], "hook-output.txt").read_text(), "saved\n")
@@ -2231,8 +2227,7 @@ class FlowTests(Fixture):
     def test_script_runs_directly_from_a_path_with_spaces(self):
         # Agents run the script as one quoted path, which works the same in bash and zsh.
         copy = Path(self.tmp.name) / "my plugin" / "quasar.py"
-        copy.parent.mkdir()
-        shutil.copy(ROOT / "scripts" / "quasar.py", copy)
+        shutil.copytree(ROOT / "scripts", copy.parent, ignore=shutil.ignore_patterns("__pycache__"))
         self.assertIn("usage:", self.out("bash", "-c", f'Q="{copy}"; "$Q" --help'))
 
 
@@ -3915,7 +3910,7 @@ class JudgeClientAskTests(unittest.TestCase):
         self.assertUnavailable(judge_config(fake.url), "'answers'")
 
     def test_client_uses_only_the_systemone_endpoint(self):
-        source = (ROOT / "scripts" / "judge.py").read_text()
+        source = (ROOT / "scripts" / "quasar_core" / "judge.py").read_text()
         for forbidden in ("chat/completions", "/completions", "/api/generate", "/api/chat", "/generate"):
             self.assertNotIn(forbidden, source)
         self.assertIn('ENDPOINT = "/v1/systemone"', source)
@@ -5267,7 +5262,7 @@ class JudgePageDocsTests(unittest.TestCase):
         self.section = re.search(r"(?ms)^## Fast judge \(shadow mode\)\n(.*?)^## ", text).group(1)
 
     def test_every_config_key_with_its_default(self):
-        import judge_setup
+        from quasar_core import judge_setup
         defaults = {"url": f"`{judge.DEFAULT_URL}`", "model": f"`{judge.DEFAULT_MODEL}`", "api_key": "none",
                     "timeout": f"`{judge.DEFAULT_TIMEOUT:g}`", "accept": f"`{judge.DEFAULT_ACCEPT:.2f}`",
                     "reject": f"`{judge.DEFAULT_REJECT:.2f}`", "max_chars": f"`{judge.DEFAULT_MAX_CHARS}`",
@@ -5278,7 +5273,7 @@ class JudgePageDocsTests(unittest.TestCase):
                 self.assertRegex(self.section, rf"\| `{key}` \| `{var}` \| {re.escape(defaults[key])} \|")
         self.assertIn(f"`QUASAR_JUDGE_SETUP_WAIT` (default `{judge_setup.SERVER_WAIT_SECONDS}`", self.section)
         self.assertIn("Ollama " + ".".join(map(str, judge_setup.MIN_VERSION)) + " or later", self.section)
-        code = "\n".join(p.read_text() for p in (ROOT / "scripts").glob("*.py"))
+        code = "\n".join(p.read_text() for p in (ROOT / "scripts" / "quasar_core").glob("*.py"))
         for var in set(re.findall(r"QUASAR_JUDGE_[A-Z_]+", self.section)):
             with self.subTest(var):
                 self.assertIn(f'"{var}"', code)
@@ -5673,7 +5668,7 @@ class JudgeSetupContractTests(JudgeSetupCase):
         self.assertEqual(m.commands(), ["ollama --version"])
 
     def test_version_parsing(self):
-        import judge_setup
+        from quasar_core import judge_setup
         self.assertEqual(judge_setup.binary_version(
             "ollama version is 0.32.15\nWarning: client version is 0.40.19\n"), (0, 40, 19))
         self.assertEqual(judge_setup.binary_version(
@@ -5721,7 +5716,7 @@ class JudgeSetupStopTests(JudgeSetupCase):
         self.assertIn("stop: server: skipped", out)
 
     def test_audit_judge_setup_stop_without_permission_keeps_the_record(self):
-        import judge_setup
+        from quasar_core import judge_setup
         m = self.machine(ollama="0.40.19", server="0.40.19")
         state = json.dumps({"started_by": "quasar", "method": "serve", "pid": 4242,
                             "at": "2026-12-02T10:00:00Z"})

@@ -1,4 +1,4 @@
-"""Tests for `quasar.py audit` (scripts/audit.py). Run: python3 -m unittest discover tests"""
+"""Tests for `quasar.py audit` (scripts/quasar_core/audit.py). Run: python3 -m unittest discover tests"""
 
 import json
 import os
@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from test_quasar import Fixture, phase, sh  # noqa: E402
 
-import audit  # noqa: E402
-import quasar  # noqa: E402
+from quasar_core import audit  # noqa: E402
+from quasar_core import quasar  # noqa: E402
 
 
 def finding(title="Crash on empty input", severity="bug", location="app.py:3", **extra):
@@ -141,7 +141,7 @@ class AuditRecordsStartTests(AuditFixture):
         before = self.stored(info)
         fifo = self.files / "report.fifo"
         os.mkfifo(fifo)
-        script = Path(quasar.__file__).resolve()
+        script = Path(quasar.__file__).resolve().parent.parent / "quasar.py"
         proc = subprocess.run([sys.executable, str(script), "audit", "record", info["id"],
                                "findings", str(fifo)], cwd=self.repo, capture_output=True,
                               text=True, timeout=5)

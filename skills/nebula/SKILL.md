@@ -278,7 +278,7 @@ plus these rules:
   - Be honest about where data can live: no runtime hides a file from the coder
     today. The default coder runs with the user's permissions, and a sandbox
     profile's `private_snapshots` are copied into every guest, the coder's
-    included (`seed` in `scripts/sbx_pilot.py` serves both `start_guest` and
+    included (`seed` in `scripts/quasar_core/sbx_pilot.py` serves both `start_guest` and
     `verify`). What the sandbox adds is that checks and proof run in a guest the
     coder never touched, so the coder can't tamper with the judge. Held-out data
     is protected by keeping it out of the attempt's diff (**Frozen judge**), by

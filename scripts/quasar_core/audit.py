@@ -20,8 +20,8 @@ import tempfile
 import time
 from pathlib import Path
 
-import quasar
-from quasar import QuasarError, git
+from quasar_core import quasar
+from quasar_core.quasar import QuasarError, git
 
 NAME_RE = quasar.NAME_RE
 SEVERITIES = ("bug", "risk", "nit")
