@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from quasar_core import quasar  # noqa: E402
+from quasar_core import cli  # noqa: E402
+from quasar_core import core  # noqa: E402
 
 PARAGRAPH_START = "- **Never run a command that can wait forever.**"
 PARAGRAPH_END = "variable or give a shell function a short name like `g`."
@@ -203,7 +204,7 @@ class ConventionTests(unittest.TestCase):
         self.assertIn("Fix:", problem)
 
     def test_every_subcommand_is_documented(self):
-        parser = quasar.build_parser()
+        parser = cli.build_parser()
         subparsers = next(a for a in parser._actions
                           if isinstance(a, argparse._SubParsersAction))
         commands = sorted(subparsers.choices)
@@ -262,7 +263,18 @@ HOST_ONLY = [
     (r"/quasar:", "the skill's name, as in 'the `quasar:run` skill'"),
 ]
 HOST_NEUTRAL_SCRIPTS = ["scripts/quasar_core/scheduler.py", "scripts/quasar_core/view.py",
-                        "scripts/quasar_core/quasar.py"]
+                        "scripts/quasar_core/cli.py",
+                        "scripts/quasar_core/core.py",
+                        "scripts/quasar_core/gitops.py",
+                        "scripts/quasar_core/nebula_commands.py",
+                        "scripts/quasar_core/nebula_store.py",
+                        "scripts/quasar_core/phase_commands.py",
+                        "scripts/quasar_core/proof_runs.py",
+                        "scripts/quasar_core/review_doc.py",
+                        "scripts/quasar_core/review_records.py",
+                        "scripts/quasar_core/sandbox_commands.py",
+                        "scripts/quasar_core/spectext.py",
+                        "scripts/quasar_core/subsystem_commands.py"]
 
 
 def host_neutral_files() -> list[Path]:
@@ -298,12 +310,12 @@ class CompactProofTests(unittest.TestCase):
                 "RESULT gamma pass samples=73",
             ])
             self.assertEqual(len(raw_lines), 219)
-            self.assertGreater(len(raw_lines), quasar.PROOF_KEEP_LINES)
+            self.assertGreater(len(raw_lines), core.PROOF_KEEP_LINES)
 
             # Allow eight additional lines for verbose unittest framing and counts.
             proof_lines = len(summary) + 8
-            self.assertLessEqual(proof_lines, quasar.PROOF_KEEP_LINES)
-            self.assertLessEqual(proof_lines, quasar.PROOF_PR_LINES)
+            self.assertLessEqual(proof_lines, core.PROOF_KEEP_LINES)
+            self.assertLessEqual(proof_lines, core.PROOF_PR_LINES)
 
             failure = subprocess.run(
                 ["sh", "-c", command], cwd=directory,

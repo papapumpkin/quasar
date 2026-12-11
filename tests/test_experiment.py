@@ -14,11 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 
 from quasar_core import audit  # noqa: E402
+from quasar_core import core  # noqa: E402
 from quasar_core import experiment  # noqa: E402
 from quasar_core import judge  # noqa: E402
 from quasar_core import judge_replay  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
 from quasar_core import scheduler  # noqa: E402
+from quasar_core import spectext  # noqa: E402
 from quasar_core.skilleval import modelcall  # noqa: E402
 
 NEBULAS = ("alpha", "beta", "gamma", "delta")
@@ -65,7 +67,7 @@ class ExperimentFixture(Fixture):
 
     @property
     def root(self) -> Path:
-        return quasar.quasar_home() / quasar.repo_key(self.repo) / "experiments"
+        return nebula_store.quasar_home() / nebula_store.repo_key(self.repo) / "experiments"
 
     def commit(self, base, files, message):
         self.git("checkout", "-q", "--detach", base)
@@ -82,7 +84,7 @@ class ExperimentFixture(Fixture):
     def nebula(self, name, phases):
         """A past nebula's folder. Each phase: (pid, sha, merge_index or None, rounds as
         [(verdict, sha)], proof sha or None, lands)."""
-        d = quasar.quasar_home() / quasar.repo_key(self.repo) / name
+        d = nebula_store.quasar_home() / nebula_store.repo_key(self.repo) / name
         (d / "phases").mkdir(parents=True)
         (d / "nebula.md").write_text(NEBULA_MD)
         state = {"nebula": name, "base_sha": self.base, "phases": {}}
@@ -191,7 +193,7 @@ class ExperimentRunnerCaseTests(ExperimentFixture):
         self.assertNotIn("alpha_one", alpha_two["diff"])
         self.assertEqual(alpha_two["facts"]["added"], ["src/alpha_two.py"])
         self.assertEqual(alpha_two["phase_file"]["lands"], True)
-        self.assertEqual(alpha_two["spec"], quasar.sections(alpha_two["phase_file"]["body"]))
+        self.assertEqual(alpha_two["spec"], spectext.sections(alpha_two["phase_file"]["body"]))
         self.assertIsNone(alpha_two["notes"])
         alpha_one = real["alpha--one"]
         self.assertEqual(alpha_one["id"], f"alpha--one--{alpha_one['data']['sha'][:8]}")
@@ -1045,7 +1047,7 @@ class NextCasesTests(ExperimentFixture):
             self.assertEqual((c["label"], c["source"]), (expected[path], "scripted"), c["id"])
             self.assertIsNone(experiment.case_problem(c), c["id"])
         cap = next(c for c in scripted if c["id"] == "next-scripted-cap-reset-2")["data"]["events"]
-        self.assertEqual(sum(e.get("verdict") == "fail" for e in cap), quasar.REVIEW_CAP + 2)
+        self.assertEqual(sum(e.get("verdict") == "fail" for e in cap), core.REVIEW_CAP + 2)
         prompt = scripted[0]["data"]["prompt"]
         for kind in experiment.NEXT_LABELS:
             self.assertIn(f"- {kind}: ", prompt)
@@ -1152,7 +1154,7 @@ class NextCasesTests(ExperimentFixture):
             self.assertEqual(labels[point], "fix")
         # At the cap the review-cap labels are unchanged.
         capped = [ev("start", pid, spec_hash="s1")]
-        for k in range(quasar.REVIEW_CAP):
+        for k in range(core.REVIEW_CAP):
             capped += [ev("check", pid, sha=str(k) * 40, ok=True),
                        ev("review", pid, sha=str(k) * 40, verdict="fail", round=k + 1, failed_done_when=[1])]
         for n, label in ((ev("start", pid, spec_hash="s2"), "review-cap"),

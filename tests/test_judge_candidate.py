@@ -16,7 +16,7 @@ from unittest.mock import patch
 import test_quasar as fixtures
 from fake_judge_server import FakeJudge, LoopbackServer, choice, noul
 
-judge, quasar = fixtures.judge, fixtures.quasar
+judge = fixtures.judge
 SHA = "a" * 40
 SPEC = {"goal": "Rotate keys", "done when": "- Rotation updates the key and records its version."}
 DIFF = "diff --git a/rotation.py b/rotation.py\n@@ -1 +1 @@\n+rotation_version = 2\n"

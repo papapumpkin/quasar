@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quasar_core import quasar  # noqa: E402
+from quasar_core import spectext  # noqa: E402
 
 AUDITOR = "agents/auditor.md"
 VERIFIER = "agents/verifier.md"
@@ -42,7 +42,7 @@ QUASAR_FILES = ["scripts/", "skills/", "agents/", "quasar.py", "SKILL.md", "guar
 
 
 def frontmatter(rel: str) -> tuple[dict, str]:
-    return quasar.parse_frontmatter((ROOT / rel).read_text())
+    return spectext.parse_frontmatter((ROOT / rel).read_text())
 
 
 def json_block(body: str) -> str:

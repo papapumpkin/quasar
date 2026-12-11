@@ -5,8 +5,8 @@ one event each, so a nebula keeps a record of how its run went: which commands
 failed, which review round it was, which agent did the work and where its
 transcript is, and which version of quasar's prompts was in use.
 
-Recording is best effort: `record` never raises. This module is imported by
-quasar.py, so it doesn't import quasar; it takes what it needs as arguments.
+Recording is best effort: `record` never raises. This module imports no other
+quasar module; it takes what it needs as arguments.
 """
 
 from __future__ import annotations

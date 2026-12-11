@@ -13,8 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture  # noqa: E402
 
+from quasar_core import cli  # noqa: E402
+from quasar_core import gitops  # noqa: E402
 from quasar_core import lessons  # noqa: E402  (test_quasar puts scripts/ on sys.path)
-from quasar_core import quasar  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
 
 VALID = """\
 # Lessons
@@ -56,7 +58,7 @@ def words(n: int) -> str:
 class LessonsFixture(Fixture):
     def setUp(self):
         super().setUp()
-        self.root = quasar.quasar_home() / quasar.repo_key(quasar.repo_root("."))
+        self.root = nebula_store.quasar_home() / nebula_store.repo_key(gitops.repo_root("."))
         for name in ("alpha", "beta", "gamma"):
             (self.root / name).mkdir(parents=True)
             (self.root / name / "nebula.md").write_text("---\ntitle: x\n---\n")
@@ -324,7 +326,7 @@ class LessonsTests(LessonsFixture):
                          (1, "error: no lessons file at ./gone.md\n"))
 
     def test_path(self):
-        home = quasar.quasar_home()
+        home = nebula_store.quasar_home()
         self.root.rename(Path(self.tmp.name) / "moved")      # no folder for this repository
         self.assertEqual(self.run_cli("lessons", "--path"), (0, f"{self.path}\n"))
         self.assertFalse(self.root.exists())
@@ -373,7 +375,7 @@ class WhyLineTests(LessonsFixture):
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
                 self.assertRaises(SystemExit) as cm:
-            quasar.main(["lessons", *argv])
+            cli.main(["lessons", *argv])
         return cm.exception.code, err.getvalue()
 
     def test_example_is_valid_and_parsed(self):

@@ -19,10 +19,15 @@ import statistics
 import sys
 from pathlib import Path
 
+from quasar_core import gitops
 from quasar_core import ledger
 from quasar_core import lessons
-from quasar_core import quasar
-from quasar_core.quasar import COUNTS, Nebula, QuasarError, git
+from quasar_core import nebula_store
+from quasar_core import review_records
+from quasar_core import spectext
+from quasar_core.core import COUNTS, QuasarError
+from quasar_core.gitops import git
+from quasar_core.nebula_store import Nebula
 
 HARDENING_RE = re.compile(r"^.+-hardening(?:-\d+)?$")
 REQUEST_RE = re.compile(r"> \(([^,()]+),([^()]*)\)")
@@ -57,7 +62,7 @@ def _spec(neb: Nebula) -> tuple[dict, str]:
     except OSError:
         return {}, ""
     try:
-        return quasar.parse_frontmatter(text)
+        return spectext.parse_frontmatter(text)
     except QuasarError:
         return {}, text
 
@@ -68,7 +73,7 @@ def _phase_files(neb: Nebula) -> list[dict]:
     for path in neb.phase_files():
         try:
             text = path.read_text(errors="replace")
-            fm, _ = quasar.parse_frontmatter(text)
+            fm, _ = spectext.parse_frontmatter(text)
         except (OSError, QuasarError):
             continue
         pid = fm.get("id")
@@ -81,7 +86,7 @@ def _phase_files(neb: Nebula) -> list[dict]:
 def decisions(body: str) -> list[str]:
     """The top-level `- ` items of ## Decisions, continuation lines joined by a space."""
     items: list[str] = []
-    for line in quasar.sections(body).get("decisions", "").splitlines():
+    for line in spectext.sections(body).get("decisions", "").splitlines():
         if line.startswith("- "):
             items.append(line[2:].strip())
         elif line.strip() and items:
@@ -94,7 +99,7 @@ def request_sources(body: str) -> list[str]:
     in the parentheses that open its first line, as in `> (2026-12-05, the user) text`."""
     sources: list[str] = []
     first = True
-    for line in quasar.sections(body).get("request", "").splitlines():
+    for line in spectext.sections(body).get("request", "").splitlines():
         if not line.strip():
             first = True
             continue
@@ -124,11 +129,11 @@ def review_rounds(neb: Nebula, pid: str) -> list[dict]:
     """The phase's review rounds, parsed as `findings` parses them, each with the
     absolute path of its `file`. A nebula that ran before round files existed has only
     reviews/<phase>.md: its single round."""
-    files = quasar.round_files(neb.reviews_dir / pid)
+    files = review_records.round_files(neb.reviews_dir / pid)
     if files:
-        return [{**quasar.review_round(neb.name, pid, f), "file": str(f)} for f in files]
+        return [{**review_records.review_round(neb.name, pid, f), "file": str(f)} for f in files]
     latest = neb.reviews_dir / f"{pid}.md"
-    return [{**quasar.review_round(neb.name, pid, latest, 1), "file": str(latest)}] if latest.is_file() else []
+    return [{**review_records.review_round(neb.name, pid, latest, 1), "file": str(latest)}] if latest.is_file() else []
 
 
 def round_findings(r: dict) -> list[dict]:
@@ -209,7 +214,7 @@ def evidence(neb: Nebula, pid: str, st: dict, rounds: list[dict], phase_events: 
         "rounds": [{"round": r["round"], "verdict": r["verdict"], "sha": r["sha"], "file": r["file"],
                     "reviewer": reviewers.get(r["round"])} for r in rounds],
         "coders": [_who(a) for a in phase_agents if a["role"] == "coder"],
-        "defects": [str(f) for f in quasar.round_files(neb.defects_dir / pid)],
+        "defects": [str(f) for f in review_records.round_files(neb.defects_dir / pid)],
         "diff": f"{start}..{commit}" if isinstance(start, str) and isinstance(commit, str) else None,
     }
 
@@ -327,7 +332,7 @@ def merged_by(repo: Path, commit: str, base_ref: str, later: list[dict]) -> str 
 def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
             own_range: list[str], all_ranges: set[str]) -> dict:
     out = {"merged": None, "reverts": [], "follow_ups": []}
-    if not commit or not quasar.branch_exists(repo, base):
+    if not commit or not gitops.branch_exists(repo, base):
         return out
     base_ref = f"refs/heads/{base}"
     merge_base = git("merge-base", commit, base_ref, cwd=repo, check=False)
@@ -354,7 +359,7 @@ def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
     out["reverts"] = [{"sha": c["sha"][:10], "subject": c["subject"]} for c in later if c["sha"] in reverted]
     nebula_branch = f"quasar/{neb_name}"
     on_branch = set(_lines(repo, "rev-list", f"{commit}..{base_ref}", f"^refs/heads/{nebula_branch}")) \
-        if quasar.branch_exists(repo, nebula_branch) else None
+        if gitops.branch_exists(repo, nebula_branch) else None
     landed_at = git("log", "-1", "--format=%ct", commit, cwd=repo, check=False)
     deadline = int(landed_at) + FOLLOW_UP_DAYS * 86400 if landed_at.isdigit() else None
     files = changed_files(repo, own_range)
@@ -464,7 +469,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> tuple[dict, list[dict]]:
     return {
         "name": neb.name, "title": _text(meta.get("title"), neb.name), "base": base,
         "started": started(events),
-        "approval": quasar.approval_status(neb, state), "hardening": hardening,
+        "approval": nebula_store.approval_status(neb, state), "hardening": hardening,
         "quotes": hardening_quotes(files, nebulas) if hardening else [],
         "request_sources": request_sources(body),
         "phases": phases, "comments": comments(neb), "decisions": decisions(body),

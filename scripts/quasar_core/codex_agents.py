@@ -15,7 +15,8 @@ import re
 import stat
 from pathlib import Path
 
-from quasar_core import quasar
+from quasar_core import core
+from quasar_core import spectext
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent
 PREFIX = "quasar-"
@@ -58,13 +59,13 @@ def marker(source: str) -> str:
 
 def render(md_path: Path) -> tuple[str, str]:
     """(role, TOML text) for one agent prompt file."""
-    meta, body = quasar.parse_frontmatter(md_path.read_text(encoding="utf-8"))
+    meta, body = spectext.parse_frontmatter(md_path.read_text(encoding="utf-8"))
     role = meta.get("name")
     if not isinstance(role, str) or not role:
-        raise quasar.QuasarError(f"{md_path}: frontmatter has no name")
+        raise core.QuasarError(f"{md_path}: frontmatter has no name")
     description = meta.get("description")
     if not isinstance(description, str):
-        raise quasar.QuasarError(f"{md_path}: frontmatter has no description")
+        raise core.QuasarError(f"{md_path}: frontmatter has no description")
     text = "\n".join([
         marker(f"agents/{md_path.name}"),
         f"name = {basic_string(PREFIX + role)}",
@@ -82,7 +83,7 @@ def wanted(root: Path = PLUGIN_ROOT) -> dict[str, str]:
         role, text = render(md)
         name = f"{PREFIX}{role}.toml"
         if name in files:
-            raise quasar.QuasarError(f"two agent files name the role {role!r}")
+            raise core.QuasarError(f"two agent files name the role {role!r}")
         files[name] = text
     return files
 
@@ -126,7 +127,7 @@ def write(out: Path, root: Path = PLUGIN_ROOT) -> list[str]:
     files = wanted(root)
     foreign = unmarked(out, files)
     if foreign:
-        raise quasar.QuasarError(
+        raise core.QuasarError(
             "not written by quasar codex-agents, so left alone (move or delete it, then run "
             "again): " + ", ".join(str(p) for p in foreign))
     out.mkdir(parents=True, exist_ok=True)

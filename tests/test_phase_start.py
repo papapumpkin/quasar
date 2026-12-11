@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, sh  # noqa: E402
 
-from quasar_core import quasar  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import core  # noqa: E402  (test_quasar puts scripts/ on sys.path)
+from quasar_core import proof_runs  # noqa: E402  (test_quasar puts scripts/ on sys.path)
 from quasar_core import sbx_git  # noqa: E402
 from quasar_core import sbx_pilot  # noqa: E402
 import test_sbx  # noqa: E402
@@ -104,7 +105,7 @@ class Default(Fixture):
         self.assertEqual(code, 0, output)
         self.commit_in(worktree, "frozen.txt", "thawed\n")
         code, output = self.check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn(f"FAIL [phase] {FROZEN}", output)
 
     def test_before_and_after_comparison_leaves_tracked_files_unchanged(self):
@@ -112,7 +113,7 @@ class Default(Fixture):
         worktree = self.start("p")["worktree"]
         self.commit_in(worktree, "other.txt")
         code, output = self.check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn("data.txt lines: 1 at start, 1 now", output)
         self.commit_in(worktree, "data.txt", "one\ntwo\nthree\n")
         code, output = self.check()
@@ -138,7 +139,7 @@ class Default(Fixture):
         """Runs `check`; returns its exit code, its output and the commands run in a checkout of each commit."""
         runs = {}
         paths = {}
-        real_checkout, real_shell = quasar.clean_checkout, quasar.run_shell
+        real_checkout, real_shell = proof_runs.clean_checkout, proof_runs.run_shell
 
         @contextlib.contextmanager
         def checkout(neb, phase, sha):
@@ -151,8 +152,8 @@ class Default(Fixture):
             runs[paths[cwd]].append(command)
             return real_shell(command, cwd, timeout, env)
 
-        with mock.patch.object(quasar, "clean_checkout", checkout), \
-                mock.patch.object(quasar, "run_shell", shell):
+        with mock.patch.object(proof_runs, "clean_checkout", checkout), \
+                mock.patch.object(proof_runs, "run_shell", shell):
             code, output = self.check(pid)
         return code, output, runs
 
@@ -218,11 +219,11 @@ class Default(Fixture):
         worktree = self.start("p")["worktree"]
         self.commit_in(worktree, "other.txt")
         code, output, runs = self.recorded_check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertNotIn(self.start_sha, runs)
         self.commit_in(worktree, "new.txt")
         code, output, runs = self.recorded_check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn("FAIL [proof] test -f proof.txt", output)
         self.assertNotIn(self.start_sha, runs)
         self.assertNotIn("start_check", self.phase_state(self.directory, "p"))
@@ -331,14 +332,14 @@ class Sandbox(test_sbx.IsolatedFixture):
         self.assertEqual(code, 0, output)
         self.edit("frozen.txt", "thawed\n")
         code, output = self.cli("check", test_sbx.PHASE)
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn(f"fail [check] exit 1: {FROZEN}", output)
 
     def test_before_and_after_comparison_leaves_tracked_files_unchanged(self):
         self.plan(COMPARE)
         self.edit("other.txt", "x\n")
         code, output = self.cli("check", test_sbx.PHASE)
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.edit("data.txt", "one\ntwo\nthree\n")
         code, output = self.cli("check", test_sbx.PHASE)
         self.assertEqual(code, 0, output)
@@ -404,7 +405,7 @@ class Sandbox(test_sbx.IsolatedFixture):
     def test_passing_check_says_the_start_run_was_skipped_and_runs_nothing_there(self):
         self.plan("true")
         self.edit("data.txt", "one\ntwo\n")
-        with mock.patch.object(quasar, "clean_checkout") as checkout:
+        with mock.patch.object(proof_runs, "clean_checkout") as checkout:
             code, output = self.cli("check", test_sbx.PHASE)
         self.assertEqual(code, 0, output)
         checkout.assert_not_called()
@@ -426,7 +427,7 @@ class Sandbox(test_sbx.IsolatedFixture):
         self.edit("data.bin", os.urandom(40 * 1024))
         with mock.patch.object(sbx_git, "TREE_LIMIT", limit):
             code, output = self.cli("check", test_sbx.PHASE)
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         line = next(line for line in output.splitlines() if line.startswith("fail: isolated verification"))
         self.assertRegex(line, rf"^fail: isolated verification boundary: phase history pack is \d+ bytes, "
                                rf"over the {limit}-byte limit$")

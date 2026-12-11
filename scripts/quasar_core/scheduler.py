@@ -14,7 +14,8 @@ in angle brackets are left for the scheduler to fill.
 
 from __future__ import annotations
 
-from quasar_core import quasar
+from quasar_core import core
+from quasar_core import review_records
 
 FINAL = "-"   # the phase of the whole-nebula action
 
@@ -93,7 +94,7 @@ def action(kind: str, phase: str, sha: str | None = None, name: str = "<name>",
     """One action of `kind`, its command and say filled in from ACTIONS."""
     command, say = ISOLATED_ACTIONS.get(kind, ACTIONS[kind]) if isolated else ACTIONS[kind]
     values = {"name": name, "phase": phase, "sha": sha, "sha10": (sha or "")[:10],
-              "cap": quasar.REVIEW_CAP, **fields}
+              "cap": core.REVIEW_CAP, **fields}
     return {"action": kind, "phase": phase, "sha": sha,
             "command": command.format(**values) if command else None,
             "say": say.format(**values) if say else None}
@@ -101,16 +102,16 @@ def action(kind: str, phase: str, sha: str | None = None, name: str = "<name>",
 
 def phase_specs(neb) -> list[dict]:
     """The nebula's phases as [{id, depends_on, lands}] in phase order, read with
-    quasar.py's own spec reader. Raises QuasarError when the spec has errors."""
+    `Nebula.load_spec`, quasar's own spec reader. Raises QuasarError when the spec has errors."""
     _, phases, errors, _ = neb.load_spec()
     if errors:
-        raise quasar.QuasarError("nebula is invalid; run `validate` for details:\n  "
-                                 + "\n  ".join(errors))
+        raise core.QuasarError("nebula is invalid; run `validate` for details:\n  "
+                               + "\n  ".join(errors))
     return specs_of(phases)
 
 
 def specs_of(phases: dict[str, dict]) -> list[dict]:
-    """Phases as quasar.py's spec reader returns them, as [{id, depends_on, lands}]
+    """Phases as `Nebula.load_spec` returns them, as [{id, depends_on, lands}]
     in phase order."""
     return [{"id": p["id"], "depends_on": list(p["depends_on"]), "lands": p["lands"]}
             for p in sorted(phases.values(), key=lambda p: p["file"])]
@@ -164,7 +165,7 @@ def repeat_failure(events: list[dict]) -> tuple[list[int], dict, dict] | None:
     pair, previous = [], {}
     for event in events:
         if event.get("event") == "start":
-            if quasar.resets_review_count(previous, event):
+            if review_records.resets_review_count(previous, event):
                 pair = []
             previous = event
         elif event.get("event") == "review":
@@ -201,8 +202,8 @@ def _phase_action(events: list[dict]) -> tuple[str, str | None, dict]:
     if kind == "review":
         if last.get("verdict") == "pass":
             return "land", sha, {}
-        fails = quasar.failed_reviews(events)
-        if fails >= quasar.REVIEW_CAP:
+        fails = review_records.failed_reviews(events)
+        if fails >= core.REVIEW_CAP:
             return "review-cap", sha, {"fails": fails}
         repeat = repeat_failure(events)
         if repeat:

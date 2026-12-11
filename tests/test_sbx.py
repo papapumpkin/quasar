@@ -18,7 +18,10 @@ from test_quasar import Fixture, phase
 
 from quasar_core import experiment
 from quasar_core import ledger
-from quasar_core import quasar
+from quasar_core import core
+from quasar_core import gitops
+from quasar_core import nebula_store
+from quasar_core import proof_runs
 from quasar_core import sbx_pilot
 from quasar_core import sbx_git
 from quasar_core import sbx_runtime
@@ -414,7 +417,7 @@ class IsolatedFixture(Fixture):
     def setUp(self):
         super().setUp()
         self.directory = self.isolated_nebula("demo")
-        self.neb = quasar.Nebula("demo")
+        self.neb = nebula_store.Nebula("demo")
         self.runtime = FakeTransport()
         sbx_runtime.QUALIFIED_KITS.clear()
         self.addCleanup(sbx_runtime.QUALIFIED_KITS.clear)
@@ -431,7 +434,7 @@ class IsolatedFixture(Fixture):
         provision = mock.patch.object(sbx_pilot, "open_runtime", return_value=self.runtime)
         self.provision = provision.start()
         self.addCleanup(provision.stop)
-        shell = mock.patch.object(quasar, "run_shell", side_effect=AssertionError("host candidate execution"))
+        shell = mock.patch.object(proof_runs, "run_shell", side_effect=AssertionError("host candidate execution"))
         self.shell = shell.start()
         self.addCleanup(shell.stop)
         self.push = mock.Mock(return_value=(0, b"", b""))
@@ -617,7 +620,7 @@ class Pilot(IsolatedFixture):
         base = store.sha("main")
         advanced = store.call("commit-tree", "main^{tree}", "-p", base, "-m", "unchanged lines").decode().strip()
         store.update("refs/heads/quasar/demo", advanced, base)
-        self.assertEqual(self.cli("land", PHASE, old)[0], quasar.EXIT_BEHIND)
+        self.assertEqual(self.cli("land", PHASE, old)[0], core.EXIT_BEHIND)
         self.assertIn("quasar coder demo pilot", self.cli("next")[1])
         with mock.patch.object(sbx_session, "turn", return_value="rebased"):
             self.assertEqual(self.cli("coder", PHASE)[0], 0)
@@ -627,7 +630,7 @@ class Pilot(IsolatedFixture):
         self.assertEqual(self.cli("check", PHASE)[0], 0)
         actions = json.loads(self.cli("next", "--json")[1])
         self.assertEqual(actions[0]["action"], "review")
-        self.assertEqual(self.cli("land", PHASE, head)[0], quasar.EXIT_REVIEW)
+        self.assertEqual(self.cli("land", PHASE, head)[0], core.EXIT_REVIEW)
         self.assertEqual(self.cli("review", PHASE, head, "pass")[0], 0)
         raw = ledger.read_ledger(self.directory)
         specs = scheduler.phase_specs(self.neb)
@@ -877,7 +880,7 @@ class Pilot(IsolatedFixture):
                     self.provision.return_value = sbx.runtime()
                     if command == "check":
                         self.start(PHASE, name)
-                        sbx_session.model_request(quasar.Nebula(name), PHASE, "submit_candidate", {})
+                        sbx_session.model_request(nebula_store.Nebula(name), PHASE, "submit_candidate", {})
                     sbx.rm_code = int(removal_fails)
                     prepare(sbx)
                     code, output = self.run_cli(command, name, PHASE)
@@ -936,7 +939,7 @@ class Pilot(IsolatedFixture):
                     call(runtime, guest)
                 self.assertEqual(str(caught.exception), reason)
                 self.assertEqual(caught.exception.detail, cleaned)
-                self.assertEqual(quasar.error_text(caught.exception), f"{reason} (sbx: {cleaned})")
+                self.assertEqual(core.error_text(caught.exception), f"{reason} (sbx: {cleaned})")
             with self.subTest(label, stderr="empty"):
                 sbx, runtime, guest = failing(command, (1, b"", b""))
                 sbx.stop_all()
@@ -944,7 +947,7 @@ class Pilot(IsolatedFixture):
                     call(runtime, guest)
                 self.assertEqual(str(caught.exception), reason)
                 self.assertIsNone(caught.exception.detail)
-                self.assertEqual(quasar.error_text(caught.exception), reason)
+                self.assertEqual(core.error_text(caught.exception), reason)
 
         long = b"error: resolve kits: " + b"x" * 2000 + b" \xff request failed: Bad Gateway\n"
         sbx, runtime, guest = failing(lambda a: a[0] == "cp", (1, b"", long))
@@ -961,7 +964,7 @@ class Pilot(IsolatedFixture):
         cause = BoundaryError("guest transport failed")
         runtime.discard(guest["name"], cause)
         self.assertEqual(cause.__notes__, [f"guest removal also failed: {management} (sbx: {cleaned})"])
-        self.assertEqual(quasar.error_text(cause), f"guest transport failed; {cause.__notes__[0]}")
+        self.assertEqual(core.error_text(cause), f"guest transport failed; {cause.__notes__[0]}")
         sbx.fault = None
         runtime.destroy(guest["name"])
         runtime.destroy(guest["name"])
@@ -993,7 +996,7 @@ class Pilot(IsolatedFixture):
                     runtime.qualify()
                 self.assertEqual(str(caught.exception), rate_limited)
                 self.assertEqual(caught.exception.detail, cleaned)
-                self.assertEqual(quasar.error_text(caught.exception), f"{rate_limited} (sbx: {cleaned})")
+                self.assertEqual(core.error_text(caught.exception), f"{rate_limited} (sbx: {cleaned})")
                 shutil.rmtree(Path(self.tmp.name) / "evidence")
                 sbx_runtime.QUALIFIED_KITS.clear()
 
@@ -1040,13 +1043,13 @@ class Pilot(IsolatedFixture):
         incoming = io.TextIOWrapper(io.BytesIO(json.dumps(request).encode() + b"\n"))
         outgoing = io.TextIOWrapper(io.BytesIO())
         with mock.patch.object(sys, "stdin", incoming), mock.patch.object(sys, "stdout", outgoing):
-            self.assertEqual(sbx_session.mcp(quasar.Nebula(name), PHASE), 0)
+            self.assertEqual(sbx_session.mcp(nebula_store.Nebula(name), PHASE), 0)
         reply = json.loads(outgoing.buffer.getvalue())
         self.assertEqual(reply["id"], 7)
         return reply["result"]
 
     def blocked_events(self, name):
-        events = ledger.read_ledger(quasar.Nebula(name).dir)
+        events = ledger.read_ledger(nebula_store.Nebula(name).dir)
         return [{key: event[key] for key in ("event", "phase", "operation", "reason", "cause")}
                 for event in events if event.get("event") == "broker-blocked"]
 
@@ -1060,12 +1063,12 @@ class Pilot(IsolatedFixture):
             return "guest_command", {"command": ""}
 
         def advanced(sbx, name):
-            neb = quasar.Nebula(name)
-            tip = subprocess.run(["git", "rev-parse", quasar.branch_ref(neb.branch)], cwd=self.repo,
+            neb = nebula_store.Nebula(name)
+            tip = subprocess.run(["git", "rev-parse", gitops.branch_ref(neb.branch)], cwd=self.repo,
                                  capture_output=True, text=True, check=True).stdout.strip()
             moved = subprocess.run(["git", "commit-tree", tip + "^{tree}", "-p", tip, "-m", "advance"],
                                    cwd=self.repo, capture_output=True, text=True, check=True).stdout.strip()
-            subprocess.run(["git", "update-ref", quasar.branch_ref(neb.branch), moved], cwd=self.repo, check=True)
+            subprocess.run(["git", "update-ref", gitops.branch_ref(neb.branch), moved], cwd=self.repo, check=True)
             return "submit_candidate", {}
 
         def transport(sbx, name):
@@ -1077,7 +1080,7 @@ class Pilot(IsolatedFixture):
             return "guest_command", {"command": "edit"}
 
         def other(sbx, name):
-            failure = quasar.QuasarError(f"git could not read {host}/repo/.git/HEAD")
+            failure = core.QuasarError(f"git could not read {host}/repo/.git/HEAD")
             sbx_session.worker_operation = mock.Mock(side_effect=failure)  # restored after each case
             return "guest_command", {"command": "edit"}
 
@@ -1124,7 +1127,7 @@ class Pilot(IsolatedFixture):
 
         with mock.patch.object(ledger, "record", side_effect=locked_record) as recorded:
             reply = sbx_session.blocked(self.neb, PHASE, "guest_command", error)
-            other = sbx_session.blocked(self.neb, PHASE, None, quasar.QuasarError(f"cannot read {host}/state"))
+            other = sbx_session.blocked(self.neb, PHASE, None, core.QuasarError(f"cannot read {host}/state"))
         self.assertEqual(recorded.call_count, 2)
         self.assertEqual(reply, {"isError": True, "content": [
             {"type": "text", "text": "Broker operation blocked: guest transport failed"}]})
@@ -1379,7 +1382,7 @@ for raw in sys.stdin:
         self.assertEqual(code, 0, source)
         self.assertEqual(json.loads(source)["source"], "verified\n")
         self.assertEqual(self.cli("candidate", "-", "--source", "candidate")[0], 1)
-        role = (Path(quasar.__file__).resolve().parents[2] / "agents" / "reviewer.md").read_text()
+        role = (core.SCRIPTS_DIR.parent / "agents" / "reviewer.md").read_text()
         isolated = role.split("## Isolated mode", 1)[1].split("## Phase mode", 1)[0]
         for requirement in ("coder_runtime: sbx", "quasar candidate <name> -",
                             "quasar candidate <name> <phase> --source", "quasar check"):
@@ -1402,7 +1405,7 @@ for raw in sys.stdin:
         self.assertEqual(self.cli("check", "peer")[0], 0)
         self.assertEqual(self.cli("review", "peer", peer, "pass")[0], 0)
         self.assertEqual(self.cli("land", "peer", peer)[0], 0)
-        self.assertEqual(self.cli("land", PHASE, old)[0], quasar.EXIT_BEHIND)
+        self.assertEqual(self.cli("land", PHASE, old)[0], core.EXIT_BEHIND)
 
         work = root / "guest-2" / "work"
         with mock.patch.object(sbx_session, "turn", return_value="conflict left unresolved") as turn:

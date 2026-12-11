@@ -19,8 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, sh  # noqa: E402
 
+from quasar_core import core  # noqa: E402
 from quasar_core import judge  # noqa: E402  (test_quasar puts scripts/ on sys.path)
-from quasar_core import quasar  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
+from quasar_core import proof_runs  # noqa: E402
 from quasar_core import sbx_pilot  # noqa: E402
 import test_sbx  # noqa: E402
 from test_phase_start import commit_on_main  # noqa: E402
@@ -106,18 +108,18 @@ class Kinds(unittest.TestCase):
         for kind, sample in SAMPLES.items():
             with self.subTest(kind):
                 line = f"value: {sample()} end"
-                self.assertEqual(quasar.secret_kinds(line), [kind])
-                self.assertEqual(quasar.redact_secrets(line), f"value: [redacted {kind}] end")
-        self.assertEqual(quasar.secret_kinds(github_pat()), ["github-token"])
-        self.assertEqual(quasar.secret_kinds(slack_tail()), ["slack-token"])
+                self.assertEqual(proof_runs.secret_kinds(line), [kind])
+                self.assertEqual(proof_runs.redact_secrets(line), f"value: [redacted {kind}] end")
+        self.assertEqual(proof_runs.secret_kinds(github_pat()), ["github-token"])
+        self.assertEqual(proof_runs.secret_kinds(slack_tail()), ["slack-token"])
         for middle in ("", "EC ", "DSA ", "OPENSSH ", "ENCRYPTED "):
-            self.assertEqual(quasar.secret_kinds(private_key(middle)), ["private-key"], middle)
+            self.assertEqual(proof_runs.secret_kinds(private_key(middle)), ["private-key"], middle)
 
     def test_a_line_with_two_kinds_lists_both(self):
         line = f"{slack()} and {aws()}"
-        self.assertEqual(quasar.secret_kinds(line), ["aws-access-key", "slack-token"])
+        self.assertEqual(proof_runs.secret_kinds(line), ["aws-access-key", "slack-token"])
         proof = proof_text(("cmd", ["first", line]))
-        self.assertEqual(quasar.proof_secrets(proof), [("cmd", "aws-access-key, slack-token")])
+        self.assertEqual(proof_runs.proof_secrets(proof), [("cmd", "aws-access-key, slack-token")])
 
     def test_near_misses_do_not_match(self):
         for line in ("disk-usage-monitoring-dashboard", "task" + "-" + "a" * 20,
@@ -125,20 +127,20 @@ class Kinds(unittest.TestCase):
                      "-----BEGIN " + "PUBLIC KEY-----", "my" + openai(), "sk" + "-short",
                      "gh" + "p_" + "a" * 29, "xo" + "xb-" + "short"):
             with self.subTest(line):
-                self.assertEqual(quasar.secret_kinds(line), [])
-                self.assertEqual(quasar.redact_secrets(line), line)
+                self.assertEqual(proof_runs.secret_kinds(line), [])
+                self.assertEqual(proof_runs.redact_secrets(line), line)
 
     def test_a_secret_in_a_heading_but_not_the_output_does_not_match(self):
         proof = proof_text((f"echo ok # {aws()}", ["ok"]), ("true", []))
-        self.assertEqual(quasar.proof_secrets(proof), [])
+        self.assertEqual(proof_runs.proof_secrets(proof), [])
         proof = proof_text(("cmd", [f"printed {anthropic()}"]))
-        self.assertEqual(quasar.proof_secrets(proof), [("cmd", "anthropic-key")])
+        self.assertEqual(proof_runs.proof_secrets(proof), [("cmd", "anthropic-key")])
 
 
 class DiffSection(unittest.TestCase):
     def section_for(self, diff):
-        with mock.patch.object(quasar, "phase_diff", return_value=(diff, "")):
-            return quasar.diff_secrets_section(None, "a" * 40)
+        with mock.patch.object(proof_runs, "phase_diff", return_value=(diff, "")):
+            return proof_runs.diff_secrets_section(None, "a" * 40)
 
     def test_more_than_fifty_matching_lines_are_capped(self):
         text = self.section_for(added_file_diff("keys.txt", [f"key {n}: {openai()}" for n in range(53)]))
@@ -152,12 +154,12 @@ class DiffSection(unittest.TestCase):
     def test_a_file_name_with_a_space_is_listed_without_gits_tab(self):
         diff = added_file_diff("my keys.txt", ["plain", aws()]).replace(
             "+++ b/my keys.txt\n", "+++ b/my keys.txt\t\n")
-        self.assertEqual(quasar.diff_secrets(diff), ["- `my keys.txt:2` aws-access-key"])
+        self.assertEqual(proof_runs.diff_secrets(diff), ["- `my keys.txt:2` aws-access-key"])
 
     def test_an_unreadable_diff_says_why(self):
-        error = quasar.QuasarError("git diff failed:\nfatal: bad object")
-        with mock.patch.object(quasar, "phase_diff", side_effect=error):
-            text = quasar.diff_secrets_section(None, "a" * 40)
+        error = core.QuasarError("git diff failed:\nfatal: bad object")
+        with mock.patch.object(proof_runs, "phase_diff", side_effect=error):
+            text = proof_runs.diff_secrets_section(None, "a" * 40)
         self.assertEqual(text, f"\n{DIFF_HEADING}\n\n"
                                "Could not read the phase's diff: git diff failed: fatal: bad object\n")
 
@@ -192,9 +194,9 @@ class Default(Fixture):
     def test_a_passing_proof_that_prints_a_secret_is_refused_without_the_value(self):
         self.plan([PRINT_AWS, "echo clean"], checks=["test -f data.txt"])
         self.commit_in(self.start("p")["worktree"], "new.txt")
-        with mock.patch.object(quasar, "checks_at_start", wraps=quasar.checks_at_start) as at_start:
+        with mock.patch.object(proof_runs, "checks_at_start", wraps=proof_runs.checks_at_start) as at_start:
             code, output = self.check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn(f"FAIL [proof] {PRINT_AWS} printed a likely secret (aws-access-key)", output)
         self.assertNotIn("ok: all checks pass", output)
         at_start.assert_not_called()
@@ -211,7 +213,7 @@ class Default(Fixture):
         self.plan([PRINT_AWS, "echo clean", PRINT_SLACK])
         self.commit_in(self.start("p")["worktree"], "new.txt")
         code, output = self.check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertEqual(self.last_check_event()["failed"], [{"scope": "proof", "command": PRINT_AWS},
                                                             {"scope": "proof", "command": PRINT_SLACK}])
         self.assertIn(f"FAIL [proof] {PRINT_SLACK} printed a likely secret (slack-token)", output)
@@ -226,7 +228,7 @@ class Default(Fixture):
                 f"---\ntitle: Demo\nsetup:\n{item(command)}\n---\n## Goal\nDemo.\n")
         self.commit_in(self.start("p")["worktree"], "new.txt")
         code, output = self.check()
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertNotIn(aws(), output)
         self.assertNotIn(slack_tail(), output)
         return output
@@ -252,7 +254,7 @@ class Default(Fixture):
         lines[6] = f"token = {github()}\n"
         Path(worktree, "data.txt").write_text("".join(lines))
         self.commit_in(worktree, "new.txt", f"first\n{private_key()}\n{slack()} {aws()}\n")
-        with mock.patch.object(quasar, "checks_at_start", wraps=quasar.checks_at_start) as at_start:
+        with mock.patch.object(proof_runs, "checks_at_start", wraps=proof_runs.checks_at_start) as at_start:
             code, output = self.check()
         self.assertEqual(code, 0, output)
         at_start.assert_called_once()
@@ -286,7 +288,7 @@ class Default(Fixture):
         self.assertEqual(self.check()[0], 0)
         self.assertEqual(self.run_cli("review", "demo", "p", sha, "pass")[0], 0)
         self.assertEqual(self.run_cli("land", "demo", "p", sha)[0], 0)
-        body = quasar.proof_for_pr(quasar.Nebula("demo"), "p", self.phase_state(self.directory, "p"))
+        body = proof_runs.proof_for_pr(nebula_store.Nebula("demo"), "p", self.phase_state(self.directory, "p"))
         lines = body.splitlines()
         self.assertEqual([line for line in lines if line.startswith("#")], [
             "#### `echo '## `x`'`", "## `x`", "#### Likely secrets in the diff",
@@ -317,7 +319,7 @@ class Sandbox(test_sbx.IsolatedFixture):
         label = "sk" + "-" + "a" * 20
         self.plan(label)
         code, output = self.cli("check", test_sbx.PHASE)
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         self.assertIn("FAIL [proof] proof 2 printed a likely secret (openai-key)", output)
         self.assertNotIn(label, output)
         self.assertFalse((self.directory / "proofs" / f"{test_sbx.PHASE}.md").exists())
@@ -345,7 +347,7 @@ class Sandbox(test_sbx.IsolatedFixture):
 
         with mock.patch.object(sbx_pilot, "verify", side_effect=verify):
             code, output = self.cli("check", test_sbx.PHASE)
-        self.assertEqual(code, quasar.EXIT_FAIL, output)
+        self.assertEqual(code, core.EXIT_FAIL, output)
         lines = output.splitlines()
         self.assertEqual(lines[-2:], [
             "FAIL [proof] proof 2 printed a likely secret (slack-token); proof output goes into the "
@@ -399,7 +401,7 @@ def demo():
             print(shown.rstrip())
             print()
             assert secret not in out
-            assert code == (quasar.EXIT_FAIL if pid == "leak" else 0), out
+            assert code == (core.EXIT_FAIL if pid == "leak" else 0), out
         proof = (directory / "proofs" / "clean.md").read_text()
         assert secret not in proof
         print("Saved proof of phase clean, its section:")

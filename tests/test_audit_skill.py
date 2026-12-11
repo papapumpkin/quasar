@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from quasar_core import audit  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import cli  # noqa: E402
+from quasar_core import spectext  # noqa: E402
 
 SKILL = "skills/audit/SKILL.md"
 LENSES = ("general", "edge-cases", "safety")
@@ -28,7 +29,7 @@ def subparsers(parser: argparse.ArgumentParser) -> dict:
 
 class AuditSkillTests(unittest.TestCase):
 
-    meta, body = quasar.parse_frontmatter((ROOT / SKILL).read_text())
+    meta, body = spectext.parse_frontmatter((ROOT / SKILL).read_text())
 
     def test_audit_skill_frontmatter(self):
         self.assertEqual(self.meta.get("name"), "audit", f"{SKILL}: set 'name: audit'")
@@ -37,7 +38,7 @@ class AuditSkillTests(unittest.TestCase):
         self.assertTrue(self.meta.get("argument-hint"), f"{SKILL}: set an argument-hint")
 
     def test_audit_skill_names_every_audit_subcommand(self):
-        actions = subparsers(subparsers(quasar.build_parser())["audit"])
+        actions = subparsers(subparsers(cli.build_parser())["audit"])
         self.assertEqual(set(actions), {"start", "checkout", "record", "report", "clean"},
                          "quasar audit's subcommands changed; update the skill and this test")
         for action in actions:
@@ -63,7 +64,7 @@ class AuditSkillTests(unittest.TestCase):
     def test_audit_skill_names_both_agents(self):
         for name in AGENTS:
             with self.subTest(agent=name):
-                meta, _ = quasar.parse_frontmatter((ROOT / f"agents/{name}.md").read_text())
+                meta, _ = spectext.parse_frontmatter((ROOT / f"agents/{name}.md").read_text())
                 self.assertEqual(meta.get("name"), name, f"agents/{name}.md: name changed")
                 self.assertIn(f"`{name}` agent", self.body, f"{SKILL}: spawn the `{name}` role")
 

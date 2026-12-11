@@ -780,8 +780,9 @@ def demo_page() -> int:
         os.environ.update(env)
         os.chdir(repo)
         try:
-            from quasar_core import quasar
-            neb = quasar.Nebula("demo")
+            from quasar_core import nebula_store
+            from quasar_core import review_doc
+            neb = nebula_store.Nebula("demo")
             neb.dir.mkdir(parents=True)
             (neb.dir / "nebula.md").write_text(PAGE_NEBULA)
             (neb.dir / "phases").mkdir()
@@ -790,7 +791,7 @@ def demo_page() -> int:
                 (neb.dir / "phases" / f"{n:02d}-{pid}.md").write_text(page_phase(pid, title))
                 with open(neb.judgements_dir / f"{pid}.jsonl", "w") as f:
                     f.writelines(json.dumps(line) + "\n" for line in records[pid])
-            sections = [s for s in quasar.nebula_page(neb)["sections"] if s["id"].endswith("-judge")]
+            sections = [s for s in review_doc.nebula_page(neb)["sections"] if s["id"].endswith("-judge")]
         finally:
             os.chdir(saved_cwd)
             os.environ.clear()

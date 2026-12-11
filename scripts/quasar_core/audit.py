@@ -20,10 +20,15 @@ import tempfile
 import time
 from pathlib import Path
 
-from quasar_core import quasar
-from quasar_core.quasar import QuasarError, git
+from quasar_core import core
+from quasar_core import gitops
+from quasar_core import nebula_store
+from quasar_core import review_doc
+from quasar_core import review_records
+from quasar_core.core import QuasarError
+from quasar_core.gitops import git
 
-NAME_RE = quasar.NAME_RE
+NAME_RE = core.NAME_RE
 SEVERITIES = ("bug", "risk", "nit")
 KINDS = ("behaviour", "safety", "docs", "dead-code")
 OUTCOMES = ("confirmed", "refuted", "unconfirmed")
@@ -85,13 +90,13 @@ def checked_name(name: str, what: str) -> str:
 # --------------------------------------------------------------------------
 
 def audits_dir(repo: Path) -> Path:
-    return quasar.quasar_home() / quasar.repo_key(repo) / quasar.AUDITS
+    return nebula_store.quasar_home() / nebula_store.repo_key(repo) / core.AUDITS
 
 
 class Audit:
     def __init__(self, audit_id: str, cwd: str | Path = "."):
         self.id = checked_name(audit_id, "audit id")
-        self.repo = quasar.repo_root(cwd)
+        self.repo = gitops.repo_root(cwd)
         self.dir = audits_dir(self.repo) / audit_id
         if not (self.dir / "scope.json").is_file():
             raise QuasarError(f"no audit {audit_id} for this repository")
@@ -230,7 +235,7 @@ def scope_paths(paths: list[str]) -> list[str]:
 
 
 def start(range_: str | None, paths: list[str]) -> dict:
-    repo = quasar.repo_root(".")
+    repo = gitops.repo_root(".")
     if range_ is not None:
         a, sep, b = range_.partition("..")
         if not sep or not a or not b or b.startswith("."):
@@ -268,7 +273,7 @@ def checkout(audit: Audit, name: str) -> Path:
 
 
 def load_record(path: str, kind: str):
-    text = quasar.read_report(path, f"{kind} file")
+    text = review_records.read_report(path, f"{kind} file")
     try:
         data = json.loads(text)
     except ValueError as e:
@@ -378,27 +383,27 @@ def report_data(audit: Audit) -> dict:
 def counts_line(data: dict) -> str:
     g = data["groups"]
     total = sum(len(v) for v in g.values())
-    return (f"{quasar._plural(total, 'issue')}: {len(g['confirmed'])} confirmed, {len(g['unconfirmed'])} unconfirmed, "
+    return (f"{review_doc._plural(total, 'issue')}: {len(g['confirmed'])} confirmed, {len(g['unconfirmed'])} unconfirmed, "
             f"{len(g['refuted'])} refuted, {len(g['unverified'])} not yet verified, "
-            f"{quasar._plural(len(g['nit']), 'nit')}")
+            f"{review_doc._plural(len(g['nit']), 'nit')}")
 
 
 def _one_line(issue: dict) -> str:
     who = ", ".join(issue["reviewers"])
-    return (f"- {issue['id']} ({issue['severity']}) {quasar._code_span(issue['location'])}: "
+    return (f"- {issue['id']} ({issue['severity']}) {review_doc._code_span(issue['location'])}: "
             f"{issue['title']} (found by {who})")
 
 
 def _code(text: str, lang: str = "") -> str:
-    return quasar._fenced(text.splitlines() or [""], lang)
+    return review_doc._fenced(text.splitlines() or [""], lang)
 
 
 def report_lines(audit: Audit, data: dict) -> list[str]:
     scope = audit.scope()
     g = data["groups"]
-    where = ", ".join(quasar._code_span(p) for p in scope["paths"]) or "the whole repository"
+    where = ", ".join(review_doc._code_span(p) for p in scope["paths"]) or "the whole repository"
     L = [f"# Audit {audit.id}", "",
-         f"Commit {scope['sha']}" + (f", changes in {quasar._code_span(scope['range'])}"
+         f"Commit {scope['sha']}" + (f", changes in {review_doc._code_span(scope['range'])}"
                                      if scope["range"] else "") + f"; scope: {where}.", "",
          counts_line(data) + ".", "", "## Confirmed issues", ""]
     if not g["confirmed"]:
@@ -406,11 +411,11 @@ def report_lines(audit: Audit, data: dict) -> list[str]:
     for issue in g["confirmed"]:
         v = issue["verification"]
         L += [f"### {issue['id']}: {issue['title']}", "",
-              f"- Location: {quasar._code_span(issue['location'])}",
+              f"- Location: {review_doc._code_span(issue['location'])}",
               f"- Severity: {issue['severity']}", f"- Kind: {v['kind']}",
               f"- Found by: {', '.join(issue['reviewers'])}", "", v["explanation"], ""]
         for f in v["files"]:
-            L += [f"File written: {quasar._code_span(f['path'])}", "", _code(f["content"]), ""]
+            L += [f"File written: {review_doc._code_span(f['path'])}", "", _code(f["content"]), ""]
         L += ["Command:", "", _code(v["command"], "bash"), "", "Output:", "",
               _code(v["output"], "text"), ""]
     for key, title in (("unconfirmed", "Unconfirmed issues"), ("refuted", "Refuted issues"),
@@ -419,7 +424,7 @@ def report_lines(audit: Audit, data: dict) -> list[str]:
     L += ["## Reviewers", "",
           "Confirmed issues each reviewer found, and how many of those only it found.", "",
           "| reviewer | lens | findings | confirmed | only it |", "| --- | --- | --- | --- | --- |"]
-    L += [f"| {quasar._cell(t['reviewer'])} | {quasar._cell(t['lens'])} | {t['findings']} | "
+    L += [f"| {review_doc._cell(t['reviewer'])} | {review_doc._cell(t['lens'])} | {t['findings']} | "
           f"{t['confirmed']} | {t['only']} |" for t in data["tally"]]
     return L
 
