@@ -1,5 +1,6 @@
-"""Commands for coders in the sbx sandbox: coder, candidate and publish, and the
-publication checks that review shares with them."""
+"""Commands for coders in the sbx sandbox: coder, candidate and publish.
+
+Also the publication checks that review shares with them."""
 
 from __future__ import annotations
 

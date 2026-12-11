@@ -1,5 +1,4 @@
-"""Git helpers: running git, resolving refs and branches, and inspecting
-worktrees, their index and an in-progress rebase."""
+"""Git helpers: running git, refs and branches, worktrees and an in-progress rebase."""
 
 from __future__ import annotations
 

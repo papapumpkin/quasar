@@ -1,8 +1,8 @@
-"""Where nebulas live and what they hold: the Nebula class (spec, state and lock),
-its dependency graph, approval, ready phases and whether a phase is still running
-as recorded.
+"""Where nebulas live and what they hold: the Nebula class with its spec, state and lock.
 
-Also the counts kept per phase and the coder runtime a run is fixed to."""
+Also their dependency graph, approval, ready phases, whether a phase is still
+running as recorded, the counts kept per phase and the coder runtime a run is
+fixed to."""
 
 from __future__ import annotations
 

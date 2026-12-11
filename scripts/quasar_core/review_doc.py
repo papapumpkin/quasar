@@ -1,5 +1,6 @@
-"""A nebula as a reader sees it: the markdown document `render` prints and the
-sections of the review page `view` serves."""
+"""A nebula as a reader sees it: the document `render` prints and the review page.
+
+The review page is built as sections, which `view` serves."""
 
 from __future__ import annotations
 

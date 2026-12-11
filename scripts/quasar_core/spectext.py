@@ -1,5 +1,6 @@
-"""Spec text: frontmatter (a small YAML subset: scalars, inline lists, block
-lists), `## ` sections and fenced code."""
+"""Spec text: frontmatter, `## ` sections and fenced code.
+
+Frontmatter is a small YAML subset: scalars, inline lists and block lists."""
 
 from __future__ import annotations
 

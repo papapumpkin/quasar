@@ -1,5 +1,7 @@
-"""Commands about a whole nebula: dir, list, validate, ready, status (and its
-handoff), context, render, findings, stack, summary and clean."""
+"""Commands about a whole nebula, from listing and validating it to its PR text.
+
+dir, list, validate, ready, status (and its handoff), context, render, findings,
+stack, summary and clean."""
 
 from __future__ import annotations
 

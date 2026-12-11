@@ -1,5 +1,6 @@
-"""Review and defect rounds: numbered round files, reviewers' reports and their
-findings, judgements, and when a failed review counts."""
+"""Review and defect rounds: round files, reviewers' reports, findings and judgements.
+
+Also when a failed review counts toward the review cap."""
 
 from __future__ import annotations
 

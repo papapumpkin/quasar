@@ -1,5 +1,7 @@
-"""Running a phase's checks and proofs: commands in a clean checkout, captured
-proof files, the likely-secrets scan, and a phase's commits and diff."""
+"""Running a phase's checks and capturing its proof, with the secret scan and diffs.
+
+Commands run in a clean checkout; captured proof files are verified and archived;
+the likely-secrets scan reads both the proof and the phase's diff."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
-"""Commands that take a phase through its loop: start, check, review, land, set
-and agent."""
+"""Commands that take a phase through its loop: start, check, review, land, set and agent."""
 
 from __future__ import annotations
 

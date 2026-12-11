@@ -1,5 +1,6 @@
-"""Commands that hand their work to a subsystem module, loaded on first use: view,
-comments, the judge commands, lessons, audit, experiment, next, signals,
+"""Commands that hand their work to a subsystem module, loaded on first use.
+
+view, comments, the judge commands, lessons, audit, experiment, next, signals,
 codex-agents, the preflights, judge-setup and judge-stop."""
 
 from __future__ import annotations
