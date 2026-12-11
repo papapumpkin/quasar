@@ -1,5 +1,6 @@
 """Where nebulas live and what they hold: the Nebula class (spec, state and lock),
-its dependency graph, approval, ready phases and a running phase's checks.
+its dependency graph, approval, ready phases and whether a phase is still running
+as recorded.
 
 Also the counts kept per phase and the coder runtime a run is fixed to."""
 
