@@ -16,7 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_skilleval import ROOT, SAMPLE, FakeClaudeCase, help_of, run_main  # noqa: E402
 
-from quasar_core import skilleval  # noqa: E402
+from quasar_core.skilleval import common  # noqa: E402
+from quasar_core.skilleval import modelcall  # noqa: E402
+from quasar_core.skilleval import paired_tasks  # noqa: E402
+from quasar_core.skilleval import probe_results  # noqa: E402
+from quasar_core.skilleval import probing  # noqa: E402
+from quasar_core.skilleval import resampling  # noqa: E402
 
 DEMO = ROOT / "tests" / "fixtures" / "skilleval" / "resample-demo.sh"
 # The fake model's a03 asks for line 16, "2 minutes for green, 4 minutes for black": changing it
@@ -40,7 +45,7 @@ def set_with_strict(results: Path, atom_id: str, verdicts: list[bool]) -> None:
     doc = read_json(results)
     atom = next(a for a in doc["atoms"] if a["id"] == atom_id)
     atom["with"]["strict"] = verdicts
-    atom["outcome"] = skilleval.atom_outcomes(atom)
+    atom["outcome"] = probe_results.atom_outcomes(atom)
     write_json(results, doc)
 
 
@@ -118,42 +123,42 @@ class ResampleCallTests(ResampleCase):
         code, out, err = self.resample()
         self.assertEqual((code, err), (0, ""))
         a03 = self.atom["a03"]
-        systems = {"base": skilleval.arm_system("with", SAMPLE.read_text()),
-                   "new": skilleval.arm_system("with", self.edited.read_text())}
+        systems = {"base": probing.arm_system("with", SAMPLE.read_text()),
+                   "new": probing.arm_system("with", self.edited.read_text())}
         answers = self.answer_calls()
         self.assertEqual(len(answers), 1 * 2 * 9)
         self.assertEqual(sorted(system_of(c) for c in answers), sorted([systems["base"]] * 9 + [systems["new"]] * 9))
         self.assertEqual({c["stdin"] for c in answers}, {a03["question"]})
         judges = self.judge_calls()
         self.assertEqual(len(judges), 2 * 9)
-        self.assertEqual({system_of(c) for c in judges}, {skilleval.JUDGE_SYSTEM})
+        self.assertEqual({system_of(c) for c in judges}, {probing.JUDGE_SYSTEM})
 
         doc = read_json(self.out)
-        self.assertEqual(list(doc), list(skilleval.RESAMPLE_KEYS))
+        self.assertEqual(list(doc), list(resampling.RESAMPLE_KEYS))
         self.assertEqual({k: doc[k] for k in ("version", "method", "base", "new", "answerer", "judge", "samples",
                                               "first_sample", "alpha")},
                          {"version": 1, "method": "resample", "base": str(self.base), "new": str(self.new),
-                          "answerer": skilleval.HAIKU, "judge": skilleval.SONNET, "samples": 9,
+                          "answerer": modelcall.HAIKU, "judge": modelcall.SONNET, "samples": 9,
                           "first_sample": 3, "alpha": "0.05"})
         self.assertEqual((doc["base_sha256"], doc["new_sha256"]),
-                         (skilleval.sha256_file(self.base), skilleval.sha256_file(self.new)))
+                         (common.sha256_file(self.base), common.sha256_file(self.new)))
         self.assertEqual((doc["base_skill_sha256"], doc["new_skill_sha256"]),
-                         (skilleval.sha256_file(SAMPLE), skilleval.sha256_file(self.edited)))
+                         (common.sha256_file(SAMPLE), common.sha256_file(self.edited)))
         self.assertEqual(doc["cost_usd"], round(36 * 0.0125, 6))
         self.assertEqual([a["id"] for a in doc["atoms"]], ["a03"])
         atom = doc["atoms"][0]
         self.assertEqual((atom["base"]["strict"], atom["new"]["strict"]), ([True] * 9, [False] * 9))
         for side in ("base", "new"):
-            self.assertEqual(sorted(atom[side]), sorted(skilleval.ARM_LISTS))
-            self.assertTrue(all(len(atom[side][k]) == 9 for k in skilleval.ARM_LISTS))
+            self.assertEqual(sorted(atom[side]), sorted(probe_results.ARM_LISTS))
+            self.assertTrue(all(len(atom[side][k]) == 9 for k in probe_results.ARM_LISTS))
 
         # Every call was made at sample indices 3 to 11, after the probes' 0 to 2.
         expected = set()
         for side in ("base", "new"):
             for n, answer in zip(range(3, 12), atom[side]["answers"]):
-                expected.add(skilleval.cache_key(skilleval.HAIKU, systems[side], a03["question"], None, n))
-                expected.add(skilleval.cache_key(skilleval.SONNET, skilleval.JUDGE_SYSTEM,
-                                                 skilleval.judge_prompt(a03, answer), skilleval.JUDGE_SCHEMA, n))
+                expected.add(modelcall.cache_key(modelcall.HAIKU, systems[side], a03["question"], None, n))
+                expected.add(modelcall.cache_key(modelcall.SONNET, probing.JUDGE_SYSTEM,
+                                                 probing.judge_prompt(a03, answer), probing.JUDGE_SCHEMA, n))
         self.assertEqual(cache_keys(self.cache) - before, expected)
 
         self.assertEqual(out.splitlines(), [
@@ -179,7 +184,7 @@ class ResampleCallTests(ResampleCase):
         for side in ("base", "new"):
             self.assertEqual(more["atoms"][0][side]["answers"][:9], first["atoms"][0][side]["answers"])
         a03 = self.atom["a03"]
-        answer_keys = {skilleval.cache_key(skilleval.HAIKU, skilleval.arm_system("with", text), a03["question"],
+        answer_keys = {modelcall.cache_key(modelcall.HAIKU, probing.arm_system("with", text), a03["question"],
                                            None, n)
                        for text in (SAMPLE.read_text(), self.edited.read_text()) for n in range(12, 15)}
         self.assertLessEqual(answer_keys, cache_keys(self.cache) - before)
@@ -225,7 +230,7 @@ class ResampleCallTests(ResampleCase):
         self.probe_pair(LOSS_EDIT, "--context", str(context))
         self.resampled("--context", str(context))
         self.assertEqual({system_of(c) for c in self.answer_calls()},
-                         {skilleval.arm_system("with", text, context="Work carefully.")
+                         {probing.arm_system("with", text, context="Work carefully.")
                           for text in (SAMPLE.read_text(), self.edited.read_text())})
 
     def test_base_skill_gives_the_base_text_when_base_was_probed_on_another_file(self):
@@ -236,7 +241,7 @@ class ResampleCallTests(ResampleCase):
         self.probe(self.edited, self.new)
         self.log.unlink(missing_ok=True)
         self.resampled("--base-skill", str(other))
-        self.assertIn(skilleval.arm_system("with", other.read_text()), {system_of(c) for c in self.answer_calls()})
+        self.assertIn(probing.arm_system("with", other.read_text()), {system_of(c) for c in self.answer_calls()})
 
 
 class ResampleScenarioTests(ResampleCase):
@@ -252,12 +257,12 @@ class ResampleScenarioTests(ResampleCase):
         answers = self.answer_calls()
         self.assertEqual(len(answers), 2 * 9)
         self.assertEqual({system_of(c) for c in answers},
-                         {skilleval.arm_system("with", text, base=skilleval.SCENARIO_SYSTEM)
+                         {probing.arm_system("with", text, base=probing.SCENARIO_SYSTEM)
                           for text in (SAMPLE.read_text(), self.edited.read_text())})
-        self.assertEqual({c["stdin"] for c in answers}, {skilleval.scenario_prompt(scenario)})
-        self.assertEqual({system_of(c) for c in self.judge_calls()}, {skilleval.SCENARIO_JUDGE_SYSTEM})
+        self.assertEqual({c["stdin"] for c in answers}, {probing.scenario_prompt(scenario)})
+        self.assertEqual({system_of(c) for c in self.judge_calls()}, {probing.SCENARIO_JUDGE_SYSTEM})
         self.assertEqual({c["stdin"] for c in self.judge_calls()},
-                         {skilleval.scenario_judge_prompt(scenario, a)
+                         {probing.scenario_judge_prompt(scenario, a)
                           for side in ("base", "new") for a in doc["atoms"][0][side]["answers"]})
 
         code, out, err = self.compare("--resample", str(self.out))
@@ -291,7 +296,7 @@ class ResampleRefusalTests(ResampleCase):
         self.edit(self.new, samples=0)
         self.refused(says="malformed results")
         transcripts = {"version": 1, "method": "transcripts", "skill": "s", "skill_sha256": "x",
-                       "atoms_file": "a", "atoms_sha256": "y", "judge": skilleval.SONNET, "sessions": 0,
+                       "atoms_file": "a", "atoms_sha256": "y", "judge": modelcall.SONNET, "sessions": 0,
                        "cost_usd": 0.0, "atoms": []}
         write_json(self.new, transcripts)
         self.refused(says="resample needs the results of question or scenario probes")
@@ -324,7 +329,7 @@ class ResampleRefusalTests(ResampleCase):
     def test_3_different_answerer_or_judge(self):
         self.edit(self.new, answerer="us.anthropic.claude-other-1")
         self.refused(says="different answerer models")
-        self.edit(self.new, answerer=skilleval.HAIKU, judge="us.anthropic.claude-other-1")
+        self.edit(self.new, answerer=modelcall.HAIKU, judge="us.anthropic.claude-other-1")
         self.refused(says="different judge models")
 
     def test_4_a_bare_alias(self):
@@ -364,7 +369,7 @@ class ResampleRefusalTests(ResampleCase):
         del doc["skill_text"]
         write_json(self.atoms, doc)
         for results in (self.base, self.new):
-            self.edit(results, atoms_sha256=skilleval.sha256_file(self.atoms))
+            self.edit(results, atoms_sha256=common.sha256_file(self.atoms))
         self.refused(says="give that file with --base-skill")
         self.assertEqual(self.resample("--base-skill", str(SAMPLE))[0], 0)
 
@@ -403,7 +408,7 @@ class VerdictTests(unittest.TestCase):
         doc = {"samples": 9, "alpha": alpha,
                "atoms": [{"id": f"a{i}", "base": side_of("T" * kb + "F" * (9 - kb)),
                           "new": side_of("T" * kn + "F" * (9 - kn))} for i, (kb, kn) in enumerate(counts)]}
-        got = skilleval.resample_verdicts(doc)
+        got = resampling.resample_verdicts(doc)
         self.assertEqual(list(got), [f"a{i}" for i in range(len(counts))])
         for i, (kb, kn) in enumerate(counts):
             self.assertEqual((got[f"a{i}"]["kb"], got[f"a{i}"]["kn"]), (kb, kn))
@@ -457,9 +462,9 @@ class CompareResampleTests(ResampleCase):
         """A resample file for BASE and NEW; vectors maps atom id to (base strict, new strict) as T and F."""
         n = len(next(iter(vectors.values()))[0]) if vectors else 9
         doc = {"version": 1, "method": "resample", "base": str(self.base),
-               "base_sha256": skilleval.sha256_file(self.base), "new": str(self.new),
-               "new_sha256": skilleval.sha256_file(self.new), "base_skill_sha256": "b", "new_skill_sha256": "n",
-               "answerer": skilleval.HAIKU, "judge": skilleval.SONNET, "samples": n, "first_sample": 3,
+               "base_sha256": common.sha256_file(self.base), "new": str(self.new),
+               "new_sha256": common.sha256_file(self.new), "base_skill_sha256": "b", "new_skill_sha256": "n",
+               "answerer": modelcall.HAIKU, "judge": modelcall.SONNET, "samples": n, "first_sample": 3,
                "alpha": "0.05", "cost_usd": 0.0,
                "atoms": [{"id": i, "base": side_of(b), "new": side_of(nw)} for i, (b, nw) in vectors.items()]}
         write_json(self.rs, {**doc, **changes})
@@ -600,7 +605,7 @@ class CompareResampleTests(ResampleCase):
         write_json(self.rs, doc)
         self.refused("missing top-level key(s) judge")
         doc = read_json(self.rs)
-        doc["judge"] = skilleval.SONNET
+        doc["judge"] = modelcall.SONNET
         doc["atoms"][1]["new"]["strict"][0] = "F"
         write_json(self.rs, doc)
         self.refused("a03 'new.strict' holds a value that isn't a bool")
@@ -627,12 +632,12 @@ class CompareResampleTests(ResampleCase):
     def test_transcripts_or_tasks_inputs_exit_2(self):
         self.write_resample({"a02": ("TTTTTTTTT", "TTTTTTTTT"), "a03": ("TTTTTTTTT", "FFFFFFFFF")})
         transcripts = {"version": 1, "method": "transcripts", "skill": "s", "skill_sha256": "x",
-                       "atoms_file": "a", "atoms_sha256": "y", "judge": skilleval.SONNET, "sessions": 0,
+                       "atoms_file": "a", "atoms_sha256": "y", "judge": modelcall.SONNET, "sessions": 0,
                        "cost_usd": 0.0, "atoms": []}
         tasks = {"version": 1, "method": "tasks", "skill": "s", "skill_sha256": "x", "tasks_file": "t",
-                 "tasks_sha256": "y", "model": skilleval.HAIKU, "trials": 1, "cost_usd": 0.0,
+                 "tasks_sha256": "y", "model": modelcall.HAIKU, "trials": 1, "cost_usd": 0.0,
                  "cost_usd_total": 0.0, "arms": ["with"], "results": [],
-                 "summary": {"with": dict.fromkeys(skilleval.SUMMARY_KEYS)}}
+                 "summary": {"with": dict.fromkeys(paired_tasks.SUMMARY_KEYS)}}
         for doc in (transcripts, tasks):
             with self.subTest(method=doc["method"]):
                 path = self.d / f"{doc['method']}.json"

@@ -7,7 +7,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_skilleval import BASE, ReportCompareCase, help_of, skilleval  # noqa: E402
+from test_skilleval import BASE, ReportCompareCase, help_of  # noqa: E402
+from quasar_core.skilleval import common  # noqa: E402
+from quasar_core.skilleval import comparing  # noqa: E402
+from quasar_core.skilleval import modelcall  # noqa: E402
+from quasar_core.skilleval import probe_results  # noqa: E402
 
 FLAT_NOVEL = {"with": ("TTT", "TTT"), "without": ("FFF", "FFF")}
 
@@ -21,7 +25,7 @@ def arm_of(strict: str, lenient: str) -> dict:
 
 def result_atom(atom_id: str, arms: dict) -> dict:
     atom = {"id": atom_id, **{name: arm_of(*v) for name, v in arms.items()}}
-    atom["outcome"] = skilleval.atom_outcomes(atom)
+    atom["outcome"] = probe_results.atom_outcomes(atom)
     return atom
 
 
@@ -39,17 +43,17 @@ class WaiverCase(ReportCompareCase):
         new_skill.write_text(base_text if new_text is None else new_text)
         atoms = d / "atoms.json"
         atoms.write_text(json.dumps({
-            "version": 1, "skill": str(base_skill), "skill_sha256": skilleval.sha256_file(base_skill),
-            "skill_text": base_text, "model": skilleval.SONNET, "draw": 0, "cost_usd": 0.0,
+            "version": 1, "skill": str(base_skill), "skill_sha256": common.sha256_file(base_skill),
+            "skill_text": base_text, "model": modelcall.SONNET, "draw": 0, "cost_usd": 0.0,
             "dropped_leaks": 0, "dropped_invalid": 0,
             "atoms": [{"id": i, "kind": "contract", "lines": [n, n], "question": f"question {i}?",
                        "answer": f"answer {i}"} for n, i in enumerate(ids, 1)],
         }))
         for name, skill, spec in (("base", base_skill, base), ("new", new_skill, new)):
-            doc = {"version": 1, "skill": str(skill), "skill_sha256": skilleval.sha256_file(skill),
+            doc = {"version": 1, "skill": str(skill), "skill_sha256": common.sha256_file(skill),
                    "skill_words": len(skill.read_text().split()), "atoms_file": str(atoms),
-                   "atoms_sha256": skilleval.sha256_file(atoms), "answerer": skilleval.HAIKU,
-                   "judge": skilleval.SONNET, "samples": 3, "cost_usd": 0.0,
+                   "atoms_sha256": common.sha256_file(atoms), "answerer": modelcall.HAIKU,
+                   "judge": modelcall.SONNET, "samples": 3, "cost_usd": 0.0,
                    "atoms": [result_atom(i, spec[i]) for i in ids]}
             (d / f"{name}.json").write_text(json.dumps(doc))
         self.base, self.new, self.new_skill = d / "base.json", d / "new.json", new_skill
@@ -160,7 +164,7 @@ class WaiverLinesTests(WaiverCase):
             doc = json.loads(path.read_text())
             for atom in doc["atoms"]:
                 atom.setdefault("placebo", atom["with"])
-            doc.update(placebo_file="evals/placebo.md", placebo_sha256=skilleval.sha256_file("evals/placebo.md"))
+            doc.update(placebo_file="evals/placebo.md", placebo_sha256=common.sha256_file("evals/placebo.md"))
             path.write_text(json.dumps(doc))
         _, out = self.compare({"a1": "bad atom"})
         self.assertEqual([line.split(":")[0] for line in self.waived(out)],
@@ -238,7 +242,7 @@ class WaiverClaimTests(unittest.TestCase):
     both_lenient = "with, base: lenient 3/3 TTT; with, new: lenient 2/3 TFT"
 
     def claims(self, reason: str, base=None, new=None) -> list:
-        return skilleval.waiver_claims(reason, base or self.base, new or self.new)
+        return comparing.waiver_claims(reason, base or self.base, new or self.new)
 
     def test_every_answer_passes(self):
         flat = result_atom("a1", {"with": ("TTT", "TTT"), "without": ("FFF", "FFF")})

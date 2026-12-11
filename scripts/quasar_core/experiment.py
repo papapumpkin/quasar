@@ -38,8 +38,8 @@ from quasar_core import ledger
 from quasar_core import lessons
 from quasar_core import quasar
 from quasar_core import scheduler
-from quasar_core import skilleval
 from quasar_core.quasar import QuasarError, git
+from quasar_core.skilleval import modelcall
 
 NAME_RE = quasar.NAME_RE
 SOURCES = ("real", "scripted", "written")
@@ -1110,7 +1110,7 @@ LABEL_SCHEMA = {"type": "object", "properties": {"label": {"type": "string"}},
 
 def _label_reply(data) -> None:
     if not isinstance(data, dict) or not isinstance(data.get("label"), str):
-        raise skilleval.ModelError("the reply's structured output has no string label")
+        raise modelcall.ModelError("the reply's structured output has no string label")
 
 
 def claude_arm(options: dict, case: dict) -> dict:
@@ -1146,10 +1146,10 @@ def claude_arm(options: dict, case: dict) -> dict:
     labels = []
     for i in range(samples):
         try:
-            reply = skilleval.call_model(model, system, prompt, LABEL_SCHEMA,
-                                         cache_dir=skilleval.default_cache_dir(), sample=i,
+            reply = modelcall.call_model(model, system, prompt, LABEL_SCHEMA,
+                                         cache_dir=modelcall.default_cache_dir(), sample=i,
                                          validate=_label_reply)
-        except skilleval.ModelError as e:
+        except modelcall.ModelError as e:
             cost += e.cost_usd
             return result(error=f"claude arm: sample {i + 1} of {samples}: {e}")
         except OSError as e:

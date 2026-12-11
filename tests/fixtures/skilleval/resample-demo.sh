@@ -40,12 +40,12 @@ echo "== Simulated sampling flip: a02 (untouched, passed in BASE) set to strict 
 python3 - "$tmp/new.json" <<'EOF'
 import json, sys
 sys.path.insert(0, "scripts")
-from quasar_core import skilleval
+from quasar_core.skilleval import probe_results
 path = sys.argv[1]
 results = json.load(open(path))
 atom = next(a for a in results["atoms"] if a["id"] == "a02")
 atom["with"]["strict"] = [True, False, False]
-atom["outcome"] = skilleval.atom_outcomes(atom)
+atom["outcome"] = probe_results.atom_outcomes(atom)
 json.dump(results, open(path, "w"), indent=2)
 EOF
 
