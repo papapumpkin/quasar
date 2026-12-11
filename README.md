@@ -1238,7 +1238,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
 | `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
-| `scripts/quasar.py`, `scripts/guard.py`, `scripts/skilleval.py` | Entry scripts, the paths skills, agents and the hook run: thin wrappers over `quasar_core.quasar`, `quasar_core.guard` and `quasar_core.skilleval` |
+| `scripts/quasar.py`, `scripts/guard.py`, `scripts/skilleval.py` | Entry scripts, the paths skills, agents and the hook run: thin wrappers over `quasar_core.quasar`, `quasar_core.guard` and `quasar_core.skilleval.cli` |
 | `scripts/quasar_core/` | The Python package (standard library only) that holds all the code; its modules import one another as `from quasar_core import <module>` |
 | `scripts/quasar_core/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
 | `scripts/quasar_core/scheduler.py` | The scheduler's next step, decided from a nebula's phases and ledger, behind `next` |
@@ -1252,7 +1252,22 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/quasar_core/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
 | `scripts/quasar_core/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
-| `scripts/quasar_core/skilleval.py` | Skill evaluation: `atomize`, `probe`, `report` and `compare`, calling models through `claude -p` with an on-disk cache |
+| `scripts/quasar_core/skilleval/cli.py` | Skill evaluation's command line: the parser of every subcommand and `main` |
+| `scripts/quasar_core/skilleval/common.py` | Helpers the skill-eval commands share: input errors, atomic writes, stored paths, scrubbing, threads |
+| `scripts/quasar_core/skilleval/modelcall.py` | Model calls through `claude -p` in print mode, isolated from the caller's context, with an on-disk cache |
+| `scripts/quasar_core/skilleval/atomizer.py` | The atoms file and splitting a skill into atoms, behind `atomize` |
+| `scripts/quasar_core/skilleval/scenario_gen.py` | Scenarios made from atoms, and the scenarios file, behind `scenarios` |
+| `scripts/quasar_core/skilleval/probe_results.py` | The results file of a question or scenario probe, the items it asked and each atom's outcome |
+| `scripts/quasar_core/skilleval/probing.py` | Asking each atom without and with the skill (and a placebo) and judging the answers, behind `probe` |
+| `scripts/quasar_core/skilleval/pvalues.py` | Significance per atom: Fisher's exact test, Benjamini-Hochberg q values, borderline counts |
+| `scripts/quasar_core/skilleval/reporting.py` | Probe reports per atom and per skill line, as Markdown or HTML, behind `report` |
+| `scripts/quasar_core/skilleval/resampling.py` | Resample files and the verdicts `compare --resample` gives their atoms |
+| `scripts/quasar_core/skilleval/comparing.py` | Regressions between two probes' results, waivers and moved atoms, behind `compare` |
+| `scripts/quasar_core/skilleval/mutation_tests.py` | Mutation tests: breaking an atom's lines and counting how often a probe notices, behind `mutate` and `mutation-test` |
+| `scripts/quasar_core/skilleval/transcript_grading.py` | Grading agent session logs (Claude Code, Codex) against the atoms, behind `transcripts` |
+| `scripts/quasar_core/skilleval/paired_tasks.py` | Paired task evals in copies of a fixture repository, without and with the skill, behind `tasks` |
+| `scripts/quasar_core/skilleval/judge_check.py` | The judge check's sampling strata and labels, and `judge-agreement` |
+| `scripts/quasar_core/skilleval/results_kinds.py` | The registry that tells results documents apart by method, and the commands that read them: `stats`, `report`, `compare`, `resample`, `judge-sample` |
 | `scripts/quasar_core/view.py`, `view.html` | The local review page: Markdown rendering, comments, web server |
 | `scripts/quasar_core/guard.py` | The safety hook |
 | `scripts/quasar_core/sbx_pilot.py`, `sbx_runtime.py`, `sbx_git.py`, `sbx_session.py` | Isolated phases: the host-side coordinator, the pinned Docker Sandboxes transport, data-only Git transfer, and the restricted Codex session and its broker |

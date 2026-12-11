@@ -19,7 +19,7 @@ from quasar_core import judge  # noqa: E402
 from quasar_core import judge_replay  # noqa: E402
 from quasar_core import quasar  # noqa: E402
 from quasar_core import scheduler  # noqa: E402
-from quasar_core import skilleval  # noqa: E402
+from quasar_core.skilleval import modelcall  # noqa: E402
 
 NEBULAS = ("alpha", "beta", "gamma", "delta")
 
@@ -577,7 +577,7 @@ class ClaudeArmTests(ExperimentFixture):
         self.addCleanup(patcher.stop)
         self.calls = []
         self.replies = []   # each: a label, a dict as structured output, or a ModelError
-        patcher = mock.patch.object(skilleval, "run_claude", self.fake_claude)
+        patcher = mock.patch.object(modelcall, "run_claude", self.fake_claude)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -591,7 +591,7 @@ class ClaudeArmTests(ExperimentFixture):
     def fake_claude(self, model, system, prompt, schema):
         self.calls.append({"model": model, "system": system, "prompt": prompt, "schema": schema})
         reply = self.replies.pop(0) if self.replies else prompt.split()[-1].rstrip("?")
-        if isinstance(reply, skilleval.ModelError):
+        if isinstance(reply, modelcall.ModelError):
             raise reply
         data = reply if isinstance(reply, dict) else {"label": reply}
         return {"text": "", "data": data, "cost_usd": 0.25}
@@ -627,7 +627,7 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertEqual((self.calls[-1]["model"], self.calls[-1]["system"]), ("opus", ""))
 
     def test_claude_arm_model_error(self):
-        self.replies = [skilleval.ModelError("claude exited 1: overloaded")]
+        self.replies = [modelcall.ModelError("claude exited 1: overloaded")]
         result = self.ask()
         self.assertIsNone(result["output"])
         self.assertEqual(result["cost_usd"], 0.0)
@@ -677,7 +677,7 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertEqual(self.cache_files(), [])   # a bad reply is never cached
 
     def test_claude_arm_error_on_second_sample_keeps_first_cost(self):
-        self.replies = ["yes", skilleval.ModelError("claude timed out")]
+        self.replies = ["yes", modelcall.ModelError("claude timed out")]
         result = self.ask({"samples": 3})
         self.assertIsNone(result["output"])
         self.assertEqual(result["cost_usd"], 0.25)
@@ -691,7 +691,7 @@ class ClaudeArmTests(ExperimentFixture):
         self.assertEqual((result["output"], result["cost_usd"], result["error"]),
                          ({"label": "no"}, 0.75, None))
         self.assertEqual(len(self.calls), 3)
-        keys = {skilleval.cache_key("opus", "", "Say yes", experiment.LABEL_SCHEMA, i) for i in range(3)}
+        keys = {modelcall.cache_key("opus", "", "Say yes", experiment.LABEL_SCHEMA, i) for i in range(3)}
         self.assertEqual(len(keys), 3)
         self.assertEqual({f.stem for f in self.cache_files()}, keys)
         again = self.ask({"samples": 3})   # each sample has its own cached answer
@@ -722,7 +722,7 @@ class ClaudeArmTests(ExperimentFixture):
                         {"name": "claude", "kind": "claude",
                          "options": {"system_file": "system.md", "samples": 3}}],
                "budget_usd": 10}
-        always_yes = mock.patch.object(skilleval, "run_claude", side_effect=lambda m, s, p, sc: (
+        always_yes = mock.patch.object(modelcall, "run_claude", side_effect=lambda m, s, p, sc: (
             {"text": "", "data": {"label": "yes"}, "cost_usd": 0.01} if m == "haiku"
             else self.fake_claude(m, s, p, sc)))
         with always_yes:
@@ -1236,7 +1236,7 @@ class NextCasesTests(ExperimentFixture):
         def fake_claude(model, system, prompt, schema):
             calls.append(system)
             if "ok=false\n\nWhich one action is due now for phase two?" in prompt:
-                raise skilleval.ModelError("claude exited 1: overloaded")
+                raise modelcall.ModelError("claude exited 1: overloaded")
             return {"text": "", "data": {"label": "wait"}, "cost_usd": 0.05}
 
         self.ledger_nebula("replay", REPLAY_PHASES, REPLAY_LEDGER)
@@ -1253,7 +1253,7 @@ class NextCasesTests(ExperimentFixture):
                "arms": [{"name": "claude", "kind": "claude", "options": {"system_file": "run-skill.md"}},
                         {"name": "script", "kind": "next", "options": {}}],
                "budget_usd": 15}
-        with mock.patch.object(skilleval, "run_claude", side_effect=fake_claude):
+        with mock.patch.object(modelcall, "run_claude", side_effect=fake_claude):
             self.ok("experiment", "run", self.file(exp))
         self.assertEqual(set(calls), {"# Running a nebula\n"})
         n = len(self.cases())

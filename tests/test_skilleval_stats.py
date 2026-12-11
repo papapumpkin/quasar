@@ -18,7 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_skilleval import BASE, ROOT, ReportCompareCase, help_of  # noqa: E402
 
-from quasar_core import skilleval  # noqa: E402
+from quasar_core.skilleval import modelcall  # noqa: E402
+from quasar_core.skilleval import paired_tasks  # noqa: E402
+from quasar_core.skilleval import probe_results  # noqa: E402
+from quasar_core.skilleval import pvalues  # noqa: E402
+from quasar_core.skilleval import results_kinds  # noqa: E402
 
 DEMO = ROOT / "tests" / "fixtures" / "skilleval" / "stats-demo.sh"
 BASE_TABLE = [
@@ -49,66 +53,66 @@ class FisherGreaterTests(unittest.TestCase):
                         ((9, 9, 5, 9), Fraction(7, 170)), ((9, 9, 2, 9), Fraction(1, 884)),
                         ((5, 9, 5, 9), Fraction(3313, 4862))]:
             with self.subTest(args=args):
-                self.assertEqual(skilleval.fisher_greater(*args), p)
-                self.assertIsInstance(skilleval.fisher_greater(*args), Fraction)
+                self.assertEqual(pvalues.fisher_greater(*args), p)
+                self.assertIsInstance(pvalues.fisher_greater(*args), Fraction)
 
     def test_unequal_arm_sizes(self):
         # 2 passes among 6 samples: both in arm a's 2 is C(2,2)C(4,0)/C(6,2) = 1/15.
-        self.assertEqual(skilleval.fisher_greater(2, 2, 0, 4), Fraction(1, 15))
+        self.assertEqual(pvalues.fisher_greater(2, 2, 0, 4), Fraction(1, 15))
         # 1 pass among 4: it lands in arm a's 3 samples with probability 3/4.
-        self.assertEqual(skilleval.fisher_greater(1, 3, 0, 1), Fraction(3, 4))
+        self.assertEqual(pvalues.fisher_greater(1, 3, 0, 1), Fraction(3, 4))
         # 3 passes among 7, arm a has 5 and holds all 3: C(3,3)C(4,2)/C(7,5) = 6/21.
-        self.assertEqual(skilleval.fisher_greater(3, 5, 0, 2), Fraction(2, 7))
+        self.assertEqual(pvalues.fisher_greater(3, 5, 0, 2), Fraction(2, 7))
 
     def test_no_evidence_gives_one(self):
-        self.assertEqual(skilleval.fisher_greater(0, 3, 3, 3), 1)
-        self.assertEqual(skilleval.fisher_greater(0, 4, 0, 4), 1)
-        self.assertEqual(skilleval.fisher_greater(4, 4, 4, 4), 1)
+        self.assertEqual(pvalues.fisher_greater(0, 3, 3, 3), 1)
+        self.assertEqual(pvalues.fisher_greater(0, 4, 0, 4), 1)
+        self.assertEqual(pvalues.fisher_greater(4, 4, 4, 4), 1)
 
     def test_impossible_counts_raise_value_error(self):
         for args in [(0, 0, 0, 3), (0, 3, 0, 0), (4, 3, 0, 3), (0, 3, 4, 3), (-1, 3, 0, 3), (0, 3, -1, 3)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
-                skilleval.fisher_greater(*args)
+                pvalues.fisher_greater(*args)
 
 
 class BenjaminiHochbergTests(unittest.TestCase):
 
     def test_empty(self):
-        self.assertEqual(skilleval.benjamini_hochberg([]), [])
+        self.assertEqual(pvalues.benjamini_hochberg([]), [])
 
     def test_step_up_in_the_given_order(self):
         # Sorted: 1/100 (rank 1), 3/100 (2), 4/100 (3), 5/100 (4); p * 4 / rank is 1/25, 3/50, 4/75, 1/20.
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(4, 100), Fraction(1, 100), Fraction(5, 100),
-                                                       Fraction(3, 100)]),
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(4, 100), Fraction(1, 100), Fraction(5, 100),
+                                                     Fraction(3, 100)]),
                          [Fraction(1, 20), Fraction(1, 25), Fraction(1, 20), Fraction(1, 20)])
 
     def test_made_monotone(self):
         # Rank 1 alone would be 1/50 * 2 = 1/25, above rank 2's 3/100 * 2 / 2, so it takes 3/100.
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(1, 50), Fraction(3, 100)]),
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(1, 50), Fraction(3, 100)]),
                          [Fraction(3, 100), Fraction(3, 100)])
 
     def test_ties_share_the_value_of_the_highest_rank(self):
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(1, 20)] * 3), [Fraction(1, 20)] * 3)
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(1, 10), Fraction(1, 2), Fraction(1, 10)]),
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(1, 20)] * 3), [Fraction(1, 20)] * 3)
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(1, 10), Fraction(1, 2), Fraction(1, 10)]),
                          [Fraction(3, 20), Fraction(1, 2), Fraction(3, 20)])
 
     def test_never_above_one(self):
         # Rank 1 alone would be 9/10 * 2 = 9/5.
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(9, 10), Fraction(1)]), [Fraction(1), Fraction(1)])
-        self.assertEqual(skilleval.benjamini_hochberg([Fraction(1)]), [Fraction(1)])
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(9, 10), Fraction(1)]), [Fraction(1), Fraction(1)])
+        self.assertEqual(pvalues.benjamini_hochberg([Fraction(1)]), [Fraction(1)])
 
 
 class AlphaValueTests(unittest.TestCase):
 
     def test_decimals_are_read_exactly(self):
-        self.assertEqual(skilleval.alpha_value("0.05"), Fraction(1, 20))
-        self.assertEqual(skilleval.alpha_value("0.1"), Fraction(1, 10))
-        self.assertIsInstance(skilleval.alpha_value("0.1"), Fraction)
+        self.assertEqual(pvalues.alpha_value("0.05"), Fraction(1, 20))
+        self.assertEqual(pvalues.alpha_value("0.1"), Fraction(1, 10))
+        self.assertIsInstance(pvalues.alpha_value("0.1"), Fraction)
 
     def test_bad_values_raise_argument_type_error(self):
         for raw in ("0", "1", "abc", None, "-0.1", "1.5", "", "1/0", 0.05):
             with self.subTest(raw=raw), self.assertRaises(argparse.ArgumentTypeError):
-                skilleval.alpha_value(raw)
+                pvalues.alpha_value(raw)
 
 
 class BorderlineCountTests(unittest.TestCase):
@@ -117,7 +121,7 @@ class BorderlineCountTests(unittest.TestCase):
         for n, yes in [(1, {0, 1}), (2, {1, 2}), (3, {1, 2}), (4, {2, 3}), (7, {3, 4})]:
             for k in range(n + 1):
                 with self.subTest(n=n, k=k):
-                    self.assertEqual(skilleval.borderline_count(k, n), k in yes)
+                    self.assertEqual(pvalues.borderline_count(k, n), k in yes)
 
 
 def verdicts(k: int, n: int) -> list[bool]:
@@ -138,11 +142,11 @@ def stats_results(specs: list, n: int, *, placebo: bool = False) -> dict:
         atom = {"id": spec[0], "without": stats_arm(spec[1], n), "with": stats_arm(spec[2], n)}
         if placebo:
             atom["placebo"] = stats_arm(spec[3], n)
-        atom["outcome"] = skilleval.atom_outcomes(atom)
+        atom["outcome"] = probe_results.atom_outcomes(atom)
         atoms.append(atom)
     doc = {"version": 1, "skill": "missing/SKILL.md", "skill_sha256": "0" * 64, "skill_words": 10,
-           "atoms_file": "missing/atoms.json", "atoms_sha256": "0" * 64, "answerer": skilleval.HAIKU,
-           "judge": skilleval.SONNET, "samples": n, "cost_usd": 0.0, "atoms": atoms}
+           "atoms_file": "missing/atoms.json", "atoms_sha256": "0" * 64, "answerer": modelcall.HAIKU,
+           "judge": modelcall.SONNET, "samples": n, "cost_usd": 0.0, "atoms": atoms}
     if placebo:
         doc.update(placebo_file="evals/placebo.md", placebo_sha256="f" * 64)
     return doc
@@ -225,7 +229,7 @@ class StatsCommandTests(StatsCase):
                          [True, False, True, True, False])
         self.assertEqual(doc["supported"], {"novel": 2, "harmful": 1})
         self.assertEqual(doc["p_floor"], float(Fraction(1, 252)))
-        exact = skilleval.significance(skilleval.load_results(path), Fraction(1, 20))
+        exact = pvalues.significance(results_kinds.load_results(path), Fraction(1, 20))
         self.assertEqual([a["q_novel"] for a in exact["atoms"][:3]],
                          [Fraction(1, 84), Fraction(1, 12), Fraction(1, 28)])
         self.assertEqual((exact["alpha"], exact["p_floor"]), (Fraction(1, 20), Fraction(1, 252)))
@@ -251,15 +255,15 @@ class StatsCommandTests(StatsCase):
 
     def test_rejects_other_results_and_a_bad_alpha(self):
         transcripts = {"version": 1, "method": "transcripts", "skill": "s", "skill_sha256": "x", "atoms_file": "a",
-                       "atoms_sha256": "y", "judge": skilleval.SONNET, "sessions": 0, "cost_usd": 0.0, "atoms": []}
+                       "atoms_sha256": "y", "judge": modelcall.SONNET, "sessions": 0, "cost_usd": 0.0, "atoms": []}
         tasks = {"version": 1, "method": "tasks", "skill": "s", "skill_sha256": "x", "tasks_file": "t",
-                 "tasks_sha256": "y", "model": skilleval.HAIKU, "trials": 1, "cost_usd": 0.0,
+                 "tasks_sha256": "y", "model": modelcall.HAIKU, "trials": 1, "cost_usd": 0.0,
                  "cost_usd_total": 0.0, "arms": ["without"], "results": [],
-                 "summary": {"without": dict.fromkeys(skilleval.SUMMARY_KEYS)}}
+                 "summary": {"without": dict.fromkeys(paired_tasks.SUMMARY_KEYS)}}
         for doc in (transcripts, tasks):
             with self.subTest(method=doc["method"]):
                 path = self.write(doc, f"{doc['method']}.json")
-                skilleval.load_results(path)
+                results_kinds.load_results(path)
                 code, out, err = self.run_main("stats", str(path))
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn(f"{doc['method']!r} results", err)
