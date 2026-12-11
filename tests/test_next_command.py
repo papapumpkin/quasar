@@ -14,9 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_quasar import Fixture, phase  # noqa: E402
 
+from quasar_core import core  # noqa: E402
 from quasar_core import experiment  # noqa: E402
+from quasar_core import gitops  # noqa: E402
 from quasar_core import ledger  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
+from quasar_core import proof_runs  # noqa: E402
+from quasar_core import review_records  # noqa: E402
 from quasar_core import scheduler  # noqa: E402
 
 
@@ -98,14 +102,14 @@ class NextCommandRuleTests(unittest.TestCase):
 
     def test_next_command_fifth_failed_review_gives_review_cap(self):
         events = [start("p")]
-        for i in range(quasar.REVIEW_CAP):
+        for i in range(core.REVIEW_CAP):
             events += [check("p", sha(10 + i)), review("p", sha(10 + i), "fail")]
-            want = "review-cap" if i + 1 >= quasar.REVIEW_CAP else "fix"
+            want = "review-cap" if i + 1 >= core.REVIEW_CAP else "fix"
             self.assertEqual(self.one(events)["action"], want, i)
-        self.assertIn(f"{quasar.REVIEW_CAP} reviews", self.one(events)["say"])
+        self.assertIn(f"{core.REVIEW_CAP} reviews", self.one(events)["say"])
 
     def test_next_command_review_cap_resets_after_new_spec_hash(self):
-        fails = [e for i in range(quasar.REVIEW_CAP - 1)
+        fails = [e for i in range(core.REVIEW_CAP - 1)
                  for e in (check("p", sha(i)), review("p", sha(i), "fail"))]
         last = [check("p", C), review("p", C, "fail")]
         same = [start("p", "s1")] + fails + [start("p", "s1")] + last
@@ -200,7 +204,7 @@ class NextCommandRuleTests(unittest.TestCase):
             "repeat-fail": ([start(pid), check(pid, A), numbered(pid, A, 1, 2), check(pid, B),
                              numbered(pid, B, 2, 2)], None,
                             "Done when D2 failed in both reviews/p/001.md and reviews/p/002.md"),
-            "review-cap": ([start(pid)] + [review(pid, A, "fail")] * quasar.REVIEW_CAP, None,
+            "review-cap": ([start(pid)] + [review(pid, A, "fail")] * core.REVIEW_CAP, None,
                            "spec-defect"),
             "rebase": ([start(pid), check(pid, A), review(pid, A, "pass"), land(pid, A, "behind")],
                        None, "git rebase refs/heads/quasar/neb"),
@@ -289,9 +293,9 @@ class NextCommandRuleTests(unittest.TestCase):
 
     def test_next_command_repeat_fail_review_cap_takes_precedence(self):
         events = [start("p")]
-        for i in range(quasar.REVIEW_CAP):
+        for i in range(core.REVIEW_CAP):
             events += [check("p", sha(10 + i)), numbered("p", sha(10 + i), i + 1, 4)]
-            want = ("review-cap" if i + 1 >= quasar.REVIEW_CAP else "repeat-fail" if i else "fix")
+            want = ("review-cap" if i + 1 >= core.REVIEW_CAP else "repeat-fail" if i else "fix")
             self.assertEqual(self.one(events)["action"], want, i)
 
     def test_next_command_repeat_fail_isolated_names_items_and_rounds(self):
@@ -464,7 +468,7 @@ class NextCommandCliTests(Fixture):
         foreign_state.unlink()
         print("handoff: conflicting phase and nebula branch ownership refused with state unchanged")
 
-        with mock.patch.object(quasar, "_is_repo_worktree", return_value=False):
+        with mock.patch.object(gitops, "_is_repo_worktree", return_value=False):
             error = cli("status", "demo", "--handoff", "p", code=1)
             self.assertIn("restore the recorded phase worktree", error)
 
@@ -511,7 +515,7 @@ class NextCommandCliTests(Fixture):
                 cli("check", name, "p")
                 cli("review", name, "p", checked, "pass")
                 self.pass_phase("onto", "README.md", name=name)
-                cli("land", name, "p", checked, code=quasar.EXIT_BEHIND)
+                cli("land", name, "p", checked, code=core.EXIT_BEHIND)
                 pending = cli("next", name)
                 self.assertTrue(pending.startswith("rebase p "))
                 self.assertIn("git rebase --continue", pending)
@@ -575,7 +579,7 @@ class NextCommandCliTests(Fixture):
                 info = self.start("p", name)
                 sha_ = self.commit_in(info["worktree"], "example.txt")
                 cli("check", name, "p")
-                for _ in range(quasar.REVIEW_CAP - 1):
+                for _ in range(core.REVIEW_CAP - 1):
                     cli("review", name, "p", sha_, "fail")
                 if legacy:
                     path = folder / ledger.LEDGER_FILE
@@ -601,13 +605,13 @@ class NextCommandCliTests(Fixture):
                 self.assertEqual(json.loads(cli("next", name, "--json"))[0]["action"], "wait")
                 reset = edit == "phase" or (edit == "shared" and "nebula_hash" not in missing)
                 baseline = self.phase_state(folder, "p").get("fails_since_start", 0)
-                self.assertEqual(baseline, 0 if reset else quasar.REVIEW_CAP - 1)
+                self.assertEqual(baseline, 0 if reset else core.REVIEW_CAP - 1)
                 if reset or missing:
                     self.assertNotIn("checked_sha", self.phase_state(folder, "p"))
                     cli("check", name, "p")
-                review_output = cli("review", name, "p", sha_, "fail", code=0 if reset else quasar.EXIT_CAP)
-                reported = f"failed review 1 of {quasar.REVIEW_CAP}" if reset else (
-                    f"failed review {quasar.REVIEW_CAP} times")
+                review_output = cli("review", name, "p", sha_, "fail", code=0 if reset else core.EXIT_CAP)
+                reported = f"failed review 1 of {core.REVIEW_CAP}" if reset else (
+                    f"failed review {core.REVIEW_CAP} times")
                 self.assertIn(reported, review_output)
                 events = ledger.read_ledger(folder)
                 restart = next(e for e in reversed(events) if e["event"] == "start")
@@ -615,8 +619,8 @@ class NextCommandCliTests(Fixture):
                 if legacy and not reset:
                     self.assertEqual(restart["review_count"], baseline)
                 action = json.loads(cli("next", name, "--json"))[0]["action"]
-                fails = quasar.failed_reviews(events)
-                expected = ("fix", 1) if reset else ("review-cap", quasar.REVIEW_CAP)
+                fails = review_records.failed_reviews(events)
+                expected = ("fix", 1) if reset else ("review-cap", core.REVIEW_CAP)
                 self.assertEqual((action, fails), expected)
                 self.assertEqual(self.phase_state(folder, "p")["fails_since_start"], fails)
                 print(f"{label}: wait -> {action}, failed reviews={fails}")
@@ -631,7 +635,7 @@ class NextCommandCliTests(Fixture):
         info = self.start("p", name)
         checked = self.commit_in(info["worktree"], "example.txt")
         cli("check", name, "p")
-        for _ in range(quasar.REVIEW_CAP - 1):
+        for _ in range(core.REVIEW_CAP - 1):
             cli("review", name, "p", checked, "fail")
         spec = folder / "nebula.md"
         spec.write_text(spec.read_text().replace("Demonstrate the scheduler.", "Accepted shared guidance."))
@@ -653,12 +657,12 @@ class NextCommandCliTests(Fixture):
         self.assertFalse(checkpoint["review_reset"])
         self.assertEqual(checkpoint["review_count"], 0)
         action = json.loads(cli("next", name, "--json"))[0]["action"]
-        self.assertEqual((action, quasar.failed_reviews(events)), ("fix", 1))
+        self.assertEqual((action, review_records.failed_reviews(events)), ("fix", 1))
         cases, _ = experiment.ledger_next_cases(name, [P("p")], events + [check("p", B)])
         (migration,) = [case for case in cases if case["label"] == "fix"]
         self.assertIsNone(experiment.case_problem(migration))
         self.assertIn("review_count=0", migration["data"]["prompt"])
-        self.assertEqual(quasar.failed_reviews(migration["data"]["events"]), 1)
+        self.assertEqual(review_records.failed_reviews(migration["data"]["events"]), 1)
         self.assertEqual(experiment.ARMS["next"]({}, migration)["output"], {"label": "fix"})
         print("legacy previously accepted shared edit: wait -> fix, failed reviews=1, replay=fix")
 
@@ -675,10 +679,10 @@ class NextCommandCliTests(Fixture):
             self.start("p", name)
             self.assertEqual(self.phase_state(folder, "p").get("fails_since_start", 0), expected - 1)
             cli("check", name, "p")
-            self.assertIn(f"failed review {expected} of {quasar.REVIEW_CAP}",
+            self.assertIn(f"failed review {expected} of {core.REVIEW_CAP}",
                           cli("review", name, "p", checked, "fail"))
             action = json.loads(cli("next", name, "--json"))[0]["action"]
-            fails = quasar.failed_reviews(ledger.read_ledger(folder))
+            fails = review_records.failed_reviews(ledger.read_ledger(folder))
             self.assertEqual((action, fails), ("fix", expected))
             boundary = "recorded reset" if reset else "migration checkpoint"
             print(f"mixed history recovered from {boundary}: wait -> {action}, failed reviews={fails}")
@@ -688,16 +692,16 @@ class NextCommandCliTests(Fixture):
         first = {**start("p"), "nebula_hash": "shared-1", "private": "/synthetic/path"}
         second = {**start("p"), "nebula_hash": "shared-2", "review_reset": True}
         failing = [check("p", A), review("p", A, "fail")]
-        events = [first] + failing * quasar.REVIEW_CAP + [second] + failing + [check("p", B)]
+        events = [first] + failing * core.REVIEW_CAP + [second] + failing + [check("p", B)]
         cases, _ = experiment.ledger_next_cases("demo", specs, events)
         by_label = {case["label"]: case for case in cases}
-        for label, fails in (("review-cap", quasar.REVIEW_CAP), ("fix", 1)):
+        for label, fails in (("review-cap", core.REVIEW_CAP), ("fix", 1)):
             case = by_label[label]
             self.assertIsNone(experiment.case_problem(case))
             saved = case["data"]["events"]
             self.assertNotIn("private", saved[0])
             self.assertEqual(saved[0]["nebula_hash"], "shared-1")
-            self.assertEqual(quasar.failed_reviews(saved), fails)
+            self.assertEqual(review_records.failed_reviews(saved), fails)
             self.assertEqual(experiment.ARMS["next"]({}, case)["output"], {"label": label})
         self.assertIn(second, by_label["fix"]["data"]["events"])
         print("experiment replay: shared hashes and reset retained, review-cap=5, fix=1")
@@ -735,18 +739,18 @@ class NextCommandCliTests(Fixture):
                     cli("check", "patch")
                     before_behind = expect_action("review", source)
                 self.pass_phase("advance", "advance.txt", name=name)
-                cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                cli("land", "patch", source, code=core.EXIT_BEHIND)
                 behind = expect_action("rebase", source)
                 subprocess.run(["git", "rebase", info["nebula_branch"]], cwd=wt,
                                check=True, capture_output=True)
-                rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                rebased = gitops.git("rev-parse", "HEAD", cwd=wt)
                 self.assertNotEqual(source, rebased)
-                neb = quasar.Nebula(name)
-                self.assertEqual(quasar.phase_changes(neb, source), quasar.phase_changes(neb, rebased))
+                neb = nebula_store.Nebula(name)
+                self.assertEqual(proof_runs.phase_changes(neb, source), proof_runs.phase_changes(neb, rebased))
                 cli("check", "patch")
                 if rejected_source:
                     revoked = expect_action("review", rebased)
-                    cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    cli("land", "patch", rebased, code=core.EXIT_REVIEW)
                     cli("review", "patch", rebased, "pass")
                     cli("check", "patch")
                     restored = expect_action("land", rebased)
@@ -755,17 +759,17 @@ class NextCommandCliTests(Fixture):
                     reusable = expect_action("land", rebased)
                     changed = self.commit_in(wt, "changed.txt")
                     cli("check", "patch")
-                    cli("land", "patch", changed, code=quasar.EXIT_REVIEW)
+                    cli("land", "patch", changed, code=core.EXIT_REVIEW)
                     cli("check", "patch")
                     needs_review = expect_action("review", changed)
                     self.pass_phase("advance-again", "advance-again.txt", name=name)
-                    cli("land", "patch", changed, code=quasar.EXIT_BEHIND)
+                    cli("land", "patch", changed, code=core.EXIT_BEHIND)
                     first_behind = expect_action("rebase", changed)
-                    cli("land", "patch", changed, code=quasar.EXIT_BEHIND)
+                    cli("land", "patch", changed, code=core.EXIT_BEHIND)
                     repeated_behind = expect_action("rebase", changed)
                     subprocess.run(["git", "rebase", info["nebula_branch"]], cwd=wt,
                                    check=True, capture_output=True)
-                    changed_rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                    changed_rebased = gitops.git("rev-parse", "HEAD", cwd=wt)
                     self.assertNotEqual(changed, changed_rebased)
                     cli("check", "patch")
                     still_needs_review = expect_action("review", changed_rebased)
@@ -785,19 +789,19 @@ class NextCommandCliTests(Fixture):
                         subprocess.run(["git", "reset", "--hard", sha], cwd=wt,
                                        check=True, capture_output=True)
 
-                    target = quasar.git("rev-parse", "HEAD^", cwd=wt)
-                    self.assertEqual(quasar.phase_changes(neb, source), quasar.phase_changes(neb, target))
+                    target = gitops.git("rev-parse", "HEAD^", cwd=wt)
+                    self.assertEqual(proof_runs.phase_changes(neb, source), proof_runs.phase_changes(neb, target))
                     reset(source)
                     cli("check", "patch")
                     cli("review", "patch", source, "pass")
                     reset(target)
                     cli("review", "patch", target, "fail")
                     reset(source)
-                    cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                    cli("land", "patch", source, code=core.EXIT_BEHIND)
                     reset(target)
                     cli("check", "patch")
                     rejected = expect_action("review", target)
-                    cli("land", "patch", target, code=quasar.EXIT_REVIEW)
+                    cli("land", "patch", target, code=core.EXIT_REVIEW)
                     print(f"{name}: {before_behind} -> {behind} -> {reusable}")
                     print(f"needs-review, two behind outcomes, rebase/check, same-spec start/check, fresh pass/check: "
                           f"{needs_review} -> {first_behind} -> {repeated_behind} -> "
@@ -808,7 +812,7 @@ class NextCommandCliTests(Fixture):
                     spec.write_text(spec.read_text().replace("Do patch.", "Refresh the synthetic patch."))
                     self.start("patch", name)
                     reset(source)
-                    cli("land", "patch", source, code=quasar.EXIT_BEHIND)
+                    cli("land", "patch", source, code=core.EXIT_BEHIND)
                     reset(target)
                     cli("check", "patch")
                     spec_reset = expect_action("review", target)
@@ -843,26 +847,26 @@ class NextCommandCliTests(Fixture):
                 if name != "cleanup-identical":
                     tip = self.commit_in(wt, "changed.txt")
                     cli("check", "patch")
-                    self.assertEqual(cli("land", "patch", tip, code=quasar.EXIT_REVIEW),
-                                     quasar.EXIT_REVIEW)
+                    self.assertEqual(cli("land", "patch", tip, code=core.EXIT_REVIEW),
+                                     core.EXIT_REVIEW)
                     self.assertEqual(ledger.read_ledger(folder)[-1]["outcome"], "needs-review")
                     if name == "legacy":
                         self.assertEqual(self.phase_state(folder, "patch")["approved_sha"], approved)
                     else:
                         self.assertNotIn("approved_sha", self.phase_state(folder, "patch"))
                 advance = self.pass_phase("advance", "advance.txt", name=name)
-                behind = cli("land", "patch", tip, code=quasar.EXIT_BEHIND)
+                behind = cli("land", "patch", tip, code=core.EXIT_BEHIND)
                 integration = info["nebula_branch"]
                 subprocess.run(["git", "reset", "--hard", approved], cwd=wt,
                                check=True, capture_output=True)
                 subprocess.run(["git", "rebase", integration], cwd=wt,
                                check=True, capture_output=True)
-                rebased = quasar.git("rev-parse", "HEAD", cwd=wt)
+                rebased = gitops.git("rev-parse", "HEAD", cwd=wt)
                 self.assertNotEqual(approved, rebased)
-                neb = quasar.Nebula(name)
-                self.assertEqual(quasar.phase_changes(neb, approved), quasar.phase_changes(neb, rebased))
+                neb = nebula_store.Nebula(name)
+                self.assertEqual(proof_runs.phase_changes(neb, approved), proof_runs.phase_changes(neb, rebased))
                 if tip != approved:
-                    self.assertNotEqual(quasar.phase_changes(neb, tip), quasar.phase_changes(neb, rebased))
+                    self.assertNotEqual(proof_runs.phase_changes(neb, tip), proof_runs.phase_changes(neb, rebased))
                 cli("check", "patch")
 
                 if name == "cleanup-pre-fix-state":
@@ -874,11 +878,11 @@ class NextCommandCliTests(Fixture):
 
                 if name in ("cleanup-revoked", "cleanup-pre-fix-state"):
                     before = expect_action("review", rebased)
-                    refused = cli("land", "patch", rebased, code=quasar.EXIT_REVIEW)
+                    refused = cli("land", "patch", rebased, code=core.EXIT_REVIEW)
                     ph = self.phase_state(folder, "patch")
                     self.assertEqual(ph["status"], "running")
                     self.assertNotIn("approved_sha", ph)
-                    self.assertEqual(quasar.git("rev-parse", integration, cwd=wt), advance)
+                    self.assertEqual(gitops.git("rev-parse", integration, cwd=wt), advance)
                     cli("review", "patch", rebased, "pass")
                     cli("check", "patch")
                     after = expect_action("land", rebased)
@@ -892,7 +896,7 @@ class NextCommandCliTests(Fixture):
                     print(f"{name}, equivalent patch: behind exit={behind}, "
                           f"next={action}, land exit={landed}.")
                 self.assertEqual(self.phase_state(folder, "patch")["status"], "passed")
-                self.assertEqual(quasar.git("rev-parse", integration, cwd=wt), rebased)
+                self.assertEqual(gitops.git("rev-parse", integration, cwd=wt), rebased)
 
     def test_next_command_cli_follows_a_run(self):
         d = self.write_nebula([phase("a"), phase("b", deps=["a"])])
@@ -918,14 +922,14 @@ class NextCommandCliTests(Fixture):
 
     def test_next_command_phase_specs_reads_the_spec(self):
         self.write_nebula([phase("a"), phase("b", deps=["a"], lands="false")])
-        self.assertEqual(scheduler.phase_specs(quasar.Nebula("demo")),
+        self.assertEqual(scheduler.phase_specs(nebula_store.Nebula("demo")),
                          [{"id": "a", "depends_on": [], "lands": True},
                           {"id": "b", "depends_on": ["a"], "lands": False}])
 
     def test_cleanups_next_command_loads_the_spec_once(self):
         self.write_nebula([phase("a"), phase("b", deps=["a"])])
-        with mock.patch.object(quasar.Nebula, "load_spec", autospec=True,
-                               side_effect=quasar.Nebula.load_spec) as load_spec:
+        with mock.patch.object(nebula_store.Nebula, "load_spec", autospec=True,
+                               side_effect=nebula_store.Nebula.load_spec) as load_spec:
             code, out = self.run_cli("next", "demo")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("start a: "), out)
@@ -937,8 +941,8 @@ class NextCommandCliTests(Fixture):
         self.assertEqual(code, 1)
         self.assertIn("error: nebula is invalid", out)
         self.assertIn("unknown phase 'missing'", out)
-        with self.assertRaises(quasar.QuasarError):
-            scheduler.phase_specs(quasar.Nebula("demo"))
+        with self.assertRaises(core.QuasarError):
+            scheduler.phase_specs(nebula_store.Nebula("demo"))
         self.assertFalse((d / "state.json").exists())
 
     def test_next_command_writes_nothing(self):
@@ -1009,7 +1013,7 @@ class RunSkillNextTests(Fixture):
         advanced = self.pass_phase("advance", "advance.txt", note="Synthetic branch advance")
         self.assertEqual(git("rev-parse", f"refs/heads/{nebula_branch}"), advanced)
 
-        behind = cli("land", "demo", "patch", original, code=quasar.EXIT_BEHIND)
+        behind = cli("land", "demo", "patch", original, code=core.EXIT_BEHIND)
         action, = [action for action in json.loads(cli("next", "demo", "--json"))
                    if action["action"] == "rebase"]
         recovery = json.loads(cli("status", "demo", "--handoff", "patch"))

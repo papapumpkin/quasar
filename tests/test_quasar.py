@@ -33,15 +33,23 @@ import fake_judge_server  # noqa: E402
 from quasar_core import guard  # noqa: E402
 from quasar_core import judge  # noqa: E402
 from quasar_core import ledger  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import cli  # noqa: E402
+from quasar_core import core  # noqa: E402
+from quasar_core import gitops  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
+from quasar_core import proof_runs  # noqa: E402
+from quasar_core import review_doc  # noqa: E402
+from quasar_core import review_records  # noqa: E402
+from quasar_core import spectext  # noqa: E402
+from quasar_core import subsystem_commands  # noqa: E402
 from quasar_core import view  # noqa: E402
 
 
 def sh(*args, cwd, env=None) -> str:
-    """Run a command in cwd, git through quasar.run_git; raise CalledProcessError
+    """Run a command in cwd, git through gitops.run_git; raise CalledProcessError
     if it fails, else return its stripped stdout."""
     if args[0] == "git":
-        proc = quasar.run_git(*args[1:], cwd=cwd, env=env, capture_output=True, text=True)
+        proc = gitops.run_git(*args[1:], cwd=cwd, env=env, capture_output=True, text=True)
         proc.check_returncode()
     else:
         proc = subprocess.run(args, cwd=cwd, env=env, check=True, capture_output=True, text=True)
@@ -138,7 +146,7 @@ class Fixture(unittest.TestCase):
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = quasar.main(list(argv))
+            code = cli.main(list(argv))
         return code, out.getvalue() + err.getvalue()
 
     def write_nebula(self, phases, name="demo"):
@@ -188,8 +196,9 @@ except SystemExit:
     while tb.tb_frame.f_code.co_filename != path or tb.tb_frame.f_code.co_name != "<module>":
         tb = tb.tb_next
     g = tb.tb_frame.f_globals
-running = g["quasar"]
-neb = running.Nebula("demo")
+running = g["cli"]
+core, store = sys.modules["quasar_core.core"], sys.modules["quasar_core.nebula_store"]
+neb = store.Nebula("demo")
 neb.dir.mkdir(parents=True)
 (neb.dir / "nebula.md").write_text("---\ntitle: x\n---\n")
 loaded = {}
@@ -200,19 +209,19 @@ for _ in range(2):
                   audit=audit, experiment=experiment, scheduler=scheduler, codex_agents=codex_agents,
                   sbx_pilot=sbx_pilot)
     with contextlib.redirect_stdout(io.StringIO()):
-        running.cmd_signals(argparse.Namespace(nebulas=[], json=True))
+        sys.modules["quasar_core.subsystem_commands"].cmd_signals(argparse.Namespace(nebulas=[], json=True))
 from quasar_core import dream_signals, sbx_runtime
 print(json.dumps({
-    "registered": running is sys.modules["quasar_core.quasar"],
-    "lessons": lessons.quasar is running,
-    "dream_signals": dream_signals.quasar is running,
-    "audit": audit.quasar is running,
-    "experiment": experiment.quasar is running and experiment.audit is audit,
-    "scheduler": scheduler.quasar is running,
-    "codex_agents": codex_agents.quasar is running,
-    "sbx_pilot": sbx_pilot.quasar is running,
-    "one_error": (lessons.quasar.QuasarError is dream_signals.QuasarError
-                  is sbx_runtime.QuasarError is running.QuasarError),
+    "registered": running is sys.modules["quasar_core.cli"],
+    "lessons": lessons.nebula_store is store,
+    "dream_signals": dream_signals.nebula_store is store,
+    "audit": audit.nebula_store is store,
+    "experiment": experiment.nebula_store is store and experiment.audit is audit,
+    "scheduler": scheduler.core is core,
+    "codex_agents": codex_agents.core is core,
+    "sbx_pilot": sbx_pilot.nebula_store is store,
+    "one_error": (lessons.nebula_store.core.QuasarError is dream_signals.QuasarError
+                  is sbx_runtime.QuasarError is running.core.QuasarError),
     "judge_sections": judge.phase_done_when({"body": "## Done when\n- it works\n"}) == ["it works"],
     "copies": sorted(n for n, m in sys.modules.items()
                      if getattr(m, "__file__", None) in (path, running.__file__) and n != "__main__"),
@@ -223,11 +232,11 @@ print(json.dumps({
 
 
 class RunGitTests(Fixture):
-    """quasar.run_git behaves as subprocess.run(["git", ...], cwd=...), started
+    """gitops.run_git behaves as subprocess.run(["git", ...], cwd=...), started
     by absolute path with -C so Python can use posix_spawn."""
 
     def both(self, *args, **kwargs):
-        return (quasar.run_git(*args, cwd=self.repo, capture_output=True, **kwargs),
+        return (gitops.run_git(*args, cwd=self.repo, capture_output=True, **kwargs),
                 subprocess.run(["git", *args], cwd=self.repo, capture_output=True, **kwargs))
 
     def assertSameResult(self, *args, **kwargs):
@@ -248,11 +257,11 @@ class RunGitTests(Fixture):
         (self.repo / "sub").mkdir()
         (self.repo / "sub" / "f.txt").write_text("f\n")
         os.chdir(Path(self.tmp.name))
-        fast = quasar.run_git("add", "sub/f.txt", cwd=self.repo)
+        fast = gitops.run_git("add", "sub/f.txt", cwd=self.repo)
         self.assertEqual(fast.returncode, 0)
         self.assertSameResult("ls-files", "--", "sub", text=True)
         self.assertSameResult("rev-parse", "--show-prefix", text=True)
-        self.assertEqual(quasar.run_git("rev-parse", "--show-prefix", cwd=self.repo / "sub",
+        self.assertEqual(gitops.run_git("rev-parse", "--show-prefix", cwd=self.repo / "sub",
                                         capture_output=True, text=True).stdout, "sub/\n")
 
     def test_input_env_and_check_pass_through(self):
@@ -263,16 +272,16 @@ class RunGitTests(Fixture):
         self.assertTrue(fast.stdout.startswith("Someone Else <"), fast.stdout)
         self.assertEqual(fast.stdout.split(">")[0], plain.stdout.split(">")[0])
         with self.assertRaises(subprocess.CalledProcessError) as raised:
-            quasar.run_git("rev-parse", "--verify", "no-such-ref", cwd=self.repo,
+            gitops.run_git("rev-parse", "--verify", "no-such-ref", cwd=self.repo,
                            capture_output=True, check=True)
         self.assertEqual(raised.exception.returncode, 128)
 
     def test_runs_git_by_absolute_path_with_the_folder(self):
-        proc = quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+        proc = gitops.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
         self.assertEqual(proc.args[0], shutil.which("git"))
         self.assertEqual(proc.args[1:], ["-C", str(self.repo), "rev-parse", "HEAD"])
         with unittest.mock.patch.object(os, "posix_spawn", wraps=os.posix_spawn) as spawn:
-            quasar.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
+            gitops.run_git("rev-parse", "HEAD", cwd=self.repo, capture_output=True)
         self.assertEqual(spawn.called, subprocess._USE_POSIX_SPAWN)
 
     def test_missing_folder_raises_as_subprocess_run(self):
@@ -280,7 +289,7 @@ class RunGitTests(Fixture):
         with self.assertRaises(FileNotFoundError) as plain:
             subprocess.run(["git", "status"], cwd=missing, capture_output=True)
         with self.assertRaises(FileNotFoundError) as fast:
-            quasar.run_git("status", cwd=missing, capture_output=True)
+            gitops.run_git("status", cwd=missing, capture_output=True)
         self.assertEqual((fast.exception.errno, fast.exception.filename),
                          (plain.exception.errno, plain.exception.filename))
 
@@ -289,7 +298,7 @@ class RunGitTests(Fixture):
         with self.assertRaises(FileNotFoundError) as plain:
             subprocess.run(["git", "status"], cwd=self.repo, env=env, capture_output=True)
         with self.assertRaises(FileNotFoundError) as fast:
-            quasar.run_git("status", cwd=self.repo, env=env, capture_output=True)
+            gitops.run_git("status", cwd=self.repo, env=env, capture_output=True)
         self.assertEqual(fast.exception.filename, plain.exception.filename)
 
 
@@ -304,7 +313,7 @@ class AuditLearningLoaderTests(Fixture):
         self.assertEqual(json.loads(proc.stdout), {
             "registered": True, "lessons": True, "dream_signals": True, "audit": True,
             "experiment": True, "scheduler": True, "codex_agents": True, "sbx_pilot": True, "one_error": True,
-            "judge_sections": True, "copies": ["quasar_core.quasar"], "same_modules": True,
+            "judge_sections": True, "copies": ["quasar_core.cli"], "same_modules": True,
             "path_entries": 1})
         source = (ROOT / "scripts" / "quasar.py").read_text()
         self.assertEqual(source.count("sys.path.insert("), 1)
@@ -314,7 +323,7 @@ class AuditLearningLoaderTests(Fixture):
 
 class FrontmatterTests(unittest.TestCase):
     def test_scalars_lists_and_quotes(self):
-        meta, body = quasar.parse_frontmatter(textwrap.dedent("""\
+        meta, body = spectext.parse_frontmatter(textwrap.dedent("""\
             ---
             id: a  # comment
             depends_on: [b, "c"]
@@ -330,11 +339,11 @@ class FrontmatterTests(unittest.TestCase):
         self.assertEqual(meta["depends_on"], ["b", "c"])
         self.assertEqual(meta["checks"], ["go test ./...", "grep -q 'x: y' file"])
         self.assertEqual(meta["empty"], [])
-        self.assertEqual(quasar.sections(body)["goal"], "text")
+        self.assertEqual(spectext.sections(body)["goal"], "text")
 
     def test_unclosed_frontmatter(self):
-        with self.assertRaises(quasar.QuasarError):
-            quasar.parse_frontmatter("---\nid: a\n")
+        with self.assertRaises(core.QuasarError):
+            spectext.parse_frontmatter("---\nid: a\n")
 
 
 class ValidateTests(Fixture):
@@ -386,7 +395,7 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a")])
         for attempt in ("first", "again"):
             with self.subTest(attempt), \
-                    unittest.mock.patch.object(quasar, "run_git", wraps=quasar.run_git) as run_git:
+                    unittest.mock.patch.object(gitops, "run_git", wraps=gitops.run_git) as run_git:
                 self.start("a")
             asked = [call.args for call in run_git.call_args_list
                      if {"for-each-ref", "show-ref"} & set(call.args)]
@@ -563,7 +572,7 @@ class FlowTests(Fixture):
                 tracked = wt / f"{pid}.txt"
                 ignored.write_bytes(b"ignored before land\n")
                 untracked.write_bytes(b"untracked before land\n")
-                check_tracked = quasar.worktree_has_tracked_changes
+                check_tracked = gitops.worktree_has_tracked_changes
 
                 def edit_after_preflight(worktree):
                     dirty = check_tracked(worktree)
@@ -571,7 +580,7 @@ class FlowTests(Fixture):
                     ignored.write_bytes(b"concurrent ignored edit\n")
                     return dirty
 
-                with unittest.mock.patch.object(quasar, "worktree_has_tracked_changes",
+                with unittest.mock.patch.object(gitops, "worktree_has_tracked_changes",
                                                 side_effect=edit_after_preflight):
                     land_retained(pid, info, wt, sha)
                 self.assertEqual(tracked.read_bytes(), b"concurrent tracked edit\n")
@@ -635,8 +644,8 @@ class FlowTests(Fixture):
                     sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
                     head = self.out("git", "rev-parse", "HEAD", cwd=wt)
                     self.assertNotEqual(head, source)
-                    neb = quasar.Nebula("demo")
-                    self.assertEqual(quasar.phase_changes(neb, head), quasar.phase_changes(neb, source))
+                    neb = nebula_store.Nebula("demo")
+                    self.assertEqual(proof_runs.phase_changes(neb, head), proof_runs.phase_changes(neb, source))
                     code, out = self.run_cli("check", "demo", history)
                     self.assertEqual(code, 0, out)
                 if history in ("same-sha", "rejected-rebase"):
@@ -647,7 +656,7 @@ class FlowTests(Fixture):
                     checked_review(history, source, "fail")
                 code, out = self.run_cli("land", "demo", history, head)
                 if history != "unrelated-older":
-                    self.assertEqual(code, quasar.EXIT_REVIEW, out)
+                    self.assertEqual(code, core.EXIT_REVIEW, out)
                     self.assertEqual(self.phase_state(d, history)["status"], "running")
                     evidence.append(f"{history}: land={code}, running after failed review")
                     checked_review(history, head)
@@ -704,7 +713,7 @@ class FlowTests(Fixture):
                 review_path = d / "reviews" / "build" / "001.md"
                 review_report = d / "fixture-review.md"
                 review_report.write_text("Synthetic passing review.\n")
-                for _ in range(quasar.REVIEW_CAP - 1):
+                for _ in range(core.REVIEW_CAP - 1):
                     cli("review", outcome, "build", sha, "fail")
                 cli("check", outcome, "build")
                 cli("review", outcome, "build", sha, "pass", "--report", str(review_report))
@@ -713,7 +722,7 @@ class FlowTests(Fixture):
                 tip = self.pass_phase("advance", "advance.txt", name=outcome)
                 self.pass_phase("probe", "probe.txt", name=outcome)
                 if outcome == "behind":
-                    cli("land", outcome, "build", sha, expected=quasar.EXIT_BEHIND)
+                    cli("land", outcome, "build", sha, expected=core.EXIT_BEHIND)
                 self.assertEqual(next_action(outcome, "build")["action"],
                                  "land" if outcome == "pass" else "rebase")
 
@@ -724,7 +733,7 @@ class FlowTests(Fixture):
                 self.assertEqual(self.phase_state(d, "build")["branch"], branch)
                 self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
                 cli("clean", outcome, "--all")
-                self.assertTrue(all(not quasar.branch_exists(self.repo, saved["branch"])
+                self.assertTrue(all(not gitops.branch_exists(self.repo, saved["branch"])
                                     for saved in passed.values()))
                 for pid, saved in passed.items():
                     self.assertEqual(self.phase_state(d, pid), saved)
@@ -732,7 +741,7 @@ class FlowTests(Fixture):
                 self.assertEqual((entry["branch"], entry["commit"]),
                                  (passed["advance"]["branch"], tip))
                 self.assertIn(passed["probe"]["commit"][:10], cli("status", outcome))
-                self.assertFalse(quasar.branch_exists(self.repo, branch))
+                self.assertFalse(gitops.branch_exists(self.repo, branch))
                 self.assertEqual(self.phase_state(d, "build")["cleaned_branch"], branch)
 
                 if outcome == "pass":
@@ -749,7 +758,7 @@ class FlowTests(Fixture):
                     self.assertIn("git update-ref", cli("start", outcome, "build", expected=1))
                     self.assertEqual((d / "state.json").read_bytes(), before)
                     self.assertEqual(proof_path.read_bytes(), proof)
-                    self.assertEqual(quasar.round_files(proof_path.parent / "build"), [])
+                    self.assertEqual(review_records.round_files(proof_path.parent / "build"), [])
                     self.out("git", "branch", "-D", obstruction)
                     evidence.append("Failed ref creation left the saved state and active proof intact")
 
@@ -775,7 +784,7 @@ class FlowTests(Fixture):
                             "restart_pending"):
                     self.assertNotIn(key, state)
                 self.assertTrue(state["review_stale"])
-                self.assertEqual(state["fails_since_start"], quasar.REVIEW_CAP - 1)
+                self.assertEqual(state["fails_since_start"], core.REVIEW_CAP - 1)
                 self.assertEqual(proof_path.read_bytes(), proof)
                 self.assertEqual(review_path.read_bytes(), report)
 
@@ -783,9 +792,9 @@ class FlowTests(Fixture):
                 self.assertIn("run `check` first", cli("land", outcome, "build", new_sha, expected=1))
                 if outcome == "behind":
                     tip = self.pass_phase("advance-again", "advance-again.txt", name=outcome)
-                    cli("land", outcome, "build", new_sha, expected=quasar.EXIT_BEHIND)
+                    cli("land", outcome, "build", new_sha, expected=core.EXIT_BEHIND)
                     self.assertEqual(next_action(outcome, "build")["action"], "rebase")
-                    self.out("git", "rebase", quasar.branch_ref(integration), cwd=wt)
+                    self.out("git", "rebase", gitops.branch_ref(integration), cwd=wt)
                     new_sha = self.branch_head(branch)
                     evidence.append("An early land and rebase after restart still required fresh review")
                 cli("check", outcome, "build")
@@ -794,8 +803,8 @@ class FlowTests(Fixture):
                 action = next_action(outcome, "build")
                 self.assertEqual((action["action"], action["sha"]), ("review", new_sha))
                 self.assertIn("has not been approved",
-                              cli("land", outcome, "build", new_sha, expected=quasar.EXIT_REVIEW))
-                cli("review", outcome, "build", new_sha, "fail", expected=quasar.EXIT_CAP)
+                              cli("land", outcome, "build", new_sha, expected=core.EXIT_REVIEW))
+                cli("review", outcome, "build", new_sha, "fail", expected=core.EXIT_CAP)
                 self.assertEqual(next_action(outcome, "build")["action"], "review-cap")
                 self.assertEqual(self.branch_head(integration), tip)
                 evidence.append(f"After {outcome}: restarted at integration tip, recomputed proof, "
@@ -816,7 +825,7 @@ class FlowTests(Fixture):
                 d = self.write_nebula([phase("build")], name)
                 info = self.start("build", name)
                 sha = self.commit_in(info["worktree"], "abandoned.txt")
-                for _ in range(quasar.REVIEW_CAP - 1):
+                for _ in range(core.REVIEW_CAP - 1):
                     cli("review", name, "build", sha, "fail")
                 accepted = self.phase_state(d, "build")
                 if change == "phase":
@@ -837,10 +846,10 @@ class FlowTests(Fixture):
                 new_sha = self.commit_in(restarted["worktree"], "fresh.txt")
                 cli("check", name, "build")
                 self.assertEqual(next_action(name, "build")["action"], "review")
-                for count in range(1, quasar.REVIEW_CAP + 1):
-                    capped = count == quasar.REVIEW_CAP
+                for count in range(1, core.REVIEW_CAP + 1):
+                    capped = count == core.REVIEW_CAP
                     cli("review", name, "build", new_sha, "fail",
-                        expected=quasar.EXIT_CAP if capped else 0)
+                        expected=core.EXIT_CAP if capped else 0)
                     self.assertEqual(self.phase_state(d, "build")["fails_since_start"], count)
                     self.assertEqual(next_action(name, "build")["action"],
                                      "review-cap" if capped else "fix")
@@ -870,7 +879,7 @@ class FlowTests(Fixture):
         self.assertEqual(next_action(name, "build")["action"], "start")
         self.assertEqual(self.phase_state(d, "build"), retained)
         self.assertEqual(self.branch_head(info["branch"]), head)
-        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=wt), quasar.branch_ref(info["branch"]))
+        self.assertEqual(self.out("git", "symbolic-ref", "HEAD", cwd=wt), gitops.branch_ref(info["branch"]))
         self.assertEqual(marker.read_text(), "Retained checkout fixture.\n")
         evidence.append("After the prerequisite passed, next reported start with the retained branch and worktree intact")
         restarted = self.start("build", name)
@@ -882,7 +891,7 @@ class FlowTests(Fixture):
         self.out("git", "worktree", "lock", info["worktree"])
         self.assertIn("git branch -D", cli("clean", "failed-delete", "--all"))
         self.assertNotIn("cleaned_branch", self.phase_state(d, "build"))
-        self.assertTrue(quasar.branch_exists(self.repo, branch))
+        self.assertTrue(gitops.branch_exists(self.repo, branch))
         self.out("git", "worktree", "unlock", info["worktree"])
         evidence.append("Locked worktree prevented deletion and granted no restart authorization")
 
@@ -902,7 +911,7 @@ class FlowTests(Fixture):
                 self.assertNotEqual(self.branch_head(other["branch"]), sha)
                 self.assertFalse(Path(other["worktree"], "private-to-first.txt").exists())
                 name = min(first, second, key=len)
-                branch = quasar.Nebula(name).load_state()["phases"]["build"]["branch"]
+                branch = nebula_store.Nebula(name).load_state()["phases"]["build"]["branch"]
                 integration = f"quasar/{name}--build"
                 self.assertNotEqual(branch, integration)
                 print(f"Started {first} before {second}: {integration} and {branch}; no inherited commits")
@@ -920,7 +929,7 @@ class FlowTests(Fixture):
         print(f"Repeated hyphens: {', '.join(branches)}; no inherited commits")
 
         self.write_nebula([phase("build")], "legacy")
-        neb = quasar.Nebula("legacy")
+        neb = nebula_store.Nebula("legacy")
         legacy = "quasar/legacy--build"
         main = self.branch_head("main")
         self.out("git", "branch", neb.branch, main)
@@ -950,7 +959,7 @@ class FlowTests(Fixture):
             self.assertEqual(states, {p: p.read_bytes() for p in neb.dir.parent.glob("*/state.json")})
 
         self.write_nebula([phase("next")], "legacy--build")
-        other_neb = quasar.Nebula("legacy--build")
+        other_neb = nebula_store.Nebula("legacy--build")
         refuse(("start", other_neb.name, "next"), "conflicting ownership")
         self.assertEqual(self.run_cli("check", "legacy", "build")[0], 0)
         self.assertEqual(self.run_cli("review", "legacy", "build", original, "pass")[0], 0)
@@ -1023,7 +1032,7 @@ class FlowTests(Fixture):
 
         orphan_dir = self.write_nebula([phase("build")], "orphan")
         self.assertEqual(self.run_cli("set", "orphan", "build", "running")[0], 0)
-        expected_refs = ("quasar/orphan--build", quasar.Nebula("orphan").phase_branch("build"),
+        expected_refs = ("quasar/orphan--build", nebula_store.Nebula("orphan").phase_branch("build"),
                          "quasar/orphan")
         for ref in expected_refs:
             with self.subTest(ref=ref):
@@ -1040,7 +1049,7 @@ class FlowTests(Fixture):
         for command in (("land", "legacy", "build", original), ("clean", "legacy", "--all")):
             code, out = self.run_cli(*command)
             self.assertEqual(code, 0, out)
-        self.assertFalse(quasar.branch_exists(self.repo, legacy))
+        self.assertFalse(gitops.branch_exists(self.repo, legacy))
         code, out = self.run_cli("stack", "legacy")
         self.assertEqual(code, 0, out)
         entry, = json.loads(out)["entries"]
@@ -1055,7 +1064,7 @@ class FlowTests(Fixture):
         print(f"After cleanup removed {legacy}, stack and summary used its recorded branch and commit")
 
         self.write_nebula([phase("build"), phase("next", ["build"])], "tagged")
-        tagged_neb = quasar.Nebula("tagged")
+        tagged_neb = nebula_store.Nebula("tagged")
         tagged_branch = tagged_neb.phase_branch("build")
         for branch in (tagged_neb.branch, tagged_branch):
             self.out("git", "tag", branch, main)
@@ -1134,7 +1143,7 @@ class FlowTests(Fixture):
         self.assertIn("checks and proof have not passed", out)
         sha = self.commit_in(info["worktree"], "smoke.sh")
         self.assertEqual(self.run_cli("check", "demo", "smoke")[0], 0)
-        self.assertEqual(self.run_cli("land", "demo", "smoke", sha)[0], quasar.EXIT_REVIEW)
+        self.assertEqual(self.run_cli("land", "demo", "smoke", sha)[0], core.EXIT_REVIEW)
 
     def test_a_phase_that_does_not_land_never_needs_a_rebase(self):
         self.write_nebula([phase("a"), phase("smoke", lands="false")])
@@ -1254,9 +1263,9 @@ class FlowTests(Fixture):
         self.assertIn("'pr' must be one of", out)
 
     def test_pr_shape_accepts_stacked_single_and_none(self):
-        self.assertEqual(quasar.PR_MODES, ("stacked", "single", "none"))
+        self.assertEqual(core.PR_MODES, ("stacked", "single", "none"))
         d = self.write_nebula([phase("a")])
-        for mode in quasar.PR_MODES:
+        for mode in core.PR_MODES:
             with self.subTest(mode=mode):
                 self.set_nebula(d, f"pr: {mode}")
                 code, out = self.run_cli("validate", "demo")
@@ -1305,7 +1314,7 @@ class FlowTests(Fixture):
 
     def test_pr_shape_change_does_not_restart_a_running_phase(self):
         d = self.write_nebula([phase("a")])
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         info = self.start("a")
         sha = self.commit_in(info["worktree"], "a.txt")
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
@@ -1320,7 +1329,7 @@ class FlowTests(Fixture):
 
     def test_pr_shape_other_frontmatter_change_still_restarts_a_running_phase(self):
         d = self.write_nebula([phase("a")])
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         info = self.start("a")
         sha = self.commit_in(info["worktree"], "a.txt")
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
@@ -1339,7 +1348,7 @@ class FlowTests(Fixture):
         self.pass_phase("a", "a.txt")
         tip = self.out("git", "rev-parse", "quasar/demo")
         self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
-        self.assertFalse(quasar.branch_exists(self.repo, self.phase_state(d, "a")["branch"]))
+        self.assertFalse(gitops.branch_exists(self.repo, self.phase_state(d, "a")["branch"]))
         self.assertEqual(self.out("git", "rev-parse", "quasar/demo"), tip)
         self.assertEqual(self.out("git", "show", "quasar/demo:a.txt"), "x")
 
@@ -1478,7 +1487,7 @@ class FlowTests(Fixture):
             self.assertEqual(self.run_cli("review", "demo", pid, sha, "pass")[0], 0)
         self.assertEqual(self.run_cli("land", "demo", "a", sha_a)[0], 0)
         code, out = self.run_cli("land", "demo", "b", sha_b)
-        self.assertEqual(code, quasar.EXIT_BEHIND)
+        self.assertEqual(code, core.EXIT_BEHIND)
         self.assertIn("behind", out)
         self.assertEqual(self.phase_state(d, "b")["counts"]["rebases"], 1)
         sh("git", "rebase", "-q", "quasar/demo", cwd=b["worktree"])
@@ -1523,7 +1532,7 @@ class FlowTests(Fixture):
         self.write_nebula([phase("a")])
         with self.assertRaises(SystemExit):
             with contextlib.redirect_stderr(io.StringIO()):
-                quasar.main(["set", "demo", "a", "passed"])
+                cli.main(["set", "demo", "a", "passed"])
 
     def test_commands_work_from_inside_a_worktree(self):
         self.write_nebula([phase("a")])
@@ -1577,7 +1586,7 @@ class FlowTests(Fixture):
         self.assertIn("not the head", out)
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
         code, out = self.run_cli("land", "demo", "a", new)
-        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(code, core.EXIT_REVIEW, out)
         self.assertIn("differ from those approved", out)
         self.assertEqual(self.run_cli("review", "demo", "a", new, "pass")[0], 0)
         self.assertEqual(self.run_cli("land", "demo", "a", new)[0], 0)
@@ -1665,7 +1674,7 @@ class FlowTests(Fixture):
         self.assertIn("checks and proof have not passed", out)
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
         code, out = self.run_cli("land", "demo", "a", sha)
-        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(code, core.EXIT_REVIEW, out)
         self.assertIn("has not been approved", out)
 
     def tamper_with_proof(self, d):
@@ -1743,7 +1752,7 @@ class FlowTests(Fixture):
         self.assertEqual(self.run_cli("review", "demo", "b", sha, "pass")[0], 0)
         self.pass_phase("a", "a.txt")
         code, out = self.run_cli("land", "demo", "b", sha, "--friction", "a flaky test")
-        self.assertEqual(code, quasar.EXIT_BEHIND, out)
+        self.assertEqual(code, core.EXIT_BEHIND, out)
         self.assertEqual(self.phase_state(d, "b")["friction"], "a flaky test")
         sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
@@ -1760,7 +1769,7 @@ class FlowTests(Fixture):
         sha = self.commit_in(wt, "a.txt")
         self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
         code, out = self.run_cli("land", "demo", "a", sha, "--friction", "the spec named a missing file")
-        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(code, core.EXIT_REVIEW, out)
         self.assertEqual(self.phase_state(d, "a")["friction"], "the spec named a missing file")
         self.assertEqual(self.run_cli("review", "demo", "a", sha, "pass")[0], 0)
         code, out = self.run_cli("land", "demo", "a", sha)
@@ -1771,7 +1780,7 @@ class FlowTests(Fixture):
         wt = self.start("b")["worktree"]
         sha = self.commit_in(wt, "b.txt")
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
-        self.assertEqual(self.run_cli("land", "demo", "b", sha, "--friction", "slow")[0], quasar.EXIT_REVIEW)
+        self.assertEqual(self.run_cli("land", "demo", "b", sha, "--friction", "slow")[0], core.EXIT_REVIEW)
         self.start("b")
         self.assertNotIn("friction", self.phase_state(d, "b"))
 
@@ -1807,7 +1816,7 @@ class FlowTests(Fixture):
         sha = self.pass_phase("b", "b.txt")
         self.assertEqual(self.run_cli("clean", "demo", "--all")[0], 0)
         for pid in ("a", "b"):
-            self.assertFalse(quasar.branch_exists(self.repo, self.phase_state(d, pid)["branch"]))
+            self.assertFalse(gitops.branch_exists(self.repo, self.phase_state(d, pid)["branch"]))
         code, out = self.run_cli("stack", "demo")
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out)["entries"][1]["commit"], sha)
@@ -1824,7 +1833,7 @@ class FlowTests(Fixture):
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
         self.assertEqual(self.run_cli("review", "demo", "b", sha, "pass")[0], 0)
         self.pass_phase("a", "a.txt")
-        self.assertEqual(self.run_cli("land", "demo", "b", sha)[0], quasar.EXIT_BEHIND)
+        self.assertEqual(self.run_cli("land", "demo", "b", sha)[0], core.EXIT_BEHIND)
         sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
         return wt
 
@@ -1873,7 +1882,7 @@ class FlowTests(Fixture):
                 wt = self.rebased_phase("if x:\n    y = 1\n    z = 2\n")
                 new = self.commit_in(wt, filename, content)
                 code, out = self.land_rebased(wt)
-                self.assertEqual(code, quasar.EXIT_REVIEW, out)
+                self.assertEqual(code, core.EXIT_REVIEW, out)
                 self.assertIn("differ from those approved", out)
                 # a new review of the new commit lets it land
                 self.assertEqual(self.run_cli("review", "demo", "b", new, "pass")[0], 0)
@@ -1883,14 +1892,14 @@ class FlowTests(Fixture):
         wt = self.rebased_phase("a\0b")
         self.commit_in(wt, "b.py", "a\0c")
         code, out = self.land_rebased(wt)
-        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(code, core.EXIT_REVIEW, out)
 
     def test_land_without_any_approval_exits_4(self):
         self.write_nebula([phase("b")])
         wt = self.start("b")["worktree"]
         self.commit_in(wt, "b.py")
         code, out = self.land_rebased(wt)
-        self.assertEqual(code, quasar.EXIT_REVIEW, out)
+        self.assertEqual(code, core.EXIT_REVIEW, out)
         self.assertIn("has not been approved", out)
 
     def test_land_of_an_unchecked_sha_exits_1(self):
@@ -1923,13 +1932,13 @@ class FlowTests(Fixture):
         wt = self.start("b")["worktree"]
         sha = self.commit_in(wt, "b.txt")
         self.pass_phase("a", "a.txt")
-        self.assertEqual(self.run_cli("land", "demo", "b", sha)[0], quasar.EXIT_BEHIND)
+        self.assertEqual(self.run_cli("land", "demo", "b", sha)[0], core.EXIT_BEHIND)
         # Rebased but unchecked and unapproved: the missing check comes before the review.
         sh("git", "rebase", "-q", "quasar/demo", cwd=wt)
         new = self.out("git", "rev-parse", "HEAD", cwd=wt)
         self.assertEqual(self.run_cli("land", "demo", "b", new)[0], 1)
         self.assertEqual(self.run_cli("check", "demo", "b")[0], 0)
-        self.assertEqual(self.run_cli("land", "demo", "b", new)[0], quasar.EXIT_REVIEW)
+        self.assertEqual(self.run_cli("land", "demo", "b", new)[0], core.EXIT_REVIEW)
 
     def test_land_of_an_edited_spec_exits_1(self):
         d = self.write_nebula([phase("a")])
@@ -1974,8 +1983,8 @@ class FlowTests(Fixture):
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")
         self.assertEqual(self.fail_reviews(sha, 4), [0, 0, 0, 0])
         code, out = self.run_cli("review", "demo", "a", sha, "fail")
-        self.assertEqual(code, quasar.EXIT_CAP, out)
-        self.assertEqual(self.fail_reviews(sha, 1), [quasar.EXIT_CAP])     # and every one after
+        self.assertEqual(code, core.EXIT_CAP, out)
+        self.assertEqual(self.fail_reviews(sha, 1), [core.EXIT_CAP])     # and every one after
         ph = self.phase_state(d, "a")
         self.assertEqual(ph["fails_since_start"], 6)
         self.assertEqual(ph["counts"]["failed_reviews"], 6)
@@ -1988,22 +1997,22 @@ class FlowTests(Fixture):
     def test_accepted_spec_change_restarts_the_cap_but_not_the_counts(self):
         d = self.write_nebula([phase("a")])
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")
-        self.assertEqual(self.fail_reviews(sha, 5)[-1], quasar.EXIT_CAP)
+        self.assertEqual(self.fail_reviews(sha, 5)[-1], core.EXIT_CAP)
         # restarting without a spec change keeps the cap count
         self.start("a")
-        self.assertEqual(self.fail_reviews(sha, 1), [quasar.EXIT_CAP])
+        self.assertEqual(self.fail_reviews(sha, 1), [core.EXIT_CAP])
         spec = d / "phases" / "01-a.md"
         spec.write_text(spec.read_text().replace("- it works", "- it works, clarified"))
         self.start("a")
         self.assertEqual(self.fail_reviews(sha, 4), [0, 0, 0, 0])
-        self.assertEqual(self.fail_reviews(sha, 1), [quasar.EXIT_CAP])
+        self.assertEqual(self.fail_reviews(sha, 1), [core.EXIT_CAP])
         ph = self.phase_state(d, "a")
         self.assertEqual(ph["fails_since_start"], 5)
         self.assertEqual(ph["counts"]["failed_reviews"], 11)
 
     def test_fingerprint_changes_with_any_part_of_the_spec(self):
         d = self.write_nebula([phase("a"), phase("b")])
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         edits = [(d / "nebula.md", "- Start small.", "- Start small. Later decision."),
                  (d / "nebula.md", "Demonstrate", "Show"),
                  (d / "phases" / "02-b.md", "- it works", "- it works well")]
@@ -2019,30 +2028,30 @@ class FlowTests(Fixture):
 
     def test_approve_nebula_refuses_an_invalid_spec(self):
         self.write_nebula([phase("a", ["missing"])])
-        neb = quasar.Nebula("demo")
-        with self.assertRaises(quasar.QuasarError):
-            quasar.approve_nebula(neb, neb.fingerprint())
+        neb = nebula_store.Nebula("demo")
+        with self.assertRaises(core.QuasarError):
+            nebula_store.approve_nebula(neb, neb.fingerprint())
         self.assertNotIn("approval", neb.load_state())
 
     def test_approval_status_is_none_current_or_changed(self):
         d = self.write_nebula([phase("a")])
-        neb = quasar.Nebula("demo")
-        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "none")
-        approval = quasar.approve_nebula(neb, neb.fingerprint())
+        neb = nebula_store.Nebula("demo")
+        self.assertEqual(nebula_store.approval_status(neb, neb.load_state()), "none")
+        approval = nebula_store.approve_nebula(neb, neb.fingerprint())
         self.assertRegex(approval["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(approval, {"at": approval["at"], "fingerprint": neb.fingerprint()})
         self.assertEqual(neb.load_state()["approval"], approval)
-        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "current")
+        self.assertEqual(nebula_store.approval_status(neb, neb.load_state()), "current")
         (d / "nebula.md").write_text(NEBULA_MD + "- A later decision.\n")
-        self.assertEqual(quasar.approval_status(neb, neb.load_state()), "changed")
+        self.assertEqual(nebula_store.approval_status(neb, neb.load_state()), "changed")
 
     def test_status_shows_the_approval(self):
         d = self.write_nebula([phase("a")])
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], "approval: none")
         self.assertNotIn("approval", json.loads(self.run_cli("status", "demo", "--json")[1]))
-        approval = quasar.approve_nebula(neb, neb.fingerprint())
+        approval = nebula_store.approve_nebula(neb, neb.fingerprint())
         lines = self.run_cli("status", "demo")[1].splitlines()
         self.assertEqual(lines[1], f"approval: current ({approval['at']})")
         self.assertEqual(json.loads(self.run_cli("status", "demo", "--json")[1])["approval"], approval)
@@ -2074,7 +2083,7 @@ class FlowTests(Fixture):
         sha = self.commit_in(self.start("a")["worktree"], "a.txt")
         self.fail_reviews(sha, 4)
         code, out = self.run_cli("review", "demo", "a", sha, "fail", "--report", self.write_report("fifth\n"))
-        self.assertEqual(code, quasar.EXIT_CAP, out)
+        self.assertEqual(code, core.EXIT_CAP, out)
         self.assertEqual((d / "reviews" / "a.md").read_text(), f"Verdict: fail at {sha}\n\nfifth\n")
 
     def test_review_report_is_not_saved_when_review_exits_1(self):
@@ -2129,7 +2138,7 @@ class FlowTests(Fixture):
             with self.subTest(name):
                 with self.assertRaises(SystemExit):
                     with contextlib.redirect_stderr(io.StringIO()):
-                        quasar.main([name, "demo", "a", "HEAD"])
+                        cli.main([name, "demo", "a", "HEAD"])
 
     def test_slow_commands_time_out(self):
         slow = "echo started; sleep 30 & wait"
@@ -2318,7 +2327,7 @@ class FindingsTests(FindingsFixture):
         expected = ["[FAIL] D2 The flag is documented: README has no entry for it. "
                     "Catch: a test that every flag appears in README",
                     "[FAIL] D4 The stop rule holds: loop.py:30 sleeps 1s, not 30 minutes. Catch: judgment"]
-        found = quasar.review_findings(report)
+        found = review_records.review_findings(report)
         print(f"\nreview_findings: {json.dumps(found['failed_criteria'])}", end="")
         self.assertEqual(found["failed_criteria"], expected)
         self.write_round("a", 1, f"Verdict: fail at {SHA1}\n\n{report}")
@@ -2338,8 +2347,8 @@ class FindingsTests(FindingsFixture):
             Blocking issues:
             - [FAIL] D9 outside Criteria
             """)
-        self.assertEqual(quasar.failed_done_when(report), [3, 12])
-        self.assertEqual(quasar.failed_done_when("VERDICT: FAIL\nno structure at all\n"), [])
+        self.assertEqual(review_records.failed_done_when(report), [3, 12])
+        self.assertEqual(review_records.failed_done_when("VERDICT: FAIL\nno structure at all\n"), [])
 
     def test_every_review_round_is_kept_beside_the_latest_report(self):
         d = self.write_nebula([phase("a")])
@@ -2526,11 +2535,11 @@ class FindingsTests(FindingsFixture):
     def test_help_describes_the_command(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
-            quasar.main(["findings", "--help"])
+            cli.main(["findings", "--help"])
         text = " ".join(out.getvalue().split())
         self.assertIn("failed review findings", text)
         self.assertIn("first-review pass rate", text)
-        self.assertIn("first-review pass rate", " ".join(quasar.build_parser().format_help().split()))
+        self.assertIn("first-review pass rate", " ".join(cli.build_parser().format_help().split()))
 
 
 class RenderTests(Fixture):
@@ -2580,7 +2589,7 @@ class RenderTests(Fixture):
         code, out = self.run_cli("render", "nope")
         self.assertEqual(code, 1)
         self.assertIn("missing", out)
-        self.assertFalse((self.home / quasar.repo_key(self.repo) / "nope").exists())
+        self.assertFalse((self.home / nebula_store.repo_key(self.repo) / "nope").exists())
 
 
 class MarkdownTests(unittest.TestCase):
@@ -2641,7 +2650,7 @@ class ServerFixture(Fixture):
     """Serves the review page for `self.neb` from a thread."""
 
     def serve(self):
-        server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
+        server = view.make_server(self.neb, *subsystem_commands.viewer_hooks(self.neb, view))
         # shutdown() waits for the loop's next poll: 0.5s at the default interval
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
                                   daemon=True)
@@ -2674,7 +2683,7 @@ class ViewTests(ServerFixture):
     def setUp(self):
         super().setUp()
         self.write_nebula([phase("a"), phase("b", deps=("a",))])
-        self.neb = quasar.Nebula("demo")
+        self.neb = nebula_store.Nebula("demo")
 
     def test_page_and_document(self):
         base = self.serve()
@@ -2710,7 +2719,7 @@ class ViewTests(ServerFixture):
         # comments, approval, status, reviews and proofs all change the hash
         hashes = [after["hash"]]
         for change in (lambda: view.add_comment(self.neb, "why?", "Show", "Goal"),
-                       lambda: quasar.approve_nebula(self.neb, self.neb.fingerprint()),
+                       lambda: nebula_store.approve_nebula(self.neb, self.neb.fingerprint()),
                        lambda: self.run_cli("set", "demo", "b", "spec-defect", "--note", "unclear"),
                        lambda: (self.neb.reviews_dir.mkdir(), (self.neb.reviews_dir / "a.md").write_text(
                            "Verdict: fail at " + "0" * 40 + "\n\nVERDICT: FAIL\n")),
@@ -2724,7 +2733,7 @@ class ViewTests(ServerFixture):
         base = self.serve()
         code, body = self.approve(base)
         self.assertEqual(code, 200, body)
-        self.assertEqual(quasar.Nebula("demo").load_state()["approval"], json.loads(body))
+        self.assertEqual(nebula_store.Nebula("demo").load_state()["approval"], json.loads(body))
         doc = json.loads(self.call(base + "/api/doc")[1])
         self.assertEqual(doc["approval"], {"status": "current", "at": json.loads(body)["at"]})
         self.assertIn("Nothing needs you right now.", doc["sections"][1]["html"])
@@ -3093,7 +3102,7 @@ class BrowserTests(ServerFixture):
             "## Out of scope", "## Rollout notes\nShip on a Tuesday.\n\n## Out of scope")
         c = phase("c", deps=("a", "b"), lands="false", done="- it is tried\n- it is measured")
         self.d = self.write_nebula([a, b, c])
-        self.neb = quasar.Nebula("demo")
+        self.neb = nebula_store.Nebula("demo")
         state = self.neb.synced_state(self.neb.load_spec()[1])
         state["phases"]["a"].update(status="passed", commit="1234567890" * 4, note="a.py exists now.",
                                     counts={"checks": 3, "failed_reviews": 1, "rebases": 0,
@@ -3225,7 +3234,7 @@ class BrowserTests(ServerFixture):
     def test_nothing_needs_you(self):
         self.run_cli("set", "demo", "b", "pending")
         view.set_resolved(self.neb, "c1", True)
-        quasar.approve_nebula(self.neb, self.neb.fingerprint())
+        nebula_store.approve_nebula(self.neb, self.neb.fingerprint())
         dom, text = self.load()
         self.assertIn("Nothing needs you right now.", self.section(dom, "needs-you"))
         self.assertIn("Comments", text)
@@ -3291,7 +3300,7 @@ class BrowserTests(ServerFixture):
 
     def test_audit_page_safety_change_marks_survive_a_viewer_restart(self):
         def start():
-            server = view.make_server(self.neb, *quasar.viewer_hooks(self.neb, view))
+            server = view.make_server(self.neb, *subsystem_commands.viewer_hooks(self.neb, view))
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05},
                                       daemon=True)
             thread.start()
@@ -3397,7 +3406,7 @@ class AgentEventTests(ServerFixture):
     def setUp(self):
         super().setUp()
         self.write_nebula([phase("a"), phase("b", deps=("a",))])
-        self.neb = quasar.Nebula("demo")
+        self.neb = nebula_store.Nebula("demo")
 
     def test_send_hands_unsent_comments_to_the_agent_once(self):
         base = self.serve()
@@ -3664,17 +3673,17 @@ class FormatDocTests(unittest.TestCase):
         text = (ROOT / "skills" / "nebula" / "FORMAT.md").read_text()
         blocks = _re.findall(r"```markdown\n(.*?)```", text, _re.S)
         self.assertEqual(len(blocks), 2)
-        nebula_meta, nebula_body = quasar.parse_frontmatter(blocks[0])
+        nebula_meta, nebula_body = spectext.parse_frontmatter(blocks[0])
         self.assertEqual(nebula_meta["base"], "main")
         self.assertEqual(nebula_meta["checks"], ["go vet ./...", "go test ./..."])
-        self.assertIn("goal", quasar.sections(nebula_body))
-        phase_meta, phase_body = quasar.parse_frontmatter(blocks[1])
+        self.assertIn("goal", spectext.sections(nebula_body))
+        phase_meta, phase_body = spectext.parse_frontmatter(blocks[1])
         self.assertEqual(phase_meta["id"], "extract-ui-interface")
         self.assertEqual(phase_meta["depends_on"], [])
         self.assertEqual(phase_meta["checks"], ["go test ./internal/loop/..."])
         self.assertTrue(phase_meta["proof"])
         self.assertTrue({"goal", "context", "contracts", "done when", "out of scope"}
-                        <= set(quasar.sections(phase_body)))
+                        <= set(spectext.sections(phase_body)))
 
 
 # --------------------------------------------------------------------------
@@ -3932,7 +3941,7 @@ class JudgeClientProbeTests(unittest.TestCase):
         os.environ.update(env)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = quasar.main(["judge-probe"])
+            code = cli.main(["judge-probe"])
         return code, out.getvalue() + err.getvalue()
 
     def fake(self, p_yes, **kwargs):
@@ -4644,7 +4653,7 @@ class JudgeShadowReviewTests(JudgeShadowEnv, Fixture):
         for n in range(1, 5):
             self.assertEqual(self.run_cli("review", "demo", "a", self.sha, "fail")[0], 0)
         code, out = self.run_cli("review", "demo", "a", self.sha, "fail")
-        self.assertEqual(code, quasar.EXIT_CAP, out)
+        self.assertEqual(code, core.EXIT_CAP, out)
         self.assertTrue(out.startswith("cap: a has failed review 5 times"), out)
         lines = self.lines()
         self.assertEqual(len(lines), 5)
@@ -4951,7 +4960,7 @@ class JudgeBudgetStateTests(unittest.TestCase):
         config = judge_config("http://127.0.0.1:9", max_chars=judge.question_chars(
             judge.questions_for(phase_, facts)) + 2000)
         with unittest.mock.patch.object(judge, "ask", side_effect=judge.JudgeUnavailable("captured")) as ask:
-            record = judge.judge_phase(config, phase_, quasar.sections(phase_["body"]), facts, None,
+            record = judge.judge_phase(config, phase_, spectext.sections(phase_["body"]), facts, None,
                                        many_files_diff(60, 10), None, self.sha)
         state, questions = ask.call_args.args[1:]
         self.assertLessEqual(len(state) + judge.question_chars(questions), config.max_chars)
@@ -5054,7 +5063,7 @@ class JudgeBudgetReportTests(JudgeShadowEnv, Fixture):
     def report(self, *extra):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = quasar.main(["judge-report", "demo", *extra])
+            code = cli.main(["judge-report", "demo", *extra])
         return code, out.getvalue(), err.getvalue()
 
     def test_audit_judge_budget_report_skips_malformed_lines(self):
@@ -5141,7 +5150,7 @@ class JudgePageTests(JudgeShadowEnv, Fixture):
 
     def setUp(self):
         super().setUp()
-        self.neb = quasar.Nebula("demo")
+        self.neb = nebula_store.Nebula("demo")
         self.write_nebula([phase("a"), phase("b", deps=("a",))])
 
     def write(self, *records, pid="a"):
@@ -5150,7 +5159,7 @@ class JudgePageTests(JudgeShadowEnv, Fixture):
             "".join(json.dumps(r) + "\n" for r in records))
 
     def sections(self):
-        return quasar.nebula_page(self.neb)["sections"]
+        return review_doc.nebula_page(self.neb)["sections"]
 
     def judge_section(self, pid="a"):
         found = [s for s in self.sections() if s["id"] == f"phase-{pid}-judge"]
@@ -5239,7 +5248,7 @@ class JudgePageTests(JudgeShadowEnv, Fixture):
 
     def test_rendered_on_the_served_page(self):
         self.write(judge_line(self.SHA, 0.91), review_line(self.SHA, "pass"))
-        doc = view.build_doc(lambda n: quasar.nebula_page(self.neb, n), [])
+        doc = view.build_doc(lambda n: review_doc.nebula_page(self.neb, n), [])
         [section] = [s for s in doc["sections"] if s["id"] == "phase-a-judge"]
         self.assertIn("<summary>pass · p(accept)=0.91 · <code>nimble</code> · agrees with the reviewer "
                       "(pass)</summary>", section["html"])
@@ -5286,8 +5295,8 @@ class JudgePageDocsTests(unittest.TestCase):
         self.assertIn(f"up to {judge.DONE_WHEN_CAP}", self.section)
 
     def test_commands_and_options_exist(self):
-        parser = quasar.build_parser()
-        subparsers = next(a for a in parser._actions if isinstance(a, quasar.argparse._SubParsersAction))
+        parser = cli.build_parser()
+        subparsers = next(a for a in parser._actions if isinstance(a, cli.argparse._SubParsersAction))
         text = (ROOT / "README.md").read_text()
         for command, options in (("judge-setup", ["--dry-run", "--home"]), ("judge-stop", ["--home"]),
                                  ("judge-probe", []), ("judge", ["--notes"]),("judge-report", ["--all", "--json"])):
@@ -5892,7 +5901,7 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         path.write_text(path.read_text().replace("## Goal\n", f"## Request\n{REQUEST}\n## Goal\n"))
 
     def page(self):
-        return quasar.nebula_page(quasar.Nebula("demo"))["sections"]
+        return review_doc.nebula_page(nebula_store.Nebula("demo"))["sections"]
 
     def ledger_sets(self, d):
         return [e for e in (json.loads(line) for line in (d / "ledger.jsonl").read_text().splitlines())
@@ -5948,7 +5957,7 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["overview"])
         self.assertNotIn("request", [s["id"] for s in sections])
         self.assertEqual([s["id"] for s in sections][:4], ["overview", "needs-you", "goal", "decisions"])
-        doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
+        doc = view.build_doc(lambda n: review_doc.nebula_page(nebula_store.Nebula("demo"), n), [])
         html_by_id = {s["id"]: s["html"] for s in doc["sections"]}
         self.assertIn("<h2>Request</h2>\n<blockquote>\n<p>(2026-12-02, the user) make it fasterr, "
                       "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["overview"])
@@ -6030,7 +6039,7 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertNotIn("old one", needs)
         self.assertNotIn("the note", needs)
         self.assertIn("- **Phase 2: Phase b is a spec defect.** b has only a note", needs)
-        doc = view.build_doc(lambda n: quasar.nebula_page(quasar.Nebula("demo"), n), [])
+        doc = view.build_doc(lambda n: review_doc.nebula_page(nebula_store.Nebula("demo"), n), [])
         html_needs = next(s["html"] for s in doc["sections"] if s["id"] == "needs-you")
         self.assertIn("Suggested fix: run <code>python3 setup.py --version</code> instead.", html_needs)
 
@@ -6043,7 +6052,7 @@ class AuditPageDataTests(Fixture):
     SHA = "c" * 40
 
     def page(self):
-        return quasar.nebula_page(quasar.Nebula("demo"))["sections"]
+        return review_doc.nebula_page(nebula_store.Nebula("demo"))["sections"]
 
     def needs_you(self):
         return next(s for s in self.page() if s["id"] == "needs-you")["parts"][1]
@@ -6056,13 +6065,13 @@ class AuditPageDataTests(Fixture):
     def test_audit_page_data_info_string_line_does_not_close_fence(self):
         body = "\n".join(["## Goal", "Show a nested example.", "", "```markdown", "````text",
                           "## inner", "````", "", "## Real", "This is a real section."])
-        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+        self.assertEqual([h for h, _ in spectext.section_list(body) if h], ["Goal", "Real"])
         self.assertEqual(re.findall(r"<h2>(.*?)</h2>", view.md_to_html(body)), ["Goal", "Real"])
-        self.assertIn("```markdown\n````text\n## inner\n````", quasar.sections(body)["goal"])
+        self.assertIn("```markdown\n````text\n## inner\n````", spectext.sections(body)["goal"])
 
     def test_audit_page_data_bare_longer_fence_still_closes(self):
         body = "## Goal\n````\n## inner\n`````\n\n## Real\ntext"
-        self.assertEqual([h for h, _ in quasar.section_list(body) if h], ["Goal", "Real"])
+        self.assertEqual([h for h, _ in spectext.section_list(body) if h], ["Goal", "Real"])
 
     def test_audit_page_data_phase_card_ids_are_reserved_and_stable(self):
         d = self.write_nebula([phase("api"), phase("api-review")])
@@ -6081,7 +6090,7 @@ class AuditPageDataTests(Fixture):
         self.assertEqual(next(s["id"] for s in before if s["path"] == "Phase api"), "phase-api-2")
         self.assertEqual(parents["Phase 1: Phase api › Goal"], "phase-api")
         self.assertEqual(parents["Phase 2: Phase api-review › Goal"], "phase-api-review")
-        quasar.Nebula("demo").reviews_dir.mkdir()
+        nebula_store.Nebula("demo").reviews_dir.mkdir()
         (d / "reviews" / "api.md").write_text(f"Verdict: pass at {self.SHA}\n\nVERDICT: PASS\n")
         cards_after, parents_after, after = layout()
         self.assertEqual(cards_after, cards)
@@ -6181,7 +6190,7 @@ class AuditPageDataTests(Fixture):
             json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "verdict"}),
             json.dumps({k: v for k, v in review_line(self.SHA, "fail").items() if k != "sha"}),
         ]
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         neb.judgements_dir.mkdir()
         lines = [json.dumps(good_judge), *bad, json.dumps(good_review),
                  json.dumps(judge_line(later, 0.3))[:40]]   # a judge killed mid-write
@@ -6189,12 +6198,12 @@ class AuditPageDataTests(Fixture):
         section = next(s for s in self.page() if s["id"] == "phase-a-judge")
         self.assertEqual(section["parts"][1]["summary"],
                          "pass · p(accept)=0.91 · `nimble` · agrees with the reviewer (pass)")
-        doc = view.build_doc(lambda n: quasar.nebula_page(neb, n), [])
+        doc = view.build_doc(lambda n: review_doc.nebula_page(neb, n), [])
         self.assertIn("phase-a-judge", [s["id"] for s in doc["sections"]])
 
     def test_audit_page_data_unavailable_judge_line_still_reads(self):
         self.write_nebula([phase("a")])
-        neb = quasar.Nebula("demo")
+        neb = nebula_store.Nebula("demo")
         neb.judgements_dir.mkdir()
         (neb.judgements_dir / "a.jsonl").write_text(
             json.dumps(judge_line(self.SHA, 0.9, error="connection refused")) + "\n")
@@ -6219,7 +6228,7 @@ class AuditRunRecordsTests(Fixture):
     defect-report write changes nothing, and a proof too long to keep fails the check."""
 
     def findings(self, report):
-        found = quasar.review_findings(textwrap.dedent(report))
+        found = review_records.review_findings(textwrap.dedent(report))
         print(f"\n{self._testMethodName}: {json.dumps(found)}", end="")
         return found
 
@@ -6273,7 +6282,7 @@ class AuditRunRecordsTests(Fixture):
 
     def test_audit_run_records_none_items_are_not_blocking_issues(self):
         def blocking(item):
-            found = quasar.review_findings(f"Blocking issues:\n- {item}\n")["blocking"]
+            found = review_records.review_findings(f"Blocking issues:\n- {item}\n")["blocking"]
             print(f"\n- {item}  ->  blocking: {found}", end="")
             return found
         for item in ("none Catch: judgment", "None. Catch: none needed", "None.", "none",
@@ -6341,7 +6350,7 @@ class AuditRunRecordsTests(Fixture):
         self.assertEqual(self.phase_state(d, "a")["status"], "running")
 
     def test_audit_run_records_proof_over_the_line_cap_fails_check(self):
-        cap = quasar.PROOF_KEEP_LINES
+        cap = core.PROOF_KEEP_LINES
         d = self.write_nebula([phase("a", proof=(f"seq 1 {cap + 1}",)),
                                phase("b", proof=(f"seq 1 {cap}",))])
         self.commit_in(self.start("a")["worktree"], "a.txt")

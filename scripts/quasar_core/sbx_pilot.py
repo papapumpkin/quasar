@@ -9,8 +9,10 @@ import shutil
 import tempfile
 from urllib.parse import urlsplit
 
+from quasar_core import core
+from quasar_core import gitops
 from quasar_core import ledger
-from quasar_core import quasar
+from quasar_core import nebula_store
 from quasar_core.sbx_git import Git, WORKSPACE, TREE_LIMIT
 from quasar_core.sbx_runtime import CODEX_VERSION, HOST, SHA, BoundaryError, Runtime, bounded, digest, require, trusted_json
 
@@ -104,7 +106,7 @@ def start_guest(nebula, state, phase, tip, new_refs):
     try:
         seed(runtime, guest, store, tip)
         store.update_many([(ref, sha, "0" * 40) for ref, sha in new_refs.items()])
-    except (BoundaryError, OSError, quasar.QuasarError) as error:
+    except (BoundaryError, OSError, core.QuasarError) as error:
         runtime.discard(guest["name"], error)
         raise
     phase.update(sbx_guest=guest, sbx_base=tip, sbx_candidate=tip, sbx_parent=tip)
@@ -120,7 +122,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
     runtime = open_runtime(state)
     runtime.validate(phase["sbx_guest"])
     store = Git(nebula.repo)
-    require(phase["sbx_candidate"] == store.sha(quasar.branch_ref(phase["branch"])) == head,
+    require(phase["sbx_candidate"] == store.sha(gitops.branch_ref(phase["branch"])) == head,
             "isolated candidate ref changed outside the transport")
     start = phase.get("start_sha")
     require(start is None or isinstance(start, str) and SHA.fullmatch(start),
@@ -147,7 +149,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
             denied = current
             if kind == "proof" and code == 0:
                 rows = [line.decode("ascii") for line in output.splitlines() if line in allowed_rows]
-                require(len(rows) <= quasar.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
+                require(len(rows) <= core.PROOF_KEEP_LINES, "isolated proof exceeded its scenario limit")
                 proof_rows[len(outcomes)] = rows
             if code:
                 scope = kind if kind in ("setup", "proof") else "check"
@@ -181,7 +183,7 @@ def verify(nebula, state, phase, head, setup, checks, proof_commands, timeout, *
 
 
 def validate_evidence(nebula, state, phase, sha):
-    require(sha == Git(nebula.repo).sha(quasar.branch_ref(phase["branch"])),
+    require(sha == Git(nebula.repo).sha(gitops.branch_ref(phase["branch"])),
             "isolated candidate ref changed outside the transport")
     open_runtime(state).validate(phase["sbx_guest"])
     result = phase.get("sbx_verification", {})
@@ -197,8 +199,8 @@ def validate_evidence(nebula, state, phase, sha):
 
 def worker_operation(nebula, pid, operation, command=None):
     with nebula.lock():
-        _, _, state, phase = quasar._running_phase(nebula, pid)
-        require(quasar.run_runtime(state) == "sbx", "phase does not use the isolated coder")
+        _, _, state, phase = nebula_store._running_phase(nebula, pid)
+        require(nebula_store.run_runtime(state) == "sbx", "phase does not use the isolated coder")
         runtime = open_runtime(state)
         guest = phase["sbx_guest"]
         store = Git(nebula.repo)
@@ -216,7 +218,7 @@ def worker_operation(nebula, pid, operation, command=None):
                            + phase["sbx_base"] + ' --'
         ], 30)
         require(code == 0, "guest could not export candidate patch")
-        base = store.sha(quasar.branch_ref(nebula.branch))
+        base = store.sha(gitops.branch_ref(nebula.branch))
         require(base == phase["sbx_base"],
                 "integration advanced; resume quasar coder to prepare the new base")
         candidate = store.import_patch(base, patch)
@@ -224,7 +226,7 @@ def worker_operation(nebula, pid, operation, command=None):
         if base == phase["sbx_parent"] and store.diff(base, old) == store.diff(base, candidate):
             ledger.record(nebula.dir, {"event": "candidate-submitted", "phase": pid, "sha": old})
             return {"candidate": old}
-        store.update(quasar.branch_ref(phase["branch"]), candidate, old)
+        store.update(gitops.branch_ref(phase["branch"]), candidate, old)
         phase.update(sbx_candidate=candidate, sbx_parent=base)
         for key in ("checked_sha", "proof_hash", "approved_sha", "sbx_verification"):
             phase.pop(key, None)
@@ -238,7 +240,7 @@ def prepare_rebase(nebula, state, phase, runtime):
     """Move a live worker to the current integration while retaining its edits."""
     store = Git(nebula.repo)
     previous = phase["sbx_base"]
-    base = store.sha(quasar.branch_ref(nebula.branch))
+    base = store.sha(gitops.branch_ref(nebula.branch))
     if base == previous:
         return ""
     guest = phase["sbx_guest"]

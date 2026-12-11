@@ -15,9 +15,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from quasar_core import audit
+from quasar_core import core
 from quasar_core import judge
 from quasar_core import ledger
-from quasar_core import quasar
+from quasar_core import nebula_store
+from quasar_core import review_doc
+from quasar_core import review_records
+from quasar_core import spectext
 
 KIND = "judge-replay"
 CONFLICTS_FILE = "replay-conflicts.json"
@@ -82,7 +86,7 @@ def check_case(data):
         raise ValueError("ledger replay requires frozen round and ledger-prefix hashes")
     labels = data["criterion_labels"]
     expected = {f"done_{i}" for i, _ in enumerate(judge.done_when_items(
-        quasar.sections(phase["body"]).get("done when", ""), include_prose=True), 1)}
+        spectext.sections(phase["body"]).get("done when", ""), include_prose=True), 1)}
     if (not isinstance(labels, dict) or not set(labels) <= expected
             or any(v not in judge.TYPED_OPTIONS for v in labels.values())):
         raise ValueError("criterion labels must map Done when IDs to typed outcomes")
@@ -105,11 +109,11 @@ def verify_archive_spec(data, p):
             or not isinstance(p.get("capture_source"), str) or not p["capture_source"]):
         raise ValueError("archive requires historical spec files and a capture receipt reference")
     try:
-        phase, body = quasar.parse_frontmatter(phase_text)
-        nebula, overview = quasar.parse_frontmatter(nebula_text)
-    except quasar.QuasarError as exc:
+        phase, body = spectext.parse_frontmatter(phase_text)
+        nebula, overview = spectext.parse_frontmatter(nebula_text)
+    except core.QuasarError as exc:
         raise ValueError("archive spec frontmatter is invalid") from exc
-    fixed = {k: v for k, v in quasar.sections(overview).items() if k != "decisions"}
+    fixed = {k: v for k, v in spectext.sections(overview).items() if k != "decisions"}
     meta = {k: v for k, v in nebula.items() if k != "pr"}
     hashes_match = (digest(phase_text.encode()) == p["spec_hash"]
                     and digest(json.dumps([meta, fixed], sort_keys=True).encode()) == p["nebula_hash"])
@@ -148,8 +152,8 @@ def strict_events(path):
 
 
 def capture_proof(neb, pid, sha, current, check):
-    files = [neb.proofs_dir / f"{pid}.md", *quasar.round_files(neb.proofs_dir / pid),
-             *quasar.round_files(neb.proofs_dir / pid / quasar.CHECK_PROOFS)]
+    files = [neb.proofs_dir / f"{pid}.md", *review_records.round_files(neb.proofs_dir / pid),
+             *review_records.round_files(neb.proofs_dir / pid / core.CHECK_PROOFS)]
     captured = check.get("proof_hash")
     if captured is None and current.get("checked_sha") == sha:
         captured = current.get("proof_hash")
@@ -217,7 +221,7 @@ def joined_review(repo, neb, state, meta, phases, events, index, event, round_ha
         return None, "missing_comparison_base"
     try:
         diff, changes = diff_for(repo, base, sha)
-    except quasar.QuasarError:
+    except core.QuasarError:
         return None, "missing_git_objects"
     provenance = {"kind": "ledger", "base": base, "reviewed_at": event["ts"],
                   "checked_sha": sha, "reviewed_sha": sha, "verdict": event["verdict"],
@@ -228,7 +232,7 @@ def joined_review(repo, neb, state, meta, phases, events, index, event, round_ha
                   "review_receipt": f"ledger:{index + 1}/round:{event['round']}/check:{check_at + 1}"}
     case = real_case(neb.dir.name, pid, sha, event["verdict"], phase, proof, diff, changes,
                      provenance)
-    checks = quasar.as_list(meta.get("checks")) + phase["checks"]
+    checks = spectext.as_list(meta.get("checks")) + phase["checks"]
     if checks:
         case["data"]["facts"]["check_results"] = {"sha": sha, "commands": dict.fromkeys(checks, "0")}
     return case, None
@@ -236,13 +240,13 @@ def joined_review(repo, neb, state, meta, phases, events, index, event, round_ha
 
 def build_cases(repo, exclude, diff_for, verdict_line):
     cases, skipped, conflicts = [], Counter(), set()
-    root = quasar.quasar_home() / quasar.repo_key(repo)
-    for folder in quasar.nebula_dirs(root):
-        neb = quasar.Nebula(folder.name, cwd=repo)
+    root = nebula_store.quasar_home() / nebula_store.repo_key(repo)
+    for folder in nebula_store.nebula_dirs(root):
+        neb = nebula_store.Nebula(folder.name, cwd=repo)
         try:
             with neb.lock():
                 found, counts, blocked = read_nebula(repo, neb, diff_for, verdict_line)
-        except (OSError, ValueError, KeyError, TypeError, quasar.QuasarError):
+        except (OSError, ValueError, KeyError, TypeError, core.QuasarError):
             skipped["replay_unreadable_history"] += 1
         else:
             conflicts.update(blocked)
@@ -258,14 +262,14 @@ def read_nebula(repo, neb, diff_for, verdict_line):
     verdicts = defaultdict(set)
     for _, event in reviews:
         phase, sha = event.get("phase"), event.get("sha")
-        if matches(quasar.NAME_RE, phase) and matches(SHA, sha):
+        if matches(core.NAME_RE, phase) and matches(SHA, sha):
             verdict = event.get("verdict")
             if verdict in ("pass", "fail"):
                 verdicts[phase, sha].add(verdict)
     conflicts = {key for key, labels in verdicts.items() if labels == {"pass", "fail"}}
     try:
         cases, skipped = join_nebula(repo, neb, events, reviews, conflicts, diff_for, verdict_line)
-    except (OSError, ValueError, KeyError, TypeError, quasar.QuasarError):
+    except (OSError, ValueError, KeyError, TypeError, core.QuasarError):
         cases, skipped = [], Counter(replay_unreadable_history=1)
     return cases, skipped, {(neb.dir.name, pid, sha) for pid, sha in conflicts}
 
@@ -280,7 +284,7 @@ def join_nebula(repo, neb, events, reviews, conflicts, diff_for, verdict_line):
         return [], Counter(replay_invalid_spec=1)
     rounds, hashes = {}, {}
     for pid in state["phases"]:
-        for path in quasar.round_files(neb.reviews_dir / pid):
+        for path in review_records.round_files(neb.reviews_dir / pid):
             raw = path.read_bytes()
             match = verdict_line.fullmatch(raw.decode().split("\n", 1)[0])
             key = pid, int(path.stem)
@@ -428,7 +432,7 @@ def frozen_snapshot(run_dir):
     stored = json.loads(path.read_text())
     manifest = stored["manifest"]
     if content_hash(manifest) != stored["sha256"]:
-        raise quasar.QuasarError("replay snapshot integrity check failed")
+        raise core.QuasarError("replay snapshot integrity check failed")
     return manifest
 
 
@@ -450,7 +454,7 @@ def run_arm(options, case):
     settings, profile, variant = options["settings"], options["profile"], options["variant"]
     data = case["data"]
     phase = data["phase_file"]
-    spec = quasar.sections(phase["body"])
+    spec = spectext.sections(phase["body"])
     proof, diff, facts = data["proof"], data["diff"], data["facts"]
     if variant == "paraphrase":
         spec["done when"] = data["variants"][variant]
@@ -485,7 +489,7 @@ def facts_to_changes(facts):
 
 def worker_command() -> list[str]:
     """The argv of the worker that runs one arm on one case, read as JSON on stdin."""
-    return quasar.program_command("judge_replay")
+    return core.program_command("judge_replay")
 
 
 def bounded_arm(options, case, seconds):
@@ -507,7 +511,7 @@ def freeze(run_dir, manifest):
     """Store the snapshot once, or confirm an earlier one matches it."""
     if (run_dir / "snapshot.json").is_file():
         if frozen_snapshot(run_dir) != manifest:
-            raise quasar.QuasarError("replay inputs changed; use a new run ID")
+            raise core.QuasarError("replay inputs changed; use a new run ID")
     else:
         audit.write_json(run_dir / "snapshot.json", {"manifest": manifest, "sha256": content_hash(manifest)})
 
@@ -740,7 +744,7 @@ def criterion_metrics(cases, rows):
         data = c["data"]
         labels = data["criterion_labels"]
         totals["expected"] += len(judge.done_when_items(
-            quasar.sections(data["phase_file"]["body"]).get("done when", ""), include_prose=True))
+            spectext.sections(data["phase_file"]["body"]).get("done when", ""), include_prose=True))
         totals.update(labels.values())
         row = rows.get(c["id"])
         available = (row["output"] or {}).get("criteria", {}) if row and not row["error"] else {}
@@ -924,10 +928,10 @@ def summary(result, rows, manifest):
             done = [r for (a, cid), r in originals.items() if a == name and cid in members[cohort]]
             reasons = Counter((r["output"] or {}).get("defer_reason") for r in done if not r["error"])
             reasons.pop(None, None)
-            by_reason = ", ".join(f"{quasar._cell(k)} {v}" for k, v in sorted(reasons.items())) or "none"
+            by_reason = ", ".join(f"{review_doc._cell(k)} {v}" for k, v in sorted(reasons.items())) or "none"
             counts = arm[key]
             lat, tok = arm[f"{key}_resources"]["latency_ms"], arm[f"{key}_resources"]["input_tokens"]
-            out.append(f"| {quasar._cell(name)} | {cohort} | {counts['n']} | {counts['flag']} | "
+            out.append(f"| {review_doc._cell(name)} | {cohort} | {counts['n']} | {counts['flag']} | "
                        f"{counts['clear']} | {counts['defer']} | {counts['unfitted']} | "
                        f"{sum(risk(r) is not None for r in done)} | {sum(bool(r['error']) for r in done)} | "
                        f"{by_reason} | {_num(lat['p50'])}/{_num(lat['p95'])} | "
@@ -940,7 +944,7 @@ def summary(result, rows, manifest):
     for name, arm in result["arms"].items():
         cal = arm["real_test_calibration"]
         raw, scaled = cal["raw"], cal.get("temperature", {})
-        out.append(f"| {quasar._cell(name)} | {raw['n']} | {_num(raw.get('brier'))} | "
+        out.append(f"| {review_doc._cell(name)} | {raw['n']} | {_num(raw.get('brier'))} | "
                    f"{_num(raw.get('log_loss'))} | {_num(scaled.get('fit'))} | "
                    f"{_num(scaled.get('brier'))} | {_num(scaled.get('log_loss'))} |")
     flips = [(name, cohort, variant, m) for name, arm in result["arms"].items()
@@ -951,7 +955,7 @@ def summary(result, rows, manifest):
         return out + ["No variant pairs were run."]
     out += ["| arm | cohort | variant | pairs | probability flips | action flips |",
             "| --- | --- | --- | --- | --- | --- |"]
-    return out + [f"| {quasar._cell(name)} | {cohort} | {variant} | {m['pairs']} | "
+    return out + [f"| {review_doc._cell(name)} | {cohort} | {variant} | {m['pairs']} | "
                   f"{m.get('probability_flips', 0)} | {m['action_flips']} |"
                   for name, cohort, variant, m in flips]
 

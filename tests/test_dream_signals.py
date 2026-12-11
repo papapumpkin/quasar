@@ -24,7 +24,8 @@ from test_quasar import NEBULA_MD, Fixture, phase, sh  # noqa: E402
 from quasar_core import dream_signals  # noqa: E402
 from quasar_core import ledger  # noqa: E402
 from quasar_core import lessons  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import cli  # noqa: E402
+from quasar_core import gitops  # noqa: E402
 
 FAILED_ROUND = """\
 Verdict: fail at {sha}
@@ -457,7 +458,7 @@ class AuditLearningTests(SignalsFixture):
     def stdout_and_stderr(self, *argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = quasar.main(list(argv))
+            code = cli.main(list(argv))
         self.assertEqual(code, 0, out.getvalue() + err.getvalue())
         return out.getvalue(), err.getvalue()
 
@@ -548,7 +549,7 @@ class AuditLearningTests(SignalsFixture):
         self.write_nebula([phase("a")], name="other")
         with mock.patch.object(lessons, "nebula_names", wraps=lessons.nebula_names) as names:
             data = self.signals()
-        names.assert_called_once_with(quasar.repo_root("."))
+        names.assert_called_once_with(gitops.repo_root("."))
         self.assertEqual([n["name"] for n in data["nebulas"]], ["demo", "other"])
         source = (Path(__file__).resolve().parent.parent / "scripts" / "quasar_core" / "dream_signals.py").read_text()
         self.assertNotIn("iterdir()", source.split("def gather")[1].split("\ndef ")[0])

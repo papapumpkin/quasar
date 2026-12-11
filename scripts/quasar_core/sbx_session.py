@@ -14,8 +14,9 @@ import sys
 import tempfile
 import time
 
+from quasar_core import core
 from quasar_core import ledger
-from quasar_core import quasar
+from quasar_core import nebula_store
 from quasar_core.sbx_pilot import worker_operation
 from quasar_core.sbx_runtime import CODEX_VERSION, BoundaryError, bounded, object_json, require
 
@@ -44,7 +45,7 @@ def broker_config(nebula_name: str, phase: str, repository: str) -> list[str]:
     """The Codex flags that start this module as the phase's MCP broker."""
     return (config("mcp_servers.broker.command", sys.executable)
             + config("mcp_servers.broker.args",
-                     quasar.program_command("sbx_session", nebula_name, phase, repository)[1:]))
+                     core.program_command("sbx_session", nebula_name, phase, repository)[1:]))
 
 
 class AppServer:
@@ -208,7 +209,7 @@ def turn(nebula, phase, prompt):
                 try:
                     require(process.wait(timeout=10) == 0, "restricted Codex session did not close")
                 except subprocess.TimeoutExpired as exc:
-                    raise quasar.QuasarError("restricted Codex session did not close") from exc
+                    raise core.QuasarError("restricted Codex session did not close") from exc
                 return "\n".join(messages)[:32768]
             finally:
                 if process.poll() is None:
@@ -237,7 +238,7 @@ def blocked(nebula, phase, operation, error):
     try:
         with nebula.lock():
             ledger.record(nebula.dir, {"event": "broker-blocked", "phase": phase, "operation": operation,
-                                       "reason": str(error), "cause": quasar.error_text(error)})
+                                       "reason": str(error), "cause": core.error_text(error)})
     except OSError as exc:
         print(f"warning: ledger: {exc}", file=sys.stderr)
     text = f"Broker operation blocked: {error}" if isinstance(error, BoundaryError) else "Broker operation blocked."
@@ -264,7 +265,7 @@ def mcp(nebula, phase):
             try:
                 result = model_request(nebula, phase, operation, params.get("arguments", {}))
                 body = {"content": [{"type": "text", "text": json.dumps(result)}]}
-            except quasar.QuasarError as error:
+            except core.QuasarError as error:
                 body = blocked(nebula, phase, operation if operation in TOOLS else None, error)
             reply["result"] = body
         elif method == "ping":
@@ -282,8 +283,8 @@ def main():
     parser.add_argument("repository")
     args = parser.parse_args()
     try:
-        return mcp(quasar.Nebula(args.nebula, cwd=args.repository), args.phase)
-    except quasar.QuasarError as exc:
+        return mcp(nebula_store.Nebula(args.nebula, cwd=args.repository), args.phase)
+    except core.QuasarError as exc:
         print(f"isolated session blocked: {exc}", file=sys.stderr)
         return 1
 

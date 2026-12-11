@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from quasar_core import quasar
+from quasar_core import nebula_store
 
 MAX_ENTRIES = 15
 MAX_IDEAS = 10
@@ -92,12 +92,12 @@ PROPAGATION_FIX = ("this entry tells agents to copy or pass on text; say what th
 
 def lessons_path(repo: Path) -> Path:
     """Where the repository's lessons file lives (it may not exist)."""
-    return quasar.quasar_home() / quasar.repo_key(repo) / "lessons.md"
+    return nebula_store.quasar_home() / nebula_store.repo_key(repo) / "lessons.md"
 
 
 def nebula_names(repo: Path) -> set[str]:
     """The repository's nebulas: folders beside the lessons file that hold a nebula.md."""
-    root = quasar.quasar_home() / quasar.repo_key(repo)
+    root = nebula_store.quasar_home() / nebula_store.repo_key(repo)
     if not root.is_dir():
         return set()
     return {d.name for d in root.iterdir() if (d / "nebula.md").is_file()}

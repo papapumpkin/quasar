@@ -32,16 +32,23 @@ from pathlib import Path
 from typing import Callable
 
 from quasar_core import audit
+from quasar_core import core
+from quasar_core import gitops
 from quasar_core import judge
 from quasar_core import judge_replay
 from quasar_core import ledger
 from quasar_core import lessons
-from quasar_core import quasar
+from quasar_core import nebula_store
+from quasar_core import proof_runs
+from quasar_core import review_doc
+from quasar_core import review_records
 from quasar_core import scheduler
-from quasar_core.quasar import QuasarError, git
+from quasar_core import spectext
+from quasar_core.core import QuasarError
+from quasar_core.gitops import git
 from quasar_core.skilleval import modelcall
 
-NAME_RE = quasar.NAME_RE
+NAME_RE = core.NAME_RE
 SOURCES = ("real", "scripted", "written")
 CASE_KEYS = ("id", "kind", "group", "source", "label", "defect", "data")
 RESULT_KEYS = ("output", "latency_ms", "input_tokens", "cost_usd", "error")
@@ -95,7 +102,7 @@ def register_scorer(name: str, fn, summary=None) -> None:
 # --------------------------------------------------------------------------
 
 def experiments_dir(repo: Path) -> Path:
-    return quasar.quasar_home() / quasar.repo_key(repo) / quasar.EXPERIMENTS
+    return nebula_store.quasar_home() / nebula_store.repo_key(repo) / core.EXPERIMENTS
 
 
 @contextlib.contextmanager
@@ -113,7 +120,7 @@ def rewriter(repo: Path):
 
 
 def read_json_file(path: str, what: str):
-    text = quasar.read_report(path, what)
+    text = review_records.read_report(path, what)
     try:
         return json.loads(text)
     except ValueError as e:
@@ -258,7 +265,7 @@ def build_cases(rebuild: bool, exclude: list[str], kinds: list[str] | None = Non
         raise QuasarError(f"unknown case kind {', '.join(unknown)}; "
                           f"the buildable kinds are {', '.join(sorted(CASE_BUILDERS))}")
     selected = sorted(set(kinds) if kinds else CASE_BUILDERS)
-    repo = quasar.repo_root(".")
+    repo = gitops.repo_root(".")
     root = experiments_dir(repo)
     rewrite = rewriter(repo)
     kept = 0
@@ -294,7 +301,7 @@ def build_cases(rebuild: bool, exclude: list[str], kinds: list[str] | None = Non
 
 
 def summary() -> dict:
-    root = experiments_dir(quasar.repo_root("."))
+    root = experiments_dir(gitops.repo_root("."))
     return case_summary(root, flat_skips(read_skips(root)))
 
 
@@ -311,7 +318,7 @@ def add_case(path: str) -> str:
             raise QuasarError("synthetic replay imports require fixture provenance")
     elif case["source"] != "written":
         raise QuasarError(f"refusing case file {path}: an added case's source must be written")
-    repo = quasar.repo_root(".")
+    repo = gitops.repo_root(".")
     root = experiments_dir(repo)
     if case["kind"] != judge_replay.KIND:
         case = audit.scrub(case, rewriter(repo))
@@ -478,7 +485,7 @@ def review_facts(data: dict) -> dict:
 def _round_verdicts(folder: Path) -> list[tuple[str, str]]:
     """(verdict, sha) of each review round, in order."""
     out = []
-    for f in quasar.round_files(folder):
+    for f in review_records.round_files(folder):
         m = VERDICT_LINE.match(f.read_text(errors="replace").split("\n", 1)[0])
         if m:
             out.append((m.group(1), m.group(2)))
@@ -492,7 +499,7 @@ def _has_commit(repo: Path, sha: str | None) -> bool:
 
 def _diff(repo: Path, base: str, sha: str) -> tuple[str, str]:
     """The phase's diff from its merge-base with `base`, and its name-status form,
-    with the flags `quasar.phase_diff` uses."""
+    with the flags `proof_runs.phase_diff` uses."""
     mb = git("merge-base", base, sha, cwd=repo)
     out = []
     for extra in ([], ["--name-status", "-z"]):
@@ -506,10 +513,10 @@ def _diff(repo: Path, base: str, sha: str) -> tuple[str, str]:
 
 def real_review_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Counter]:
     cases, skipped = [], Counter()
-    for folder in quasar.nebula_dirs(quasar.quasar_home() / quasar.repo_key(repo)):
+    for folder in nebula_store.nebula_dirs(nebula_store.quasar_home() / nebula_store.repo_key(repo)):
         if folder.name in exclude or not (folder / "state.json").is_file():
             continue
-        neb = quasar.Nebula(folder.name, cwd=repo)
+        neb = nebula_store.Nebula(folder.name, cwd=repo)
         state = json.loads(neb.state_path.read_text())
         _, phases, _, _ = neb.load_spec()
         landed = {ph.get("merge_index"): ph.get("commit") for ph in state["phases"].values()
@@ -543,7 +550,7 @@ def real_review_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Count
                 "id": f"{folder.name}--{pid}--{sha[:8]}", "kind": "review", "group": folder.name,
                 "source": "real", "label": at_sha[-1], "defect": None,
                 "data": {"nebula": folder.name, "phase": pid, "sha": sha, "phase_file": phase_file,
-                         "spec": quasar.sections(phase["body"]),
+                         "spec": spectext.sections(phase["body"]),
                          "facts": judge.phase_facts(changes, proof, sha, sha, phase_file),
                          "proof": proof, "diff": diff, "notes": None}})
     return sorted(cases, key=lambda c: c["id"]), skipped
@@ -812,13 +819,13 @@ def _real_label(own: list[dict], n: dict | None, deps_passed: bool) -> str | Non
     if kind == "review" and e.get("verdict") == "pass":
         return "land" if nk == "land" else None
     if kind == "review" and e.get("verdict") == "fail":
-        if quasar.failed_reviews(own) < quasar.REVIEW_CAP and scheduler.repeat_failure(own):
+        if review_records.failed_reviews(own) < core.REVIEW_CAP and scheduler.repeat_failure(own):
             starts = [x for x in own if x.get("event") == "start"]
-            resets = nk == "start" and quasar.resets_review_count(starts[-1] if starts else {}, n)
+            resets = nk == "start" and review_records.resets_review_count(starts[-1] if starts else {}, n)
             return "repeat-fail" if nk in ("check", "candidate-submitted", "set") or resets else None
         if nk in ("check", "candidate-submitted"):
             return "fix"
-        return "review-cap" if nk in ("start", "set") and quasar.failed_reviews(own) >= quasar.REVIEW_CAP else None
+        return "review-cap" if nk in ("start", "set") and review_records.failed_reviews(own) >= core.REVIEW_CAP else None
     if kind == "land" and e.get("outcome") == "behind":
         return "rebase" if nk in ("check", "candidate-submitted") else None
     if kind == "land" and e.get("outcome") == "needs-review":
@@ -853,7 +860,7 @@ def ledger_next_cases(name: str, specs: list[dict], raw: list[dict]) -> tuple[li
             starts = [x for j, x in own[e["phase"]] if j < i and x.get("event") == "start"]
             _, n = next_own(e["phase"], i)
             if (n and n.get("event") == "start"
-                    and quasar.spec_changed(starts[-1] if starts else {}, n)):
+                    and review_records.spec_changed(starts[-1] if starts else {}, n)):
                 barriers.append(i)
     barriers += [i for i, e in enumerate(raw) if _final_reviewer(e)]
     barriers.sort()
@@ -921,7 +928,7 @@ def real_next_cases(repo: Path, exclude: list[str]) -> tuple[list[dict], Counter
     for name in sorted(lessons.nebula_names(repo)):
         if name in exclude:
             continue
-        neb = quasar.Nebula(name, cwd=repo)
+        neb = nebula_store.Nebula(name, cwd=repo)
         raw = ledger.read_ledger(neb.dir)
         if not raw:
             continue
@@ -1140,7 +1147,7 @@ def claude_arm(options: dict, case: dict) -> dict:
         if not isinstance(system_file, str) or Path(system_file).is_absolute():
             return result(error="claude arm: system_file must be a path relative to the repository")
         try:
-            system = (quasar.repo_root(".") / system_file).read_text()
+            system = (gitops.repo_root(".") / system_file).read_text()
         except (OSError, UnicodeDecodeError, QuasarError) as e:
             return result(error=f"claude arm: can't read system_file {system_file}: {e}")
     labels = []
@@ -1264,7 +1271,7 @@ def run(path: str, limit: int | None) -> str:
         raise QuasarError(f"refusing experiment file {path}: {problem}")
     if limit is not None and limit < 1:
         raise QuasarError("--limit must be 1 or more")
-    repo = quasar.repo_root(".")
+    repo = gitops.repo_root(".")
     root = experiments_dir(repo)
     if exp["case_kind"] == judge_replay.KIND:
         run_dir = runs_dir(root) / exp["name"]
@@ -1468,7 +1475,7 @@ def gate_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
              "| arm | t | covered / passing test | misses | errors | ECE | T | ECE at T | qualifies |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, m in arms.items():
-        lines.append(f"| {quasar._cell(name)} | {_f(m['threshold'])} | "
+        lines.append(f"| {review_doc._cell(name)} | {_f(m['threshold'])} | "
                      f"{_share(m['covered'], m['passing_test'])} | {m['misses']} | {m['errors']} | "
                      f"{_f(m['ece'])} | {_f(m['temperature'], '.2f')} | {_f(m['ece_scaled'])} | "
                      f"{'yes' if m['qualifies'] else 'no: ' + m['why']} |")
@@ -1522,7 +1529,7 @@ def accuracy_scorer(cases: list[dict], results: dict, exp: dict) -> dict:
              "label. All cases: the share of every case, an error counting as wrong.", "",
              "| arm | correct / scored test | correct / all cases | errors | qualifies |",
              "| --- | --- | --- | --- | --- |"]
-    lines += [f"| {quasar._cell(n)} | {_share(m['correct'], m['scored_test'])} | "
+    lines += [f"| {review_doc._cell(n)} | {_share(m['correct'], m['scored_test'])} | "
               f"{_share(m['correct_all'], m['cases_all'])} | {m['errors']} | "
               f"{'yes' if m['qualifies'] else 'no: ' + m['why']} |" for n, m in arms.items()]
     lines.append("")
@@ -1589,7 +1596,7 @@ def report_lines(exp: dict, cases: list[dict], lines: list[dict]) -> list[str]:
         tokens = [r["input_tokens"] for r in ran if _is_number(r["input_tokens"])]
         cost = sum(r["cost_usd"] or 0 for r in lines if r["arm"] == a)
         role = "baseline" if a == exp["baseline"] else "candidate" if a in cands else "reference"
-        out.append(f"| {quasar._cell(a)} | {role} | {len(ran)} | {errors_of(rs)} | "
+        out.append(f"| {review_doc._cell(a)} | {role} | {len(ran)} | {errors_of(rs)} | "
                    f"{_f(median_latency(rs.values()), '.0f')} | "
                    f"{_f(statistics.mean(tokens) if tokens else None, '.0f')} | ${cost:.2f} |")
         if any(r is not None and r["error"] == BUDGET_ERROR for r in rs.values()):
@@ -1620,7 +1627,7 @@ def write_report(root: Path, run_dir: Path) -> str:
 
 def report(run_id: str | None) -> str:
     """(Re)write the run's report and return it; None means the latest run."""
-    root = experiments_dir(quasar.repo_root("."))
+    root = experiments_dir(gitops.repo_root("."))
     folder = runs_dir(root)
     runs = [p for p in folder.iterdir() if (p / "experiment.json").is_file()] if folder.is_dir() else []
     if run_id is None:

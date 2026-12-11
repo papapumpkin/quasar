@@ -1238,9 +1238,20 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `agents/verifier.md` | Audit verifier: tries to reproduce reported issues in a throwaway checkout |
 | `.codex-plugin/plugin.json` | Codex's manifest for the plugin; its version must match `.claude-plugin/plugin.json` |
 | `hosts/` | One notes file per host (`claude-code.md`, `codex.md`): how the host-neutral skills' agent roles, spawning, resuming, waiting and skill invocation are done there; `codex.md` also covers Codex's one-time setup, sandbox and hook trust |
-| `scripts/quasar.py`, `scripts/guard.py`, `scripts/skilleval.py` | Entry scripts, the paths skills, agents and the hook run: thin wrappers over `quasar_core.quasar`, `quasar_core.guard` and `quasar_core.skilleval.cli` |
-| `scripts/quasar_core/` | The Python package (standard library only) that holds all the code; its modules import one another as `from quasar_core import <module>` |
-| `scripts/quasar_core/quasar.py` | Deterministic bookkeeping: validation, dependency order, worktrees, checks, reviews, landing, the review page |
+| `scripts/quasar.py`, `scripts/guard.py`, `scripts/skilleval.py` | Entry scripts, the paths skills, agents and the hook run: thin wrappers over `quasar_core.cli`, `quasar_core.guard` and `quasar_core.skilleval.cli` |
+| `scripts/quasar_core/` | The Python package (standard library only) that holds all the code; its modules import one another as `from quasar_core import <module>`. A command module defines `cmd_*` functions; a base module defines none and never imports a command module or `cli` |
+| `scripts/quasar_core/cli.py` | Neither base nor command module: the argument parser, `main` and the signal handlers behind `scripts/quasar.py`, dispatching to the command modules |
+| `scripts/quasar_core/core.py` | Base module: constants, exit statuses and the error type every module shares, and how a module starts as a program |
+| `scripts/quasar_core/spectext.py` | Base module: reading spec text: frontmatter, `## ` sections and fenced code |
+| `scripts/quasar_core/gitops.py` | Base module: git helpers: refs, branches, worktrees, their index and an in-progress rebase |
+| `scripts/quasar_core/nebula_store.py` | Base module: where nebulas live and what they hold: spec, state and lock, the dependency graph, approval and a running phase |
+| `scripts/quasar_core/review_records.py` | Base module: review and defect rounds, reviewers' reports and findings, judgements and failed-review counts |
+| `scripts/quasar_core/proof_runs.py` | Base module: running checks and proofs in a clean checkout, the likely-secrets scan, and a phase's commits and diff |
+| `scripts/quasar_core/review_doc.py` | Base module: the Markdown document behind `render` and the sections of the review page behind `view` |
+| `scripts/quasar_core/nebula_commands.py` | Command module: `dir`, `list`, `validate`, `ready`, `status`, `context`, `render`, `findings`, `stack`, `summary` and `clean` |
+| `scripts/quasar_core/phase_commands.py` | Command module: `start`, `check`, `review`, `land`, `set` and `agent` |
+| `scripts/quasar_core/sandbox_commands.py` | Command module: `coder`, `candidate` and `publish` for isolated phases |
+| `scripts/quasar_core/subsystem_commands.py` | Command module: the commands that hand their work to a subsystem module: `view`, `comments`, the judge commands, `lessons`, `audit`, `experiment`, `next`, `signals`, `codex-agents` and the preflights |
 | `scripts/quasar_core/scheduler.py` | The scheduler's next step, decided from a nebula's phases and ledger, behind `next` |
 | `scripts/quasar_core/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
 | `scripts/quasar_core/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |

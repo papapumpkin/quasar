@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from quasar_core import quasar  # noqa: E402
+from quasar_core import spectext  # noqa: E402
 
 DREAMER = "agents/dreamer.md"
 DREAM_SKILL = "skills/dream/SKILL.md"
@@ -36,7 +36,7 @@ Notes: <one line, or "none">
 
 
 def frontmatter(rel: str) -> tuple[dict, str]:
-    return quasar.parse_frontmatter((ROOT / rel).read_text())
+    return spectext.parse_frontmatter((ROOT / rel).read_text())
 
 
 class DreamerAgentTests(unittest.TestCase):

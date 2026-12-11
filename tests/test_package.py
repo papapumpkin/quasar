@@ -58,6 +58,32 @@ with open(out, "w") as f:
 PLANTED = 'open({marker!r}, "a").write({name!r} + "\\n")\nraise RuntimeError("planted {name} imported")\n'
 
 
+def imported_modules(tree: ast.AST) -> set[str]:
+    """The quasar_core modules a module imports, in any form and anywhere in it:
+    `from quasar_core import m`, `import quasar_core.m` and `from quasar_core.m import x`."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module == "quasar_core":
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and (node.module or "").startswith("quasar_core."):
+            found.add(node.module.split(".")[1])
+        elif isinstance(node, ast.Import):
+            found |= {alias.name.split(".")[1] for alias in node.names if alias.name.startswith("quasar_core.")}
+    return found
+
+
+def layering_problems(sources: dict[str, str]) -> list[str]:
+    """Base modules (no top-level cmd_* function, other than cli) that import a command module
+    or cli. `sources` maps a module name to its source. skilleval is a separate CLI with its own
+    cmd_* functions, so it is ignored both as importer and as imported."""
+    trees = {name: ast.parse(text) for name, text in sources.items() if name != "skilleval"}
+    commands = {name for name, tree in trees.items()
+                if any(isinstance(n, ast.FunctionDef) and n.name.startswith("cmd_") for n in tree.body)}
+    upper = commands | {"cli"}
+    return [f"{name} imports {other}" for name, tree in sorted(trees.items()) if name not in upper
+            for other in sorted(imported_modules(tree) & upper)]
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -162,6 +188,24 @@ class PackageTests(unittest.TestCase):
         server = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
         self.assertIn(f"{(SCRIPTS / 'quasar.py').resolve()} view demo --foreground", server)
+
+
+    def test_base_modules_import_no_command_module_or_cli(self):
+        sources = {p.stem: p.read_text() for p in sorted((SCRIPTS / "quasar_core").glob("*.py"))}
+        self.assertIn("cli", sources)
+        self.assertEqual(layering_problems(sources), [])
+
+    def test_layering_rule_catches_every_import_form(self):
+        sources = {"cli": "def main(): pass\n", "commands": "def cmd_go(args): pass\n",
+                   "skilleval": "from quasar_core import commands\ndef cmd_probe(args): pass\n",
+                   "user": "from quasar_core import skilleval\nfrom quasar_core.skilleval import modelcall\n"}
+        self.assertEqual(layering_problems(sources), [])
+        for form in ("from quasar_core import commands", "import quasar_core.commands",
+                     "from quasar_core.commands import cmd_go", "def later():\n    from quasar_core import cli"):
+            with self.subTest(form=form):
+                broken = {**sources, "base": form + "\n"}
+                target = "cli" if form.endswith("cli") else "commands"
+                self.assertEqual(layering_problems(broken), [f"base imports {target}"])
 
     def test_documented_script_paths_exist(self):
         docs = [ROOT / "README.md", ROOT / "hooks" / "hooks.json", *sorted((ROOT / "skills").rglob("*.md")),

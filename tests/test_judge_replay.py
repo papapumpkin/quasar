@@ -11,10 +11,13 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent / "../scripts"))
 
 from quasar_core import audit
+from quasar_core import core
 from quasar_core import experiment
+from quasar_core import gitops
 from quasar_core import judge
 from quasar_core import judge_replay as replay
-from quasar_core import quasar
+from quasar_core import proof_runs
+from quasar_core import spectext
 
 DEFINITION = Path(__file__).resolve().parent.parent / "evals/fast-judge-evidence.json"
 
@@ -47,12 +50,12 @@ def archive_fixture(group, step, label):
     data = case["data"]
     phase_text = "---\nid: display\n---\n" + data["phase_file"]["body"]
     nebula_text = "---\ntitle: Fixture\n---\n## Goal\nCheck replay.\n"
-    _, data["phase_file"]["body"] = quasar.parse_frontmatter(phase_text)
-    meta, body = quasar.parse_frontmatter(nebula_text)
+    _, data["phase_file"]["body"] = spectext.parse_frontmatter(phase_text)
+    meta, body = spectext.parse_frontmatter(nebula_text)
     data["provenance"].update(
         kind="archive", phase_spec=phase_text, nebula_spec=nebula_text,
         spec_hash=replay.digest(phase_text.encode()),
-        nebula_hash=replay.digest(json.dumps([meta, quasar.sections(body)], sort_keys=True).encode()),
+        nebula_hash=replay.digest(json.dumps([meta, spectext.sections(body)], sort_keys=True).encode()),
         capture_source="fixture capture log",
     )
     case["id"] += "--archive"
@@ -78,7 +81,7 @@ def demo():
         for c in cases:
             assert experiment.case_problem(c) is None
             audit.write_json(experiment.cases_dir(root) / f"{c['id']}.json", c)
-        with (mock.patch.object(quasar, "repo_root", return_value=root),
+        with (mock.patch.object(gitops, "repo_root", return_value=root),
               mock.patch.object(experiment, "experiments_dir", return_value=root),
               mock.patch.dict(experiment.ARMS, {replay.KIND: fake_arm})):
             assert experiment.run(str(DEFINITION), None) == exp["name"]
@@ -258,7 +261,7 @@ class ReplayTests(unittest.TestCase):
             replay.freeze(run_dir, manifest)
             audit.write_json(run_dir / "experiment.json", manifest["experiment"])
             (run_dir / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-            with (mock.patch.object(quasar, "repo_root", return_value=root),
+            with (mock.patch.object(gitops, "repo_root", return_value=root),
                   mock.patch.object(experiment, "experiments_dir", return_value=root)):
                 printed = experiment.report("summary-fixture")
             self.assertEqual(json.loads((run_dir / "report.json").read_text()), result)
@@ -374,10 +377,10 @@ class ReplayTests(unittest.TestCase):
             events = [{"event": "land", "phase": "prep", "sha": integration, "outcome": "landed"},
                       {"event": "start", "phase": "display", "spec_hash": p["spec_hash"],
                        "nebula_hash": p["nebula_hash"]}]
-            archive = neb.proofs_dir / "display" / quasar.CHECK_PROOFS
+            archive = neb.proofs_dir / "display" / core.CHECK_PROOFS
             for round_, case in enumerate((rejected, accepted), 1):
                 data = case["data"]
-                quasar.keep_check_proof(archive, data["proof"].encode())
+                proof_runs.keep_check_proof(archive, data["proof"].encode())
                 (neb.reviews_dir / "display" / f"{round_:03d}.md").write_text(
                     f"Verdict: {case['label']} at {data['sha']}\n")
                 events += [{"event": "check", "phase": "display", "sha": data["sha"], "ok": True,
@@ -421,11 +424,11 @@ class ReplayTests(unittest.TestCase):
             for case in (archive, synthetic):
                 path = root / f"{case['id']}.json"
                 audit.write_json(path, case)
-                with (mock.patch.object(quasar, "repo_root", return_value=root),
+                with (mock.patch.object(gitops, "repo_root", return_value=root),
                       mock.patch.object(experiment, "experiments_dir", return_value=root)):
                     self.assertEqual(experiment.add_case(str(path)), case["id"])
             audit.write_json(experiment.cases_dir(root) / f"{old['id']}.json", old)
-            with (mock.patch.object(quasar, "repo_root", return_value=root),
+            with (mock.patch.object(gitops, "repo_root", return_value=root),
                   mock.patch.object(experiment, "experiments_dir", return_value=root),
                   mock.patch.dict(experiment.CASE_BUILDERS,
                                   {replay.KIND: lambda *_: ([untouched], {}, {key})}, clear=True)):
@@ -551,7 +554,7 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(report["arms"]["typed"]["real_fit"]["unattempted"], 1)
             self.assertEqual(report["status"], "inconclusive")
             cases[0]["data"]["notes"] = "a later note"
-            with self.assertRaisesRegex(quasar.QuasarError, "inputs changed"):
+            with self.assertRaisesRegex(core.QuasarError, "inputs changed"):
                 replay.run_frozen(root, replay.snapshot(exp, cases, {}, None), None)
 
     def test_interrupted_first_run_reports_and_resumes_past_torn_record(self):
@@ -570,7 +573,7 @@ class ReplayTests(unittest.TestCase):
             run_dir = experiment.runs_dir(root) / exp["name"]
             for c in cases:
                 audit.write_json(experiment.cases_dir(root) / f"{c['id']}.json", c)
-            with (mock.patch.object(quasar, "repo_root", return_value=root),
+            with (mock.patch.object(gitops, "repo_root", return_value=root),
                   mock.patch.object(experiment, "experiments_dir", return_value=root)):
                 with (mock.patch.dict(experiment.ARMS, {replay.KIND: interrupted}),
                       self.assertRaises(KeyboardInterrupt)):

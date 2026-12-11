@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from test_quasar import Fixture, phase, sh  # noqa: E402
 
 from quasar_core import audit  # noqa: E402
-from quasar_core import quasar  # noqa: E402
+from quasar_core import core  # noqa: E402
+from quasar_core import gitops  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
 
 
 def finding(title="Crash on empty input", severity="bug", location="app.py:3", **extra):
@@ -94,8 +96,8 @@ class AuditRecordsStartTests(AuditFixture):
         info = self.start_audit()
         self.assertEqual(set(info), {"id", "dir", "sha", "range", "paths"})
         self.assertRegex(info["id"], r"^\d{8}-\d{6}$")
-        key = quasar.repo_key(quasar.repo_root("."))
-        self.assertEqual(Path(info["dir"]), quasar.quasar_home() / key / "audits" / info["id"])
+        key = nebula_store.repo_key(gitops.repo_root("."))
+        self.assertEqual(Path(info["dir"]), nebula_store.quasar_home() / key / "audits" / info["id"])
         self.assertEqual((info["sha"], info["range"], info["paths"]), (self.head, None, []))
         self.assertEqual(json.loads((Path(info["dir"]) / "scope.json").read_text()),
                          {"sha": self.head, "range": None, "paths": []})
@@ -141,7 +143,7 @@ class AuditRecordsStartTests(AuditFixture):
         before = self.stored(info)
         fifo = self.files / "report.fifo"
         os.mkfifo(fifo)
-        script = Path(quasar.__file__).resolve().parent.parent / "quasar.py"
+        script = core.ENTRY_SCRIPT
         proc = subprocess.run([sys.executable, str(script), "audit", "record", info["id"],
                                "findings", str(fifo)], cwd=self.repo, capture_output=True,
                               text=True, timeout=5)
@@ -155,8 +157,8 @@ class AuditRecordsStartTests(AuditFixture):
         self.assertIn("outside the repository", self.refused("audit", "start", "../elsewhere"))
         self.assertIn("can't resolve", self.refused("audit", "start", "--range", "main..nowhere"))
         self.assertIn("A..B", self.refused("audit", "start", "--range", "main"))
-        self.assertFalse((quasar.quasar_home() / quasar.repo_key(self.repo) / "audits").exists()
-                         and any((quasar.quasar_home() / quasar.repo_key(self.repo) / "audits").iterdir()))
+        self.assertFalse((nebula_store.quasar_home() / nebula_store.repo_key(self.repo) / "audits").exists()
+                         and any((nebula_store.quasar_home() / nebula_store.repo_key(self.repo) / "audits").iterdir()))
 
     def test_audit_records_start_adds_a_suffix_when_the_id_is_taken(self):
         with mock.patch.object(audit.time, "strftime", return_value="20261202-120000"):
@@ -428,7 +430,7 @@ class AuditRecordsNebulaListingTests(AuditFixture):
         for argv in (("validate", "audits"), ("start", "audits", "one"), ("dir", "audits"),
                      ("status", "audits")):
             self.assertIn("reserved", self.refused(*argv))
-        self.assertFalse((quasar.quasar_home() / quasar.repo_key(self.repo) / "audits").exists())
+        self.assertFalse((nebula_store.quasar_home() / nebula_store.repo_key(self.repo) / "audits").exists())
 
 
 if __name__ == "__main__":
