@@ -22,6 +22,9 @@ RETRY_SECONDS = 30   # Rex keeps idempotency keys for "a short time" it doesn't 
 CWD_SECONDS = 3
 MAX_LABEL = 128
 MAX_LINK = 2048
+STATUSES = ("creating", "bound", "failed", "unknown", "misplaced")
+NEEDED = {"id", "request_id", "project", "project_path", "status", "host_id", "endpoint", "session_id",
+          "nebulas", "created_at", "reason"}   # what a binding can't be read without
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 UNKNOWN = ("Rex didn't confirm in time whether it created this session. "
            "If it is in Rex, attach it; Studio won't create it again")
@@ -32,8 +35,12 @@ def _not_found(binding_id) -> SessionError:
     return SessionError("not-found", f"no session {binding_id!r} in Studio")
 
 
-def _same_project(binding: dict, project: dict) -> bool:
-    return binding["project"] == project["id"] and binding["project_path"] == project["path"]
+def _project_of(binding: dict) -> tuple[str, str]:
+    return binding["project"], binding["project_path"]
+
+
+def same_project(binding: dict, project: dict) -> bool:
+    return _project_of(binding) == (project["id"], project["path"])
 
 
 def _host(binding: dict) -> dict:
@@ -69,7 +76,8 @@ class Sessions:
         """The bindings, newest last."""
         data = store.read_json(self.path.name, {"bindings": []}, self.path.parent)
         bindings = data.get("bindings") if isinstance(data, dict) else None
-        if not isinstance(bindings, list) or not all(isinstance(b, dict) and "id" in b for b in bindings):
+        if not isinstance(bindings, list) or not all(
+                isinstance(b, dict) and NEEDED <= b.keys() and b["status"] in STATUSES for b in bindings):
             raise StudioError("unavailable", f"Studio's {self.path.name} doesn't hold its sessions; fix or remove it")
         return bindings
 
@@ -114,8 +122,11 @@ class Sessions:
     def all(self) -> list[dict]:
         return self._bindings()[::-1]
 
+    def get(self, id: str) -> dict:
+        return self._pick(self._bindings(), id)
+
     def for_nebula(self, project: dict, nebula: str) -> dict | None:
-        return next((b for b in self.all() if _same_project(b, project) and nebula in b["nebulas"]), None)
+        return next((b for b in self.all() if same_project(b, project) and nebula in b["nebulas"]), None)
 
     def _add(self, bindings: list[dict], project: dict, **fields) -> dict:
         binding = {"id": uuid.uuid4().hex, "request_id": None, "project": project["id"],
@@ -223,7 +234,7 @@ class Sessions:
 
         def existing(bindings):
             # A binding without a host ID was launched on this machine.
-            return next((b for b in bindings if _same_project(b, project) and b["session_id"] == session_id
+            return next((b for b in bindings if same_project(b, project) and b["session_id"] == session_id
                          and (b["host_id"] or (not host["endpoint"] and host["id"])) == host["id"]), None)
 
         if found := existing(self._bindings()):
@@ -235,14 +246,16 @@ class Sessions:
         return self._completed(binding)
 
     def relink(self, id: str, host: dict | None, session_id: str, confirm_outside: bool = False) -> dict:
-        """Tie a binding to another session. The saved link led to the old one, so it goes."""
+        """Tie a binding to another session. The saved link led to the old one, so it goes, and
+        which agent runs in the new one isn't known."""
         valid_session(session_id)
         path = self._pick(self._bindings(), id)["project_path"]
         host = self._identified(host)
         label = self._require_fit(path, host, session_id, confirm_outside)
         with self._change(id) as binding:
+            agent = binding["agent"] if binding["session_id"] == session_id else None
             binding.update(status="bound", reason=None, host_id=host["id"], endpoint=host["endpoint"],
-                           session_id=session_id, label=label, link=None, link_checked=False)
+                           session_id=session_id, label=label, agent=agent, link=None, link_checked=False)
         return binding
 
     def _identified(self, host: dict | None) -> dict:
@@ -288,12 +301,20 @@ class Sessions:
         with self._changing() as bindings:
             binding = self._pick(bindings, id)
             for other in bindings:
-                if other is not binding and nebula in other["nebulas"] and (
-                        other["project"], other["project_path"]) == (binding["project"], binding["project_path"]):
+                if other is not binding and nebula in other["nebulas"] and _project_of(other) == _project_of(binding):
                     other["nebulas"].remove(nebula)
             if nebula not in binding["nebulas"]:
                 binding["nebulas"].append(nebula)
         return binding
+
+    def adopt_nebula(self, id: str, nebula: str, session_id: str) -> None:
+        """Add a nebula that was found to be planned in `session_id`, unless a binding holds it or
+        this one has another session by now: only the person moves a nebula."""
+        with self._changing() as bindings:
+            binding = self._pick(bindings, id)
+            held = any(nebula in b["nebulas"] for b in bindings if _project_of(b) == _project_of(binding))
+            if binding["session_id"] == session_id and not held:
+                binding["nebulas"].append(nebula)
 
     def save_link(self, id: str, url: str) -> dict:
         """Keep the link the person copied from Rex, checked as far as Rex can be asked."""

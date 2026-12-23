@@ -76,13 +76,8 @@ class Snapshots:
 
     def list_nebulas(self, project_id: str) -> list[dict]:
         project = config.project(project_id)
-        root = _state_folder(project)
-        try:
-            folders = [f for f in nebula_store.nebula_dirs(root)
-                       if core.NAME_RE.fullmatch(f.name) and not f.is_symlink()]
-        except OSError as e:
-            raise StudioError("unavailable", f"the nebulas of {project['label']} can't be listed: {e.strerror}")
-        rows = [row for folder in folders if (row := self._row(project, root, folder))]
+        root = state_folder(project)
+        rows = [row for folder in nebula_folders(project) if (row := self._row(project, root, folder))]
         rows.sort(key=lambda row: row["nebula"])
         return sorted(rows, key=lambda row: row["updated_at"], reverse=True)
 
@@ -116,7 +111,7 @@ class Snapshots:
                 or nebula in core.RESERVED):
             raise StudioError("invalid", f"{nebula!r} is not a nebula name")
         project = config.project(project_id)
-        root = _state_folder(project)
+        root = state_folder(project)
         folder = root / nebula
         if folder.is_symlink():
             raise StudioError("refused", f"the folder of {nebula} is a symlink, so it isn't read")
@@ -314,12 +309,15 @@ class _Picture:
         captured = self.captured
         doc = view.build_doc(lambda open_comments: review_doc.nebula_page(self.neb, open_comments),
                              captured.comments)
+        stage, finished_at = self._stage(doc["approval"]["status"]), _finished_at(captured.events)
+        degraded = list(captured.degraded)
+        if stage == "finished" and captured.events is not None and finished_at is None:
+            degraded.append({"part": "ledger", "reason": "it doesn't say when the last phase landed"})
         return {**_blank(self.project, self.neb.name, _utc(captured.files.newest_ns())),
                 "title": doc["title"] if doc["title"] and isinstance(doc["title"], str) else self.neb.name,
-                "revision": doc["fingerprint"], "stage": self._stage(doc["approval"]["status"]),
-                "finished_at": _finished_at(captured.events), "errors": self.errors,
-                "degraded": captured.degraded, "doc": doc, "run": self._run(), "next": self._next(),
-                "comments": captured.comments}
+                "revision": doc["fingerprint"], "stage": stage, "finished_at": finished_at,
+                "errors": self.errors, "degraded": degraded, "doc": doc, "run": self._run(),
+                "next": self._next(), "comments": captured.comments}
 
 
 def _blank(project: dict, name: str, updated_at: str) -> dict:
@@ -330,12 +328,20 @@ def _blank(project: dict, name: str, updated_at: str) -> dict:
             "run": {}, "next": None, "comments": []}
 
 
-def _state_folder(project: dict) -> Path:
+def state_folder(project: dict) -> Path:
     """Where quasar keeps the project's nebulas. Raises when its repository is gone."""
     repo = Path(project["path"])
     if not os.path.lexists(repo / ".git"):
         raise StudioError("unavailable", f"the repository of {project['label']} isn't where it was added from any more")
     return nebula_store.quasar_home() / nebula_store.repo_key(repo)
+
+
+def nebula_folders(project: dict) -> list[Path]:
+    try:
+        return [f for f in nebula_store.nebula_dirs(state_folder(project))
+                if core.NAME_RE.fullmatch(f.name) and not f.is_symlink()]
+    except OSError as e:
+        raise StudioError("unavailable", f"the nebulas of {project['label']} can't be listed: {e.strerror}")
 
 
 def _count(statuses: list[str]) -> dict[str, int]:

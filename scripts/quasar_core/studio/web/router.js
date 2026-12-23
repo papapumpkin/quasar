@@ -1,5 +1,7 @@
 // The page's addresses, all after `#/`, and where each was scrolled to.
 
+import { currentAddress, keepScroll, keptScroll } from "/places.js";
+
 const PLAIN = ["inbox", "nebulas", "sessions", "new", "evidence", "dream"];
 const TABS = ["plan", "changes", "comments", "run", "evidence"];
 const STORE = "quasar-studio-scroll";
@@ -40,19 +42,29 @@ export class Router {
     this.show = show;
     this.scrolls = stored();
     this.entry = null;     // the history entry on the page
+    this.address = null;   // and its address
     this.waiting = null;   // where to scroll once the screen has its content
     history.scrollRestoration = "manual";
-    window.addEventListener("pagehide", () => {
+    const store = () => {
       this.leave();
       sessionStorage.setItem(STORE, JSON.stringify(this.scrolls));
-    });
+    };
+    window.addEventListener("pagehide", store);
+    // A phone may drop a hidden page without another word.
+    document.addEventListener("visibilitychange", () => document.hidden && store());
+    for (const moved of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      window.addEventListener(moved, () => { this.waiting = null; }, { passive: true });
+    }
   }
 
   leave() {
-    if (this.entry) this.scrolls[this.entry] = this.waiting ?? window.scrollY;
+    if (!this.entry) return;
+    this.scrolls[this.entry] = this.waiting ?? window.scrollY;
+    keepScroll(this.address, this.scrolls[this.entry]);
   }
 
-  // Show the screen of the current address. An entry of the history seen before keeps its place.
+  // Show the screen of the current address. An entry of the history seen before keeps its place,
+  // and a page opened anew takes up the one this address had.
   arrive() {
     const first = this.entry === null;
     this.leave();
@@ -61,14 +73,15 @@ export class Router {
       this.entry = `${Date.now()}-${Math.random()}`;
       history.replaceState({ entry: this.entry }, "");
     }
-    this.waiting = this.scrolls[this.entry] ?? 0;
+    this.address = currentAddress();
+    this.waiting = this.scrolls[this.entry] ?? (first ? keptScroll(this.address) : 0);
     this.show(parse(location.hash), { first });
   }
 
-  // A screen calls this once its content is there.
-  settle() {
+  // Called as a screen's content comes in, until the place is reached or the `last` of it is there.
+  settle(last) {
     if (this.waiting === null) return;
     window.scrollTo(0, this.waiting);
-    this.waiting = null;
+    if (last || Math.abs(window.scrollY - this.waiting) <= 1) this.waiting = null;
   }
 }

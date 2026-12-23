@@ -30,8 +30,8 @@ SEND_SECONDS = 60          # the longest an answer may take to go out
 COOKIE = "quasar_studio"
 COOKIE_SECONDS = 400 * 24 * 3600   # the longest browsers keep one; auth.py ends a session sooner
 WEB = Path(__file__).with_name("web")
-SCRIPTS = ("api", "app", "components", "filter", "inbox", "lists", "motif", "nebulas", "placeholder", "poller", "router",
-           "shell", "visit")
+SCRIPTS = ("api", "app", "attach", "components", "filter", "inbox", "launch", "lists", "motif", "nebulas", "new", "places",
+           "placeholder", "poller", "router", "session-panel", "sessions", "shell", "visit")
 STATIC = {
     "index.html": "text/html; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
@@ -170,7 +170,10 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_error(StudioError("invalid", "this isn't a request Studio answers"))
 
     def _send_error(self, error: StudioError) -> None:
-        self._send(STATUS[error.code], json.dumps({"error": str(error), "code": error.code}).encode())
+        data = {"error": str(error), "code": error.code}
+        if detail_code := getattr(error, "detail_code", None):
+            data["detail_code"] = detail_code
+        self._send(STATUS[error.code], json.dumps(data).encode())
 
     def _send(self, status: int, data: bytes, kind: str = "application/json", headers: dict | None = None,
               cache: str = "no-store") -> None:
@@ -329,8 +332,8 @@ class StudioServer(view.LoopbackServer):
 
 
 def make_server(services, port: int = 0) -> StudioServer:
-    """A server on 127.0.0.1 for `services`: an object with `config`, `auth` and `snapshots`,
-    and `secret`, the one in server.json."""
+    """A server on 127.0.0.1 for `services`: an object with `config`, `auth`, `snapshots`, `rex`,
+    `sessions` and `secret`, the one in server.json."""
     return StudioServer(services, port)
 
 

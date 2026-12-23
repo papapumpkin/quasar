@@ -1,8 +1,9 @@
 // The screens of addresses that no other screen has yet, and of addresses that don't exist.
 
-import { h, heading, notice, screenHead, stageBadge, when, fullTime } from "/components.js";
+import { companionButton, h, heading, notice, screenHead, stageBadge, when, fullTime } from "/components.js";
+import { besideSession, sessionPanel } from "/session-panel.js";
 
-const NAMES = { sessions: "Sessions", new: "New nebula", evidence: "Evidence", dream: "Dream", plan: "Plan",
+const NAMES = { evidence: "Evidence", dream: "Dream", plan: "Plan",
   changes: "Changes", comments: "Comments", run: "Run" };
 
 const unavailable = (name) => notice(`${name} isn't available yet`,
@@ -22,7 +23,10 @@ export function placeholderScreen(route, studio) {
   }
   const title = heading(route.nebula);
   const facts = h("div", { class: "facts" });
-  const node = h("div", { class: "screen" }, screenHead(title), facts, unavailable(name));
+  const panel = sessionPanel(studio, { project: route.project, name: route.nebula });
+  const node = h("div", { class: "screen" }, screenHead(title),
+    besideSession(panel, facts, unavailable(name), h("div", { class: "actions" }, companionButton(studio))));
+  const path = `/api/nebulas/${encodeURIComponent(route.project)}/${encodeURIComponent(route.nebula)}`;
 
   function show(nebula) {
     title.textContent = nebula.title;
@@ -42,5 +46,5 @@ export function placeholderScreen(route, studio) {
   }
 
   return { page: route.nebula, project: route.project, heading: title, node,
-    sources: [[`/api/nebulas/${encodeURIComponent(route.project)}/${encodeURIComponent(route.nebula)}`, { show, refuse }]] };
+    sources: [[path, { show, refuse }], [`${path}/session`, { slow: true, show: panel.show, refuse: panel.refuse }]] };
 }

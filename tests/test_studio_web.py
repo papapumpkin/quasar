@@ -32,14 +32,15 @@ DRAFT_TITLE = "Retry failed uploads"
 HOUR = 3600
 DAY = 24 * HOUR
 CONTROLS = "a, button, input, select, summary"
-WIDTHS = {1440: 900, 390: 844, 320: 640}
+WIDTHS = {1440: 900, 700: 900, 390: 844, 320: 640}
+READY = "document.querySelector('main .item, main .notice, main form [type=submit]:not(:disabled)') !== null"
 # The colours of text and what is behind it, wherever the page shows text, and icons that carry a
 # status. A pair the page uses and this list lacks fails test_w8.
 PAIRS = [
     ("text", "page"), ("text", "raised"), ("text", "panel"), ("text", "selected"),
     ("muted", "page"), ("muted", "raised"), ("muted", "panel"),
     ("action", "page"), ("action", "panel"), ("on-action", "action-fill"),   # links, lavender buttons
-    ("need", "page"), ("need", "panel"), ("on-need", "need-fill"),           # what needs you, yellow badges
+    ("need", "page"), ("need", "raised"), ("need", "panel"), ("on-need", "need-fill"),           # what needs you, yellow badges
     ("live", "page"), ("live", "raised"), ("live", "panel"),
     ("done", "page"), ("done", "panel"), ("on-done", "done"),
     ("pink", "page"), ("pink", "raised"), ("pink", "panel"),
@@ -103,7 +104,6 @@ class InboxTests(WebCase):
             ("stopped", "stopped", "capped", "a", "evidence/a", "Expire: it reached the limit of 5 failed reviews"),
             ("stopped", "stopped", "disputed", "a", "evidence/a", "Phase a: its record and its history disagree"),
             ("running", "running", "talk", None, "run", "0 of 1 phases passed"),
-            ("running", "running", "capped", None, "run", "0 of 2 phases passed"),
             ("running", "running", "moving", None, "run", "1 of 3 phases passed"),
             ("running", "approved", "ready", None, "run", "Approved, not started"),
             ("since", "finished", "over", None, "run", "Finished")})
@@ -210,6 +210,11 @@ class InboxTests(WebCase):
         unlogged = self.nebula("unlogged", "No ledger", {"a": "passed"}, ago=2 * DAY)
         (unlogged.dir / "ledger.jsonl").unlink()
         self.assertEqual(self.names("since"), ["unlogged", "recent"])   # a first visit: 7 days
+        for name, event in (("undated", {"event": "land", "outcome": "landed", "sha": studio_world.SHA, "phase": "a"}),
+                            ("unlanded", studio_world.event("start", "a", DAY))):
+            silent = self.nebula(name, "A ledger without the time", {"a": "passed"}, ago=2 * DAY)
+            (silent.dir / "ledger.jsonl").write_text(json.dumps(event) + "\n")
+        self.assertEqual(self.names("since"), ["unlogged", "recent"])
         # A comment on an old finished nebula is news, but the nebula didn't finish again.
         (old.dir / "comments.json").write_text(json.dumps(
             {"next": 2, "comments": [studio_world.comment("c1", "Why?", "So.", ago=0)]}))
@@ -253,20 +258,19 @@ class PageCase(WebCase):
         cls.chrome = test_quasar.Chrome()
         cls.addClassCleanup(cls.chrome.close)
 
-    def open(self, address="#/inbox", ready="document.querySelector('main .item, main .notice') !== null", width=1440,
-             scheme="dark"):
+    def open(self, address="#/inbox", ready=READY, width=1440):
         """A signed-in page at `address`."""
         page = test_quasar.LivePage(self, "about:blank")
         page.send("Page.enable")
         page.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
-        page.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+        page.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})
         self.resize(page, width)
         page.send("Page.navigate", {"url": auth.link(self.own, self.auth.new_code())})
-        page.wait_for("document.querySelector('main .item, main .notice') !== null")
+        page.wait_for(READY)
         self.go(page, address, ready)
         return page
 
-    def go(self, page, address, ready="document.querySelector('main .item, main .notice') !== null"):
+    def go(self, page, address, ready=READY):
         page.eval(f"""if (location.hash !== {json.dumps(address)}) {{
             document.querySelector('.screen').classList.add('old'); location.hash = {json.dumps(address)}; }}""")
         page.wait_for(f"!document.querySelector('.old') && ({ready})")
@@ -279,9 +283,9 @@ class PageCase(WebCase):
         page.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": WIDTHS[width],
                                                         "deviceScaleFactor": 1, "mobile": False})
 
-    def key(self, page, key, code=None, shift=False):
+    def key(self, page, key):
         names = {"Tab": 9, "Enter": 13, "Escape": 27, "/": 191}
-        event = {"key": key, "code": code or key, "windowsVirtualKeyCode": names[key], "modifiers": 8 if shift else 0}
+        event = {"key": key, "code": key, "windowsVirtualKeyCode": names[key]}
         text = {"Enter": "\r", "/": "/"}.get(key)
         page.send("Input.dispatchKeyEvent", {**event, "type": "keyDown", **({"text": text} if text else {})})
         page.send("Input.dispatchKeyEvent", {**event, "type": "keyUp"})
@@ -302,6 +306,83 @@ class PageCase(WebCase):
             return Boolean(control);
           }})()""")
         self.assertTrue(found, name)
+
+    def problems(self, page, width, inside="body"):
+        """What scrolls sideways, and controls that are cut off or too low for a finger."""
+        return page.eval(f"""(() => {{
+          const found = [];
+          if (document.documentElement.scrollWidth > innerWidth) found.push('the page scrolls sideways');
+          const controls = [...document.querySelectorAll({json.dumps(inside)} + ' :is({CONTROLS})')].filter((n) =>
+            n.checkVisibility() && !n.classList.contains('skip'));
+          if (controls.length < 4) found.push('too few controls to judge');
+          for (const n of controls) {{
+            const box = n.getBoundingClientRect();
+            const name = (n.getAttribute('aria-label') ?? n.innerText).slice(0, 40);
+            if (box.left < 0 || box.right > innerWidth + 0.5) found.push('outside: ' + name);
+            if (n.scrollWidth > n.clientWidth + 1 && n.localName !== 'input') found.push('clipped: ' + name);
+            if ({width} < 720 && box.height < 43.9) found.push(`low (${{box.height}}): ` + name);
+          }}
+          return found;
+        }})()""")
+
+    def assert_keyboard_reaches_all(self, page):
+        """Tab reaches every control, each shows its focus and has a name."""
+        page.eval("document.activeElement.blur(); window.getSelection().removeAllRanges()")
+        wanted = page.eval(f"""window.wanted = [...document.querySelectorAll('{CONTROLS}')]
+            .filter((n) => n.checkVisibility() && !n.disabled); window.wanted.length""")
+        self.assertGreater(wanted, 6)
+        page.eval("window.reached = new Set(); window.unseen = []")
+        for _ in range(wanted + 3):
+            self.key(page, "Tab")
+            page.eval("""(() => { const n = document.activeElement; if (n === document.body) return;
+                window.reached.add(n); const s = getComputedStyle(n);
+                if (s.outlineStyle === 'none' || parseFloat(s.outlineWidth) < 2) window.unseen.push(n.outerHTML.slice(0, 80)); })()""")
+        self.assertEqual(page.eval("window.wanted.filter((n) => !window.reached.has(n)).map((n) => n.outerHTML.slice(0, 80))"), [])
+        self.assertEqual(page.eval("window.unseen"), [])
+        self.assertEqual(self.nameless(page), [])
+
+    def nameless(self, page):
+        page.send("Accessibility.enable")
+        nodes = page.send("Accessibility.getFullAXTree")["nodes"]
+        controls = [n for n in nodes if not n.get("ignored") and n.get("role", {}).get("value") in (
+            "button", "link", "searchbox", "textbox", "combobox", "DisclosureTriangle", "dialog", "heading", "navigation")]
+        self.assertGreater(len(controls), 5)
+        return [n["role"]["value"] for n in controls if not n.get("name", {}).get("value", "").strip()]
+
+    def colours(self, scheme):
+        css = (server.WEB / "studio.css").read_text()
+        dark, light = re.findall(r":root \{(.*?)\}", css, re.S)
+        found = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6});", dark))
+        both = set(found)
+        lighter = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6});", light))
+        self.assertEqual(set(lighter), both)
+        self.assertNotRegex(css[css.index("* {"):], r"#[0-9a-f]{3,8}\b|rgb|hsl")   # no colour outside the tokens
+        return found if scheme == "dark" else lighter
+
+    def pairs(self, page):
+        """The colours of every visible text and icon, each with the one behind it."""
+        return {tuple(pair) for pair in page.eval("""(() => {
+          const hex = (c) => '#' + c.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+          const found = new Map();
+          const add = (n) => {
+            if (!n.checkVisibility() || n.closest('.motif, .sr-only, .skip')) return;
+            let behind = n;
+            while (behind && /, 0\\)$/.test(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
+            const pair = [hex(getComputedStyle(n).color), hex(getComputedStyle(behind ?? document.body).backgroundColor)];
+            found.set(pair.join(), pair);
+          };
+          const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) if (walk.currentNode.data.trim()) add(walk.currentNode.parentElement);
+          document.querySelectorAll('svg.icon, input, select').forEach(add);
+          return [...found.values()];
+        })()""")}
+
+    def assert_pairs_listed(self, used):
+        names = {value: [n for n, v in self.colours("dark").items() if v == value] for value in self.colours("dark").values()}
+        for text, behind in used:
+            with self.subTest(text=text, behind=behind):
+                self.assertTrue(any((a, b) in PAIRS for a in names.get(text, ()) for b in names.get(behind, ())),
+                                (names.get(text), names.get(behind)))
 
     @contextlib.contextmanager
     def stopped(self):
@@ -352,7 +433,7 @@ class NavigationTests(PageCase):
         page = self.open()
         nebula = f"#/n/{self.project}/{DRAFT}"
         for address, heading in (("#/inbox", "Inbox"), ("#/nebulas", "Nebulas"), ("#/sessions", "Sessions"),
-                                 ("#/sessions/b1", "Sessions"), ("#/new", "New nebula"), ("#/evidence", "Evidence"),
+                                 ("#/sessions/b1", "No such session"), ("#/new", "New nebula"), ("#/evidence", "Evidence"),
                                  ("#/dream/some/part", "Dream"), (f"{nebula}/plan", DRAFT_TITLE),
                                  (f"{nebula}/changes", DRAFT_TITLE), (f"{nebula}/comments", DRAFT_TITLE),
                                  (f"{nebula}/comments/c1", DRAFT_TITLE), (f"{nebula}/run", DRAFT_TITLE),
@@ -618,24 +699,6 @@ class LookTests(PageCase):
             page.wait_for("document.querySelector('main .notice a') !== null")
             self.assertEqual(self.problems(page, 320), [])
 
-    def problems(self, page, width, inside="body"):
-        """What scrolls sideways, and controls that are cut off or too low for a finger."""
-        return page.eval(f"""(() => {{
-          const found = [];
-          if (document.documentElement.scrollWidth > innerWidth) found.push('the page scrolls sideways');
-          const controls = [...document.querySelectorAll({json.dumps(inside)} + ' :is({CONTROLS})')].filter((n) =>
-            n.checkVisibility() && !n.classList.contains('skip'));
-          if (controls.length < 4) found.push('too few controls to judge');
-          for (const n of controls) {{
-            const box = n.getBoundingClientRect();
-            const name = (n.getAttribute('aria-label') ?? n.innerText).slice(0, 40);
-            if (box.left < 0 || box.right > innerWidth + 0.5) found.push('outside: ' + name);
-            if (n.scrollWidth > n.clientWidth + 1 && n.localName !== 'input') found.push('clipped: ' + name);
-            if ({width} < 720 && box.height < 43.9) found.push(`low (${{box.height}}): ` + name);
-          }}
-          return found;
-        }})()""")
-
     def test_w7_the_keyboard_reaches_and_shows_every_control(self):
         self.nebula("conflict", "Resolve a conflict", {"a": "spec-defect"})
         page = self.open()
@@ -645,27 +708,7 @@ class LookTests(PageCase):
             with self.subTest(width=width, address=address):
                 self.resize(page, width)
                 self.go(page, address)
-                page.eval("document.activeElement.blur(); window.getSelection().removeAllRanges()")
-                wanted = page.eval(f"""window.wanted = [...document.querySelectorAll('{CONTROLS}')]
-                    .filter((n) => n.checkVisibility()); window.wanted.length""")
-                self.assertGreater(wanted, 6)
-                page.eval("window.reached = new Set(); window.unseen = []")
-                for _ in range(wanted + 3):
-                    self.key(page, "Tab")
-                    page.eval("""(() => { const n = document.activeElement; if (n === document.body) return;
-                        window.reached.add(n); const s = getComputedStyle(n);
-                        if (s.outlineStyle === 'none' || parseFloat(s.outlineWidth) < 2) window.unseen.push(n.outerHTML.slice(0, 80)); })()""")
-                self.assertEqual(page.eval("window.wanted.filter((n) => !window.reached.has(n)).map((n) => n.outerHTML.slice(0, 80))"), [])
-                self.assertEqual(page.eval("window.unseen"), [])
-                self.assertEqual(self.nameless(page), [])
-
-    def nameless(self, page):
-        page.send("Accessibility.enable")
-        nodes = page.send("Accessibility.getFullAXTree")["nodes"]
-        controls = [n for n in nodes if not n.get("ignored") and n.get("role", {}).get("value") in (
-            "button", "link", "searchbox", "textbox", "combobox", "DisclosureTriangle", "dialog", "heading", "navigation")]
-        self.assertGreater(len(controls), 5)
-        return [n["role"]["value"] for n in controls if not n.get("name", {}).get("value", "").strip()]
+                self.assert_keyboard_reaches_all(page)
 
     def test_w7_focus_goes_to_the_heading_of_the_new_screen(self):
         page = self.open()
@@ -710,16 +753,6 @@ class LookTests(PageCase):
         page.wait_for("document.querySelector('.needs_you').hidden")
         page.wait_for("document.activeElement.localName === 'h1'")
 
-    def colours(self, scheme):
-        css = (server.WEB / "studio.css").read_text()
-        dark, light = re.findall(r":root \{(.*?)\}", css, re.S)
-        found = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6});", dark))
-        both = set(found)
-        lighter = dict(re.findall(r"--([a-z-]+): (#[0-9a-f]{6});", light))
-        self.assertEqual(set(lighter), both)
-        self.assertNotRegex(css[css.index("* {"):], r"#[0-9a-f]{3,8}\b|rgb|hsl")   # no colour outside the tokens
-        return found if scheme == "dark" else lighter
-
     def test_w8_every_pair_is_readable_in_both_schemes(self):
         def light(colour):
             parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -746,7 +779,7 @@ class LookTests(PageCase):
         for width in (1440, 390):
             self.resize(page, width)
             for address in self.ADDRESSES + (f"#/n/{self.project}/broken/evidence/a",):
-                self.go(page, address, "document.querySelector('main .item, main .notice, .facts p') !== null")
+                self.go(page, address)
                 page.eval("document.querySelector('.aside summary')?.click()")
                 used |= self.pairs(page)
         self.press(page, "More", ".tabs")
@@ -758,30 +791,8 @@ class LookTests(PageCase):
         self.auth.sign_out_all()
         page.wait_for("document.querySelector('.signed-out') !== null", limit=30)
         used |= self.pairs(page)
-        names = {value: [n for n, v in self.colours("dark").items() if v == value] for value in self.colours("dark").values()}
-        for text, behind in used:
-            with self.subTest(text=text, behind=behind):
-                self.assertTrue(any((a, b) in PAIRS for a in names.get(text, ()) for b in names.get(behind, ())),
-                                (names.get(text), names.get(behind)))
+        self.assert_pairs_listed(used)
         self.assertGreater(len(used), 12)
-
-    def pairs(self, page):
-        """The colours of every visible text and icon, each with the one behind it."""
-        return {tuple(pair) for pair in page.eval("""(() => {
-          const hex = (c) => '#' + c.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
-          const found = new Map();
-          const add = (n) => {
-            if (!n.checkVisibility() || n.closest('.motif, .sr-only, .skip')) return;
-            let behind = n;
-            while (behind && /, 0\\)$/.test(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
-            const pair = [hex(getComputedStyle(n).color), hex(getComputedStyle(behind ?? document.body).backgroundColor)];
-            found.set(pair.join(), pair);
-          };
-          const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          while (walk.nextNode()) if (walk.currentNode.data.trim()) add(walk.currentNode.parentElement);
-          document.querySelectorAll('svg.icon, input, select').forEach(add);
-          return [...found.values()];
-        })()""")}
 
     def test_w8_a_status_is_never_colour_alone(self):
         self.every_stage()

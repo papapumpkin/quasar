@@ -20,6 +20,7 @@ GROUP = {"approve": "needs_you", "resolve": "needs_you", "reply": "needs_you", "
 GROUPS = tuple(dict.fromkeys(GROUP.values()))
 CAN_WAIT = ("needs_you", "stopped")     # the groups whose items can be set aside
 FIRST_VISIT_SECONDS = 7 * 24 * 3600     # how far back "Since you left" goes before any visit
+HALTED = ("review-cap", "check-state")  # the actions of a phase that waits for a person to look into it
 MAX_DETAIL = 160                        # characters of a note or reply shown in an item
 # What a matter can't be judged gone without: the part of a snapshot it is read from.
 READ_FROM = {"reply": "comments", "stopped": "ledger"}
@@ -92,7 +93,7 @@ def _matters(snapshot: dict) -> list[dict]:
         if phase["status"] == "spec-defect":
             add("resolve", f"{name}: {_short(phase['note'] or 'the plan needs a decision')}", ["evidence", pid],
                 pid, counts["spec_defects"], phase=pid)
-        if phase["action"] in ("review-cap", "check-state"):
+        if phase["action"] in HALTED:
             add("stopped", f"{name}: {_why_stopped(phase)}", ["evidence", pid], pid, phase["action"],
                 counts["failed_reviews"], phase["commit"] or "", phase=pid)
     for comment in snapshot["comments"]:
@@ -101,11 +102,13 @@ def _matters(snapshot: dict) -> list[dict]:
             add("reply", _short(last["body"]), ["comments", comment["id"]], comment["id"],
                 len(comment["thread"]), at=last.get("at"))
     statuses = [phase["status"] for phase in run.values()]
-    if stage == "running" or "running" in statuses:
+    if stage == "running" or any(p["status"] == "running" and p["action"] not in HALTED for p in run.values()):
         add("running", f"{statuses.count('passed')} of {len(statuses)} phases passed", ["run"])
     elif stage == "approved":
         add("approved", "Approved, not started", ["run"])
-    elif stage == "finished":
+    elif stage == "finished" and (snapshot["finished_at"] or not any(
+            d["part"] == "ledger" for d in snapshot["degraded"])):
+        # Without a ledger the time of the last change stands in; a ledger that doesn't say is no reason to.
         add("finished", "Finished", ["run"], at=snapshot["finished_at"])
     return found
 

@@ -6,7 +6,7 @@ judge.
 
 It builds invented nebulas in a temporary QUASAR_HOME, opens each screen in headless Chrome,
 saves <screen>-<size>.png in DIR and prints what each picture shows. A screen registers with
-`screen(name, address)`."""
+`screen(name, address)`; an address may name one of the sessions `build_sessions` makes."""
 
 from __future__ import annotations
 
@@ -26,14 +26,18 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import fake_rex  # noqa: E402
 import studio_world  # noqa: E402
 import test_quasar  # noqa: E402
 from quasar_core import gitops  # noqa: E402
 from quasar_core.studio import auth  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
+from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
 from quasar_core.studio import service  # noqa: E402, F401  registers every route
+from quasar_core.studio import sessions  # noqa: E402
 from quasar_core.studio import state  # noqa: E402
+from quasar_core.studio import store  # noqa: E402
 
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
 HOUR = 3600
@@ -47,6 +51,9 @@ def screen(name: str, address: str, ready: str = "document.querySelector('main .
 
 screen("inbox", "#/inbox")
 screen("nebulas", "#/nebulas")
+screen("new", "#/new", "document.querySelector('main button[type=submit]')?.disabled === false")
+screen("sessions", "#/sessions", "document.querySelectorAll('main .item').length > 2 && document.querySelector('.hosts li') !== null")
+screen("waiting", "#/sessions/{waiting}", "document.querySelector('.waiting h2') !== null && document.querySelector('.session dl').children.length > 0")
 
 
 def build_nebulas(quasar: Path, orchestrator: Path) -> None:
@@ -66,9 +73,27 @@ def build_nebulas(quasar: Path, orchestrator: Path) -> None:
     make(orchestrator, "cluster-rollout", "Cluster rollout", {"build": "passed", "ship": "passed"}, ago=26 * HOUR)
 
 
+def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[str, str]:
+    """Sessions of both projects in a fake Rex. Returns the binding IDs that addresses may name."""
+    quasar, orchestrator = config.projects()
+    fake.add_host("studio", "tcp://192.0.2.7:7297", "00000000-0000-4000-8000-000000000099")
+    replay = bindings.launch("shots-1", quasar, "claude-code", "quasar-replay")
+    bindings.link_nebula(replay["id"], "challenger-replay")
+    bindings.save_link(replay["id"], f"rex://session/{replay['session_id'].partition(':')[2]}")
+    fake.fault("session.create", exit=1, stderr="Error: the server is shutting down (status=503 code=unavailable)")
+    bindings.launch("shots-2", quasar, "claude-code", "lease-expiry")
+    fake.fault("session.create")
+    own = fake.add_session("orchestrator", [orchestrator["path"]])
+    bindings.link_nebula(bindings.attach(orchestrator, None, own["session_id"])["id"], "retry-limit")
+    waiting = bindings.launch("shots-3", orchestrator, "codex", "retry-uploads")
+    bindings.save_link(waiting["id"], f"rex://session/{waiting['session_id'].partition(':')[2]}")
+    return {"waiting": waiting["id"]}
+
+
 @contextlib.contextmanager
-def studio(build=build_nebulas):
-    """The address and sign-in of a Studio server in this process that shows invented nebulas."""
+def studio():
+    """A Studio server in this process that shows invented nebulas and sessions: its address, its
+    sign-in, and the binding IDs that addresses may name."""
     before = os.environ.get("QUASAR_HOME")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
@@ -79,15 +104,21 @@ def studio(build=build_nebulas):
                 repo.mkdir()
                 gitops.run_git("init", "-q", "-b", "main", cwd=repo, check=True)
                 config.add_project(repo)
-            build(*repos)
+            build_nebulas(*repos)
             signing = auth.Auth()
+            fake = fake_rex.install(work / "rex")
+            agents = {name: {**agent, "argv": ["sh"]} for name, agent in rex.AGENTS.items()}
+            provider = rex.Rex(fake.program, agents)
+            bindings = sessions.Sessions(provider, store.studio_home() / "sessions.json")
+            made = build_sessions(fake, bindings)
             httpd = server.make_server(types.SimpleNamespace(
-                config=config, auth=signing, snapshots=state.Snapshots(), secret="unused here"))
+                config=config, auth=signing, snapshots=state.Snapshots(), rex=provider, sessions=bindings,
+                secret="unused here"))
             httpd.log = lambda line: None
             thread = threading.Thread(target=httpd.serve_forever, daemon=True)
             thread.start()
             try:
-                yield f"http://127.0.0.1:{httpd.server_port}", signing
+                yield f"http://127.0.0.1:{httpd.server_port}", signing, made
             finally:
                 httpd.shutdown()
                 httpd.server_close()
@@ -99,8 +130,9 @@ def studio(build=build_nebulas):
                 os.environ["QUASAR_HOME"] = before
 
 
-def take(page: test_quasar.LivePage, name: str, out: Path) -> None:
+def take(page: test_quasar.LivePage, name: str, out: Path, made: dict[str, str]) -> None:
     address, ready = SCREENS[name]
+    address = address.format(**made)
     for size, (width, height) in SIZES.items():
         page.send("Emulation.setDeviceMetricsOverride",
                   {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
@@ -131,13 +163,13 @@ def main(argv: list[str] | None = None) -> int:
     case = unittest.TestCase()   # LivePage leaves its cleanup to a test
     case.chrome = browser
     try:
-        with studio() as (origin, signing):
+        with studio() as (origin, signing, made):
             page = test_quasar.LivePage(case, auth.link(origin, signing.new_code()))
             page.send("Emulation.setEmulatedMedia", {"features": [
                 {"name": "prefers-color-scheme", "value": "light" if args.light else "dark"}]})
             page.wait_for("document.querySelector('main h1') !== null")
             for name in args.screens:
-                take(page, name, args.out)
+                take(page, name, args.out, made)
             case.doCleanups()
     finally:
         browser.close()

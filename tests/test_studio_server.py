@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import fake_rex  # noqa: E402
 import test_quasar  # noqa: E402
 import test_studio_state  # noqa: E402
 from quasar_core import cli  # noqa: E402
@@ -35,8 +36,10 @@ from quasar_core import core  # noqa: E402
 from quasar_core.studio import StudioError  # noqa: E402
 from quasar_core.studio import auth  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
+from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
 from quasar_core.studio import service  # noqa: E402
+from quasar_core.studio import sessions  # noqa: E402
 from quasar_core.studio import state  # noqa: E402
 from quasar_core.studio import store  # noqa: E402
 
@@ -45,21 +48,28 @@ ORIGIN = "https://studio.example.net"
 NONCE = "0123456789abcdef"
 DEEP = "[" * 200_000
 DAY = 24 * 3600
+AGENTS = {"claude-code": {"label": "Claude Code", "argv": ["sh", "/quasar:nebula"]},
+          "codex": {"label": "Codex", "argv": ["sh", "$quasar:nebula"]}}
 
 
 class ServerCase(test_studio_state.StudioFixture):
-    """The retry-policy nebula behind a Studio server in this process, at a clock the test sets."""
+    """The retry-policy nebula behind a Studio server in this process, at a clock the test sets,
+    with a fake Rex."""
 
     def setUp(self):
         super().setUp()
         self.now = 1_800_000_000.0
         self.auth = auth.Auth(clock=lambda: self.now)
+        self.fake = fake_rex.install(self.repo.parent / "fake-rex")
         self.server = self.serve()
         self.cookie = "quasar_studio=" + self.auth.sign_in(self.auth.new_code())
 
     def serve(self):
-        services = types.SimpleNamespace(config=config, auth=self.auth, snapshots=self.snapshots,
-                                         secret="the secret of this test")
+        provider = rex.Rex(self.fake.program, agents=AGENTS)
+        services = types.SimpleNamespace(
+            config=config, auth=self.auth, snapshots=self.snapshots, rex=provider,
+            sessions=sessions.Sessions(provider, store.studio_home() / "sessions.json"),
+            secret="the secret of this test")
         made = server.make_server(services)
         self.log = []
         made.log = self.log.append

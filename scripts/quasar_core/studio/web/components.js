@@ -14,14 +14,17 @@ const ICONS = {
   dream: "M19.5 14.5A8 8 0 1 1 10 4.5A6.5 6.5 0 0 0 19.5 14.5Z",
   evidence: "M3 12H7L10 5L14 19L17 12H21",
   file: "M6 3H14L18 7V21H6ZM14 3V7H18M9 12H15M9 16H15",
+  host: "M4 5H20V11H4ZM4 13H20V19H4ZM7.5 8H7.6M7.5 16H7.6",
   inbox: "M4 13L6.5 5H17.5L20 13V19H4ZM4 13H9L10.5 15.5H13.5L15 13H20",
   live: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   more: "M5 12H5.1M12 12H12.1M19 12H19.1",
   nebulas: "M12 4L21 9L12 14L3 9ZM4 13L12 17.5L20 13M4 16.5L12 21L20 16.5",
+  out: "M7 17L17 7M9 7H17V15",
   plus: "M12 5V19M5 12H19",
   runs: "M7 5L19 12L7 19Z",
   search: "M11 5a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15.5 15.5L20 20",
   sessions: "M3 5H21V19H3ZM7 9.5L10 12L7 14.5M12 15H16",
+  spin: "M5 11A7.2 7.2 0 0 1 18 7.5M18 3.5V7.5H14M19 13A7.2 7.2 0 0 1 6 16.5M6 20.5V16.5H10",
   star: "M12 3L13.8 10.2L21 12L13.8 13.8L12 21L10.2 13.8L3 12L10.2 10.2Z",
 };
 const STAGES = {
@@ -55,11 +58,13 @@ export function icon(name, tone = "") {
 
 export const hiddenText = (text) => h("span", { class: "sr-only" }, text);
 
-// The words, icon and tone of a nebula's stage.
-export function stageBadge(stage) {
-  const [words, sign, tone] = STAGES[stage];
-  return h("span", { class: `badge ${tone}` }, icon(sign), words);
-}
+// Where something stands, in words with an icon and a tone.
+export const badge = (words, sign, tone) => h("span", { class: `badge ${tone}` }, icon(sign), words);
+
+export const stageBadge = (stage) => badge(...STAGES[stage]);
+
+// A reason the server gives, such as "no Rex server is running there", as a sentence.
+export const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1).replace(/\.?$/, ".");
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
@@ -104,6 +109,34 @@ export function notice(title, ...text) {
 }
 
 export const command = (text) => h("code", {}, text);
+
+export const button = (words, click, className = "") => h("button", { type: "button", class: className, on: { click } }, words);
+
+// Ask the person before something they may not want. Gives whether they chose `yes`.
+export function confirmed(question, yes) {
+  return new Promise((answer) => {
+    const finish = (value) => {
+      window.removeEventListener("hashchange", cancel);
+      dialog.remove();
+      answer(value);
+    };
+    const cancel = () => finish(false);
+    const dialog = h("dialog", { class: "panel", "aria-labelledby": "question", on: { close: cancel } },
+      h("p", { id: "question" }, question),
+      h("div", { class: "actions" }, button(yes, () => finish(true), "main"), button("Cancel", cancel)));
+    window.addEventListener("hashchange", cancel);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+// Opens this address in a narrow window to put beside Rex. Shown where the page is wide.
+export function companionButton(studio) {
+  return h("button", { type: "button", class: "companion", on: { click: () => {
+    const opened = window.open(location.href, "quasar-studio-companion", `popup,width=700,height=${screen.availHeight}`);
+    studio.say(opened ? "" : "The browser kept the companion window from opening. Allow pop-ups for Studio, then try again.");
+  } } }, icon("out"), "Open companion window");
+}
 
 // One line of a list, a link as a whole, with `action` beside it.
 export function row({ href, sign, tone, title, meta, detail, badge, stale, action }) {

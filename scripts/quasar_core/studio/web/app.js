@@ -1,13 +1,17 @@
 // Starts Studio's page: signs in, keeps the answers coming, and shows the screen of each address.
 
-import { Refused, send } from "/api.js";
+import { read, Refused, send } from "/api.js";
 import { keepTimes } from "/components.js";
 import { onFilter, setFilter } from "/filter.js";
 import { inboxScreen } from "/inbox.js";
+import { forgetLaunch } from "/launch.js";
 import { nebulasScreen } from "/nebulas.js";
+import { newScreen } from "/new.js";
+import { forgetPlaces } from "/places.js";
 import { placeholderScreen } from "/placeholder.js";
 import { Poller } from "/poller.js";
 import { Router } from "/router.js";
+import { sessionsScreen } from "/sessions.js";
 import { Shell, signedOutScreen } from "/shell.js";
 import { Visit } from "/visit.js";
 
@@ -16,27 +20,50 @@ const LOGIN = "#login=";
 // The screen of each route name; the others have a placeholder. A screen is made by
 // (route, studio) and is {page, project, heading, node, sources, update, leave}: the name of the
 // page and its project, the element that gets the focus, what to show, [address, {show(answer),
-// refuse(error)}] for each address of the server to keep asking, and what to do when the filter
-// changes and when the person goes elsewhere. The last two are optional.
-const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen };
+// refuse(error), slow}] for each address of the server to keep asking, and what to do when the
+// filter changes and when the person goes elsewhere. The last two are optional. An answer that
+// depends on Rex is `slow` where the screen has something else to show.
+const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen, new: newScreen, sessions: sessionsScreen };
 
 // What screens may use besides their arguments.
 const studio = {
   visit: new Visit(),
   name: (page) => shell.name(page, screen.project),
-  // Send something the person did, then show what came of it.
-  async act(path, body) {
-    let failure = "";
+  say: (text) => shell.say(text),
+  // An answer of the server asked for once. Throws what went wrong.
+  async read(path) {
+    const { data } = await signedIn(read(path));
+    return data;
+  },
+  // Send something the person did and give the answer. Throws what went wrong.
+  async send(path, body, options) {
     try {
-      await send(path, body);
-    } catch (error) {
-      if (error.status === 401) return signedOut();
-      failure = `That didn't work: ${error.message}`;
+      return await signedIn(send(path, body, options));
+    } finally {
+      poller.refresh();
     }
-    shell.say(failure);
-    return poller.refresh();
+  },
+  // The same for a screen that has nothing to add: whether it worked.
+  async act(path, body) {
+    try {
+      await studio.send(path, body);
+      shell.say("");
+      return true;
+    } catch (error) {
+      if (error.status !== 401) shell.say(`That didn't work: ${error.message}`);
+      return false;
+    }
   },
 };
+async function signedIn(answer) {
+  try {
+    return await answer;
+  } catch (error) {
+    if (error.status === 401) signedOut();
+    throw error;
+  }
+}
+
 const shell = new Shell({ signOut });
 const poller = new Poller({ onStatus: (status) => shell.setStatus(status), onSignedOut: () => signedOut() });
 const router = new Router(show);
@@ -51,16 +78,17 @@ function show(route, { first }) {
   shell.name(screen.page, screen.project);
   shell.main.replaceChildren(screen.node);
   // The page scrolls to where it was once every source has had its say.
-  const awaited = new Set(screen.sources.map(([path]) => path));
+  const awaited = new Map(screen.sources);
   const heard = (path) => {
     awaited.delete(path);
-    if (!awaited.size) router.settle();
+    if ([...awaited.values()].every((viewer) => viewer.slow)) router.settle(!awaited.size);
   };
   watching = screen.sources.map(([path, viewer]) => poller.watch(path, {
+    slow: viewer.slow,
     show(answer) { viewer.show(answer); heard(path); },
     refuse(error) { viewer.refuse?.(error); heard(path); },
   }));
-  if (!watching.length) router.settle();
+  if (!watching.length) router.settle(true);
   if (!first) screen.heading.focus({ preventScroll: true });
   poller.now();
 }
@@ -104,6 +132,8 @@ async function signOut() {
     }
   }
   setFilter({ project: "", search: "" });
+  forgetPlaces();
+  forgetLaunch();
   signedOut("You are signed out.");
 }
 

@@ -550,6 +550,20 @@ class StateTests(RexFixture):
                 self.launch()
             self.assertEqual(self.path.read_text(), text)
 
+    def test_a_binding_without_a_known_status_is_a_damaged_file(self):
+        self.launch()
+        whole = json.loads(self.path.read_text())
+        for change in ({"status": "asleep"}, {"status": None}, {"status": ["bound"]}, None):
+            damaged = json.loads(json.dumps(whole))
+            if change:
+                damaged["bindings"][0].update(change)
+            else:
+                del damaged["bindings"][0]["status"]
+            self.path.write_text(json.dumps(damaged))
+            with self.subTest(change=change), self.assertRaisesRegex(StudioError, "sessions.json doesn't hold") as caught:
+                self.sessions.all()
+            self.assertEqual(caught.exception.code, "unavailable")
+
     def test_reading_an_absent_store_creates_nothing(self):
         self.assertEqual(self.sessions.all(), [])
         self.assertFalse(self.path.parent.exists())
@@ -643,6 +657,13 @@ class AgentTests(RexFixture):
         self.rex._agents = {"stub": {"label": "Stub", "argv": ["studio-absent-2"]}}
         self.refused("agent-missing", "invalid", self.launch)
         self.assertEqual(self.sessions.all(), [])
+
+    def test_a_shell_that_has_just_ended_is_no_failure(self):
+        self.patch(rex, SHELL_SECONDS=0)
+        self.shell("exit 0")
+        for ended in (ProcessLookupError, PermissionError):
+            with mock.patch.object(rex.os, "killpg", side_effect=ended):
+                self.assertIsNone(self.installed(f"studio-ended-{ended.__name__}"))
 
     def test_a_shell_that_does_not_answer_leaves_it_open(self):
         self.patch(rex, SHELL_SECONDS=0.3)

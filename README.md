@@ -365,6 +365,13 @@ you, what stopped, what is running and what finished since you last looked; what
 can be set aside until there is something new about it. A second list has every nebula with
 its stage. The page keeps itself current. Quasar works the same without it.
 
+Planning stays in your terminal, in [Rex](docs/studio.md). **New nebula** starts Claude Code or
+Codex in a new Rex session of a project, or attaches a session you already have. When the agent
+creates a nebula, Studio links it to that session and opens its plan. To get back to the terminal
+with one tap, on a phone too, copy the session's link in Rex once (*Copy Session Link*) and paste
+it in the session panel. On a desktop, *Open companion window* gives a narrow Studio to put beside
+Rex. Studio never types into a terminal and never ends a session.
+
 ```bash
 quasar.py studio start                      # start the server unless it runs, and open a signed-in page
 quasar.py studio start --port 47900         # use this port from now on (the first is 47800)
@@ -390,7 +397,7 @@ A browser sends the cookies of `127.0.0.1` to every port of that address. So ano
 local server you open in the same browser could see Studio's cookie and use it: only
 open local servers you trust, or sign out of Studio.
 
-Studio keeps its settings, sign-ins and log in `$QUASAR_HOME/studio/` (default
+Studio keeps its settings, sign-ins, session links and log in `$QUASAR_HOME/studio/` (default
 `~/.quasar/studio/`), readable only by you. `uninstall --yes` deletes that folder and
 nothing else.
 

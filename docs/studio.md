@@ -72,8 +72,8 @@ removes a link.
 
 | State | What Studio shows |
 | --- | --- |
-| Rex is missing | "Rex isn't installed", without session actions. Plans, comments, approval and evidence still work |
-| Rex's server is unreachable | "Rex isn't answering on this machine". Linked sessions stay listed, with their state unknown. Studio doesn't start the server to find out |
-| A session is gone | "This session no longer exists", with the choice to link another. The nebula and its history are unaffected |
+| Rex is missing | "Rex isn't installed", and New nebula can't start a session. Plans, comments, approval and evidence still work |
+| Rex's server is unreachable | "Rex isn't answering", naming Studio's machine. Linked sessions stay listed, with their state unknown. Studio doesn't start the server to find out |
+| A session is gone | "No longer exists", with the choice to link another. The nebula and its history are unaffected |
 | A host is offline | The host by its label, marked offline with the reason. Its sessions are neither reported gone nor replaced by new ones |
 | A spec can't be read | The last version that could be read, marked stale with the time and the reason. With no earlier version, that the spec can't be read and why. It can't be approved in either case |

@@ -1,6 +1,6 @@
 // What stays around every screen: navigation, projects, the top bar, and whether the server answers.
 
-import { clockTime, command, h, hiddenText, icon, screenHead, swap } from "/components.js";
+import { clockTime, command, h, hiddenText, icon, screenHead, sentence, swap } from "/components.js";
 import { filter, onFilter, setFilter } from "/filter.js";
 import { labelOf, projectSelect } from "/lists.js";
 import { quasar } from "/motif.js";
@@ -171,7 +171,7 @@ export class Shell {
     }
     const since = trouble?.since ? `This is what it said at ${clockTime(trouble.since)}.` : "Nothing could be read yet.";
     swap(this.trouble, trouble, () => trouble && [icon("alert"),
-      h("span", {}, h("strong", {}, "Not current."), ` ${trouble.reason.replace(/\.?$/, ".")} ${since} Studio keeps trying.`)]);
+      h("span", {}, h("strong", {}, "Not current."), ` ${sentence(trouble.reason)} ${since} Studio keeps trying.`)]);
     this.main.classList.toggle("outdated", Boolean(trouble));
   }
 

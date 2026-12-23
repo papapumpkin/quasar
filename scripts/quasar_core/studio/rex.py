@@ -69,6 +69,10 @@ def valid_session(session_id) -> str:
     return session_id
 
 
+def is_block(block_id) -> bool:
+    return isinstance(block_id, str) and _BLOCK.fullmatch(block_id) is not None
+
+
 def _answered_session(answer: dict) -> str:
     """The session ID in an answer of Rex, which a malformed one makes unreadable."""
     try:
@@ -93,7 +97,9 @@ def _shell_finds(shell: str, program: str) -> bool | None:
     try:
         return proc.wait(SHELL_SECONDS) == 0
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
+        # It may have ended just now; macOS answers EPERM for a group whose processes have all ended.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
         return None
 
@@ -260,7 +266,7 @@ class Rex:
         return self._cwd(block_id, None, seconds)
 
     def session_of_block(self, block_id: str) -> str | None:
-        if not isinstance(block_id, str) or not _BLOCK.fullmatch(block_id):
+        if not is_block(block_id):
             raise SessionError("bad-id", "that is not a Rex block ID")
         try:
             answer = self._ask("block", "inspect", block_id, "--json")

@@ -23,8 +23,10 @@ from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import sessions  # noqa: E402
 from quasar_core.studio import store  # noqa: E402
 
-# Notes its process ID and the agents found here, then runs until told to end, or for a minute.
+# Notes its process ID, its terminal and the agents found here, then runs until told to end, or for
+# a minute.
 MARKER = """
+echo "$REX_BLOCK" > block
 for name in "$@"; do command -v "$name" > /dev/null && echo "$name"; done > found
 echo $$ > marker.tmp && mv marker.tmp marker.pid
 n=0; while [ ! -e end ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n + 1)); done
@@ -102,6 +104,7 @@ def show(project: dict, request_id: str) -> None:
     (block,) = [b for w in ask("session", "inspect", again["session_id"], "--json")["windows"]
                 for layer in w["layers"] for b in layer["blocks"]]
     block_id = block["block_id"]
+    expect("Rex set REX_BLOCK to this terminal", (folder / "block").read_text().strip() == block_id)
     expect("block inspect names the session at its top level, and Studio finds it by the block",
            ask("block", "inspect", block_id, "--json")["session_id"] == again["session_id"]
            == provider.session_of_block(block_id))
@@ -118,12 +121,15 @@ def show(project: dict, request_id: str) -> None:
     expect("the same terminal has a live shell", alive(child["pid"]) and child["pid"] != pid)
 
 
-def close(request_id: str) -> None:
-    """End the session this script created, and no other."""
+def close(project: dict, request_id: str) -> None:
+    """End the session this script created, and no other. When the call that created it wasn't
+    answered, the same request says which one it is."""
     _, store = studio()
     for made in store.all():
         if made["request_id"] != request_id:
             continue
+        if made["status"] == "creating":
+            made = store.launch(request_id, project, "marker", "")
         if made["session_id"] is None:
             print(f"no session to close is known: {made['status']}")
             continue
@@ -143,10 +149,11 @@ def main() -> None:
         os.environ["QUASAR_HOME"] = str(repo.parent / "home")
         gitops.run_git("init", "-q", "-b", "main", cwd=repo, check=True)
         request_id = f"live-{uuid.uuid4()}"
+        project = config.add_project(repo)
         try:
-            show(config.add_project(repo), request_id)
+            show(project, request_id)
         finally:
-            close(request_id)
+            close(project, request_id)
 
 
 if __name__ == "__main__":

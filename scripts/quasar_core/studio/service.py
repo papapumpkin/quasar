@@ -17,6 +17,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -29,7 +30,11 @@ from quasar_core.studio import config
 # A module that registers routes must be imported here: the real server has only the routes of the
 # modules this process has loaded.
 from quasar_core.studio import inbox  # noqa: F401
+from quasar_core.studio import linker
+from quasar_core.studio import rex
 from quasar_core.studio import server
+from quasar_core.studio import session_routes  # noqa: F401
+from quasar_core.studio import sessions
 from quasar_core.studio import state
 from quasar_core.studio import store
 from quasar_core.studio import times
@@ -133,18 +138,24 @@ def serve(port: int, started=lambda info: None, log=None) -> None:
     # Never closed: the lock must last until the process, with every thread of it, has ended.
     if _lock_server() is None:
         raise StudioError("conflict", "another Studio server is running already")
-    services = types.SimpleNamespace(config=config, auth=auth.Auth(), snapshots=state.Snapshots(),
-                                     secret=secrets.token_hex(32))
+    provider = rex.Rex()
+    bindings = sessions.Sessions(provider, store.studio_home() / "sessions.json")
+    services = types.SimpleNamespace(config=config, auth=auth.Auth(), snapshots=state.Snapshots(), rex=provider,
+                                     sessions=bindings, secret=secrets.token_hex(32))
     httpd = _bind(services, port)
     if log:
         httpd.log = log
     info = {"pid": os.getpid(), "port": httpd.server_port, "secret": services.secret,
             "started": times.utc(time.time())}
+    stopping = threading.Event()
+    watching = threading.Thread(target=linker.Linker(provider, bindings).watch, args=(stopping,), daemon=True)
     try:
         store.write_json("server.json", info)
+        watching.start()
         started(info)
         httpd.serve_forever()
     finally:
+        stopping.set()
         httpd.server_close()
         (store.studio_home() / "server.json").unlink(missing_ok=True)
 
