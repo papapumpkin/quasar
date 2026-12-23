@@ -1,0 +1,78 @@
+# Quasar Studio
+
+Quasar Studio is a small web application for reading and steering nebulas from your own machine.
+Quasar owns plans, approvals, reviews, evidence and runs. Rex owns the terminal processes. Studio
+owns navigation, presentation and its own preferences.
+
+## What owns what
+
+Functions are in `scripts/quasar_core/`.
+
+| What | Owner | May Studio call it? |
+| --- | --- | --- |
+| Reading a spec | `nebula_store.Nebula.load_spec` and `fingerprint`; `review_doc.nebula_page` for the sections | Yes |
+| Reading run state | `nebula_store.Nebula.load_state` and `synced_state`; `ledger.read_ledger` for the history; `scheduler.next_actions` for what comes next | Yes, to read. Studio never writes `state.json` or `ledger.jsonl` itself |
+| Comments | `view.load_comments`, `add_comment`, `add_reply`, `set_resolved` and `send_comments`; `quasar.py comments` for the agent | Yes, the functions |
+| Approval | `nebula_store.approve_nebula(neb, seen)`, which saves it in `state.json` and refuses a spec that changed since `seen` | Yes, and nothing else with it (see below) |
+| Starting a run | The `quasar:run` skill, in the person's agent session | Not directly. As a separate act of the person, Studio may queue the `approved` event with `view.record_approval` while `view.listening` is true; otherwise it shows the command to type |
+| Creating a session | Rex: `rex api call session.create` with an idempotency key | Yes, on the machine Studio runs on |
+| Opening a session | The Rex app, through a session link the person copied from it, or `rex -C <client> do session.select` | Yes, both. Studio never composes a link |
+| Recording a decision | Nobody: quasar has no store for one. The person tells the planner, which edits the spec | Unsupported |
+| Editing a lesson | The `quasar:dream` skill, which edits the lessons file | Unsupported. Studio only reads it, with `lessons.parse` |
+| Typing into a terminal | The person, in Rex | Unsupported. Studio never calls `rex send` or `rex send-key` |
+
+**Studio's approval must not queue the `approved` event.** On the page `quasar view` opens, Approve
+calls `approve_nebula` and then `view.record_approval`, which queues that event. An agent waiting in
+`quasar view <name> --wait` is then told to start the `quasar:run` skill at once. In Studio approving
+and starting are two acts, so approving calls `approve_nebula` only.
+
+## Compatibility
+
+Checked with Rex 1.0.1 (API revision 31) on macOS and quasar 2.31.0. "Tested" means the command in
+the row was run for this table. Everything else is "proposed", including what only help text or a
+schema says.
+
+| Capability | Status | Command or source |
+| --- | --- | --- |
+| Listing sessions | tested | `rex --autostart=false ls --json` |
+| Inspecting one session | tested | `rex --autostart=false session inspect <session id> --json` |
+| Hosts | tested, with no host saved besides home | `rex --autostart=false hosts --json` and `rex --autostart=false hosts check --json` |
+| Creating with an idempotency key | proposed | Schema: `rex --autostart=false api describe session.create --json` |
+| Reading a terminal's process | proposed | Schema: `rex --autostart=false api describe com.superlogical.terminal.process --json` |
+| Showing a session in the Mac app | proposed | `rex -C <client> do session.select session_id=<id>`; needs Remote Control turned on in the app |
+| Copy Session Link | proposed | The app's session menu. The form of a link after `rex://session` is undocumented |
+| Session links on iPhone | proposed | Rex's changelog, not checked here: a link opens the session on any host saved on the device |
+| `REX_BLOCK` | proposed | Rex sets it in its terminals. `quasar dir` recording it is proposed until phase `rex-sessions` |
+| The approval fingerprint | tested, in a temporary `QUASAR_HOME` | `python3 tests/run.py test_studio_fixture.OwnerTests.test_approval_fingerprint` |
+| Comments | tested, in a temporary `QUASAR_HOME` | `python3 tests/run.py test_studio_fixture.OwnerTests.test_comments` |
+| `quasar view --wait` | proposed | `view.wait_for_events` and `view.format_events` |
+
+The samples in `tests/fixtures/studio/rex/` have invented values. "Observed shape" means the key
+names and value types are those the command printed; "from schema" means they come from
+`rex api describe`, and no command printed them.
+
+- `ls.json`: observed shape.
+- `session-inspect.json`: observed shape.
+- `whoami.json`: observed shape, as printed without the `REX_*` variables. In a Rex terminal it also
+  has `session_id`, `window_id` and `block_id`.
+- `hosts.json`: observed shape. `hosts` and `warnings` were empty, so what an entry holds is unknown.
+- `hosts-check.json`: observed shape. `hosts` was empty, so what an entry holds is unknown.
+- `client-ls.json`: observed shape.
+- `session-create.json`: from schema, the `response_example` of `session.create`.
+- `block-process.json`: from schema, `com.superlogical.terminal.process`.
+- `block-inspect.json`: from schema, `session.describe_block`. That schema has no `session_id`: the
+  sample has it at the top because `rex block inspect --json` is reported to print one, and its place
+  is unconfirmed.
+
+## Unavailable states
+
+Studio shows what it could not read, and never fills the gap. None of these states ends work or
+removes a link.
+
+| State | What Studio shows |
+| --- | --- |
+| Rex is missing | "Rex isn't installed", without session actions. Plans, comments, approval and evidence still work |
+| Rex's server is unreachable | "Rex isn't answering on this machine". Linked sessions stay listed, with their state unknown. Studio doesn't start the server to find out |
+| A session is gone | "This session no longer exists", with the choice to link another. The nebula and its history are unaffected |
+| A host is offline | The host by its label, marked offline with the reason. Its sessions are neither reported gone nor replaced by new ones |
+| A spec can't be read | The last version that could be read, marked stale with the time and the reason. With no earlier version, that the spec can't be read and why. It can't be approved in either case |

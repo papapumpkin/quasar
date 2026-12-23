@@ -1,0 +1,22 @@
+{
+  "foreground": {
+    "pid": 4201,
+    "user_id": 1000,
+    "user": "demo",
+    "name": "claude",
+    "argv0": "claude",
+    "path": "/work/bin/claude",
+    "cwd": "/work/orchestrator"
+  },
+  "child": {
+    "pid": 4200,
+    "user_id": 1000,
+    "user": "demo",
+    "name": "zsh",
+    "argv0": "-zsh",
+    "path": "/work/bin/zsh",
+    "cwd": "/work/orchestrator"
+  },
+  "home": "/work/home",
+  "last_exit": null
+}

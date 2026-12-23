@@ -1,0 +1,96 @@
+{
+  "revision": 7,
+  "session_id": "session:00000000-0000-4000-8000-000000000001",
+  "label": "retry-uploads",
+  "active_window_id": "window:00000000-0000-4000-8000-000000000020",
+  "windows": [
+    {
+      "window_id": "window:00000000-0000-4000-8000-000000000020",
+      "label": "plan",
+      "focused_block_id": "block:00000000-0000-4000-8000-000000000030",
+      "layers": [
+        {
+          "layer_id": "layer:00000000-0000-4000-8000-000000000050",
+          "kind": "tiled",
+          "bounds": [
+            0,
+            0,
+            160,
+            48
+          ],
+          "layout": {
+            "rect": [
+              0,
+              0,
+              160,
+              48
+            ],
+            "split": {
+              "split_id": "split:00000000-0000-4000-8000-000000000051",
+              "direction": "horizontal",
+              "ratio": 0.5,
+              "before": {
+                "rect": [
+                  0,
+                  0,
+                  80,
+                  48
+                ],
+                "block_id": "block:00000000-0000-4000-8000-000000000030"
+              },
+              "after": {
+                "rect": [
+                  80,
+                  0,
+                  80,
+                  48
+                ],
+                "block_id": "block:00000000-0000-4000-8000-000000000031"
+              }
+            }
+          },
+          "blocks": [
+            {
+              "block_id": "block:00000000-0000-4000-8000-000000000030",
+              "label": "planner",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "00000000-0000-4000-8000-000000000010",
+              "owner": "client:00000000-0000-4000-8000-000000000040"
+            },
+            {
+              "block_id": "block:00000000-0000-4000-8000-000000000031",
+              "label": "shell",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "00000000-0000-4000-8000-000000000010",
+              "owner": "client:00000000-0000-4000-8000-000000000040"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "client_id": "client:00000000-0000-4000-8000-000000000040",
+      "info": {
+        "kind": "app",
+        "platform": "macos",
+        "name": "Rex",
+        "version": "1.0.1",
+        "label": "demo-laptop"
+      },
+      "principal": {
+        "kind": "peer",
+        "transport": "unix",
+        "display": "demo",
+        "uid": 1000,
+        "gid": 1000,
+        "pid": 4101
+      },
+      "connected_at": "2026-12-01T09:00:00Z",
+      "connection_state": "connected"
+    }
+  ]
+}

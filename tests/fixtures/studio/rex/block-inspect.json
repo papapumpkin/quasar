@@ -1,0 +1,21 @@
+{
+  "session_id": "session:00000000-0000-4000-8000-000000000001",
+  "block": {
+    "block_id": "block:00000000-0000-4000-8000-000000000030",
+    "label": "planner",
+    "creator_name": "com.superlogical.terminal",
+    "flavor": "com.superlogical.terminal.shell",
+    "host_id": "00000000-0000-4000-8000-000000000010",
+    "owner": "client:00000000-0000-4000-8000-000000000040",
+    "placement": "placed",
+    "window_id": "window:00000000-0000-4000-8000-000000000020"
+  },
+  "api": {
+    "methods": {
+      "process": {
+        "description": "Get the processes running in the terminal and how its program exited."
+      }
+    },
+    "events": {}
+  }
+}

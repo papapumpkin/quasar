@@ -1,0 +1,46 @@
+{
+  "clients": [
+    {
+      "client_id": "client:00000000-0000-4000-8000-000000000040",
+      "info": {
+        "kind": "app",
+        "platform": "macos",
+        "name": "Rex",
+        "version": "1.0.1",
+        "label": "demo-laptop"
+      },
+      "principal": {
+        "kind": "peer",
+        "transport": "unix",
+        "display": "demo",
+        "uid": 1000,
+        "gid": 1000,
+        "pid": 4101
+      },
+      "connected_at": "2026-12-01T09:00:00Z",
+      "connection_state": "connected",
+      "session_ids": [
+        "session:00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "client_id": "client:00000000-0000-4000-8000-000000000041",
+      "info": {
+        "kind": "cli",
+        "platform": "macos",
+        "name": "rex",
+        "version": "1.0.1"
+      },
+      "principal": {
+        "kind": "peer",
+        "transport": "unix",
+        "display": "demo",
+        "uid": 1000,
+        "gid": 1000,
+        "pid": 4102
+      },
+      "connected_at": "2026-12-01T09:05:00Z",
+      "connection_state": "connected"
+    }
+  ]
+}

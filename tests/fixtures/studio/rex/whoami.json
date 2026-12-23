@@ -1,0 +1,25 @@
+{
+  "principal": {
+    "kind": "peer",
+    "transport": "unix",
+    "display": "demo",
+    "uid": 1000,
+    "gid": 1000,
+    "pid": 4102
+  },
+  "account": "demo",
+  "endpoint": "unix:///work/rex/rex.sock",
+  "pid": 4100,
+  "instance_id": "00000000-0000-4000-8000-000000000011",
+  "host_id": "00000000-0000-4000-8000-000000000010",
+  "started_at": "2026-12-01T08:59:00Z",
+  "rex_version": "1.0.1",
+  "api_revision": 31,
+  "exit_empty": false,
+  "session_count": 2,
+  "log_path": "/work/rex/server.log",
+  "tailscale": {
+    "state": "disabled",
+    "allow_tailnet_members": false
+  }
+}
