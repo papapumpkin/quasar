@@ -133,7 +133,8 @@ def _nebula_commands(meta: dict) -> str:
     return run.strip()
 
 
-HUMAN_NEBULA = ("goal", "constraints", "out of scope", "decisions")
+PLACED_NEBULA = (spectext.WORTH_REVIEWING, "request")   # shown before and after Needs you
+HUMAN_NEBULA = PLACED_NEBULA + ("goal", "constraints", "out of scope", "decisions")
 HUMAN_PHASE = ("goal", "done when", "out of scope")
 MARKS = {"pass": "✓", "fail": "✗"}
 
@@ -267,15 +268,22 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
 
     names = {pid: f"Phase {i}: {phases[pid]['title']}" for i, pid in enumerate(order, 1)}
     nebula_secs = spectext.section_list(nb["body"])
-    request = next((text for heading, text in nebula_secs if heading.lower() == "request"), "")
+
+    def add_nebula(wanted) -> None:
+        """Add the nebula.md sections whose lower-case heading `wanted` accepts."""
+        for heading, text in nebula_secs:
+            if heading and wanted(heading.lower()):
+                kind = "human" if heading.lower() in HUMAN_NEBULA else "agent"
+                add(slug(heading), kind, heading, [f"## {heading}", text])
+
     facts = f"`{neb.name}` · {_plural(len(order), 'phase')} · pull requests: {meta.get('pr', 'stacked')}"
     add("overview", "human", "Overview", [
         f"# {nb['title']}\n\n{facts}",
         next((text for heading, text in nebula_secs if not heading), ""),
-        request and f"## Request\n\n{request}",
         {"chips": [chip(pid, f"{names[pid]} (`{pid}`) · depends on {_deps(phases[pid])}"
                               + ("" if phases[pid]["lands"] else " · does not land"))
                    for pid in order]}])
+    add_nebula(lambda heading: heading == spectext.WORTH_REVIEWING)
 
     needs = []
     if approval["status"] == "none":
@@ -309,10 +317,9 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
         ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
     out[-1]["live"] = True
 
-    for heading, text in sorted((s for s in nebula_secs if s[0] and s[0].lower() != "request"),
-                                key=lambda s: s[0].lower() not in HUMAN_NEBULA):
-        kind = "human" if heading.lower() in HUMAN_NEBULA else "agent"
-        add(slug(heading), kind, heading, [f"## {heading}", text])
+    add_nebula(lambda heading: heading == "request")
+    add_nebula(lambda heading: heading in HUMAN_NEBULA and heading not in PLACED_NEBULA)
+    add_nebula(lambda heading: heading not in HUMAN_NEBULA)
     commands = _nebula_commands(meta)
     if commands:
         label = ", ".join(filter(None, [

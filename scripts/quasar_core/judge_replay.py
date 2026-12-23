@@ -110,13 +110,10 @@ def verify_archive_spec(data, p):
         raise ValueError("archive requires historical spec files and a capture receipt reference")
     try:
         phase, body = spectext.parse_frontmatter(phase_text)
-        nebula, overview = spectext.parse_frontmatter(nebula_text)
+        nebula_hash = nebula_store.fixed_hash(nebula_text)
     except core.QuasarError as exc:
         raise ValueError("archive spec frontmatter is invalid") from exc
-    fixed = {k: v for k, v in spectext.sections(overview).items() if k != "decisions"}
-    meta = {k: v for k, v in nebula.items() if k != "pr"}
-    hashes_match = (digest(phase_text.encode()) == p["spec_hash"]
-                    and digest(json.dumps([meta, fixed], sort_keys=True).encode()) == p["nebula_hash"])
+    hashes_match = digest(phase_text.encode()) == p["spec_hash"] and nebula_hash == p["nebula_hash"]
     phase_match = (phase.get("id") == data["phase"] and body == data["phase_file"]["body"]
                    and data["phase_file"]["lands"] == (str(phase.get("lands", True)).lower() != "false"))
     if not hashes_match or not phase_match:

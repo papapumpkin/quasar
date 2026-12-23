@@ -140,6 +140,13 @@ Rules every phase must respect (public API stays stable, no new dependencies, ..
 ## Out of scope
 Work that is deliberately not part of this nebula.
 
+## Decisions worth reviewing
+- **Keep one log line per loop event**
+  - Assumed: the printer writes the same lines as today, one per event.
+  - Why: two scripts in `tools/` parse that output.
+  - Instead: structured JSON lines, which are easier to test.
+  - To reverse: one criterion now; after the run, a small change plus both scripts.
+
 ## Decisions
 Append-only log. Each entry: the decision, why, and what was ruled out.
 - 2026-12-01: Use an interface rather than a function field, because the loop
@@ -155,8 +162,9 @@ need. Submodules need a setup command too. Every command must exit 0, leave
 tracked files unchanged and need no interactive input. Only `setup:` should use
 the network.
 
-Once a phase starts, everything in `nebula.md` except `## Decisions`, the Request
-included, is fixed for it, just like its phase file. After a deliberate fix, the
+Once a phase starts, everything in `nebula.md` except `## Decisions` and
+`## Decisions worth reviewing`, the Request included, is fixed for it, just like
+its phase file. After a deliberate fix, the
 planner runs `quasar.py start` again for each running phase. That clears the phase's earlier
 check and approval, and restarts its count of failed reviews.
 
@@ -193,13 +201,33 @@ Who reads it:
   vague or loosely worded request is not.
 - The **final nebula-mode reviewer** checks that the finished work does what was
   asked, as Decisions reads it.
-- The **review page** shows it in the Overview.
+- The **review page** shows it in a section of its own on the Overview tab, below
+  Needs you.
 
 Phase reviewers and the fast judge judge only a phase's written criteria and
 never use it. It may hold private context, so it never goes into a pull request
 body or a proof: don't copy its words into a phase's Goal, Done when or
 Contracts (they go into the phase's pull request) or into a proof command's
 output.
+
+### Decisions worth reviewing
+
+The few choices the planner made for the person that they might want to overturn,
+which the review page shows first. Optional: leave it out when nothing qualifies
+("Planning a new nebula" in `SKILL.md`, step 4).
+
+Each entry is a top-level `- ` bullet, `**<the decision>**`, with exactly the four
+labelled lines of the example above, each value on one line: `Assumed:` (what the
+planner chose), `Why:` (the evidence or reason), `Instead:` (the main alternative)
+and `To reverse:` (what changing it costs, now and after the run). `validate` warns,
+without stopping a run, about more than five entries, a labelled line missing or
+empty, and a section with no entries.
+
+Every entry is also logged in `## Decisions`, the only place agents look for what
+is settled. A choice made mid-run, such as while fixing a spec defect, gets an entry
+when it qualifies. Once the person confirms or overturns an entry, the planner
+removes it and records the outcome in `## Decisions`. The section goes into no pull
+request body.
 
 ## Phase file
 

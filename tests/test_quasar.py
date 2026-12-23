@@ -3677,6 +3677,9 @@ class FormatDocTests(unittest.TestCase):
         self.assertEqual(nebula_meta["base"], "main")
         self.assertEqual(nebula_meta["checks"], ["go vet ./...", "go test ./..."])
         self.assertIn("goal", spectext.sections(nebula_body))
+        worth = spectext.sections(nebula_body)[spectext.WORTH_REVIEWING]
+        self.assertEqual(len(spectext.worth_reviewing(worth)), 1)
+        self.assertEqual(nebula_store.worth_reviewing_warnings(worth), [])
         phase_meta, phase_body = spectext.parse_frontmatter(blocks[1])
         self.assertEqual(phase_meta["id"], "extract-ui-interface")
         self.assertEqual(phase_meta["depends_on"], [])
@@ -5947,22 +5950,21 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         self.assertNotIn("PRIVATE-WORDS-7f3", sent)
         self.assertNotIn("ticket ABC-12", sent)
 
-    def test_verbatim_request_shows_in_the_overview_and_nowhere_else(self):
+    def test_verbatim_request_shows_in_its_own_section_and_nowhere_else(self):
         d = self.write_nebula([phase("a")])
         self.write_request(d)
         sections = self.page()
-        overview = sections[0]
-        self.assertEqual(overview["id"], "overview")
-        self.assertIn(f"## Request\n\n{REQUEST.strip()}", overview["parts"])
-        self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["overview"])
-        self.assertNotIn("request", [s["id"] for s in sections])
-        self.assertEqual([s["id"] for s in sections][:4], ["overview", "needs-you", "goal", "decisions"])
+        self.assertEqual([s["id"] for s in sections][:5],
+                         ["overview", "needs-you", "request", "goal", "decisions"])
+        self.assertEqual((sections[2]["kind"], sections[2]["parts"]),
+                         ("human", ["## Request", REQUEST.strip()]))
+        self.assertEqual([s["id"] for s in sections if "PRIVATE-WORDS-7f3" in json.dumps(s)], ["request"])
         doc = view.build_doc(lambda n: review_doc.nebula_page(nebula_store.Nebula("demo"), n), [])
         html_by_id = {s["id"]: s["html"] for s in doc["sections"]}
         self.assertIn("<h2>Request</h2>\n<blockquote>\n<p>(2026-12-02, the user) make it fasterr, "
-                      "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["overview"])
+                      "the PRIVATE-WORDS-7f3 bit matters most</p>", html_by_id["request"])
         self.assertEqual([sid for sid, text in html_by_id.items() if "PRIVATE-WORDS-7f3" in text],
-                         ["overview"])
+                         ["request"])
 
     def test_verbatim_request_absent_shows_no_request_heading(self):
         self.write_nebula([phase("a")])
@@ -6042,6 +6044,167 @@ class VerbatimHandoffTests(JudgeShadowEnv, Fixture):
         doc = view.build_doc(lambda n: review_doc.nebula_page(nebula_store.Nebula("demo"), n), [])
         html_needs = next(s["html"] for s in doc["sections"] if s["id"] == "needs-you")
         self.assertIn("Suggested fix: run <code>python3 setup.py --version</code> instead.", html_needs)
+
+
+def worth_entry(name, **values):
+    """One `## Decisions worth reviewing` entry; pass a label's value, or None to leave its line out."""
+    lines = {"Assumed": "the PRIVATE-GUESS-2c9 default", "Why": "it is common", "Instead": "ask each time",
+             "To reverse": "one line"} | {k.replace("_", " "): v for k, v in values.items()}
+    return f"- **{name}**\n" + "".join(f"  - {k}: {v}\n" for k, v in lines.items() if v is not None)
+
+
+class WorthReviewingTests(JudgeShadowEnv, ServerFixture):
+    """`## Decisions worth reviewing`: first on the page, checked by validate, free to change
+    mid-run, and kept out of pull requests and the fast judge's receipts."""
+
+    def write_worth(self, d, *entries):
+        """Give the nebula in `d` a section holding `entries`, replacing the one it has."""
+        path = d / "nebula.md"
+        text = re.sub(r"(?s)## Decisions worth reviewing\n.*?(?=## Decisions\n)", "", path.read_text())
+        path.write_text(text.replace("## Decisions\n", "## Decisions worth reviewing\n" + "".join(entries)
+                                     + "\n## Decisions\n"))
+
+    def write_request(self, d, text=REQUEST):
+        path = d / "nebula.md"
+        path.write_text(path.read_text().replace("## Goal\n", f"## Request\n{text}\n## Goal\n"))
+
+    def doc(self):
+        return view.build_doc(lambda n: review_doc.nebula_page(nebula_store.Nebula("demo"), n), [])
+
+    def worth_warnings(self, d, *entries):
+        self.write_worth(d, *entries)
+        code, out = self.run_cli("validate", "demo")
+        self.assertEqual(code, 0, out)       # never more than a warning
+        return [line for line in out.splitlines() if "worth reviewing" in line]
+
+    def test_page_shows_the_section_first_and_open(self):
+        d = self.write_nebula([phase("a")])
+        self.write_request(d)
+        self.write_worth(d, worth_entry("Keep the log"))
+        sections = self.doc()["sections"]
+        self.assertEqual([s["id"] for s in sections][:6],
+                         ["overview", "decisions-worth-reviewing", "needs-you", "request", "goal", "decisions"])
+        worth = sections[1]
+        self.assertEqual((worth["kind"], worth["parent"]), ("human", None))
+        self.assertIn("<h2>Decisions worth reviewing</h2>\n<ul>\n<li><strong>Keep the log</strong>\n<ul>\n"
+                      "<li>Assumed: the PRIVATE-GUESS-2c9 default</li>", worth["html"])
+        self.assertEqual(sum(s["html"].count("<h2>Request</h2>") for s in sections), 1)
+        self.assertEqual(sum(s["html"].count("PRIVATE-GUESS-2c9") for s in sections), 1)
+
+    def test_page_without_the_section_has_no_heading_for_it(self):
+        self.write_nebula([phase("a")])
+        doc = self.doc()
+        self.assertEqual([s["id"] for s in doc["sections"]][:3], ["overview", "needs-you", "goal"])
+        self.assertNotIn("worth reviewing", json.dumps(doc).lower())
+
+    @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")
+    def test_browser_shows_the_heading_without_scrolling(self):
+        d = self.write_nebula([phase("a"), phase("b", ["a"]), phase("c", ["b"])])
+        self.write_request(d, "\n".join(f"> (2026-12-02, the user) {'please make it better ' * 40}\n"
+                                        for _ in range(10)))
+        self.write_worth(d, worth_entry("Keep the log"), worth_entry("Ship it once"))
+        self.neb = nebula_store.Nebula("demo")
+        self.chrome = Chrome()
+        self.addCleanup(self.chrome.close)
+        live = LivePage(self, "about:blank")
+        live.send("Emulation.setDeviceMetricsOverride",
+                  {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        live.send("Page.navigate", {"url": self.serve() + "/"})
+        live.wait_for("!!document.querySelector('#overview .approval button')"
+                      " && !!document.querySelector('#request blockquote')")
+        self.assertEqual(live.eval("[innerWidth, innerHeight, scrollY]"), [1440, 900, 0])
+        self.assertGreater(live.eval("document.querySelector('#request').offsetHeight"), 900)
+        heading = live.eval("(() => { const h = document.querySelector('#decisions-worth-reviewing h2'),"
+                            " r = h.getBoundingClientRect();"
+                            " return {text: h.textContent, height: r.height, bottom: r.bottom}; })()")
+        self.assertEqual(heading["text"], "Decisions worth reviewing")
+        self.assertGreater(heading["height"], 0)
+        self.assertLessEqual(heading["bottom"], 900)
+
+    def test_validate_names_an_entry_with_a_line_missing_or_empty(self):
+        d = self.write_nebula([phase("a")])
+        good = worth_entry("Good one")
+        for label in spectext.WORTH_REVIEWING_LABELS:
+            for value in (None, ""):
+                [warning] = self.worth_warnings(d, good, worth_entry("Bad one", **{label: value}))
+                self.assertIn(f"'Bad one' has nothing for '{label}:'", warning)
+        [warning] = self.worth_warnings(d, "- Plain name\n  - Assumed: x\n  - Instead: y\n")
+        self.assertIn("'Plain name' has nothing for 'Why:', 'To reverse:'", warning)
+
+    def test_validate_does_not_take_a_neighbouring_line_for_a_value(self):
+        d = self.write_nebula([phase("a")])
+        for after in ("  - Note: this is not the reason\n", "Some other text.\n"):
+            [warning] = self.worth_warnings(d, worth_entry("Bad one", Why=None) + "  - Why:\n" + after)
+            self.assertIn("'Bad one' has nothing for 'Why:'", warning)
+
+    def test_validate_limits_the_number_of_entries(self):
+        d = self.write_nebula([phase("a")])
+        entries = [worth_entry(f"Choice {n}") for n in range(6)]
+        self.assertEqual(self.worth_warnings(d, *entries[:5]), [])
+        [warning] = self.worth_warnings(d, *entries)
+        self.assertIn("has 6 entries; keep the 5", warning)
+        for empty in ("", "Nothing to review.\n"):
+            [warning] = self.worth_warnings(d, empty)
+            self.assertIn("has no entries", warning)
+
+    def test_validate_accepts_no_section_and_wrapped_values_in_any_order(self):
+        d = self.write_nebula([phase("a")])
+        self.assertNotIn("worth reviewing", self.run_cli("validate", "demo")[1])
+        self.assertEqual(self.worth_warnings(d, (
+            "- **A name that\n  wraps**\n  - To reverse: one line\n    and a test\n  - Why:\n"
+            "    the reason is below\n  - Instead: that\n  - Assumed: this\n")), [])
+        self.assertEqual(spectext.worth_reviewing(
+            "- **A name that\n  wraps**\n  - To reverse: one line\n    and a test\n"),
+            [("A name that wraps", {"To reverse": "one line and a test"})])
+
+    def test_entries_can_change_while_a_phase_runs(self):
+        d = self.write_nebula([phase("a")])
+        neb = nebula_store.Nebula("demo")
+        nebula_store.approve_nebula(neb, neb.fingerprint())
+        self.commit_in(self.start("a")["worktree"], "a.txt")
+        self.assertEqual(self.doc()["approval"]["status"], "current")
+        for entry in (worth_entry("Added"), worth_entry("Edited")):
+            self.write_worth(d, entry)
+            code, out = self.run_cli("check", "demo", "a")
+            self.assertEqual(code, 0, out)
+            doc = self.doc()
+            self.assertEqual(doc["approval"]["status"], "changed")
+            needs = next(s["html"] for s in doc["sections"] if s["id"] == "needs-you")
+            self.assertIn("The spec changed since you approved it", needs)
+        path = d / "nebula.md"
+        path.write_text(path.read_text().replace("Demonstrate", "Show"))
+        code, out = self.run_cli("check", "demo", "a")
+        self.assertEqual(code, 1, out)
+        self.assertIn("only Decisions and Decisions worth reviewing may", out)
+
+    def test_entries_are_in_no_pr_body(self):
+        d = self.write_nebula([phase("a")])
+        self.write_worth(d, worth_entry("Keep the log"))
+        self.pass_phase("a", "a.txt", note="a.txt exists.")
+        for argv, shown in ((["summary", "demo"], "Demonstrate the scheduler."),
+                            (["summary", "demo", "--phase", "a"], "Do a.")):
+            code, out = self.run_cli(*argv)
+            self.assertEqual(code, 0, out)
+            self.assertIn(shown, out)
+            self.assertNotIn("PRIVATE-GUESS-2c9", out)
+            self.assertNotIn("worth reviewing", out)
+
+    def test_entries_are_not_in_the_fast_judges_receipts(self):
+        d = self.write_nebula([phase("a", proof=("echo proof-ran",))])
+        self.write_worth(d, worth_entry("Keep the log"))
+        sha = self.commit_in(self.start("a")["worktree"], "feature.py", "FEATURE = 1\n")
+        self.assertEqual(self.run_cli("check", "demo", "a")[0], 0)
+        fake = FakeJudge(answers={"verdict": choice({"accept": 0.8, "redo": 0.15, "stop": 0.05})},
+                         defaults={"noul": noul(0.9)}).start()
+        self.addCleanup(fake.stop)
+        os.environ["QUASAR_JUDGE_URL"] = fake.url
+        code, out = self.run_cli("judge", "demo", "a", sha)
+        self.assertEqual(code, 0, out)
+        [request] = fake.requests
+        sent = json.dumps(request["body"])
+        self.assertIn("+FEATURE = 1", sent)
+        self.assertNotIn("PRIVATE-GUESS-2c9", sent)
+        self.assertNotIn("worth reviewing", sent)
 
 
 class AuditPageDataTests(Fixture):

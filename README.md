@@ -189,11 +189,15 @@ end it with the shell comment `# quasar-lint: allow <rule>[,<rule>...]` (in a
 rules it names.
 
 `/quasar:show` opens the whole nebula in your browser as one page, written for
-you first. It opens on an overview: what the nebula is for, what was asked (its
-Request, when it has one), a status chip for each phase with what it depends on,
-and a "Needs you" list that shows only what needs you (approving, `validate`
-errors, open comments, spec defects, with the coder's full report when one was
-kept). Each phase is a
+you first. It opens on an overview: the title and a status chip for each phase
+with what it depends on, then "Decisions worth reviewing", when there are any: the
+few choices the planner made for you that you might want to overturn, each with
+what it assumed, why, the alternative and what reversing it costs. The planner
+lists the same ones when it hands the nebula over, and nothing waits for your
+answer. Next come a "Needs you" list that shows only what needs you (approving,
+`validate` errors, open comments, spec defects, with the coder's full report when
+one was kept), what was asked (its Request, when it has one) and what the nebula
+is for. Each phase is a
 card with its goal, its Done when items, its latest review with pass and fail
 marks, the fast judge's latest shadow verdict (when you recorded one) and whether
 it agrees with the reviewer, and its proof results. Everything written for the agents (background,

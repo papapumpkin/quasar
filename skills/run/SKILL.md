@@ -343,7 +343,9 @@ pull requests, or what section 6 handed the user instead.
    - what the dream changed: the report's `Lessons:` line, or the one line saying
      the dreamer failed;
    - when a hardening nebula was planned: its name, its phases and the findings
-     each addresses, and the offer to run it with the `quasar:run` skill and
+     each addresses, each entry of its `## Decisions worth reviewing` (the
+     decision, what was assumed and what it costs to reverse) or that there are
+     none, and the offer to run it with the `quasar:run` skill and
      `<hardening-name>`, written as the host notes say a user invokes a skill,
      telling the user to merge this nebula's pull requests and pull before running it (for `none`,
      instead say it builds on the nebula branch, so it can run as is, and the user

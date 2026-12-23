@@ -14,10 +14,13 @@ person first:
   one page. Each tab shows its status, its open comments and whether it changed.
 - **Overview:** the title, a graph of the phases and their dependencies, a status
   chip for each phase, and an **Approve nebula** button.
+- **Decisions worth reviewing**, when the nebula has any: the few choices the
+  planner made that the user might want to overturn, each with what was assumed,
+  why, the alternative and the cost of reversing it. Nothing waits for an answer.
 - **Needs you:** only what needs the user: approving the nebula (or approving it
   again after the spec changed), `validate` errors, open comments and phases
   marked spec defect. Otherwise it says nothing needs them.
-- The nebula's Goal, Constraints, Out of scope and Decisions, then a card for
+- The nebula's Request (when it has one), Goal, Constraints, Out of scope and Decisions, then a card for
   each phase with its status, Goal, Done when, Out of scope, handoff or defect
   note, counts, the latest review with its pass and fail marks, and its proof
   results.
@@ -109,8 +112,8 @@ comments you have already handled are no longer waiting.
    this session). Check `quasar status <name>` first, because what you may edit
    depends on how far the nebula has run:
    - **No phase started:** edit `nebula.md` and the phase files directly.
-   - **A phase is running:** its phase file and `nebula.md` are fixed for its
-     coder. Follow "Fixing a spec defect" in the nebula skill, steps 2 to 5.
+   - **A phase is running:** its phase file and `nebula.md`, except Decisions and
+     Decisions worth reviewing, are fixed for its coder. Follow "Fixing a spec defect" in the nebula skill, steps 2 to 5.
      If no scheduler session is running this nebula, tell the user that the
      change takes effect when they next run the `quasar:run` skill with `<name>`.
    - **A phase has passed:** don't reopen it. Follow "Adding fix-up phases".
@@ -119,7 +122,9 @@ comments you have already handled are no longer waiting.
      says. Running phases don't restart.
 5. Add a Decisions entry to `nebula.md` for each change that alters what gets
    built, saying what changed and that it came from review. Also record there
-   any comment you decided not to act on, and why.
+   any comment you decided not to act on, and why. When a comment confirms or
+   overturns an entry in Decisions worth reviewing, remove that entry and record
+   the outcome in Decisions.
 6. Run `quasar validate <name>` and fix every error. Have a `spec-reviewer` agent
    read any phase you changed substantially: spawn it with fresh context and give
    it only the repository path and the absolute paths to `nebula.md` and the
