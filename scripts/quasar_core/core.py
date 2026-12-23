@@ -13,6 +13,7 @@ from pathlib import Path
 STATUSES = ("pending", "running", "spec-defect", "passed")
 PR_MODES = ("stacked", "single", "none")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"   # as Rex writes it, inside a larger pattern
 AUDITS = "audits"  # the folder beside a repository's nebulas that holds its audits
 EXPERIMENTS = "experiments"  # the folder beside a repository's nebulas that holds its experiments
 RESERVED = (AUDITS, EXPERIMENTS)  # folder names that are never nebulas

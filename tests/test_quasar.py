@@ -321,6 +321,41 @@ class AuditLearningLoaderTests(Fixture):
             self.assertIsNone(re.search(r"_sibling|sys\.modules|importlib", module.read_text()), module)
 
 
+class NebulaDirTests(Fixture):
+    BLOCK = "block:00000000-0000-4000-8000-000000000030"
+
+    def make(self, name, block):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("REX_BLOCK", None)
+            if block is not None:
+                os.environ["REX_BLOCK"] = block
+            code, out = self.run_cli("dir", name)
+        self.assertEqual(code, 0, out)
+        folder = nebula_store.Nebula(name).dir
+        self.assertEqual(out, f"{folder}\n")
+        self.assertTrue((folder / "phases").is_dir())
+        return folder / "origin.json"
+
+    def test_a_new_folder_records_the_rex_terminal(self):
+        origin = json.loads(self.make("demo", self.BLOCK).read_text())
+        self.assertEqual(set(origin), {"rex_block", "at"})
+        self.assertEqual(origin["rex_block"], self.BLOCK)
+        self.assertRegex(origin["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_an_existing_folder_keeps_its_record_or_its_lack_of_one(self):
+        origin = self.make("demo", self.BLOCK)
+        before = origin.read_bytes()
+        self.make("demo", self.BLOCK.replace("30", "31"))
+        self.assertEqual(origin.read_bytes(), before)
+        self.assertFalse(self.make("plain", None).exists())
+        self.assertFalse(self.make("plain", self.BLOCK).exists())
+
+    def test_an_unset_or_malformed_block_is_not_recorded(self):
+        bad = [None, "", "block:", "30", self.BLOCK + "\n", self.BLOCK + "0", self.BLOCK.replace("block", "session")]
+        for number, block in enumerate(bad):
+            self.assertFalse(self.make(f"demo-{number}", block).exists(), block)
+
+
 class FrontmatterTests(unittest.TestCase):
     def test_scalars_lists_and_quotes(self):
         meta, body = spectext.parse_frontmatter(textwrap.dedent("""\

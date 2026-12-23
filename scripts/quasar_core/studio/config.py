@@ -45,12 +45,7 @@ def _origin_of(url: str) -> str | None:
 def load() -> dict:
     """The saved settings over the defaults. Damaged settings raise, so that nothing
     saves defaults over them."""
-    try:
-        saved = store.parse_json((store.studio_home() / "config.json").read_bytes())
-    except FileNotFoundError:
-        saved = {}
-    except (OSError, ValueError) as e:
-        raise StudioError("unavailable", f"Studio's config.json can't be read ({e}); fix or remove it")
+    saved = store.read_json("config.json", {})
     if (not isinstance(saved, dict) or not isinstance(saved.get("projects", []), list)
             or not all(_is_project(p) for p in saved.get("projects", []))
             or not _is_port(saved.get("port", DEFAULTS["port"]))

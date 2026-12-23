@@ -6,8 +6,11 @@ stack, summary and clean."""
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from quasar_core import core
@@ -21,9 +24,23 @@ from quasar_core import spectext
 
 def cmd_dir(args) -> int:
     neb = nebula_store.Nebula(args.nebula)
-    neb.phases_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        neb.dir.mkdir(parents=True)
+    except FileExistsError:
+        pass
+    else:
+        _record_origin(neb)
+    neb.phases_dir.mkdir(exist_ok=True)
     print(neb.dir)
     return 0
+
+
+def _record_origin(neb: nebula_store.Nebula) -> None:
+    """Keep the Rex terminal a new nebula is planned in, so that Studio can find its session."""
+    block = os.environ.get("REX_BLOCK", "")
+    if re.fullmatch(rf"block:{core.UUID}", block):
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (neb.dir / "origin.json").write_text(json.dumps({"rex_block": block, "at": at}) + "\n")
 
 
 def cmd_list(args) -> int:

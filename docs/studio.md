@@ -37,12 +37,14 @@ schema says.
 | Listing sessions | tested | `rex --autostart=false ls --json` |
 | Inspecting one session | tested | `rex --autostart=false session inspect <session id> --json` |
 | Hosts | tested, with no host saved besides home | `rex --autostart=false hosts --json` and `rex --autostart=false hosts check --json` |
-| Creating with an idempotency key | proposed | Schema: `rex --autostart=false api describe session.create --json` |
-| Reading a terminal's process | proposed | Schema: `rex --autostart=false api describe com.superlogical.terminal.process --json` |
+| Creating with an idempotency key | tested | `rex api call session.create '<json>'`, by `python3 tests/studio_rex_live.py`. A repeated key was seen to return the first answer shortly after; how long Rex keeps it isn't stated |
+| A session outliving Studio, and a shell after the agent ends | tested | `python3 tests/studio_rex_live.py` |
+| Reading a terminal's process | tested | `rex --autostart=false block call -b <block id> process` |
+| Finding a block's session | tested | `rex --autostart=false block inspect <block id> --json` |
 | Showing a session in the Mac app | proposed | `rex -C <client> do session.select session_id=<id>`; needs Remote Control turned on in the app |
 | Copy Session Link | proposed | The app's session menu. The form of a link after `rex://session` is undocumented |
 | Session links on iPhone | proposed | Rex's changelog, not checked here: a link opens the session on any host saved on the device |
-| `REX_BLOCK` | proposed | Rex sets it in its terminals. `quasar dir` recording it is proposed until phase `rex-sessions` |
+| `REX_BLOCK` | tested | Rex sets it in its terminals. `quasar dir <name>` records it in a new nebula's `origin.json`: `python3 tests/run.py test_quasar.NebulaDirTests` |
 | The approval fingerprint | tested, in a temporary `QUASAR_HOME` | `python3 tests/run.py test_studio_fixture.OwnerTests.test_approval_fingerprint` |
 | Comments | tested, in a temporary `QUASAR_HOME` | `python3 tests/run.py test_studio_fixture.OwnerTests.test_comments` |
 | `quasar view --wait` | proposed | `view.wait_for_events` and `view.format_events` |
@@ -58,11 +60,10 @@ names and value types are those the command printed; "from schema" means they co
 - `hosts.json`: observed shape. `hosts` and `warnings` were empty, so what an entry holds is unknown.
 - `hosts-check.json`: observed shape. `hosts` was empty, so what an entry holds is unknown.
 - `client-ls.json`: observed shape.
-- `session-create.json`: from schema, the `response_example` of `session.create`.
-- `block-process.json`: from schema, `com.superlogical.terminal.process`.
-- `block-inspect.json`: from schema, `session.describe_block`. That schema has no `session_id`: the
-  sample has it at the top because `rex block inspect --json` is reported to print one, and its place
-  is unconfirmed.
+- `session-create.json`: observed shape.
+- `block-process.json`: observed shape. `foreground` and `child` can be null and `cwd` missing.
+- `block-inspect.json`: observed shape, with `session_id` at the top level. `owner` is missing for a
+  terminal nobody has opened yet.
 
 ## Unavailable states
 
