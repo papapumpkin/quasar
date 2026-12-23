@@ -241,6 +241,60 @@ class LaunchTests(RexFixture):
         self.fake.fault("session.create", after=True, stdout="{}")
         self.assertEqual(self.launch()["status"], "creating")
 
+    def launched_without_host(self, request_id="r-1"):
+        self.fake.fault("whoami", exit=1, stdout="", stderr="Error: EOF\n")
+        bound = self.launch(request_id)
+        self.assertEqual((bound["status"], bound["host_id"], bound["reason"]), ("bound", None, sessions.NO_HOST))
+        self.assertEqual(self.sessions.all()[0], bound)
+        self.assertNotEqual(self.sessions.state(bound["id"])["state"], "live")
+        self.fake.fault("whoami")
+        self.restart()
+        return bound
+
+    def test_a_host_id_missing_at_the_launch_is_filled_in_on_the_next_contact(self):
+        contacts = {
+            "attach": lambda b: self.sessions.attach(self.project, None, b["session_id"]),
+            "launch": lambda b: self.launch(b["request_id"]),
+            "state": lambda b: self.sessions.state(b["id"]),
+            "link": lambda b: self.sessions.save_link(b["id"], "rex://session/" + b["session_id"][8:]),
+        }
+        for number, (name, contact) in enumerate(contacts.items(), 1):
+            with self.subTest(name):
+                bound = self.launched_without_host(name)
+                answer = contact(bound)
+                self.assertEqual(answer.get("id", bound["id"]), bound["id"])
+                saved = self.sessions.all()[0]
+                self.assertEqual((saved["id"], saved["host_id"], saved["reason"]), (bound["id"], fake_rex.HOST, None))
+                self.assertEqual(self.sessions.attach(self.project, None, bound["session_id"])["id"], bound["id"])
+                self.assertEqual((len(self.sessions.all()), self.created()), (number, number))
+        self.fake.server(host_id=OTHER_HOST)
+        self.assertEqual(self.sessions.state(saved["id"])["state"], "host-offline")
+
+    def test_a_missing_host_id_is_asked_for_again_during_the_launch(self):
+        look = self.rex.terminal_cwd
+        self.fake.fault("whoami", exit=1, stdout="")
+        self.rex.terminal_cwd = lambda *a: self.fake.fault("whoami") or look(*a)
+        done = self.launch()
+        self.assertEqual((done["host_id"], done["reason"]), (fake_rex.HOST, None))
+
+    def test_a_missing_host_id_is_not_taken_from_a_host_without_the_session(self):
+        bound = self.launched_without_host()
+        self.fake.server(host_id=OTHER_HOST, sessions=[])
+        self.assertEqual(self.sessions.state(bound["id"])["state"], "gone")
+        self.assertEqual(self.sessions.all(), [bound])
+
+    def test_a_missing_host_id_leaves_the_other_reason_in_place(self):
+        self.patch(sessions, CWD_SECONDS=0.5)
+        self.fake.server(new_cwds="/")
+        self.fake.fault("whoami", exit=1, stdout="")
+        placed = self.launch()
+        self.assertEqual(placed["status"], "misplaced")
+        self.assertTrue(placed["reason"].endswith("folder; " + sessions.NO_HOST))
+        self.fake.fault("whoami")
+        placed = self.launch()
+        self.assertEqual((placed["status"], placed["host_id"]), ("misplaced", fake_rex.HOST))
+        self.assertTrue(placed["reason"].endswith("instead of the project's folder"))
+
     def test_r3_the_project_folder_must_exist_before_rex_is_called(self):
         project = {**self.project, "path": str(self.base / "removed")}
         self.refused("no-project-folder", "invalid", self.launch, project=project)

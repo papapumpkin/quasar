@@ -273,7 +273,8 @@ class Rex:
 
     def create(self, key: str, label: str, cwd: str, agent: str) -> dict:
         """Create a session that runs `agent`. Raises OutcomeUnknown when it may exist all the
-        same; repeating the call with the same key soon after is then safe."""
+        same; repeating the call with the same key soon after is then safe. `host_id` is None when
+        the session exists but Rex didn't say which host it is on."""
         if agent not in self._agents:
             raise SessionError("agent-missing", f"Studio knows no agent {agent!r}")
         command = ["/bin/sh", "-c", KEEP_SHELL, "quasar-studio", *self._agents[agent]["argv"]]

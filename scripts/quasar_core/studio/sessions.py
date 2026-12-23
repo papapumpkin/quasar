@@ -25,6 +25,7 @@ MAX_LINK = 2048
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 UNKNOWN = ("Rex didn't confirm in time whether it created this session. "
            "If it is in Rex, attach it; Studio won't create it again")
+NO_HOST = "Rex hasn't said which host this session is on"
 
 
 def _not_found(binding_id) -> SessionError:
@@ -37,6 +38,10 @@ def _same_project(binding: dict, project: dict) -> bool:
 
 def _host(binding: dict) -> dict:
     return {"id": binding["host_id"], "endpoint": binding["endpoint"]}
+
+
+def _lacks_host(binding: dict) -> bool:
+    return binding["session_id"] is not None and binding["host_id"] is None
 
 
 def _is_folder(cwd: str, folder: str) -> bool:
@@ -129,7 +134,7 @@ class Sessions:
         with store.locked("launch", self.path.parent):
             known = next((b for b in self._bindings() if b["request_id"] == request_id), None)
             if known and known["status"] != "creating":
-                return known
+                return self._completed(known)
             if known:
                 self._require_folder(known["project_path"])
                 return self._create(known, first=False)
@@ -168,13 +173,13 @@ class Sessions:
         self._note(binding["id"], None, status="bound", host_id=made["host_id"], session_id=session_id,
                    reason="Studio hasn't checked which folder its terminal is in")
         cwd = self._settled_cwd(made["block_id"], binding["project_path"])
+        found = {"reason": None}
         if cwd is None:
-            return self._note(binding["id"], session_id, reason="Rex didn't say which folder its terminal is in")
-        if not _is_folder(cwd, binding["project_path"]):
-            return self._note(binding["id"], session_id, status="misplaced",
-                              reason=f"the session {session_id} is open, but its terminal is in "
-                                     f"{cwd} instead of the project's folder")
-        return self._note(binding["id"], session_id, reason=None)
+            found = {"reason": "Rex didn't say which folder its terminal is in"}
+        elif not _is_folder(cwd, binding["project_path"]):
+            found = {"status": "misplaced", "reason": f"the session {session_id} is open, but its terminal is in "
+                                                      f"{cwd} instead of the project's folder"}
+        return self._completed(self._note(binding["id"], session_id, **found))
 
     def _note(self, binding_id: str, expected: str | None, **fields) -> dict:
         """Save what a launch found out, unless the person has linked the binding to a session
@@ -182,7 +187,23 @@ class Sessions:
         with self._change(binding_id) as binding:
             if binding["session_id"] == expected:
                 binding.update(fields)
+                if _lacks_host(binding):
+                    binding["reason"] = "; ".join(filter(None, (binding["reason"], NO_HOST)))
         return binding
+
+    def _completed(self, binding: dict) -> dict:
+        """The binding with its host ID, asked for again when Rex didn't give it at the launch.
+        Only the host that has the session counts: Studio's files may be read on another one."""
+        if not _lacks_host(binding):
+            return binding
+        host = {"id": self.rex.status()["host_id"], "endpoint": None}
+        if not host["id"] or self.rex.inspect(host, binding["session_id"])["state"] != "live":
+            return binding
+        with self._change(binding["id"]) as current:
+            if _lacks_host(current) and current["session_id"] == binding["session_id"]:
+                reason = (current["reason"] or "").removesuffix(NO_HOST).removesuffix("; ")
+                current.update(host_id=host["id"], reason=reason or None)
+        return current
 
     def _settled_cwd(self, block_id: str, folder: str) -> str | None:
         """The folder of a new terminal: `folder` as soon as it is there, else the last one it was
@@ -201,15 +222,17 @@ class Sessions:
         host = self._identified(host)
 
         def existing(bindings):
-            return next((b for b in bindings if _same_project(b, project)
-                         and (b["host_id"], b["session_id"]) == (host["id"], session_id)), None)
+            # A binding without a host ID was launched on this machine.
+            return next((b for b in bindings if _same_project(b, project) and b["session_id"] == session_id
+                         and (b["host_id"] or (not host["endpoint"] and host["id"])) == host["id"]), None)
 
         if found := existing(self._bindings()):
-            return found
+            return self._completed(found)
         label = self._require_fit(project["path"], host, session_id, confirm_outside)
         with self._changing() as bindings:
-            return existing(bindings) or self._add(bindings, project, host_id=host["id"],
-                                                   endpoint=host["endpoint"], session_id=session_id, label=label)
+            binding = existing(bindings) or self._add(bindings, project, host_id=host["id"],
+                                                      endpoint=host["endpoint"], session_id=session_id, label=label)
+        return self._completed(binding)
 
     def relink(self, id: str, host: dict | None, session_id: str, confirm_outside: bool = False) -> dict:
         """Tie a binding to another session. The saved link led to the old one, so it goes."""
@@ -251,7 +274,7 @@ class Sessions:
 
     # -- a binding's details --------------------------------------------------
     def state(self, id: str) -> dict:
-        binding = self._pick(self._bindings(), id)
+        binding = self._completed(self._pick(self._bindings(), id))
         if binding["session_id"]:
             seen = self.rex.inspect(_host(binding), binding["session_id"])
         else:
@@ -277,10 +300,10 @@ class Sessions:
         if (not isinstance(url, str) or not url.startswith("rex://session") or len(url) > MAX_LINK
                 or not re.fullmatch(r"[!-~]+", url)):
             raise SessionError("bad-link", "that is not a session link copied from Rex")
-        before = self._pick(self._bindings(), id)
+        before = self._completed(self._pick(self._bindings(), id))
         checked = self._leads_to(before, url.lower())
         with self._change(id) as binding:
-            if (binding["host_id"], binding["session_id"]) != (before["host_id"], before["session_id"]):
+            if (binding["endpoint"], binding["session_id"]) != (before["endpoint"], before["session_id"]):
                 raise SessionError("other-session", "this was linked to another session meanwhile; "
                                                     "copy that session's link")
             binding.update(link=url, link_checked=checked)
