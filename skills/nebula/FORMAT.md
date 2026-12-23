@@ -151,13 +151,10 @@ Work that is deliberately not part of this nebula.
 Append-only log. Each entry: the decision, why, and what was ruled out.
 - 2026-12-01: Use an interface rather than a function field, because the loop
   calls five printer methods. Ruled out: a global logger.
-- 2026-12-01: Keep one log line per loop event, because two scripts parse them.
-  Ruled out: JSON lines.
 ```
 
 Only `## Goal` is required; `## Request` is optional and comes first (see
-"Request" below), and so is `## Decisions worth reviewing` (see its section
-below). `quasar.py check` makes a temporary checkout of the phase's
+"Request" below). `quasar.py check` makes a temporary checkout of the phase's
 exact commit, then runs `setup:`, the checks and the proof there.
 Untracked and ignored files from the phase worktree (`node_modules`, `.venv`,
 `.env`, build output) are not in it, so `setup:` must create whatever the commands
@@ -215,35 +212,22 @@ output.
 
 ### Decisions worth reviewing
 
-`## Decisions worth reviewing` is optional. It holds the few choices the planner
-made for the person that they might want to overturn, so they don't have to find
-them in the log. The review page shows it first, under the title and the graph.
-Each entry is a top-level `- ` bullet with exactly these four labelled lines, each
-value on one line:
+The few choices the planner made for the person that they might want to overturn,
+which the review page shows first. Optional: leave it out when nothing qualifies
+("Planning a new nebula" in `SKILL.md`, step 4).
 
-```markdown
-## Decisions worth reviewing
-- **<the decision>**
-  - Assumed: <what the planner chose>
-  - Why: <the evidence or reason>
-  - Instead: <the main alternative>
-  - To reverse: <what changing it costs, now and after the run>
-```
+Each entry is a top-level `- ` bullet, `**<the decision>**`, with exactly the four
+labelled lines of the example above, each value on one line: `Assumed:` (what the
+planner chose), `Why:` (the evidence or reason), `Instead:` (the main alternative)
+and `To reverse:` (what changing it costs, now and after the run). `validate` warns,
+without stopping a run, about more than five entries, a labelled line missing or
+empty, and a section with no entries.
 
-- **What qualifies.** All three hold: it changes what the person gets, what it
-  costs or what is hard to undo; a sensible person might choose otherwise; and
-  neither their words nor the repository settles it. Leave out routine entries
-  (PR shape, applied lessons, naming).
-- **At most five entries.** When nothing qualifies, leave the section out rather
-  than pad it. `validate` warns about more than five entries, an entry with a
-  labelled line missing or empty, and a section with no entries. None of these
-  stops a run.
-- **Also log each entry in `## Decisions`.** That stays the place agents look for
-  what is settled; they don't rely on this section, and it goes into no pull
-  request body.
-- **Keep it current.** A choice made mid-run, such as while fixing a spec defect,
-  gets an entry when it qualifies. Once the person confirms or overturns an entry,
-  the planner removes it and records the outcome in `## Decisions`.
+Every entry is also logged in `## Decisions`, the only place agents look for what
+is settled. A choice made mid-run, such as while fixing a spec defect, gets an entry
+when it qualifies. Once the person confirms or overturns an entry, the planner
+removes it and records the outcome in `## Decisions`. The section goes into no pull
+request body.
 
 ## Phase file
 

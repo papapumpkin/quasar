@@ -20,8 +20,7 @@ person first:
 - **Needs you:** only what needs the user: approving the nebula (or approving it
   again after the spec changed), `validate` errors, open comments and phases
   marked spec defect. Otherwise it says nothing needs them.
-- The **Request**, when the nebula has one: the words that asked for the work.
-- The nebula's Goal, Constraints, Out of scope and Decisions, then a card for
+- The nebula's Request (when it has one), Goal, Constraints, Out of scope and Decisions, then a card for
   each phase with its status, Goal, Done when, Out of scope, handoff or defect
   note, counts, the latest review with its pass and fail marks, and its proof
   results.

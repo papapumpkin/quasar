@@ -62,8 +62,7 @@ If the spec isn't enough for them, the spec is what gets fixed. What was asked
 reaches them unchanged: `nebula.md` can start with a `## Request` section that
 quotes the words that asked for the work, from you or whoever else asked, each
 with its date and source, and Decisions says how the planner read any ambiguous
-part. An optional `## Decisions worth reviewing` section picks out the few
-choices the planner made for you that you might want to overturn. The Request stays out of pull requests, proofs and the fast judge.
+part. The Request stays out of pull requests, proofs and the fast judge.
 
 ## Install
 
@@ -1247,7 +1246,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/` | The Python package (standard library only) that holds all the code; its modules import one another as `from quasar_core import <module>`. A command module defines `cmd_*` functions; a base module defines none and never imports a command module or `cli` |
 | `scripts/quasar_core/cli.py` | Neither base nor command module: the argument parser, `main` and the signal handlers behind `scripts/quasar.py`, dispatching to the command modules |
 | `scripts/quasar_core/core.py` | Base module: constants, exit statuses and the error type every module shares, and how a module starts as a program |
-| `scripts/quasar_core/spectext.py` | Base module: reading spec text: frontmatter, `## ` sections, fenced code and the entries of Decisions worth reviewing |
+| `scripts/quasar_core/spectext.py` | Base module: reading spec text: frontmatter, `## ` sections and fenced code |
 | `scripts/quasar_core/gitops.py` | Base module: git helpers: refs, branches, worktrees, their index and an in-progress rebase |
 | `scripts/quasar_core/nebula_store.py` | Base module: where nebulas live and what they hold: spec, state and lock, the dependency graph, approval and a running phase |
 | `scripts/quasar_core/review_records.py` | Base module: review and defect rounds, reviewers' reports and findings, judgements and failed-review counts |
@@ -1294,7 +1293,6 @@ baseline. `skilleval.py <command> --help` has every flag.
 python3 tests/run.py           # the tests in parallel: half the CPUs, at low priority
 python3 tests/run.py -j 2 test_ledger test_quasar.FlowTests   # fewer workers, a subset
 python3 -m unittest discover -v tests                         # one at a time
-python3 tests/worth_reviewing_demo.py   # a sample nebula's page order and what `validate` says of its Decisions worth reviewing
 python3 tests/measure.py       # one line: the suite's median wall and CPU seconds over three runs
 claude plugin validate .
 claude --plugin-dir .          # try the plugin from a checkout
