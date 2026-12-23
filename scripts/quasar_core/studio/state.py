@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 
 from quasar_core import core
-from quasar_core import ledger
 from quasar_core import nebula_store
 from quasar_core import review_doc
 from quasar_core import scheduler
@@ -346,7 +345,7 @@ def _finished_at(events: list[dict] | None) -> str | None:
     """When the latest phase landed, or passed without landing."""
     landed = [e.get("ts") for e in events or () if e.get("event") == "land"
               and e.get("outcome") in ("landed", "passed-no-land")]
-    return landed[-1] if landed and ledger.parse_time(landed[-1]) else None
+    return landed[-1] if landed and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", landed[-1] or "") else None
 
 
 def _utc(ns: int) -> str:
