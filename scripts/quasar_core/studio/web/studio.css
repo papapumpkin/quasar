@@ -237,7 +237,7 @@ dialog .project-select select { flex: 1; max-width: none; }
   .item > .quiet { margin: -.6rem 0 .3rem 1.4rem; }
   .field { gap: .5rem; padding: 0 .8rem; }
   .field-name { flex-basis: 5.8rem; }
-  .field select { padding: 0 .3rem 0 .5rem; font-size: .8rem; }
+  .field select { padding: 0 0 0 .5rem; font: 16px var(--sans); }
   .field input { padding: 0 .5rem; }
   .form > .button, .ways > .button { width: 100%; }
   .sessions > .item, .sessions > .item:hover { margin-bottom: .8rem; padding: .3rem 1rem 1rem; background: var(--panel); border: 1px solid var(--line);
