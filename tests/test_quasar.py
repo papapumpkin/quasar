@@ -3672,12 +3672,16 @@ class FormatDocTests(unittest.TestCase):
         import re as _re
         text = (ROOT / "skills" / "nebula" / "FORMAT.md").read_text()
         blocks = _re.findall(r"```markdown\n(.*?)```", text, _re.S)
-        self.assertEqual(len(blocks), 2)
+        self.assertEqual(len(blocks), 3)
         nebula_meta, nebula_body = spectext.parse_frontmatter(blocks[0])
         self.assertEqual(nebula_meta["base"], "main")
         self.assertEqual(nebula_meta["checks"], ["go vet ./...", "go test ./..."])
         self.assertIn("goal", spectext.sections(nebula_body))
-        phase_meta, phase_body = spectext.parse_frontmatter(blocks[1])
+        for example in (nebula_body, blocks[1]):
+            worth = spectext.sections(example)[spectext.WORTH_REVIEWING]
+            self.assertEqual(len(spectext.worth_reviewing(worth)), 1)
+            self.assertEqual(nebula_store.worth_reviewing_warnings(worth), [])
+        phase_meta, phase_body = spectext.parse_frontmatter(blocks[2])
         self.assertEqual(phase_meta["id"], "extract-ui-interface")
         self.assertEqual(phase_meta["depends_on"], [])
         self.assertEqual(phase_meta["checks"], ["go test ./internal/loop/..."])
