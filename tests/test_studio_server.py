@@ -766,30 +766,29 @@ class PageTests(ServerCase):
         page.send("Page.navigate", {"url": url})
         return page
 
-    def test_s13_a_sign_in_link_opens_the_lists(self):
+    def test_s13_a_sign_in_link_opens_the_inbox(self):
         page = self.open(auth.link(self.own, self.auth.new_code()))
-        page.wait_for("document.querySelector('#nebulas li') !== null && !document.querySelector('#content').hidden")
-        self.assertEqual(page.eval("location.href"), self.own + "/")
-        self.assertEqual(page.eval("document.querySelector('#projects li strong').textContent"), "repo")
-        self.assertEqual(page.eval("document.querySelector('#nebulas li strong').textContent"),
-                         self.get()["title"])
+        page.wait_for("document.querySelector('main .item') !== null")
+        self.assertEqual(page.eval("location.href"), self.own + "/#/inbox")
+        self.assertEqual(page.eval("document.querySelector('main .item strong').textContent"), self.get()["title"])
         self.assertEqual(page.eval("document.cookie"), "")
         self.assertEqual(page.eval("window.violations"), [])
         # The listener does notice: an inline style is refused.
         page.eval("document.body.setAttribute('style', 'color: red')")
         page.wait_for("window.violations.length > 0")
 
-        page.eval("document.querySelector('#sign-out').click()")
-        page.wait_for("document.querySelector('#content').hidden")
-        self.assertIn("quasar.py studio link", page.eval("document.querySelector('#message').textContent"))
+        page.eval("[...document.querySelectorAll('button')].find((b) => b.textContent === 'Sign out').click()")
+        page.wait_for("document.querySelector('.signed-out') !== null")
+        self.assertIn("quasar.py studio link", page.eval("document.body.textContent"))
 
     def test_s13_a_used_link_says_what_to_do(self):
         code = self.auth.new_code()
         self.auth.sign_in(code)
         page = self.open(auth.link(self.own, code))
-        page.wait_for("document.querySelector('#message').textContent.includes('quasar.py studio link')")
-        self.assertEqual(page.eval("location.href"), self.own + "/")
-        self.assertTrue(page.eval("document.querySelector('#content').hidden"))
+        page.wait_for("document.querySelector('.signed-out') !== null")
+        self.assertIn("wrong, used or expired", page.eval("document.body.textContent"))
+        self.assertIn("quasar.py studio link", page.eval("document.body.textContent"))
+        self.assertNotIn(code, page.eval("location.href"))
 
 
 if __name__ == "__main__":

@@ -30,10 +30,12 @@ SEND_SECONDS = 60          # the longest an answer may take to go out
 COOKIE = "quasar_studio"
 COOKIE_SECONDS = 400 * 24 * 3600   # the longest browsers keep one; auth.py ends a session sooner
 WEB = Path(__file__).with_name("web")
+SCRIPTS = ("api", "app", "components", "filter", "inbox", "lists", "motif", "nebulas", "placeholder", "poller", "router",
+           "shell", "visit")
 STATIC = {
     "index.html": "text/html; charset=utf-8",
-    "app.js": "text/javascript; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
+    **{f"{name}.js": "text/javascript; charset=utf-8" for name in SCRIPTS},
 }
 PUBLIC = {("POST", "/api/login"), ("GET", "/api/identity")}   # the routes that need no session
 STATUS = {"not-found": 404, "invalid": 400, "conflict": 409, "refused": 403, "unavailable": 503,

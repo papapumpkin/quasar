@@ -1,88 +1,131 @@
-// Signs in with the code of a sign-in link, then lists the projects and nebulas.
+// Starts Studio's page: signs in, keeps the answers coming, and shows the screen of each address.
+
+import { Refused, send } from "/api.js";
+import { keepTimes } from "/components.js";
+import { onFilter, setFilter } from "/filter.js";
+import { inboxScreen } from "/inbox.js";
+import { nebulasScreen } from "/nebulas.js";
+import { placeholderScreen } from "/placeholder.js";
+import { Poller } from "/poller.js";
+import { Router } from "/router.js";
+import { Shell, signedOutScreen } from "/shell.js";
+import { Visit } from "/visit.js";
 
 const LOGIN = "#login=";
-const at = (id) => document.getElementById(id);
 
-class Refused extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+// The screen of each route name; the others have a placeholder. A screen is made by
+// (route, studio) and is {page, project, heading, node, sources, update, leave}: the name of the
+// page and its project, the element that gets the focus, what to show, [address, {show(answer),
+// refuse(error)}] for each address of the server to keep asking, and what to do when the filter
+// changes and when the person goes elsewhere. The last two are optional.
+const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen };
 
-async function call(path, body) {
-  const options = body === undefined ? {} : {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Quasar-Studio": "1" },
-    body: JSON.stringify(body),
-  };
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) throw new Refused(response.status, data.error);
-  return data;
-}
-
-function say(text) {
-  at("message").textContent = text;
-  at("message").hidden = !text;
-}
-
-function item(title, detail) {
-  const li = document.createElement("li");
-  const strong = document.createElement("strong");
-  strong.textContent = title;
-  const span = document.createElement("span");
-  span.textContent = detail;
-  li.append(strong, span);
-  return li;
-}
-
-function fill(id, items, empty) {
-  at(id).replaceChildren(...(items.length ? items : [item(empty, "")]));
-}
-
-async function show() {
-  const { projects } = await call("/api/projects");
-  const { nebulas, unavailable } = await call("/api/nebulas");
-  const labels = new Map(projects.map((p) => [p.id, p.label]));
-  const reasons = new Map(unavailable.map((u) => [u.project, u.reason]));
-  fill("projects", projects.map((p) => item(p.label, reasons.has(p.id) ? `Unavailable: ${reasons.get(p.id)}` : "")),
-    "No projects yet. Run quasar.py studio add in a repository.");
-  fill("nebulas", nebulas.map((n) => item(n.title, `${labels.get(n.project) ?? n.project}, ${n.stage}`)),
-    "No nebulas yet.");
-  say("");
-  at("content").hidden = false;
-  at("sign-out").hidden = false;
-}
-
-function fail(error) {
-  if (error.status === 401) {
-    at("content").hidden = true;
-    at("sign-out").hidden = true;
-  }
-  say(error instanceof Refused ? error.message : "Studio isn't answering.");
-}
-
-async function open() {
-  try {
-    if (location.hash.startsWith(LOGIN)) {
-      const code = location.hash.slice(LOGIN.length);
-      history.replaceState(null, "", location.pathname);
-      await call("/api/login", { code });
+// What screens may use besides their arguments.
+const studio = {
+  visit: new Visit(),
+  name: (page) => shell.name(page, screen.project),
+  // Send something the person did, then show what came of it.
+  async act(path, body) {
+    let failure = "";
+    try {
+      await send(path, body);
+    } catch (error) {
+      if (error.status === 401) return signedOut();
+      failure = `That didn't work: ${error.message}`;
     }
-    await show();
+    shell.say(failure);
+    return poller.refresh();
+  },
+};
+const shell = new Shell({ signOut });
+const poller = new Poller({ onStatus: (status) => shell.setStatus(status), onSignedOut: () => signedOut() });
+const router = new Router(show);
+let screen = null;
+let watching = [];
+let refusedLink = "";   // why the last sign-in link didn't work
+
+function show(route, { first }) {
+  leave();
+  screen = (SCREENS[route?.name] ?? placeholderScreen)(route, studio);
+  shell.arrive(route);
+  shell.name(screen.page, screen.project);
+  shell.main.replaceChildren(screen.node);
+  // The page scrolls to where it was once every source has had its say.
+  const awaited = new Set(screen.sources.map(([path]) => path));
+  const heard = (path) => {
+    awaited.delete(path);
+    if (!awaited.size) router.settle();
+  };
+  watching = screen.sources.map(([path, viewer]) => poller.watch(path, {
+    show(answer) { viewer.show(answer); heard(path); },
+    refuse(error) { viewer.refuse?.(error); heard(path); },
+  }));
+  if (!watching.length) router.settle();
+  if (!first) screen.heading.focus({ preventScroll: true });
+  poller.now();
+}
+
+function leave() {
+  for (const stop of watching) stop();
+  watching = [];
+  screen?.leave?.();
+}
+
+function open() {
+  leave();
+  poller.stop();
+  document.body.replaceChildren(shell.root);
+  shell.root.hidden = false;
+  poller.start();
+  poller.watch("/api/inbox", { show: (answer) => shell.setInbox(answer) });
+  router.arrive();
+}
+
+function signedOut(message = "This browser isn't signed in to Studio.") {
+  leave();
+  screen = null;
+  poller.stop();
+  shell.root.hidden = true;
+  shell.main.replaceChildren();
+  const page = signedOutScreen({ message: refusedLink || message, retry: open });
+  refusedLink = "";
+  document.title = "Signed out · Quasar Studio";
+  document.body.replaceChildren(page);
+  page.querySelector("h1").focus();
+}
+
+async function signOut() {
+  try {
+    await send("/api/logout");
   } catch (error) {
-    fail(error);
+    if (error.status !== 401) {
+      shell.say(`You are still signed in: ${error.message}`);
+      return;
+    }
+  }
+  setFilter({ project: "", search: "" });
+  signedOut("You are signed out.");
+}
+
+// A sign-in link is dealt with before any screen, and its code leaves the address at once.
+async function arrive() {
+  if (location.hash.startsWith(LOGIN)) {
+    const code = location.hash.slice(LOGIN.length);
+    history.replaceState(null, "", `${location.pathname}#/inbox`);
+    refusedLink = "";
+    try {
+      await send("/api/login", { code });
+    } catch (error) {
+      refusedLink = error instanceof Refused ? error.message : `${error.message} Open the link again.`;
+    }
+    open();
+  } else if (screen) {
+    router.arrive();
   }
 }
 
-at("sign-out").addEventListener("click", async () => {
-  try {
-    await call("/api/logout", {});
-    await show();
-  } catch (error) {
-    fail(error);
-  }
-});
-window.addEventListener("hashchange", open);
-open();
+onFilter(() => screen?.update?.());
+window.addEventListener("hashchange", arrive);
+keepTimes();
+if (location.hash.startsWith(LOGIN)) arrive();
+else open();

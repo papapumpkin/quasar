@@ -359,9 +359,11 @@ how many of those only it found.
 
 ## Studio
 
-Quasar Studio is one page for the nebulas of several repositories, served by
-`quasar.py` from your own machine. For now it signs you in and lists your projects
-and nebulas. Quasar works the same without it.
+Quasar Studio is a small web application for the nebulas of several repositories, served
+by `quasar.py` from your own machine, on a desktop or a phone. Its inbox shows what needs
+you, what stopped, what is running and what finished since you last looked; what can wait
+can be set aside until there is something new about it. A second list has every nebula with
+its stage. The page keeps itself current. Quasar works the same without it.
 
 ```bash
 quasar.py studio start                      # start the server unless it runs, and open a signed-in page
@@ -1031,7 +1033,8 @@ started.
 
 Quasar Studio keeps its own files under `~/.quasar/studio/`: `config.json` (its projects,
 port and outside address), `auth.json` (sign-ins, as hashes), `server.json` (the running
-server and its secret), `studio.log` and lock files.
+server and its secret), `prefs.json` (your last visit and what you set aside in the inbox),
+`studio.log` and lock files.
 
 The ledger stays local, like everything here: it never goes into a pull request,
 a proof or the review page. The transcripts it points to stay where Claude Code
@@ -1313,7 +1316,10 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/studio/server.py` | Studio's web server: who may ask, the table of routes, the page's files and the first routes |
 | `scripts/quasar_core/studio/service.py` | The server as a process: starting, finding and stopping it, and removing Studio's folder |
 | `scripts/quasar_core/studio/command.py` | What each `studio` action does and prints |
-| `scripts/quasar_core/studio/web/` | Studio's page: `index.html`, its script and its styles |
+| `scripts/quasar_core/studio/inbox.py` | Studio's inbox: what needs the person, stopped, runs or finished, from the snapshots, and its routes |
+| `scripts/quasar_core/studio/prefs.py` | The person's last visit and what they set aside, in `prefs.json` |
+| `scripts/quasar_core/studio/times.py` | The one form Studio keeps times in |
+| `scripts/quasar_core/studio/web/` | Studio's page: `index.html`, `studio.css` with the colour tokens, and ES modules: `app.js` ties `shell.js` (navigation), `router.js` (addresses), `poller.js` and the screens together |
 | `scripts/quasar_core/studio/state.py` | Studio's live, read-only snapshots of the projects' nebulas, with their stage and each phase's next action |
 | `scripts/quasar_core/studio/capture.py` | One reading of a nebula folder for a snapshot: waits for the spec to settle, tells half-written files, keeps damage to its own part |
 | `scripts/quasar_core/studio/files.py` | Reads a nebula folder's files into memory, never out of the project's folder, and tells when one changed |

@@ -23,6 +23,7 @@ from quasar_core.studio import StudioError
 from quasar_core.studio import capture
 from quasar_core.studio import config
 from quasar_core.studio import files
+from quasar_core.studio import times
 
 BOOT = secrets.token_hex(8)   # tells a restarted Studio, whose `seq` starts again, from this one
 RECHECK = 0.2                 # seconds before a disagreement of state and ledger is looked at again
@@ -216,7 +217,7 @@ class _Picture:
         try:
             self.neb = HeldNebula(name, project["path"], captured)
         except (core.QuasarError, OSError) as e:
-            raise StudioError("unavailable", f"the repository of {project['label']} can't be read: {e}")
+            raise StudioError("unavailable", f"the repository of {project['label']} can't be read") from e
         _, self.phases, self.errors, _ = self.neb.load_spec()
         self.order = sorted(self.phases, key=lambda pid: self.phases[pid]["file"])
         captured.read_rest(self.order)
@@ -333,7 +334,7 @@ def _state_folder(project: dict) -> Path:
     """Where quasar keeps the project's nebulas. Raises when its repository is gone."""
     repo = Path(project["path"])
     if not os.path.lexists(repo / ".git"):
-        raise StudioError("unavailable", f"the repository of {project['label']} isn't at {repo} any more")
+        raise StudioError("unavailable", f"the repository of {project['label']} isn't where it was added from any more")
     return nebula_store.quasar_home() / nebula_store.repo_key(repo)
 
 
@@ -345,12 +346,12 @@ def _finished_at(events: list[dict] | None) -> str | None:
     """When the latest phase landed, or passed without landing."""
     landed = [e.get("ts") for e in events or () if e.get("event") == "land"
               and e.get("outcome") in ("landed", "passed-no-land")]
-    return landed[-1] if landed and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", landed[-1] or "") else None
+    return landed[-1] if landed and times.is_utc(landed[-1]) else None
 
 
 def _utc(ns: int) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ns // 1_000_000_000))
+    return times.utc(ns // 1_000_000_000)
 
 
 def _now() -> str:
-    return _utc(time.time_ns())
+    return times.utc(time.time())

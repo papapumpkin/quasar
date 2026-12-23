@@ -26,9 +26,13 @@ from quasar_core import nebula_store
 from quasar_core.studio import StudioError
 from quasar_core.studio import auth
 from quasar_core.studio import config
+# A module that registers routes must be imported here: the real server has only the routes of the
+# modules this process has loaded.
+from quasar_core.studio import inbox  # noqa: F401
 from quasar_core.studio import server
 from quasar_core.studio import state
 from quasar_core.studio import store
+from quasar_core.studio import times
 
 START_SECONDS = 60   # how long `start` waits for its server; slow machines need it
 STOP_SECONDS = 15
@@ -135,7 +139,7 @@ def serve(port: int, started=lambda info: None, log=None) -> None:
     if log:
         httpd.log = log
     info = {"pid": os.getpid(), "port": httpd.server_port, "secret": services.secret,
-            "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            "started": times.utc(time.time())}
     try:
         store.write_json("server.json", info)
         started(info)
