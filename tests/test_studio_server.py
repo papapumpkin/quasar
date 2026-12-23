@@ -514,9 +514,8 @@ class CommandTests(test_studio_state.StudioFixture):
         self.addCleanup(self.stop_server)
 
     def stop_server(self):
-        live = service.running()
-        if live:
-            os.kill(live["pid"], signal.SIGTERM)
+        if service.running():
+            service.stop()   # returns once it has ended, so nothing writes to the folder being removed
 
     def studio(self, *argv, code=0):
         got, out = self.run_cli("studio", *argv)
