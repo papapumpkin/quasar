@@ -1,4 +1,4 @@
-"""Spec text: frontmatter, `## ` sections and fenced code.
+"""Spec text: frontmatter, `## ` sections, fenced code and Decisions worth reviewing entries.
 
 Frontmatter is a small YAML subset: scalars, inline lists and block lists."""
 
@@ -106,6 +106,39 @@ def section_list(body: str) -> list[tuple[str, str]]:
 
 def sections(body: str) -> dict[str, str]:
     return {h.lower(): text for h, text in section_list(body) if h}
+
+
+WORTH_REVIEWING = "decisions worth reviewing"
+WORTH_REVIEWING_LABELS = ("Assumed", "Why", "Instead", "To reverse")
+
+
+def worth_reviewing(text: str) -> list[tuple[str, dict[str, str]]]:
+    """The entries of a `## Decisions worth reviewing` section, as (name, values by
+    label). An entry is a top-level `- ` bullet, named by its bold text or else its
+    first line; a value runs over the more deeply indented lines below its label."""
+    label = re.compile(rf"(\s+)[-*+]\s+({'|'.join(WORTH_REVIEWING_LABELS)}):(.*)")
+    entries: list[tuple[list[str], dict[str, list[str]]]] = []
+    into: list[str] | None = None   # the name or value that a continuation line extends
+    depth = 0                       # how far the bullet that `into` belongs to is indented
+    for line, code in code_marked(text):
+        indent = len(line) - len(line.lstrip())
+        if not code and (top := re.match(r"-(?:\s+(.*))?$", line)):
+            into, depth = [top.group(1) or ""], 0
+            entries.append((into, {}))
+        elif not code and entries and (m := label.match(line)):
+            into, depth = entries[-1][1].setdefault(m.group(2), []), indent
+            into.append(m.group(3))
+        elif not code and line.strip() and (not indent or (
+                re.match(r"\s+[-*+]\s", line) and (indent <= depth or not depth))):
+            into = None             # other text, or a bullet beside the label
+        elif into is not None:
+            into.append(line)
+    out = []
+    for n, (head, values) in enumerate(entries, 1):
+        bold = re.search(r"\*\*(.+?)\*\*", " ".join(part.strip() for part in head))
+        out.append((bold.group(1) if bold else head[0].strip() or f"entry {n}",
+                    {k: " ".join(" ".join(v).split()) for k, v in values.items()}))
+    return out
 
 
 def as_list(value) -> list[str]:

@@ -16,6 +16,7 @@ from quasar_core import experiment
 from quasar_core import gitops
 from quasar_core import judge
 from quasar_core import judge_replay as replay
+from quasar_core import nebula_store
 from quasar_core import proof_runs
 from quasar_core import spectext
 
@@ -45,17 +46,16 @@ def fixture(group, step, label, *, real=False):
     return case
 
 
-def archive_fixture(group, step, label):
+def archive_fixture(group, step, label, extra=""):
     case = fixture(group, step, label, real=True)
     data = case["data"]
     phase_text = "---\nid: display\n---\n" + data["phase_file"]["body"]
-    nebula_text = "---\ntitle: Fixture\n---\n## Goal\nCheck replay.\n"
+    nebula_text = "---\ntitle: Fixture\n---\n## Goal\nCheck replay.\n" + extra
     _, data["phase_file"]["body"] = spectext.parse_frontmatter(phase_text)
-    meta, body = spectext.parse_frontmatter(nebula_text)
     data["provenance"].update(
         kind="archive", phase_spec=phase_text, nebula_spec=nebula_text,
         spec_hash=replay.digest(phase_text.encode()),
-        nebula_hash=replay.digest(json.dumps([meta, spectext.sections(body)], sort_keys=True).encode()),
+        nebula_hash=nebula_store.fixed_hash(nebula_text),
         capture_source="fixture capture log",
     )
     case["id"] += "--archive"
@@ -412,6 +412,17 @@ class ReplayTests(unittest.TestCase):
             (neb.proofs_dir / "display" / "000.md").write_bytes(proof)
             (archive / "002.md").unlink()
             self.assertEqual(replayed(), (both, {}))
+
+    def test_archive_spec_verifies_with_decisions_worth_reviewing(self):
+        plain = archive_fixture("history", 1, "pass")["data"]
+        case = archive_fixture("history", 1, "pass", "\n## Decisions worth reviewing\n- **Keep it**\n")
+        data, p = case["data"], case["data"]["provenance"]
+        self.assertIn("## Decisions worth reviewing", p["nebula_spec"])
+        self.assertEqual(p["nebula_hash"], plain["provenance"]["nebula_hash"])
+        replay.verify_archive_spec(data, p)
+        p["nebula_spec"] = p["nebula_spec"].replace("Check replay.", "Check something else.")
+        with self.assertRaisesRegex(ValueError, "must match the archived spec receipts"):
+            replay.verify_archive_spec(data, p)
 
     def test_rebuild_preserves_imports_and_publishes_conflicting_commits(self):
         archive = archive_fixture("history", 1, "pass")

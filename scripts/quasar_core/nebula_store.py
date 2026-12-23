@@ -39,6 +39,38 @@ def nebula_dirs(root: Path) -> list[Path]:
     return sorted(p for p in root.iterdir() if p.is_dir() and p.name not in core.RESERVED)
 
 
+MAX_WORTH_REVIEWING = 5
+
+
+def worth_reviewing_warnings(text: str) -> list[str]:
+    """What is wrong with the text of a `## Decisions worth reviewing` section."""
+    where = "nebula.md: '## Decisions worth reviewing'"
+    entries = spectext.worth_reviewing(text)
+    if not entries:
+        return [f"{where} has no entries; leave the section out when nothing qualifies"]
+    out = []
+    if len(entries) > MAX_WORTH_REVIEWING:
+        out.append(f"{where} has {len(entries)} entries; keep the {MAX_WORTH_REVIEWING} that matter "
+                   "most and leave the rest to Decisions")
+    for name, values in entries:
+        missing = [f"'{label}:'" for label in spectext.WORTH_REVIEWING_LABELS if not values.get(label)]
+        if missing:
+            out.append(f"{where}: {name!r} has nothing for {', '.join(missing)}")
+    return out
+
+
+def fixed_hash(text: str) -> str:
+    """Hash of everything in the nebula.md `text` that is fixed while a phase runs.
+    Decisions and Decisions worth reviewing are left out because the planner adds
+    to them mid-run, and `pr` because the PR shape only matters once every phase
+    has passed."""
+    meta, body = spectext.parse_frontmatter(text)
+    meta = {k: v for k, v in meta.items() if k != "pr"}
+    fixed = {k: v for k, v in spectext.sections(body).items()
+             if k not in ("decisions", spectext.WORTH_REVIEWING)}
+    return hashlib.sha256(json.dumps([meta, fixed], sort_keys=True).encode()).hexdigest()
+
+
 class Nebula:
     def __init__(self, name: str, cwd: str | Path = "."):
         if not core.NAME_RE.match(name):
@@ -72,13 +104,16 @@ class Nebula:
         else:
             try:
                 meta, body = spectext.parse_frontmatter(nebula_md.read_text())
-                if "goal" not in spectext.sections(body):
+                secs = spectext.sections(body)
+                if "goal" not in secs:
                     errors.append("nebula.md: missing '## Goal' section")
                 if meta.get("pr", "stacked") not in core.PR_MODES:
                     errors.append(f"nebula.md: 'pr' must be one of {', '.join(core.PR_MODES)}")
                 if not re.fullmatch(r"[1-9][0-9]{0,5}", str(meta.get("timeout", core.DEFAULT_TIMEOUT))):
                     errors.append("nebula.md: 'timeout' must be a whole number of seconds "
                                   "from 1 to 999999")
+                if spectext.WORTH_REVIEWING in secs:
+                    warnings += worth_reviewing_warnings(secs[spectext.WORTH_REVIEWING])
                 warnings += lint.warnings("nebula.md", "checks", spectext.as_list(meta.get("checks")), "nebula")
             except core.QuasarError as e:
                 errors.append(f"nebula.md: {e}")
@@ -156,13 +191,8 @@ class Nebula:
         return h.hexdigest()
 
     def nebula_hash(self) -> str:
-        """Hash of everything in nebula.md that is fixed while a phase runs. The
-        Decisions log is left out because the planner appends to it mid-run, and
-        `pr` because the PR shape only matters once every phase has passed."""
-        meta, body = spectext.parse_frontmatter((self.dir / "nebula.md").read_text())
-        meta = {k: v for k, v in meta.items() if k != "pr"}
-        fixed = {k: v for k, v in spectext.sections(body).items() if k != "decisions"}
-        return hashlib.sha256(json.dumps([meta, fixed], sort_keys=True).encode()).hexdigest()
+        """The `fixed_hash` of nebula.md as it is now."""
+        return fixed_hash((self.dir / "nebula.md").read_text())
 
     # -- state --------------------------------------------------------------
     @contextlib.contextmanager
@@ -339,8 +369,8 @@ def _running_phase(neb: Nebula, pid: str) -> tuple[dict, dict[str, dict], dict, 
             "edit their spec. If this was a deliberate spec fix, run `start` again to accept it.")
     if ph.get("nebula_hash") != neb.nebula_hash():
         raise core.QuasarError(
-            "nebula.md changed after the phase started (only Decisions may). If this was a "
-            "deliberate spec fix, run `start` again to accept it.")
+            "nebula.md changed after the phase started (only Decisions and Decisions worth "
+            "reviewing may). If this was a deliberate spec fix, run `start` again to accept it.")
     claims = neb.branch_claims()
     neb.require_branch_owner(claims, neb.branch)
     branch = ph.get("branch")

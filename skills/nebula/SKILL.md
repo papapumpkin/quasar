@@ -102,6 +102,15 @@ way.
    request (see "Request" in FORMAT.md). Never paraphrase or tidy them. For every
    part that could be read more than one way, add a Decisions entry saying how
    you read it and why.
+   Then pick out the choices the person may want to overturn. Add an entry to
+   `## Decisions worth reviewing` (its shape is in FORMAT.md) when all three hold:
+   the choice changes what the person gets, what it costs or what is hard to undo;
+   a sensible person might choose otherwise; and neither their words nor the
+   repository settles it. Leave out routine entries (PR shape, applied lessons,
+   naming), keep to five at most, and omit the section when nothing qualifies
+   rather than pad it. Log each entry in Decisions too: that is where agents look.
+   Once the person confirms or overturns an entry, at any time, remove it and
+   record the outcome in Decisions.
    Choose the PR shape (see "Pull request shape"): write `pr:` in the
    frontmatter, even for `stacked`, and a one-line Decisions entry giving the
    shape and why.
@@ -135,7 +144,9 @@ way.
    dependency edges. Where you disagree with a finding, add a line to Decisions
    saying why. Re-validate, and re-review any phase you changed substantially.
 8. **Hand off.** Tell the user the nebula's name, its phases and their
-   dependency order in a few lines. Tell them to read the nebula on its page with
+   dependency order in a few lines. Then list each entry of `## Decisions worth
+   reviewing`: the decision, what you assumed and what it costs to reverse; or say
+   there are none. Don't ask about them or wait for an answer. Tell them to read the nebula on its page with
    the `quasar:show` skill and `<name>`, comment on anything, and approve it there
    when satisfied; the `quasar:run` skill doesn't wait for that approval. If they
    asked you to build the work, not just plan it, continue straight into the
@@ -181,10 +192,12 @@ the nebula, so rebuild your memory from the files first:
    mistake. Never weaken a criterion just to let the work pass; fix it to say
    what is actually needed.
 3. Append a Decisions entry to `nebula.md`: what was wrong, what changed, why.
-   Every fix gets one, before any command.
+   Every fix gets one, before any command. When the fix makes a choice that
+   qualifies for `## Decisions worth reviewing` (step 4 of "Planning a new
+   nebula"), add an entry there too, as for any choice made mid-run.
 4. Then run `quasar validate <name>` and `quasar set <name> <phase> pending`. If you
-   changed anything in `nebula.md` besides Decisions, every other running phase
-   must accept it too: run `quasar start <name> <phase>` for each, then tell its
+   changed anything in `nebula.md` besides Decisions and Decisions worth
+   reviewing, every other running phase must accept it too: run `quasar start <name> <phase>` for each, then tell its
    coder to re-read `nebula.md`, run check again and report.
 5. Have one `spec-reviewer` agent review the changed phase before it runs again:
    spawn it with fresh context and give it only the repository path and the
