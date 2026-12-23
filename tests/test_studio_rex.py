@@ -478,8 +478,8 @@ class StateTests(RexFixture):
         session_id = self.fake.add_session()["session_id"]
         self.assertEqual(self.rex.show(session_id), {"shown": True, "reason": None})
         argv = self.fake.calls("session.select")[0]["argv"]
-        self.assertEqual(argv[-6:], ["-C", "client:00000000-0000-4000-8000-000000000040", "do", "session.select",
-                                     f"session_id={session_id}", "--json"])
+        self.assertEqual(argv[-5:], ["-C", "client:00000000-0000-4000-8000-000000000040", "do", "session.select",
+                                     f"session_id={session_id}"])
         self.fake.fault("session.select", exit=1, stdout="", stderr="Error: turn on Remote Control in the app\n")
         self.assertEqual(self.rex.show(session_id), {"shown": False, "reason": "turn on Remote Control in the app"})
         app, cli = self.fake.server()["clients"]

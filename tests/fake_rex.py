@@ -143,7 +143,7 @@ def command_name(rest: list[str]) -> str:
             return "client ls"
         case ["api", "call", "session.create", _]:
             return "session.create"
-        case ["do", "session.select", _, "--json"]:
+        case ["do", "session.select", _]:
             return "session.select"
     return "unknown"
 
@@ -221,7 +221,7 @@ def process(block: dict) -> dict:
     return answer
 
 
-def answer_to(name: str, rest: list[str], flags: dict, state: dict, server: dict) -> dict:
+def answer_to(name: str, rest: list[str], flags: dict, state: dict, server: dict) -> dict | None:
     if name == "version":
         return {"rex_version": "1.0.1", "api_revision": 31}
     if name == "hosts":
@@ -252,7 +252,7 @@ def answer_to(name: str, rest: list[str], flags: dict, state: dict, server: dict
         return create(server, rest[3])
     if name == "session.select":
         find_session(server, re.sub("^session_id=", "", rest[2]))
-        return {}
+        return None
     raise Refusal(2, f"unknown command {shlex.join(rest)}")
 
 

@@ -121,9 +121,13 @@ class Rex:
         except OSError as e:
             raise RexFailure("unreadable", f"Rex can't be run: {e.strerror}")
 
-    def _ask(self, *args: str, host: dict | None = None, client: str | None = None,
-             seconds: float | None = None) -> dict:
-        """The JSON object a command prints. It never starts a server."""
+    def _ask(self, *args: str, **where) -> dict:
+        """The JSON object a command prints."""
+        return _json_object(self._output(*args, **where))
+
+    def _output(self, *args: str, host: dict | None = None, client: str | None = None,
+                seconds: float | None = None) -> str:
+        """What a command prints. It never starts a server."""
         seconds = seconds or ASK_SECONDS
         flags = ["--autostart=false", "--timeout", f"{REX_SECONDS}s"]
         if host and host["endpoint"]:
@@ -137,7 +141,7 @@ class Rex:
         if done.returncode:
             kind = {3: "not-found", 4: "unreachable"}.get(done.returncode, "unreadable")
             raise RexFailure(kind, _message(done))
-        return _json_object(done.stdout)
+        return done.stdout
 
     def _whoami(self, host: dict | None) -> dict:
         """Who answers at `host`, refused when it isn't the machine that `host` names."""
@@ -304,7 +308,7 @@ class Rex:
             if len(apps) != 1:
                 return {"shown": False, "reason": "several Rex apps are connected" if apps else
                         "no Rex app is connected"}
-            self._ask("do", "session.select", f"session_id={session_id}", "--json", client=apps[0])
+            self._output("do", "session.select", f"session_id={session_id}", client=apps[0])
         except RexFailure as e:
             return {"shown": False, "reason": str(e)}
         return {"shown": True, "reason": None}
