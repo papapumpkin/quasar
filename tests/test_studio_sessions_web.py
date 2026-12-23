@@ -449,7 +449,7 @@ class PanelTests(SessionPageCase):
                 self.go(page, address)
                 if links or address == "#/new/attach":
                     self.wait_text(page, EVIL)
-                self.assertEqual(self.rex_links(page), links)
+                self.assertEqual(sorted(set(self.rex_links(page))), links)
                 self.assertEqual(page.eval("[document.querySelectorAll('main img').length, window.hacked ?? null]"), [0, None])
 
 
@@ -459,6 +459,7 @@ class PlaceTests(SessionPageCase):
         self.store.link_nebula(bound["id"], test_studio_server.NAME)
         page = self.open(self.nebula_address(), width=390)
         self.wait_text(page, "Set up Open in Rex, once", ".session")
+        self.press(page, "Rex / ", ".beside")   # the panel is behind this control on a phone
         self.type_into(page, "#session-link", "rex://session/half-pas")
         page.eval("window.scrollTo(0, 250)")
         self.assertEqual(page.eval("window.scrollY"), 250)

@@ -5,6 +5,7 @@ A half-written spec or state never replaces a good picture: that one is served a
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import itertools
 import os
@@ -63,7 +64,9 @@ class _Entry:
         self.files: files.NebulaFiles | None = None   # what `snapshot` was made from; None: look again
         self.snapshot: dict | None = None             # the last one served
         self.counts: dict[str, int] = {}              # its phase_counts
-        self.good: tuple[dict, dict] | None = None    # the last whole snapshot and its phase_counts
+        self.page: dict | None = None                 # the page it was made from, without one: None
+        self.busy = False                             # whether the spec was still changing then
+        self.good: tuple[dict, dict, dict] | None = None   # the last whole snapshot, its phase_counts and page
         self.trouble_since: str | None = None
 
 
@@ -107,6 +110,21 @@ class Snapshots:
             "phase_counts": counts, "approval": approval})
 
     def get(self, project_id: str, nebula: str) -> dict:
+        with self._current(project_id, nebula) as entry:
+            return copy.deepcopy(entry.snapshot)
+
+    def spec(self, project_id: str, nebula: str) -> dict:
+        """The spec behind the snapshot `get` gives: its `revision`, `stale`, whether it was still
+        `busy` changing, and its `page`, None when there is none to show. Being made from files held in
+        memory, the page shows exactly what its fingerprint covers. It is that of
+        `review_doc.nebula_page` with the spec's `base` and `warnings`; don't change it."""
+        with self._current(project_id, nebula) as entry:
+            return {"revision": entry.snapshot["revision"], "stale": copy.copy(entry.snapshot["stale"]),
+                    "busy": entry.busy, "page": entry.page}
+
+    @contextlib.contextmanager
+    def _current(self, project_id: str, nebula: str):
+        """The nebula's entry, brought up to date and with its lock held."""
         if (not isinstance(nebula, str) or not core.NAME_RE.fullmatch(nebula)
                 or nebula in core.RESERVED):
             raise StudioError("invalid", f"{nebula!r} is not a nebula name")
@@ -118,7 +136,7 @@ class Snapshots:
         entry = self._entry(project, folder)
         with entry.lock:
             self._refresh(entry, project, root, folder)
-            return copy.deepcopy(entry.snapshot)
+            yield entry
 
     def _entry(self, project: dict, folder: Path) -> _Entry:
         """The folder is part of the key because a removed project's id can be given again."""
@@ -167,6 +185,7 @@ class Snapshots:
             if captured.empty:
                 snapshot = {**_blank(project, folder.name, _utc(captured.files.newest_ns())), "stage": "empty"}
                 entry.trouble_since = None
+                entry.page, entry.busy = None, captured.busy
                 # Its time is the folder's, which no file's signature covers: look again.
                 self._publish(entry, snapshot, _count([]), None)
                 return
@@ -181,18 +200,20 @@ class Snapshots:
             settled = False
         snapshot, counts = picture.snapshot(), picture.phase_counts()
         entry.trouble_since = None
+        entry.page, entry.busy = picture.page, captured.busy
         self._publish(entry, snapshot, counts, captured.files if settled else None)
-        entry.good = entry.snapshot, counts
+        entry.good = entry.snapshot, counts, picture.page
 
     def _serve_trouble(self, entry: _Entry, project: dict, captured: capture.Capture, reason: str) -> None:
         entry.trouble_since = entry.trouble_since or _now()
         stale = {"since": entry.trouble_since, "reason": reason}
         if entry.good:
-            snapshot, counts = entry.good
+            snapshot, counts, entry.page = entry.good
         else:
             snapshot = {**_blank(project, captured.folder.name, _utc(captured.files.newest_ns())),
                         "stage": "unreadable"}
-            counts = _count([])
+            counts, entry.page = _count([]), None
+        entry.busy = captured.busy
         self._publish(entry, {**snapshot, "stale": stale}, counts, None if captured.busy else captured.files)
 
     def _publish(self, entry: _Entry, snapshot: dict, counts: dict, made_from) -> None:
@@ -213,7 +234,8 @@ class _Picture:
             self.neb = HeldNebula(name, project["path"], captured)
         except (core.QuasarError, OSError) as e:
             raise StudioError("unavailable", f"the repository of {project['label']} can't be read") from e
-        _, self.phases, self.errors, _ = self.neb.load_spec()
+        self.meta, self.phases, self.errors, self.warnings = self.neb.load_spec()
+        self.page: dict | None = None   # what `snapshot` was made from
         self.order = sorted(self.phases, key=lambda pid: self.phases[pid]["file"])
         captured.read_rest(self.order)
         self.state = self.neb.synced_state(self.phases)
@@ -305,10 +327,14 @@ class _Picture:
                         "note": recorded.get("note")}
         return run
 
+    def _build_page(self, open_comments: int) -> dict:
+        self.page = {**review_doc.nebula_page(self.neb, open_comments), "base": self.meta.get("base"),
+                     "warnings": self.warnings}
+        return self.page
+
     def snapshot(self) -> dict:
         captured = self.captured
-        doc = view.build_doc(lambda open_comments: review_doc.nebula_page(self.neb, open_comments),
-                             captured.comments)
+        doc = view.build_doc(self._build_page, captured.comments)
         stage, finished_at = self._stage(doc["approval"]["status"]), _finished_at(captured.events)
         degraded = list(captured.degraded)
         if stage == "finished" and captured.events is not None and finished_at is None:

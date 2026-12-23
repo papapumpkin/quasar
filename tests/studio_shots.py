@@ -27,11 +27,15 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_rex  # noqa: E402
+import studio_fixture  # noqa: E402
 import studio_world  # noqa: E402
 import test_quasar  # noqa: E402
 from quasar_core import gitops  # noqa: E402
+from quasar_core import nebula_store  # noqa: E402
+from quasar_core import view  # noqa: E402
 from quasar_core.studio import auth  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
+from quasar_core.studio import revisions  # noqa: E402
 from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
 from quasar_core.studio import service  # noqa: E402, F401  registers every route
@@ -55,6 +59,10 @@ screen("new", "#/new", "document.querySelector('main button[type=submit]')?.disa
 screen("sessions", "#/sessions", "document.querySelectorAll('main .item').length > 2 && document.querySelector('.hosts li') !== null")
 screen("waiting", "#/sessions/{waiting}", "document.querySelector('.waiting h2') !== null && document.querySelector('.session dl').children.length > 0")
 
+screen("plan", "#/n/orchestrator/retry-policy/plan", "document.querySelectorAll('.phase').length === 3 && document.querySelector('.session dl').children.length > 0")
+screen("changes", "#/n/orchestrator/retry-policy/changes", "document.querySelector('.diff') !== null && document.querySelector('.session dl').children.length > 0")
+screen("comments", "#/n/orchestrator/retry-policy/comments", "document.querySelector('.remark .need') !== null && document.querySelector('.session dl').children.length > 0")
+
 
 def build_nebulas(quasar: Path, orchestrator: Path) -> None:
     """One nebula or more for every group of the inbox, in two projects."""
@@ -73,6 +81,22 @@ def build_nebulas(quasar: Path, orchestrator: Path) -> None:
     make(orchestrator, "cluster-rollout", "Cluster rollout", {"build": "passed", "ship": "passed"}, ago=26 * HOUR)
 
 
+def build_plan(orchestrator: Path, kept: revisions.Revisions) -> None:
+    """The retry-policy plan at revision 2 after its first one was stored and commented on."""
+    neb = nebula_store.Nebula("retry-policy", orchestrator)
+    neb.dir.mkdir(parents=True)
+    for revision in studio_fixture.REVISIONS:
+        studio_fixture.write_revision(neb.dir, revision)
+        studio_world.age(neb.dir, HOUR / revision)
+        kept.look()
+        if revision == 1:
+            seen = neb.fingerprint()
+    view.add_comment(neb, "Does the limit count the first attempt?", "Make three retries after a failed upload.", "Constraints",
+                     section_id="constraints", revision=seen)
+    view.add_reply(neb, "c1", "It does now: three attempts in total.", author="agent")
+    view.add_comment(neb, "Say what the person sees when it gives up.", "", "Goal", section_id="goal", revision=neb.fingerprint())
+
+
 def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[str, str]:
     """Sessions of both projects in a fake Rex. Returns the binding IDs that addresses may name."""
     quasar, orchestrator = config.projects()
@@ -85,6 +109,9 @@ def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[
     fake.fault("session.create")
     own = fake.add_session("orchestrator", [orchestrator["path"]])
     bindings.link_nebula(bindings.attach(orchestrator, None, own["session_id"])["id"], "retry-limit")
+    policy = bindings.launch("shots-4", orchestrator, "claude-code", "retry-policy")
+    bindings.link_nebula(policy["id"], "retry-policy")
+    bindings.save_link(policy["id"], f"rex://session/{policy['session_id'].partition(':')[2]}")
     waiting = bindings.launch("shots-3", orchestrator, "codex", "retry-uploads")
     bindings.save_link(waiting["id"], f"rex://session/{waiting['session_id'].partition(':')[2]}")
     return {"waiting": waiting["id"]}
@@ -105,6 +132,9 @@ def studio():
                 gitops.run_git("init", "-q", "-b", "main", cwd=repo, check=True)
                 config.add_project(repo)
             build_nebulas(*repos)
+            snapshots = state.Snapshots()
+            kept = revisions.Revisions(snapshots)
+            build_plan(repos[1], kept)
             signing = auth.Auth()
             fake = fake_rex.install(work / "rex")
             agents = {name: {**agent, "argv": ["sh"]} for name, agent in rex.AGENTS.items()}
@@ -112,7 +142,7 @@ def studio():
             bindings = sessions.Sessions(provider, store.studio_home() / "sessions.json")
             made = build_sessions(fake, bindings)
             httpd = server.make_server(types.SimpleNamespace(
-                config=config, auth=signing, snapshots=state.Snapshots(), rex=provider, sessions=bindings,
+                config=config, auth=signing, snapshots=snapshots, rex=provider, sessions=bindings, revisions=kept,
                 secret="unused here"))
             httpd.log = lambda line: None
             thread = threading.Thread(target=httpd.serve_forever, daemon=True)

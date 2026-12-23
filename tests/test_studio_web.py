@@ -31,7 +31,7 @@ DRAFT = test_studio_state.NAME   # the draft every test starts with
 DRAFT_TITLE = "Retry failed uploads"
 HOUR = 3600
 DAY = 24 * HOUR
-CONTROLS = "a, button, input, select, summary"
+CONTROLS = "a, button, input, select, summary, textarea"
 WIDTHS = {1440: 900, 700: 900, 390: 844, 320: 640}
 READY = "document.querySelector('main .item, main .notice, main form [type=submit]:not(:disabled)') !== null"
 # The colours of text and what is behind it, wherever the page shows text, and icons that carry a
@@ -44,6 +44,7 @@ PAIRS = [
     ("live", "page"), ("live", "raised"), ("live", "panel"),
     ("done", "page"), ("done", "panel"), ("on-done", "done"),
     ("pink", "page"), ("pink", "raised"), ("pink", "panel"),
+    ("text", "added"), ("text", "removed"), ("action", "raised"), ("done", "raised"),   # changes and comments
 ]
 
 
@@ -373,7 +374,7 @@ class PageCase(WebCase):
           };
           const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           while (walk.nextNode()) if (walk.currentNode.data.trim()) add(walk.currentNode.parentElement);
-          document.querySelectorAll('svg.icon, input, select').forEach(add);
+          document.querySelectorAll('svg.icon, input, select, textarea').forEach(add);
           return [...found.values()];
         })()""")}
 
@@ -410,9 +411,10 @@ class NavigationTests(PageCase):
                 page.eval(f"document.querySelector('main a[href=\"{item['href']}\"]').click()")
                 page.wait_for(f"document.querySelector('h1').textContent === {json.dumps(item['title'])}")
                 self.assertEqual(page.eval("location.hash"), item["href"])
-                self.assertIn("isn't available yet", self.text(page))
+                if item["href"].split("/")[4] in ("run", "evidence"):
+                    self.assertIn("isn't available yet", self.text(page))
                 if item["phase"]:
-                    self.assertIn("Phase ", self.text(page, ".facts"))
+                    page.wait_for("/^Phase \\d: /m.test(document.querySelector('.pane').innerText)")
 
     def test_w1_the_list_holds_every_nebula_and_opens_the_right_tab(self):
         self.every_stage()
@@ -445,7 +447,7 @@ class NavigationTests(PageCase):
                 self.reload(page, f"document.querySelector('main h1')?.innerText === {json.dumps(heading)}")
                 self.assertEqual(page.eval("location.hash"), address)
                 if "/evidence/" in address:
-                    page.wait_for("document.querySelector('.facts').innerText.includes('Phase 2: Limit the attempts')")
+                    page.wait_for("document.querySelector('.pane').innerText.includes('Phase 2: Limit the attempts')")
         self.go(page, f"#/n/{self.project}/gone/plan", "document.querySelector('.facts p') !== null")
         self.assertIn("can't be shown", self.text(page))
 

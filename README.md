@@ -372,6 +372,12 @@ with one tap, on a phone too, copy the session's link in Rex once (*Copy Session
 it in the session panel. On a desktop, *Open companion window* gives a narrow Studio to put beside
 Rex. Studio never types into a terminal and never ends a session.
 
+**Plan** follows the nebula as the agent writes it. **Changes** shows, section by section, what
+is different from the version you last marked as reviewed or approved, also when no page was open
+meanwhile. A comment remembers the version it was made on and says when the plan has moved on;
+your agent gets it like one from `quasar view`. **Approve plan** approves the version on the page
+and nothing else: it is refused when the plan changed in between, and it never starts a run.
+
 ```bash
 quasar.py studio start                      # start the server unless it runs, and open a signed-in page
 quasar.py studio start --port 47900         # use this port from now on (the first is 47800)
@@ -397,7 +403,7 @@ A browser sends the cookies of `127.0.0.1` to every port of that address. So ano
 local server you open in the same browser could see Studio's cookie and use it: only
 open local servers you trust, or sign out of Studio.
 
-Studio keeps its settings, sign-ins, session links and log in `$QUASAR_HOME/studio/` (default
+Studio keeps its settings, sign-ins, session links, plan versions and log in `$QUASAR_HOME/studio/` (default
 `~/.quasar/studio/`), readable only by you. `uninstall --yes` deletes that folder and
 nothing else.
 
@@ -1041,7 +1047,8 @@ started.
 Quasar Studio keeps its own files under `~/.quasar/studio/`: `config.json` (its projects,
 port and outside address), `auth.json` (sign-ins, as hashes), `server.json` (the running
 server and its secret), `prefs.json` (your last visit and what you set aside in the inbox),
-`studio.log` and lock files.
+`requests.json` (which comments were sent), `studio.log` and lock files. `revisions/` holds the
+versions of each plan: the newest 50, the reviewed one and those that comments name.
 
 The ledger stays local, like everything here: it never goes into a pull request,
 a proof or the review page. The transcripts it points to stay where Claude Code

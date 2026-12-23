@@ -36,6 +36,7 @@ from quasar_core import core  # noqa: E402
 from quasar_core.studio import StudioError  # noqa: E402
 from quasar_core.studio import auth  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
+from quasar_core.studio import revisions  # noqa: E402
 from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
 from quasar_core.studio import service  # noqa: E402
@@ -69,6 +70,7 @@ class ServerCase(test_studio_state.StudioFixture):
         services = types.SimpleNamespace(
             config=config, auth=self.auth, snapshots=self.snapshots, rex=provider,
             sessions=sessions.Sessions(provider, store.studio_home() / "sessions.json"),
+            revisions=revisions.Revisions(self.snapshots),
             secret="the secret of this test")
         made = server.make_server(services)
         self.log = []

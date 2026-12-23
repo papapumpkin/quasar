@@ -1,6 +1,8 @@
 // Starts Studio's page: signs in, keeps the answers coming, and shows the screen of each address.
 
 import { read, Refused, send } from "/api.js";
+import { changesScreen } from "/changes.js";
+import { commentsScreen } from "/comments.js";
 import { keepTimes } from "/components.js";
 import { onFilter, setFilter } from "/filter.js";
 import { inboxScreen } from "/inbox.js";
@@ -9,6 +11,7 @@ import { nebulasScreen } from "/nebulas.js";
 import { newScreen } from "/new.js";
 import { forgetPlaces } from "/places.js";
 import { placeholderScreen } from "/placeholder.js";
+import { planScreen } from "/plan.js";
 import { Poller } from "/poller.js";
 import { Router } from "/router.js";
 import { sessionsScreen } from "/sessions.js";
@@ -23,7 +26,8 @@ const LOGIN = "#login=";
 // refuse(error), slow}] for each address of the server to keep asking, and what to do when the
 // filter changes and when the person goes elsewhere. The last two are optional. An answer that
 // depends on Rex is `slow` where the screen has something else to show.
-const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen, new: newScreen, sessions: sessionsScreen };
+const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen, new: newScreen, sessions: sessionsScreen, plan: planScreen,
+  changes: changesScreen, comments: commentsScreen };
 
 // What screens may use besides their arguments.
 const studio = {

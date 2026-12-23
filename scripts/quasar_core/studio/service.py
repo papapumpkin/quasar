@@ -29,8 +29,11 @@ from quasar_core.studio import auth
 from quasar_core.studio import config
 # A module that registers routes must be imported here: the real server has only the routes of the
 # modules this process has loaded.
+from quasar_core.studio import comment_routes  # noqa: F401
 from quasar_core.studio import inbox  # noqa: F401
 from quasar_core.studio import linker
+from quasar_core.studio import plan_routes  # noqa: F401
+from quasar_core.studio import revisions
 from quasar_core.studio import rex
 from quasar_core.studio import server
 from quasar_core.studio import session_routes  # noqa: F401
@@ -140,18 +143,22 @@ def serve(port: int, started=lambda info: None, log=None) -> None:
         raise StudioError("conflict", "another Studio server is running already")
     provider = rex.Rex()
     bindings = sessions.Sessions(provider, store.studio_home() / "sessions.json")
-    services = types.SimpleNamespace(config=config, auth=auth.Auth(), snapshots=state.Snapshots(), rex=provider,
-                                     sessions=bindings, secret=secrets.token_hex(32))
+    snapshots = state.Snapshots()
+    services = types.SimpleNamespace(config=config, auth=auth.Auth(), snapshots=snapshots, rex=provider,
+                                     sessions=bindings, revisions=revisions.Revisions(snapshots),
+                                     secret=secrets.token_hex(32))
     httpd = _bind(services, port)
     if log:
         httpd.log = log
     info = {"pid": os.getpid(), "port": httpd.server_port, "secret": services.secret,
             "started": times.utc(time.time())}
     stopping = threading.Event()
-    watching = threading.Thread(target=linker.Linker(provider, bindings).watch, args=(stopping,), daemon=True)
+    watchers = [threading.Thread(target=watcher.watch, args=(stopping, httpd.log), daemon=True)
+                for watcher in (linker.Linker(provider, bindings), services.revisions)]
     try:
         store.write_json("server.json", info)
-        watching.start()
+        for watcher in watchers:
+            watcher.start()
         started(info)
         httpd.serve_forever()
     finally:

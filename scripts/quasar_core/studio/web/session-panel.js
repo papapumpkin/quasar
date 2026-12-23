@@ -95,6 +95,11 @@ export function sessionPanel(studio, nebula = null) {
   const node = h("section", { class: "panel session", "aria-label": "Rex session" },
     h("header", { class: "session-head" }, icon("sessions", "live"), title, status),
     h("div", { class: "session-body" }, trouble, facts, checked, ways, link.node, buttons, choice, said));
+  // Where there is no room beside a nebula, this control opens and closes the panel after it.
+  // An unsent link in it opens it.
+  const fold = h("button", { type: "button", class: "fold", "aria-expanded": String(link.typed()), on: { click: () => {
+    fold.setAttribute("aria-expanded", String(fold.getAttribute("aria-expanded") === "false"));
+  } } }, "Rex session");
   let session = null, origin = null, names = { hosts: [], agents: [] };
   trouble.append(h("p", { class: "muted" }, "Asking Rex about the session."));
 
@@ -170,6 +175,8 @@ export function sessionPanel(studio, nebula = null) {
     const shown = session && { ...session, state: { ...session.state, checked_at: null } };
     title.textContent = session ? `Rex / ${session.label || "No name"}` : "No session linked";
     swap(status, session && standing(session), () => session && badge(...standing(session)));
+    swap(fold, [title.textContent, session && standing(session)], () => [icon("sessions", "live"), h("span", {}, title.textContent),
+      session && badge(...standing(session)), icon("chevron")]);
     swap(trouble, [shown, origin], () => (session ? explained(session).map((text) => h("p", {}, text)) : unlinked()));
     swap(facts, [shown, names], () => session && Object.entries({
       Agent: session.agent ? agentLabel(session, names.agents) : "Not known", Host: hostLabel(session, names.hosts),
@@ -195,7 +202,7 @@ export function sessionPanel(studio, nebula = null) {
     if (session) show({ session, origin });
   }, () => {});   // the panel then goes without the names
 
-  return { node, show, refuse: (error) => {
+  return { node, fold, show, refuse: (error) => {
     trouble.replaceChildren(h("p", {}, sentence(error.message)));
     trouble.builtFrom = null;
   } };
@@ -228,7 +235,7 @@ function linkStep(studio, session) {
     }
   }
 
-  return { node, show(shown) {
+  return { node, typed: () => field.value !== "", show(shown) {
     node.hidden = !shown?.session_id;
     if (node.hidden || linked === Boolean(shown.link)) return;
     linked = Boolean(shown.link);

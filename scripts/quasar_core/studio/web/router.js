@@ -78,10 +78,11 @@ export class Router {
     this.show(parse(location.hash), { first });
   }
 
-  // Called as a screen's content comes in, until the place is reached or the `last` of it is there.
+  // Called as a screen's content comes in, until the `last` of it is there: what comes late may
+  // stand above the place.
   settle(last) {
     if (this.waiting === null) return;
     window.scrollTo(0, this.waiting);
-    if (last || Math.abs(window.scrollY - this.waiting) <= 1) this.waiting = null;
+    if (last) this.waiting = null;
   }
 }

@@ -30,8 +30,9 @@ SEND_SECONDS = 60          # the longest an answer may take to go out
 COOKIE = "quasar_studio"
 COOKIE_SECONDS = 400 * 24 * 3600   # the longest browsers keep one; auth.py ends a session sooner
 WEB = Path(__file__).with_name("web")
-SCRIPTS = ("api", "app", "attach", "components", "filter", "inbox", "launch", "lists", "motif", "nebulas", "new", "places",
-           "placeholder", "poller", "router", "session-panel", "sessions", "shell", "visit")
+SCRIPTS = ("api", "app", "approve", "attach", "changes", "comments", "components", "compose", "filter", "frame", "inbox",
+           "launch", "lists", "motif", "nebulas", "new", "places", "placeholder", "plan", "poller", "prose", "router",
+           "session-panel", "sessions", "shell", "visit")
 STATIC = {
     "index.html": "text/html; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
@@ -333,7 +334,7 @@ class StudioServer(view.LoopbackServer):
 
 def make_server(services, port: int = 0) -> StudioServer:
     """A server on 127.0.0.1 for `services`: an object with `config`, `auth`, `snapshots`, `rex`,
-    `sessions` and `secret`, the one in server.json."""
+    `sessions`, `revisions` and `secret`, the one in server.json."""
     return StudioServer(services, port)
 
 

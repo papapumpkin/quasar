@@ -33,16 +33,22 @@ export const keptScroll = (address) => placeAt(places(), address).scroll;
 
 export const keepScroll = (address, scroll) => change(address, (place) => { place.scroll = scroll; });
 
+// The texts kept at an address, by name.
+export const keptTexts = (address) => placeAt(places(), address).texts;
+
+// Keep a text under a name at an address, or forget it when it is empty.
+export const setText = (name, text, address) => change(address, ({ texts }) => {
+  if (text) texts[name] = text;
+  else delete texts[name];
+});
+
 // Keep what is typed in `field`, under a name that no other field at the address has, and put
 // back what was typed before. Call the returned function once the text is sent.
 export function keepText(field, name, address = currentAddress()) {
-  const text = placeAt(places(), address).texts[name];
+  const text = keptTexts(address)[name];
   if (typeof text === "string") field.value = text;
-  field.addEventListener("input", () => change(address, ({ texts }) => {
-    if (field.value) texts[name] = field.value;
-    else delete texts[name];
-  }));
-  return () => change(address, ({ texts }) => { delete texts[name]; });
+  field.addEventListener("input", () => setText(name, field.value, address));
+  return () => setText(name, "", address);
 }
 
 export const forgetPlaces = () => localStorage.removeItem(STORE);

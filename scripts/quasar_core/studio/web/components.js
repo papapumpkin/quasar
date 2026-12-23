@@ -5,6 +5,7 @@ import { quasar } from "/motif.js";
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
   alert: "M12 4L21 20H3ZM12 10V14.5M12 17.3V17.4",
+  branch: "M7 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7 16.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M17 5.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7 7.5V16.5M17 9.5C17 14 7 11 7 16.5",
   check: "M5 12.5L10 17.5L19 7.5",
   chevron: "M9 5L16 12L9 19",
   circle: "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16",
@@ -180,6 +181,18 @@ export function fill(list, rows, key, build) {
   const next = nodes.find((node) => node.rowKey === home.rowKey) ?? nodes[Math.min(place, nodes.length - 1)];
   const target = next?.querySelector(role) ?? next?.querySelector("a, button") ?? document.querySelector("h1");
   target?.focus({ preventScroll: true });
+}
+
+// Make `list` show `items` in order, each with the part `make(item)` gave the first time: {node,
+// update(item)}. A part stays as long as its item does, with whatever the person does in it.
+export function keep(list, items, key, make) {
+  const known = list.parts ?? new Map();
+  list.parts = new Map(items.map((item) => [key(item), known.get(key(item)) ?? make(item)]));
+  for (const item of items) list.parts.get(key(item)).update(item);
+  const nodes = [...list.parts.values()].map((part) => part.node);
+  for (const node of [...list.children]) if (!nodes.includes(node)) node.remove();
+  nodes.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] ?? null); });
+  list.hidden = !nodes.length;
 }
 
 // Put what `build` returns into `box`, unless it was built from the same `content` last time.

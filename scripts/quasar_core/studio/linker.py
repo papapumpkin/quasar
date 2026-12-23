@@ -19,6 +19,7 @@ from quasar_core.studio import rex
 from quasar_core.studio import sessions
 from quasar_core.studio import state
 from quasar_core.studio import store
+from quasar_core.studio import watching
 
 EVERY = 2          # seconds between two looks for new nebulas
 ASK_AGAIN = 30     # seconds before Rex is asked again about a terminal of no linked session
@@ -66,7 +67,7 @@ def _made(folder: Path) -> float:
     own = folder.stat()
     if hasattr(own, "st_birthtime"):
         return own.st_birthtime
-    return min(own.st_mtime, *(path.stat().st_mtime for path in folder.iterdir()))
+    return min([own.st_mtime, *(path.stat().st_mtime for path in folder.iterdir())])
 
 
 class Linker:
@@ -75,9 +76,8 @@ class Linker:
         # By terminal: when Rex was asked about it, and its session, which no binding had.
         self._elsewhere: dict[str, tuple[float, str | None]] = {}
 
-    def watch(self, stopping: threading.Event) -> None:
-        while not stopping.wait(EVERY):
-            self.link_new()
+    def watch(self, stopping: threading.Event, log=lambda line: None) -> None:
+        watching.watch(self.link_new, stopping, EVERY, log)
 
     def link_new(self) -> None:
         """Link every nebula that a bound session is found to have planned. What can't be read

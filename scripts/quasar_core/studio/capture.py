@@ -143,7 +143,7 @@ class Capture:
         if not isinstance(stored, dict) or not isinstance(stored.get("comments"), list):
             self._degrade("comments", "comments.json is damaged")
             return
-        self.comments = [c for c in stored["comments"] if _comment_readable(c)]
+        self.comments = [c for c in stored["comments"] if comment_readable(c)]
         bad = len(stored["comments"]) - len(self.comments)
         if bad:
             self._degrade("comments", f"{bad} comment{'' if bad == 1 else 's'} couldn't be read")
@@ -215,7 +215,7 @@ def _event_readable(event) -> bool:
                           and type(event.get("round")) is int)
 
 
-def _comment_readable(comment) -> bool:
+def comment_readable(comment) -> bool:
     return (isinstance(comment, dict) and isinstance(comment.get("id"), str)
             and isinstance(comment.get("resolved"), bool)
             and isinstance(comment.get("thread"), list) and bool(comment["thread"])

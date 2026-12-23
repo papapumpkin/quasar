@@ -236,12 +236,13 @@ def _judge_parts(text: str) -> list | None:
 
 def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
     """The review page as a flat list of sections in page order. Each has a stable
-    `id`, a `kind` (human: shown open; agent: collapsed), the `parent` phase
-    section's id or None, the comment `path` ("Phase 2: Title › Done when"), a
-    short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
+    `id`, the `stem` it was made unique from, a `kind` (human: shown open; agent:
+    collapsed), the `parent` phase section's id or None, the comment `path`
+    ("Phase 2: Title › Done when"), a short `label` and `parts`: markdown strings, {"summary", "body"} parts shown
     collapsed, or {"chips": [{status, label, text}]}. `fingerprint` is the spec's,
     taken before it is read, so an edit made while the page is built can't be
-    approved unseen."""
+    approved unseen. A section that records a run or judges the spec, and isn't part
+    of it, has `spec` False."""
     fingerprint = neb.fingerprint()
     nb = load_nebula(neb)
     meta, phases, order, state = nb["meta"], nb["phases"], nb["order"], nb["state"]
@@ -250,14 +251,14 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
     cards = {f"phase-{pid}" for pid in order}   # view.html finds each card by this exact id
 
     def add(sid: str, kind: str, path: str, parts: list, parent: str | None = None,
-            label: str = "", card: bool = False) -> None:
+            label: str = "", card: bool = False, spec: bool = True) -> None:
         taken = {s["id"] for s in out} | (set() if card else cards)
         unique, n = sid, 2
         while unique in taken:
             unique, n = f"{sid}-{n}", n + 1
-        out.append({"id": unique, "kind": kind, "parent": parent, "path": path,
+        out.append({"id": unique, "stem": sid, "kind": kind, "parent": parent, "path": path,
                     "label": label or path.split(" › ")[-1].lower(),
-                    "parts": [p for p in parts if p]})
+                    "parts": [p for p in parts if p], **({} if spec else {"spec": False})})
 
     def slug(text: str) -> str:
         return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
@@ -314,7 +315,7 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
                 needs.append(f"- **{names[pid]} is a spec defect.** "
                              + (phases[pid]["run"].get("note") or "No note was left."))
     add("needs-you", "human", "Needs you",
-        ["## Needs you", "\n".join(needs) or "Nothing needs you right now."])
+        ["## Needs you", "\n".join(needs) or "Nothing needs you right now."], spec=False)
     out[-1]["live"] = True
 
     add_nebula(lambda heading: heading == "request")
@@ -330,7 +331,7 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
     if nb["warnings"]:
         add("warnings", "agent", "Validation warnings",
             ["## Validation warnings", "\n".join(f"- {w}" for w in nb["warnings"])],
-            label=_plural(len(nb["warnings"]), "validation warning"))
+            label=_plural(len(nb["warnings"]), "validation warning"), spec=False)
 
     for pid in order:
         ph, run, card = phases[pid], phases[pid]["run"], f"phase-{pid}"
@@ -365,7 +366,7 @@ def nebula_page(neb: nebula_store.Nebula, open_comments: int = 0) -> dict:
             parts = reader(path.read_text()) if path.exists() else None
             if parts:
                 title = "Fast judge" if name == "judge" else name.capitalize()
-                add(f"{card}-{name}", "human", f"{names[pid]} › {title}", parts, card)
+                add(f"{card}-{name}", "human", f"{names[pid]} › {title}", parts, card, spec=False)
         for heading, text in secs:
             if heading and (heading, text) not in humans:
                 add(f"{card}-{slug(heading)}", "agent", f"{names[pid]} › {heading}",
