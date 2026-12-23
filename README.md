@@ -1267,6 +1267,10 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/dream_signals.py` | Gathers what past nebulas teach from their files and git, behind `signals` |
 | `scripts/quasar_core/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
 | `scripts/quasar_core/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
+| `scripts/quasar_core/studio/config.py` | Quasar Studio's own settings: its projects, port and outside address (see `docs/studio.md`) |
+| `scripts/quasar_core/studio/state.py` | Studio's live, read-only snapshots of the projects' nebulas, with their stage and each phase's next action |
+| `scripts/quasar_core/studio/capture.py` | One reading of a nebula folder for a snapshot: waits for the spec to settle, tells half-written files, keeps damage to its own part |
+| `scripts/quasar_core/studio/files.py` | Reads a nebula folder's files into memory, never out of the project's folder, and tells when one changed |
 | `scripts/quasar_core/skilleval/cli.py` | Skill evaluation's command line: the parser of every subcommand and `main` |
 | `scripts/quasar_core/skilleval/common.py` | Helpers the skill-eval commands share: input errors, atomic writes, stored paths, scrubbing, threads |
 | `scripts/quasar_core/skilleval/modelcall.py` | Model calls through `claude -p` in print mode, isolated from the caller's context, with an on-disk cache |

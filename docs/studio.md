@@ -12,7 +12,7 @@ Functions are in `scripts/quasar_core/`.
 | --- | --- | --- |
 | Reading a spec | `nebula_store.Nebula.load_spec` and `fingerprint`; `review_doc.nebula_page` for the sections | Yes |
 | Reading run state | `nebula_store.Nebula.load_state` and `synced_state`; `ledger.read_ledger` for the history; `scheduler.next_actions` for what comes next | Yes, to read. Studio never writes `state.json` or `ledger.jsonl` itself |
-| Comments | `view.load_comments`, `add_comment`, `add_reply`, `set_resolved` and `send_comments`; `quasar.py comments` for the agent | Yes, the functions |
+| Comments | `view.load_comments`, `add_comment`, `add_reply`, `set_resolved` and `send_comments`; `quasar.py comments` for the agent | Yes, the functions. Snapshots read `comments.json` themselves, because `load_comments` takes the nebula's lock, which creates a file |
 | Approval | `nebula_store.approve_nebula(neb, seen)`, which saves it in `state.json` and refuses a spec that changed since `seen` | Yes, and nothing else with it (see below) |
 | Starting a run | The `quasar:run` skill, in the person's agent session | Not directly. As a separate act of the person, Studio may queue the `approved` event with `view.record_approval` while `view.listening` is true; otherwise it shows the command to type |
 | Creating a session | Rex: `rex api call session.create` with an idempotency key | Yes, on the machine Studio runs on |
