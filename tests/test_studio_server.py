@@ -73,6 +73,7 @@ class ServerCase(test_studio_state.StudioFixture):
         made = server.make_server(services)
         self.log = []
         made.log = self.log.append
+        made.daemon_threads = False   # closing it waits for the answers under way, which use the test's files
         thread = threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         self.addCleanup(lambda: (made.shutdown(), made.server_close(), thread.join()))

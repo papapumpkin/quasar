@@ -392,6 +392,7 @@ class PageCase(WebCase):
         yield
         self.server = server.make_server(self.server.services, self.port)
         self.server.log = self.log.append
+        self.server.daemon_threads = False
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close(), thread.join()))

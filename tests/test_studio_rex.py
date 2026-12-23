@@ -442,10 +442,13 @@ class LinkTests(RexFixture):
         self.patch(sessions, CWD_SECONDS=0.3)
         self.fake.server(new_cwds="/")
         placed = self.launch()
+        link = "rex://session/" + placed["session_id"][8:]
+        self.sessions.save_link(placed["id"], link)
         self.refused("outside-project", "conflict", self.sessions.relink, placed["id"], None, placed["session_id"])
         self.refused("not-found", "not-found", self.sessions.relink, placed["id"], None, GONE)
         fixed = self.sessions.relink(placed["id"], None, placed["session_id"], confirm_outside=True)
         self.assertEqual((fixed["status"], fixed["reason"]), ("bound", None))
+        self.assertEqual((fixed["link"], fixed["link_checked"], fixed["agent"]), (link, True, "stub"))   # the same session
 
     def test_a_nebula_belongs_to_the_binding_it_was_last_linked_to(self):
         second = self.sessions.attach(self.project, None, self.other["session_id"])

@@ -247,15 +247,16 @@ class Sessions:
 
     def relink(self, id: str, host: dict | None, session_id: str, confirm_outside: bool = False) -> dict:
         """Tie a binding to another session. The saved link led to the old one, so it goes, and
-        which agent runs in the new one isn't known."""
+        which agent runs in the new one isn't known. Both stay when it is the same session."""
         valid_session(session_id)
         path = self._pick(self._bindings(), id)["project_path"]
         host = self._identified(host)
         label = self._require_fit(path, host, session_id, confirm_outside)
         with self._change(id) as binding:
-            agent = binding["agent"] if binding["session_id"] == session_id else None
+            if binding["session_id"] != session_id:
+                binding.update(agent=None, link=None, link_checked=False)
             binding.update(status="bound", reason=None, host_id=host["id"], endpoint=host["endpoint"],
-                           session_id=session_id, label=label, agent=agent, link=None, link_checked=False)
+                           session_id=session_id, label=label)
         return binding
 
     def _identified(self, host: dict | None) -> dict:

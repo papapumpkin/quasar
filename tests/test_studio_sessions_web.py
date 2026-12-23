@@ -3,6 +3,7 @@ against tests/fake_rex.py.
 
 Run: python3 tests/run.py test_studio_sessions_web"""
 
+import copy
 import json
 import sys
 import threading
@@ -41,6 +42,16 @@ class SessionPageCase(test_studio_sessions.SessionsCase, test_studio_web.PageCas
     def type_into(self, page, selector, words):
         page.eval(f"document.querySelector({json.dumps(selector)}).focus()")
         page.send("Input.insertText", {"text": words})
+
+    def opened(self, address):
+        """The one window that a page has opened at `address`."""
+        deadline, found = time.monotonic() + 10, []
+        while not found and time.monotonic() < deadline:
+            found = [t for t in self.chrome.send("Target.getTargets")["targetInfos"]
+                     if t["url"].endswith(address) and t.get("openerId")]
+            time.sleep(0.1)
+        self.assertEqual(len(found), 1)
+        return found[0]
 
     def wait_session(self, page):
         """Until the page shows a session's own screen; the binding ID in its address."""
@@ -141,6 +152,29 @@ class NewNebulaTests(SessionPageCase):
         self.wait_session(page)
         (bound,) = self.store.all()
         self.assertEqual((bound["request_id"], bound["label"]), (request, "kept name"))
+
+    def test_n2_a_second_tab_starts_a_session_of_its_own(self):
+        first = self.open("#/new")
+        first.send("Runtime.evaluate", {"expression": "window.open(location.href)", "userGesture": True})
+        second = copy.copy(first)   # a tab of the same browser, which shares its local storage
+        second.session = self.chrome.send("Target.attachToTarget", {
+            "targetId": self.opened("#/new")["targetId"], "flatten": True})["sessionId"]
+        second.wait_for(test_studio_web.READY)
+        self.assertEqual(*(tab.eval("JSON.parse(localStorage.getItem('quasar-studio-launch')).id") for tab in (first, second)))
+        first.eval(f"{SUBMIT}.click()")
+        self.wait_session(first)
+        self.type_into(second, "main form input", "second plan")
+        second.eval(f"{SUBMIT}.click()")
+        self.wait_session(second)
+        self.assertEqual([b["label"] for b in self.store.all()], ["second plan", "repo planning"])
+        self.assertEqual(len({b["session_id"] for b in self.store.all()}), 2)
+
+    def test_n2_a_stored_launch_without_an_id_is_replaced(self):
+        page = self.open()
+        page.eval("localStorage.setItem('quasar-studio-launch', JSON.stringify({ label: 'x' }))")
+        self.go(page, "#/new")
+        page.eval(f"{SUBMIT}.click()")
+        self.wait_session(page)
 
     def test_n2_a_refused_start_says_why_and_stays(self):
         page = self.open("#/new")
@@ -481,13 +515,8 @@ class PlaceTests(SessionPageCase):
         page = self.open_session(bound)
         page.eval("document.querySelector('.companion').focus()")
         self.key(page, "Enter")
-        deadline, found = time.monotonic() + 10, []
-        while not found and time.monotonic() < deadline:
-            found = [t for t in self.chrome.send("Target.getTargets")["targetInfos"]
-                     if t["url"].endswith(f"#/sessions/{bound['id']}") and t.get("openerId")]
-            time.sleep(0.1)
-        self.assertEqual(len(found), 1)
-        target = self.chrome.send("Target.attachToTarget", {"targetId": found[0]["targetId"], "flatten": True})["sessionId"]
+        opened = self.opened(f"#/sessions/{bound['id']}")
+        target = self.chrome.send("Target.attachToTarget", {"targetId": opened["targetId"], "flatten": True})["sessionId"]
         width = self.chrome.send("Runtime.evaluate", {"expression": "innerWidth"}, target)["result"]["value"]
         self.assertAlmostEqual(width, 700, delta=20)
         for address in (f"#/sessions/{bound['id']}", self.nebula_address()):

@@ -6,7 +6,7 @@ const STORE = "quasar-studio-launch";
 function stored() {
   try {
     const launch = JSON.parse(localStorage.getItem(STORE));
-    return /^[A-Za-z0-9-]{1,64}$/.test(launch.id) ? launch : null;
+    return typeof launch.id === "string" && /^[A-Za-z0-9-]{1,64}$/.test(launch.id) ? launch : null;
   } catch {
     return null;
   }
@@ -14,11 +14,13 @@ function stored() {
 
 // {id, sent, project, agent, label}: `sent` is whether it may have reached Studio.
 export function currentLaunch() {
-  return stored() ?? changeLaunch({ id: crypto.randomUUID(), sent: false, project: "", agent: "", label: "" });
+  return stored() ?? save({ id: crypto.randomUUID(), sent: false, project: "", agent: "", label: "" });
 }
 
-export function changeLaunch(change) {
-  const launch = { ...stored(), ...change };
+// Another tab may have had its answer meanwhile: the change then begins a launch of its own.
+export const changeLaunch = (change) => save({ ...currentLaunch(), ...change });
+
+function save(launch) {
   localStorage.setItem(STORE, JSON.stringify(launch));
   return launch;
 }

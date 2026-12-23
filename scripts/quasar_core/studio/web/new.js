@@ -45,14 +45,12 @@ export function newScreen(route, studio) {
     busy = true;
     update();
     said.textContent = "Starting the session. This can take a while.";
-    // Another tab may have had its answer meanwhile: then this is a launch of its own.
-    const { id } = currentLaunch();
     const chosen = { project: project.select.value, agent: agent.select.value, label: label.value };
-    changeLaunch({ ...chosen, sent: true });
+    const { id } = changeLaunch({ ...chosen, sent: true });
     try {
       answered((await studio.send("/api/sessions/launch", { request_id: id, ...chosen }, LAUNCH)).session);
     } catch (error) {
-      if (error.status < 500) changeLaunch({ sent: false });   // refused before anything was started
+      if (error.status < 500 && currentLaunch().id === id) changeLaunch({ sent: false });   // refused before anything was started
       said.textContent = error instanceof Unreachable ? ASKED : sentence(error.message);
     }
     busy = false;
