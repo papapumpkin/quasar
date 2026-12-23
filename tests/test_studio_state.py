@@ -28,6 +28,7 @@ from quasar_core import view  # noqa: E402
 from quasar_core.studio import StudioError  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
 from quasar_core.studio import state  # noqa: E402
+from quasar_core.studio import store  # noqa: E402
 
 NAME = "retry-policy"
 SHA = "a" * 40
@@ -121,7 +122,7 @@ class ConfigTests(test_quasar.Fixture):
 
     def test_saved_privately_and_kept(self):
         config.save({**config.load(), "port": 5000})
-        home = config.studio_home()
+        home = store.studio_home()
         self.assertEqual(home, self.home.resolve() / "studio")
         self.assertEqual(stat.S_IMODE(home.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE((home / "config.json").stat().st_mode), 0o600)
@@ -164,7 +165,7 @@ class ConfigTests(test_quasar.Fixture):
 
     def test_damaged_settings_are_reported_and_never_overwritten(self):
         config.save(config.load())
-        path = config.studio_home() / "config.json"
+        path = store.studio_home() / "config.json"
         for text in ('{"projects": [', "[]", '{"projects": [{"id": 1}]}'):
             path.write_text(text)
             for call in (config.load, lambda: config.add_project(self.repo)):

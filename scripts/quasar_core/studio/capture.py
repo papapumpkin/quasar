@@ -3,7 +3,6 @@ snapshot shows beside it, with what couldn't be read named in `degraded`."""
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from quasar_core import core
 from quasar_core import review_records
 from quasar_core.studio import StudioError
 from quasar_core.studio import files
+from quasar_core.studio import store
 
 SETTLED = 0.2      # a spec file last modified this many seconds ago counts as written
 MAX_SETTLING = 1.0   # the longest a reading waits for the spec to settle, in seconds
@@ -60,7 +60,7 @@ class Capture:
             return f"state.json can't be read: {e.strerror}"
         if data is not None:
             try:
-                state = json.loads(data)
+                state = store.parse_json(data)
             except ValueError:
                 return "state.json isn't complete JSON; it may be half written"
             if not _state_readable(state):
@@ -119,7 +119,7 @@ class Capture:
             if not line.strip():
                 continue
             try:
-                record = json.loads(line)
+                record = store.parse_json(line)
             except ValueError:
                 record = None
             if readable(record):
@@ -137,7 +137,7 @@ class Capture:
         if data is None:
             return
         try:
-            stored = json.loads(data)
+            stored = store.parse_json(data)
         except ValueError:
             stored = None
         if not isinstance(stored, dict) or not isinstance(stored.get("comments"), list):

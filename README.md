@@ -222,6 +222,7 @@ and works with any agent, or none:
 
 ```bash
 quasar.py view <name>                       # open the page (stops itself when idle)
+quasar.py studio start                      # the nebulas of several projects on one page (see Studio)
 quasar.py comments <name>                   # print the open comments
 quasar.py comments <name> --reply c2 "Split into two criteria." --resolve c2
 quasar.py render <name>                     # the whole nebula as plain Markdown, for agents
@@ -355,6 +356,41 @@ checkout names are lowercase letters, digits and `-`. The report lists confirmed
 issues with their reproductions first, then unconfirmed, refuted, not yet verified
 and nit issues one line each, then each reviewer's lens, its confirmed issues and
 how many of those only it found.
+
+## Studio
+
+Quasar Studio is one page for the nebulas of several repositories, served by
+`quasar.py` from your own machine. For now it signs you in and lists your projects
+and nebulas. Quasar works the same without it.
+
+```bash
+quasar.py studio start                      # start the server unless it runs, and open a signed-in page
+quasar.py studio start --port 47900         # use this port from now on (the first is 47800)
+quasar.py studio start --no-open            # print the sign-in link instead (--foreground: serve from this terminal)
+quasar.py studio add [PATH] [--label TEXT]  # show a repository's nebulas (default: the current one)
+quasar.py studio projects                   # the projects shown, each with its id
+quasar.py studio remove <project>           # stop showing one; its nebulas stay
+quasar.py studio link                       # a new sign-in link, for another browser
+quasar.py studio status                     # does it run, and where?
+quasar.py studio sign-out                   # sign every browser out
+quasar.py studio stop
+quasar.py studio uninstall [--yes]          # list Studio's own files, or stop it and delete them
+```
+
+The server listens on 127.0.0.1 only and runs until you stop it. Each browser signs
+in once with a link that works for 10 minutes and one use; it stays signed in until
+30 days pass without a visit. To reach Studio from a phone, put an HTTPS proxy of
+yours in front of the port, such as `tailscale serve`, and tell Studio its address:
+`quasar.py studio origin https://studio.example.net` (`--clear` removes it). `link`
+then prints a link for that address too.
+
+A browser sends the cookies of `127.0.0.1` to every port of that address. So another
+local server you open in the same browser could see Studio's cookie and use it: only
+open local servers you trust, or sign out of Studio.
+
+Studio keeps its settings, sign-ins and log in `$QUASAR_HOME/studio/` (default
+`~/.quasar/studio/`), readable only by you. `uninstall --yes` deletes that folder and
+nothing else.
 
 ## How a run works
 
@@ -993,6 +1029,10 @@ The fast judge keeps its config and server state at the top of `QUASAR_HOME`:
 `ollama.log`, which `judge-setup` and `judge-stop` use to stop only a server they
 started.
 
+Quasar Studio keeps its own files under `~/.quasar/studio/`: `config.json` (its projects,
+port and outside address), `auth.json` (sign-ins, as hashes), `server.json` (the running
+server and its secret), `studio.log` and lock files.
+
 The ledger stays local, like everything here: it never goes into a pull request,
 a proof or the review page. The transcripts it points to stay where Claude Code
 wrote them, under `$CLAUDE_CONFIG_DIR` (default `~/.claude`).
@@ -1255,7 +1295,7 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/nebula_commands.py` | Command module: `dir`, `list`, `validate`, `ready`, `status`, `context`, `render`, `findings`, `stack`, `summary` and `clean` |
 | `scripts/quasar_core/phase_commands.py` | Command module: `start`, `check`, `review`, `land`, `set` and `agent` |
 | `scripts/quasar_core/sandbox_commands.py` | Command module: `coder`, `candidate` and `publish` for isolated phases |
-| `scripts/quasar_core/subsystem_commands.py` | Command module: the commands that hand their work to a subsystem module: `view`, `comments`, the judge commands, `lessons`, `audit`, `experiment`, `next`, `signals`, `codex-agents` and the preflights |
+| `scripts/quasar_core/subsystem_commands.py` | Command module: the commands that hand their work to a subsystem module: `view`, `studio`, `comments`, the judge commands, `lessons`, `audit`, `experiment`, `next`, `signals`, `codex-agents` and the preflights |
 | `scripts/quasar_core/scheduler.py` | The scheduler's next step, decided from a nebula's phases and ledger, behind `next` |
 | `scripts/quasar_core/check_lint.py` | The lint rules `validate` applies to `checks:` and `proof:` commands; its findings are warnings (see [Use](#use)) |
 | `scripts/quasar_core/ledger.py` | The run ledger: appends each run event to `ledger.jsonl` and finds agent transcripts |
@@ -1268,6 +1308,12 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/codex_agents.py` | Writes the agents as Codex custom agents, behind `codex-agents` |
 | `scripts/quasar_core/judge_setup.py` | `judge-setup` and `judge-stop`: readies and releases a local Ollama serving Nimble |
 | `scripts/quasar_core/studio/config.py` | Quasar Studio's own settings: its projects, port and outside address (see `docs/studio.md`) |
+| `scripts/quasar_core/studio/store.py` | Studio's own folder: private JSON files, written whole and changed under a lock |
+| `scripts/quasar_core/studio/auth.py` | Studio's one-time sign-in codes and browser sessions |
+| `scripts/quasar_core/studio/server.py` | Studio's web server: who may ask, the table of routes, the page's files and the first routes |
+| `scripts/quasar_core/studio/service.py` | The server as a process: starting, finding and stopping it, and removing Studio's folder |
+| `scripts/quasar_core/studio/command.py` | What each `studio` action does and prints |
+| `scripts/quasar_core/studio/web/` | Studio's page: `index.html`, its script and its styles |
 | `scripts/quasar_core/studio/state.py` | Studio's live, read-only snapshots of the projects' nebulas, with their stage and each phase's next action |
 | `scripts/quasar_core/studio/capture.py` | One reading of a nebula folder for a snapshot: waits for the spec to settle, tells half-written files, keeps damage to its own part |
 | `scripts/quasar_core/studio/files.py` | Reads a nebula folder's files into memory, never out of the project's folder, and tells when one changed |

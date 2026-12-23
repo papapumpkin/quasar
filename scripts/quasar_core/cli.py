@@ -31,6 +31,12 @@ def _judge_profile(value: str) -> str:
     return value
 
 
+def _port(value: str) -> int:
+    if not value.isascii() or not value.isdigit() or int(value) > 65535:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a port from 0 to 65535")
+    return int(value)
+
+
 # Built once per process: no default reads the environment or the clock, and
 # parsing leaves the parser unchanged, so a process that runs main() often (the
 # tests) pays for it once. It binds the cmd_* functions when first built, so
@@ -249,6 +255,36 @@ def build_parser() -> argparse.ArgumentParser:
                     help="wait until the page sends the agent comments or an approval, print them and exit")
     sp.add_argument("--foreground", action="store_true", help="serve from this process until stopped")
     sp.add_argument("--port", type=int, default=0, help="port to serve on (default: any free port)")
+    sp = sub.add_parser("studio", help="read and steer the nebulas of several projects in the browser")
+    sp.description = ("Quasar Studio: one page, served from this machine, for the nebulas of every project "
+                      "you add. Its server listens on 127.0.0.1 only, and a browser signs in once with a "
+                      "one-time link. Stopping or removing it changes no nebula. Exit 1 on a refusal.")
+    sp.set_defaults(func=subsystem_commands.cmd_studio)
+    actions = sp.add_subparsers(dest="action", required=True)
+    ap = actions.add_parser("start", help="start the server unless it runs, and open a signed-in page")
+    ap.add_argument("--port", type=_port, metavar="N",
+                    help="serve on this port from now on (default: the saved one, at first 47800; "
+                         "0: any free port, this time only)")
+    ap.add_argument("--no-open", action="store_true", help="print the sign-in link instead of opening a browser")
+    ap.add_argument("--foreground", action="store_true",
+                    help="serve from this terminal until stopped, and print the sign-in link here")
+    actions.add_parser("stop", help="stop the server")
+    actions.add_parser("status", help="say whether the server runs, and where (exit 1: it doesn't)")
+    actions.add_parser("projects", help="list the projects Studio shows: id, label and path")
+    ap = actions.add_parser("add", help="show a repository's nebulas in Studio")
+    ap.add_argument("path", nargs="?", metavar="PATH", help="the repository's root (default: the current repository's)")
+    ap.add_argument("--label", metavar="TEXT", help="the project's name in Studio (default: its folder's name)")
+    ap = actions.add_parser("remove", help="stop showing a project; its nebulas stay")
+    ap.add_argument("project", metavar="PROJECT", help="the id `projects` lists")
+    actions.add_parser("link", help="print a new sign-in link, good once and for 10 minutes; "
+                                    "one more for the configured origin")
+    ap = actions.add_parser("origin", help="print, set or clear the HTTPS address a proxy of yours serves Studio at")
+    choice = ap.add_mutually_exclusive_group()
+    choice.add_argument("url", nargs="?", metavar="URL", help="such as https://studio.example.net")
+    choice.add_argument("--clear", action="store_true", help="answer on this machine's own address only")
+    actions.add_parser("sign-out", help="sign every browser out, and void the links not used yet")
+    ap = actions.add_parser("uninstall", help="list what Studio's folder holds (exit 1), or remove it with --yes")
+    ap.add_argument("--yes", action="store_true", help="stop the server and delete the folder; nebulas stay")
     sp = add("comments", subsystem_commands.cmd_comments, "print the open review comments, or answer them")
     sp.add_argument("--all", action="store_true", help="include resolved comments")
     sp.add_argument("--json", action="store_true")
