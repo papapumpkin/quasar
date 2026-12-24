@@ -21,7 +21,7 @@ REQUEST = {"id": str, "for": str, "comment": str}
 
 def _nebula(request: server.Request) -> nebula_store.Nebula:
     project = request.services.config.project(request.params["project"])
-    return nebula_store.Nebula(linker.nebula_folder(project, request.params["name"]).name, project["path"])
+    return nebula_store.Nebula(linker.nebula_folder(project, request.params["name"]).name, repo=project["path"])
 
 
 def _find(neb: nebula_store.Nebula, comment_id: str) -> dict:

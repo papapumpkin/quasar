@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import webbrowser
 
 from quasar_core import core
 from quasar_core import gitops
+from quasar_core import studio
 from quasar_core.studio import StudioError
 from quasar_core.studio import auth
 from quasar_core.studio import config
@@ -75,7 +77,12 @@ def _projects(args) -> int:
 
 
 def _add(args) -> int:
-    added = config.add_project(args.path or gitops.repo_root(os.getcwd()), args.label)
+    try:
+        with studio.git_limit():
+            added = config.add_project(args.path or gitops.repo_root(os.getcwd()), args.label)
+    except subprocess.TimeoutExpired:
+        raise StudioError("unavailable", f"Git didn't answer within {studio.GIT_SECONDS} seconds, so no "
+                                         "project was added") from None
     print(f"ok: Studio shows {added['label']} as {added['id']}")
     return 0
 

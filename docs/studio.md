@@ -9,7 +9,8 @@ terminal, and Studio shows the plan beside it. Closing, stopping or removing Stu
 and no run, and quasar works the same without it.
 
 The commands in this document that begin with `quasar.py` are run by a test, in the order they are
-shown. Commands of other programs are marked as not run here.
+shown, except `view <name> --wait`, which waits for a person: the test only checks that quasar accepts
+it. Commands of other programs are marked as not run here.
 
 ## Start
 
@@ -164,6 +165,8 @@ tailscale serve reset             # not run here; it removes everything this mac
 - *Show in Rex on this Mac* works only with Remote Control turned on in the Rex app.
 - A question an agent asks in the terminal is answered there. Studio only leads to it.
 - Studio asks its server every two seconds. It sends no notifications.
+- With a Git older than 2.43, Dream says "Git couldn't tell" where a newer one tells that the branch
+  the work was meant for is missing.
 - Nothing was checked on an iPhone. See Acceptance.
 
 ## What owns what
@@ -289,6 +292,11 @@ removes a link.
 | A session is gone | "No longer exists", with the choice to link another. The nebula and its history are unaffected |
 | A host is offline | The host by its label, marked offline with the reason. Its sessions are neither reported gone nor replaced by new ones |
 | A spec can't be read | The last version that could be read, marked stale with the time and the reason. With no earlier version, that the spec can't be read and why. It can't be approved in either case |
+
+Git isn't asked for plans, comments, approval or runs, because Studio stored where the repository is
+when it was added. So they work also while Git hangs, or when the `.git` folder is there but damaged.
+An opened finding in Dream asks Git for 15 seconds at most, and `quasar.py studio add` for 20. No request
+and no round of the server's background loops waits longer than 20 seconds for Git.
 
 ## Acceptance
 

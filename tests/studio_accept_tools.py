@@ -3,11 +3,15 @@ QUASAR_HOME of its own, pages of a headless Chrome, and one session of Rex that 
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import uuid
@@ -48,6 +52,32 @@ def alive(pid: int) -> bool:
     return True
 
 
+def end_all(steps: dict) -> list[str]:
+    """Take every step, also after one that fails. The names of those that failed, with only the kind
+    of error, because its text may be Rex's own."""
+    failed = []
+    for name, step in steps.items():
+        try:
+            step()
+        except Exception as e:   # whatever it is, the other steps are still to be taken
+            failed.append(f"{name} ({type(e).__name__})")
+    return failed
+
+
+def one_terminal(rex_session: dict, folder: Path) -> bool:
+    """Whether a session of the fake Rex has one terminal, and that in `folder`."""
+    return [block["cwd"] for block in rex_session["blocks"]] == [str(folder)]
+
+
+def codes(data: bytes) -> str:
+    """How Studio's answer names an error. Its sentence may be Rex's own, which can name a host."""
+    try:
+        answer = json.loads(data)
+        return " ".join(filter(None, (answer.get("code"), answer.get("detail_code"))))
+    except (ValueError, AttributeError):
+        return ""
+
+
 def ask(port: int, method: str, path: str, body: dict | None = None, headers: dict | None = None) -> tuple[int, bytes, dict]:
     """(status, body, headers) of one request, with only the headers given."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
@@ -57,6 +87,40 @@ def ask(port: int, method: str, path: str, body: dict | None = None, headers: di
         return response.status, response.read(), dict(response.headers)
     finally:
         connection.close()
+
+
+@contextlib.contextmanager
+def other_site():
+    """The address of a page that isn't Studio's."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<!doctype html><title>Another site</title>")
+
+        def log_message(self, *args):
+            pass
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_port}/"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join()
+
+
+def own_address() -> str | None:
+    """This machine's address on its network. Connecting a UDP socket sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+        except OSError:
+            return None
+        found = s.getsockname()[0]
+    return None if found.startswith(("127.", "0.")) else found
 
 
 class World:
@@ -119,7 +183,7 @@ class World:
     def call(self, method: str, path: str, body: dict | None = None, status: int = 200) -> dict:
         """Ask as the signed-in page does."""
         got, data, _ = ask(self.port, method, path, body, self.own_headers())
-        expect(f"{method} {path} answers {status}, not {got} {data[:200]!r}", got == status)
+        expect(f"{method} {path} answers {status}, not {got} {codes(data)}", got == status)
         return json.loads(data)
 
 
@@ -205,7 +269,8 @@ class Terminal:
     def rex(self, *argv: str) -> dict:
         done = subprocess.run(["rex", *argv], env=self.world.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
                               cwd=self.folder)
-        expect(f"rex {argv[0]} {argv[1]} answers: {done.stderr.strip()}", done.returncode == 0)
+        # Rex's own text can name a host, so it isn't repeated.
+        expect(f"rex {argv[0]} {argv[1]} exits with 0, not {done.returncode}", done.returncode == 0)
         return json.loads(done.stdout or "{}")
 
     def create(self) -> None:

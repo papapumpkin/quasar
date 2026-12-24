@@ -311,7 +311,7 @@ def phase_range(repo: Path, prev: str | None, commit: str, check: bool = False) 
     return [commit]
 
 
-def landed_ranges(repo: Path, base_sha, states: dict[str, dict], check: bool = False) -> dict[str, list[str]]:
+def landed_ranges(repo: Path, base_sha, states: dict[str, dict]) -> dict[str, list[str]]:
     """Each landed phase's commits, from the commit of the phase landed before it, or from
     `base_sha` for the first. `states` are the phases of state.json."""
     by_index = {st.get("merge_index"): st.get("commit") for st in states.values()
@@ -322,7 +322,7 @@ def landed_ranges(repo: Path, base_sha, states: dict[str, dict], check: bool = F
         if index is None or st.get("landed", True) is False or not isinstance(commit, str):
             continue
         prev = base_sha if index == 1 else by_index.get(index - 1)
-        ranges[pid] = phase_range(repo, prev if isinstance(prev, str) else None, commit, check)
+        ranges[pid] = phase_range(repo, prev if isinstance(prev, str) else None, commit)
     return ranges
 
 

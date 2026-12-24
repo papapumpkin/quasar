@@ -166,8 +166,8 @@ class Shelf:
     def _named_by_comments(self) -> set[str] | None:
         """None when the comments can't be read, so there is no telling."""
         try:
-            return {c["revision"] for c in comments_of(nebula_store.Nebula(self.nebula, self.project["path"]))
-                    if isinstance(c.get("revision"), str)}
+            neb = nebula_store.Nebula(self.nebula, repo=self.project["path"])
+            return {c["revision"] for c in comments_of(neb) if isinstance(c.get("revision"), str)}
         except (core.QuasarError, OSError):
             return None
 

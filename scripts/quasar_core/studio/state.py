@@ -38,7 +38,7 @@ class HeldNebula(nebula_store.Nebula):
     none sees a file that was refused or can't be decoded."""
 
     def __init__(self, name: str, repo: str, captured: capture.Capture):
-        super().__init__(name, repo)
+        super().__init__(name, repo=repo)
         self._captured = captured
         self.dir = files.HeldPath(captured.folder, captured.files.held)
         self.phases_dir = self.dir / "phases"
@@ -231,10 +231,7 @@ class _Picture:
 
     def __init__(self, project: dict, name: str, captured: capture.Capture):
         self.project, self.captured = project, captured
-        try:
-            self.neb = HeldNebula(name, project["path"], captured)
-        except (core.QuasarError, OSError) as e:
-            raise StudioError("unavailable", f"the repository of {project['label']} can't be read") from e
+        self.neb = HeldNebula(name, project["path"], captured)
         self.meta, self.phases, self.errors, self.warnings = self.neb.load_spec()
         self.page: dict | None = None   # what `snapshot` was made from
         self.order = sorted(self.phases, key=lambda pid: self.phases[pid]["file"])

@@ -74,7 +74,7 @@ def _approve(request: server.Request) -> dict:
         if shelf.current["revision"] != revision:
             raise StudioError("conflict", "the plan changed since you read it, so nothing was approved")
         shelf.require_stored(revision)
-        neb = nebula_store.Nebula(shelf.nebula, shelf.project["path"])
+        neb = nebula_store.Nebula(shelf.nebula, repo=shelf.project["path"])
         state = neb.load_state()
         repeated = (nebula_store.approval_status(neb, state) == "current"
                     and state["approval"]["fingerprint"] == revision)

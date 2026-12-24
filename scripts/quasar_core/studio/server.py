@@ -13,6 +13,7 @@ import io
 import json
 import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from quasar_core import ledger
+from quasar_core import studio
 from quasar_core import view
 from quasar_core.studio import StudioError
 from quasar_core.studio import store
@@ -30,10 +32,11 @@ SEND_SECONDS = 60          # the longest an answer may take to go out
 COOKIE = "quasar_studio"
 COOKIE_SECONDS = 400 * 24 * 3600   # the longest browsers keep one; auth.py ends a session sooner
 WEB = Path(__file__).with_name("web")
-SCRIPTS = ("api", "app", "approve", "attach", "changes", "comments", "components", "compose", "decision", "draft",
-           "dream", "dream-parts", "evidence", "filter", "finding", "frame", "graph", "inbox", "launch", "lists", "motif", "nebulas", "new", "phases", "places",
-           "placeholder", "plan", "poller", "prose", "record", "results", "router", "run", "session-panel", "sessions",
-           "shell", "start", "visit")
+SCRIPTS = ("api", "app", "approve", "attach", "changes", "comments", "components", "compose",
+           "decision", "draft", "dream", "dream-parts", "evidence", "filter", "finding", "frame",
+           "graph", "inbox", "launch", "lists", "motif", "nebulas", "new", "phases", "placeholder",
+           "places", "plan", "poller", "prose", "record", "results", "router", "run", "session-panel",
+           "sessions", "shell", "start", "visit")
 STATIC = {
     "index.html": "text/html; charset=utf-8",
     "studio.css": "text/css; charset=utf-8",
@@ -195,10 +198,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def do_GET(self) -> None:
-        self._answer()
+        with studio.git_limit():
+            self._answer()
 
-    def do_POST(self) -> None:
-        self._answer()
+    do_POST = do_GET
 
     def _answer(self) -> None:
         if self.request_version == "HTTP/0.9":   # it has no headers, so it names no host
@@ -219,6 +222,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_error(e)
         except _TooSlow:
             raise   # the base class drops the connection
+        except subprocess.TimeoutExpired:   # its text holds the command and paths
+            self._send_error(StudioError("unavailable", "Git took too long to answer, so Studio stopped waiting for "
+                                                        "it; try again, or look at the repository in a terminal"))
         except Exception:   # its text may hold paths or content, so nobody is shown it
             self._send_error(StudioError("internal", "Studio failed at this; its other pages still work"))
         else:

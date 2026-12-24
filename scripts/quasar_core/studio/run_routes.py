@@ -24,7 +24,7 @@ def _nebula(request: server.Request) -> tuple[dict, dict, nebula_store.Nebula]:
     services, name = request.services, request.params["name"]
     snapshot = services.snapshots.get(request.params["project"], name)   # refuses what is no nebula of the project
     project = services.config.project(request.params["project"])
-    return project, snapshot, nebula_store.Nebula(name, project["path"])
+    return project, snapshot, nebula_store.Nebula(name, repo=project["path"])
 
 
 def _number(text: str, most: int = 10**15) -> int:

@@ -20,8 +20,10 @@ _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("git_de
 @contextlib.contextmanager
 def deadline(at: float):
     """End every git command this thread runs meanwhile once time.monotonic() reaches `at`, with
-    subprocess.TimeoutExpired. Without this, git may take as long as it needs."""
-    token = _deadline.set(at)
+    subprocess.TimeoutExpired. Without this, git may take as long as it needs. A deadline
+    inside another never extends the outer one."""
+    outer = _deadline.get()
+    token = _deadline.set(at if outer is None else min(at, outer))
     try:
         yield
     finally:

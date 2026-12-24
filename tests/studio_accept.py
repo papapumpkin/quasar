@@ -13,8 +13,6 @@ in for Rex, an agent, a reviewer or a host. In the real Rex this makes one sessi
 from __future__ import annotations
 
 import argparse
-import contextlib
-import http.server
 import json
 import platform
 import re
@@ -23,7 +21,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -45,7 +42,8 @@ from quasar_core import view  # noqa: E402
 from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
 from quasar_core.studio import store  # noqa: E402
-from studio_accept_tools import Browser, Terminal, World, ask, expect, wait_for  # noqa: E402
+from studio_accept_tools import (  # noqa: E402
+    Browser, Terminal, World, ask, end_all, expect, one_terminal, other_site, own_address, wait_for)
 
 NEBULA = studio_run.NAME
 PROJECT, LESSONS = "orchestrator", "quasar"   # the two repositories, whose folder names are also their IDs in Studio
@@ -118,6 +116,7 @@ class Acceptance:
         (bound,) = world.call("GET", "/api/sessions")["sessions"]
         expect("the binding names the one session", bound["session_id"] == made["session_id"])
         expect("Rex was asked once", len(self.fake.calls("session.create")) == 1)
+        expect("the session's one terminal is in the project's folder", one_terminal(made, self.repo))
         self.planned_in = made
         yield "simulated", f"a double click on Start in Rex made one session, {short(made['session_id'])}, in the project's folder (fake rex)"
 
@@ -128,11 +127,12 @@ class Acceptance:
             project.value = '{PROJECT}'; project.dispatchEvent(new Event('change'))""")
         other.press("Attach: kept conversation", times=2)
         other.wait_for("location.hash.startsWith('#/sessions/')")
+        now = self.fake.server()["sessions"]
         bound = [b for b in world.call("GET", "/api/sessions")["sessions"] if b["session_id"] == own["session_id"]]
         expect("one binding for the attached session", len(bound) == 1)
         expect("Rex has the same sessions and was asked to create none",
-               [s["session_id"] for s in self.fake.server()["sessions"]] == [made["session_id"], own["session_id"]]
-               and len(self.fake.calls("session.create")) == 1)
+               [s["session_id"] for s in now] == [made["session_id"], own["session_id"]] and len(self.fake.calls("session.create")) == 1)
+        expect("the attached session has its one terminal, the same as before", now[1]["blocks"] == own["blocks"] and one_terminal(own, self.repo))
         yield "simulated", f"attaching {short(own['session_id'])} twice kept that session and its one terminal, and created nothing (fake rex)"
 
     def edit(self, revision: int) -> str:
@@ -276,7 +276,7 @@ class Acceptance:
         """Why there is no session to look at, when Rex itself is the reason."""
         with self.sessions.here():
             status = rex.Rex().status()
-        return None if status["state"] == "ready" else f"Rex can't be used here: {status['reason']}"
+        return None if status["state"] == "ready" else f"Rex can't be used here ({status['state']})"
 
     def with_terminal(self, scenario):
         """The scenario, or `blocked` when Rex doesn't answer and so there is no session."""
@@ -522,6 +522,11 @@ class Acceptance:
         yield "pass", f"{words}; nothing listens at the machine's own network address"
 
     # -- all of it ------------------------------------------------------------
+    def end_terminal(self) -> None:
+        if left := self.terminal.close():
+            self.failed = True
+            print(f"left behind: {left}", flush=True)
+
     def run_all(self) -> None:
         try:
             with self.planning.here():
@@ -540,48 +545,10 @@ class Acceptance:
             self.part("F5", self.f5)
             self.part("F6", self.f6)
         finally:
-            try:
-                if left := self.terminal.close():
-                    self.failed = True
-                    print(f"left behind: {left}", flush=True)
-            finally:
-                self.browser.close_pages()
-                self.planning.stop()
-                self.sessions.stop()
-
-
-@contextlib.contextmanager
-def other_site():
-    """The address of a page that isn't Studio's."""
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.end_headers()
-            self.wfile.write(b"<!doctype html><title>Another site</title>")
-
-        def log_message(self, *args):
-            pass
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{httpd.server_port}/"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join()
-
-
-def own_address() -> str | None:
-    """This machine's address on its network. Connecting a UDP socket sends nothing."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("192.0.2.1", 9))
-        except OSError:
-            return None
-        found = s.getsockname()[0]
-    return None if found.startswith(("127.", "0.")) else found
+            for left in end_all({"the terminal": self.end_terminal, "the pages": self.browser.close_pages,
+                                 "the first Studio": self.planning.stop, "the second Studio": self.sessions.stop}):
+                self.failed = True
+                print(f"not ended: {left}", flush=True)
 
 
 def head(real: bool, browser: Browser) -> None:
