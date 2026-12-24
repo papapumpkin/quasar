@@ -311,10 +311,10 @@ def _nebula_outcomes(project: dict, until: float, wanted: tuple[str, list[str]])
                 continue
             with gitops.deadline(until):
                 if ranges is None:
-                    ranges = dream_signals.landed_ranges(Path(project["path"]), first, states)
+                    ranges = dream_signals.landed_ranges(Path(project["path"]), first, states, check=True)
                 told = dream_signals.outcome(Path(project["path"]), nebula, saved["base"], commit, ranges[phase],
-                                             {sha for shas in ranges.values() for sha in shas})
-            found.append(_outcome(nebula, phase, commit, **told))
+                                             {sha for shas in ranges.values() for sha in shas}, check=True)
+            found.append(_outcome(nebula, phase, commit, "Git couldn't tell." if told["merged"] is None else None, **told))
         except subprocess.TimeoutExpired:
             found.append(_outcome(nebula, phase, commit, "Git took too long to tell."))
         except (core.QuasarError, OSError, ValueError):   # ValueError: a log that isn't as git writes it
@@ -336,5 +336,8 @@ def _not_in_git(project: dict, base, commit: str, until: float) -> str | None:
     with gitops.deadline(until):
         if not gitops.branch_exists(Path(project["path"]), base):
             return f"The repository has no branch {cut(base)}."
-        known = gitops.run_git("cat-file", "-e", f"{commit}^{{commit}}", cwd=project["path"], capture_output=True)
-    return "The landed commit isn't in the repository any more." if known.returncode else None
+        if gitops.run_git("cat-file", "-e", f"{commit}^{{commit}}", cwd=project["path"], capture_output=True).returncode:
+            return "The landed commit isn't in the repository any more."
+        shared = gitops.run_git("merge-base", commit, gitops.branch_ref(base), cwd=project["path"], capture_output=True)
+    # Git exits with 1 when there is no common commit, and with more when it fails.
+    return None if shared.returncode != 1 else f"The branch {cut(base)} shares no history with the landed commit."

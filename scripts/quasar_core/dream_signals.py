@@ -294,23 +294,24 @@ def hardening_quotes(phase_files: list[dict], nebulas: set[str]) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# Outcomes from git (a failing git command means "unknown")
+# Outcomes from git (a failing git command counts as one that found nothing, or
+# raises QuasarError with check=True)
 # --------------------------------------------------------------------------
 
-def _lines(repo: Path, *args: str) -> list[str]:
-    return git(*args, cwd=repo, check=False).splitlines()
+def _lines(repo: Path, *args: str, check: bool = False) -> list[str]:
+    return git(*args, cwd=repo, check=check).splitlines()
 
 
-def phase_range(repo: Path, prev: str | None, commit: str) -> list[str]:
+def phase_range(repo: Path, prev: str | None, commit: str, check: bool = False) -> list[str]:
     """The commits of `<prev>..<commit>`, or `commit` alone when `prev` is unknown."""
     if prev:
-        shas = _lines(repo, "rev-list", f"{prev}..{commit}")
+        shas = _lines(repo, "rev-list", f"{prev}..{commit}", check=check)
         if shas:
             return shas
     return [commit]
 
 
-def landed_ranges(repo: Path, base_sha, states: dict[str, dict]) -> dict[str, list[str]]:
+def landed_ranges(repo: Path, base_sha, states: dict[str, dict], check: bool = False) -> dict[str, list[str]]:
     """Each landed phase's commits, from the commit of the phase landed before it, or from
     `base_sha` for the first. `states` are the phases of state.json."""
     by_index = {st.get("merge_index"): st.get("commit") for st in states.values()
@@ -321,23 +322,24 @@ def landed_ranges(repo: Path, base_sha, states: dict[str, dict]) -> dict[str, li
         if index is None or st.get("landed", True) is False or not isinstance(commit, str):
             continue
         prev = base_sha if index == 1 else by_index.get(index - 1)
-        ranges[pid] = phase_range(repo, prev if isinstance(prev, str) else None, commit)
+        ranges[pid] = phase_range(repo, prev if isinstance(prev, str) else None, commit, check)
     return ranges
 
 
-def changed_files(repo: Path, shas: list[str]) -> set[str]:
+def changed_files(repo: Path, shas: list[str], check: bool = False) -> set[str]:
     files: set[str] = set()
     for sha in shas:
-        files.update(_lines(repo, "log", "-1", "--no-renames", "--format=", "--name-only", sha))
+        files.update(_lines(repo, "log", "-1", "--no-renames", "--format=", "--name-only", sha, check=check))
     return {f for f in files if f}
 
 
-def merged_by(repo: Path, commit: str, base_ref: str, later: list[dict]) -> str | None:
+def merged_by(repo: Path, commit: str, base_ref: str, later: list[dict],
+              check: bool = False) -> str | None:
     """The merge commit that brought `commit` into the base: the earliest commit on the
     base's first-parent history that descends from it, when that is a merge whose first
     parent isn't `commit` itself (a fast-forward has no such merge)."""
-    descendants = set(_lines(repo, "rev-list", "--ancestry-path", f"{commit}..{base_ref}"))
-    chain = set(_lines(repo, "rev-list", "--first-parent", f"{commit}..{base_ref}"))
+    descendants = set(_lines(repo, "rev-list", "--ancestry-path", f"{commit}..{base_ref}", check=check))
+    chain = set(_lines(repo, "rev-list", "--first-parent", f"{commit}..{base_ref}", check=check))
     first = next((c for c in later if c["sha"] in chain and c["sha"] in descendants), None)
     if first is None or not first["merge"] or first["parents"][0] == commit:
         return None
@@ -345,12 +347,12 @@ def merged_by(repo: Path, commit: str, base_ref: str, later: list[dict]) -> str 
 
 
 def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
-            own_range: list[str], all_ranges: set[str]) -> dict:
+            own_range: list[str], all_ranges: set[str], check: bool = False) -> dict:
     out = {"merged": None, "reverts": [], "follow_ups": []}
     if not commit or not gitops.branch_exists(repo, base):
         return out
     base_ref = f"refs/heads/{base}"
-    merge_base = git("merge-base", commit, base_ref, cwd=repo, check=False)
+    merge_base = git("merge-base", commit, base_ref, cwd=repo, check=check)
     if not merge_base:
         return out
     out["merged"] = merge_base == commit
@@ -359,13 +361,13 @@ def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
     # Every commit added to the base since the phase landed: sha, author time and
     # date, parent count and subject, then the full message.
     log = git("log", "--reverse", "--date-order", "--format=%H%x01%at%x01%as%x01%P%x01%s%x01%B%x02",
-              f"{commit}..{base_ref}", cwd=repo, check=False)
+              f"{commit}..{base_ref}", cwd=repo, check=check)
     later = []
     for record in log.split("\x02")[:-1]:
         sha, at, date, parents, subject, message = record.lstrip("\n").split("\x01", 5)
         later.append({"sha": sha, "at": int(at), "date": date, "parents": parents.split(),
                       "merge": len(parents.split()) > 1, "subject": subject, "message": message})
-    targets = own_range + [m for m in [merged_by(repo, commit, base_ref, later)] if m]
+    targets = own_range + [m for m in [merged_by(repo, commit, base_ref, later, check)] if m]
     reverted = set()
     for c in later:
         for m in re.finditer(r"This reverts commit ([0-9a-f]{7,40})", c["message"]):
@@ -373,18 +375,18 @@ def outcome(repo: Path, neb_name: str, base: str, commit: str | None,
                 reverted.add(c["sha"])
     out["reverts"] = [{"sha": c["sha"][:10], "subject": c["subject"]} for c in later if c["sha"] in reverted]
     nebula_branch = f"quasar/{neb_name}"
-    on_branch = set(_lines(repo, "rev-list", f"{commit}..{base_ref}", f"^refs/heads/{nebula_branch}")) \
+    on_branch = set(_lines(repo, "rev-list", f"{commit}..{base_ref}", f"^refs/heads/{nebula_branch}", check=check)) \
         if gitops.branch_exists(repo, nebula_branch) else None
-    landed_at = git("log", "-1", "--format=%ct", commit, cwd=repo, check=False)
+    landed_at = git("log", "-1", "--format=%ct", commit, cwd=repo, check=check)
     deadline = int(landed_at) + FOLLOW_UP_DAYS * 86400 if landed_at.isdigit() else None
-    files = changed_files(repo, own_range)
+    files = changed_files(repo, own_range, check)
     for c in later:
         if len(out["follow_ups"]) == FOLLOW_UP_MAX:
             break
         if (c["merge"] or c["sha"] in reverted or c["sha"] in all_ranges
                 or (on_branch is not None and c["sha"] not in on_branch)
                 or (deadline is not None and c["at"] > deadline)
-                or not files & changed_files(repo, [c["sha"]])):
+                or not files & changed_files(repo, [c["sha"]], check)):
             continue
         out["follow_ups"].append({"sha": c["sha"][:10], "date": c["date"], "subject": c["subject"]})
     return out

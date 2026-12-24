@@ -128,6 +128,16 @@ class FindingScreenTests(DreamPageCase):
         self.go(page, f"#/dream/{self.project}/L77", "document.querySelector('.refresh .result')?.textContent.includes('no longer exists')")
         self.assertFalse(page.eval("document.querySelector('.drafting').checkVisibility()"))
 
+    def test_d3_a_rewritten_base_branch_is_no_clean_history(self):
+        studio_lessons.land(self.retry, "lease", "lease.txt")
+        self.lease_lesson("worker-retry lease round 1")
+        page = self.open_finding()
+        self.assertIn("It landed, and no later commit is known", self.text(page, ".outcome"))
+        studio_lessons.git(self.repo, "reset", "-q", "--hard", studio_lessons.git(self.repo, "commit-tree", "-m", "Begin anew", "HEAD^{tree}"))
+        self.press(page, "Refresh")
+        self.wait_text(page, "Not known. The branch main shares no history with the landed commit.", ".outcome")
+        self.assertNotIn("It landed", self.text(page, ".outcome"))
+
     def test_d3_the_list_says_what_is_wrong_with_the_records(self):
         self.lessons(f"- [L1] {LEASE} (seen: worker-retry, vanished)\n", f"- [L1] {EVIL} (seen: worker-retry, job-handoff)\n")
         page = self.open("#/dream", LIST)

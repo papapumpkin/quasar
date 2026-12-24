@@ -284,7 +284,16 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
     def outcome(self):
         (got,) = self.opened("L1")["outcomes"]
         self.assertEqual(set(got), {"nebula", "phase", "commit", "merged", "reverts", "follow_ups", "reason"})
+        self.assertEqual(got["merged"] is None, bool(got["reason"]))   # unknown exactly when it says why
         return got
+
+    def fake_git(self, script):
+        """A `git` earlier on the PATH, for a `with` statement; "$REAL" is the real one."""
+        folder = self.repo.parent / "fake-git"
+        folder.mkdir()
+        (folder / "git").write_text(f"#!/bin/sh\nREAL='{shutil.which('git')}'\n{script}\n")
+        (folder / "git").chmod(0o755)
+        return mock.patch.dict(os.environ, {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"})
 
     def test_d2_a_revert_and_a_later_change_are_two_things(self):
         self.land()
@@ -323,8 +332,11 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
             state["phases"]["lease"] |= fields
             self.retry.save_state(state)
         good = self.retry.load_state()
+        orphan = studio_lessons.git(self.repo, "commit-tree", "-m", "Begin anew", "HEAD^{tree}")
+        studio_lessons.git(self.repo, "branch", "rewritten", orphan)
         for change, words in ((lambda: phase(commit="b" * 40), "isn't in the repository any more"), (lambda: phase(commit="--output=x"), "hasn't landed"),
                               (lambda: phase(landed=False), "without landing"), (lambda: self.retry.save_state({**good, "base": "gone"}), "no branch gone"),
+                              (lambda: self.retry.save_state({**good, "base": "rewritten"}), "rewritten shares no history"),
                               (lambda: self.retry.save_state({**good, "base": None}), "isn't recorded"),
                               (lambda: self.retry.save_state({**good, "phases": {}}), "doesn't mention"),
                               (lambda: self.retry.state_path.write_text("{"), "state.json can't be read")):
@@ -338,12 +350,19 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
 
     def test_d3_git_that_hangs_is_given_up(self):
         self.land()
-        slow = self.repo.parent / "slow"
-        slow.mkdir()
-        (slow / "git").write_text("#!/bin/sh\nexec sleep 60\n")
-        (slow / "git").chmod(0o755)
-        with mock.patch.dict(os.environ, {"PATH": f"{slow}{os.pathsep}{os.environ['PATH']}"}), mock.patch.object(dream, "OUTCOME_SECONDS", 0.3):
+        with self.fake_git("exec sleep 60"), mock.patch.object(dream, "OUTCOME_SECONDS", 0.3):
             self.assertEqual(self.outcome()["reason"], "Git took too long to tell.")
+
+    def test_d3_a_git_command_that_fails_is_no_clean_history(self):
+        self.land()
+        studio_lessons.commit(self.repo, "lease.txt", "changed\n", "Tidy the lease")
+        with self.fake_git('for word; do [ "$word" = "$FAILS" ] && exit 128; done\nexec "$REAL" "$@"'):
+            for command in ("log", "rev-list", "merge-base"):
+                with self.subTest(command=command), mock.patch.dict(os.environ, {"FAILS": command}):
+                    self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
+                    (phase,) = dream_signals.nebula_signals(self.retry, {"worker-retry"})[0]["phases"]
+                    self.assertEqual(phase["outcome"]["reverts"], [])   # the dreamer's signals raise nothing, as before
+            self.assertEqual(len(self.outcome()["follow_ups"]), 1)
 
     def test_git_has_no_deadline_outside_its_context(self):
         with gitops.deadline(0), self.assertRaises(subprocess.TimeoutExpired):

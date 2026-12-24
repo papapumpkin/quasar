@@ -68,7 +68,7 @@ export function findingScreen(studio, project, id) {
   const commits = (list) => h("ul", { class: "plain" }, list.map((c) => h("li", {}, command(c.sha), ` ${c.subject}`, c.date && ` (${c.date})`)));
 
   function outcome({ nebula, phase, commit, merged, reverts, follow_ups: later, reason }) {
-    const what = reason ? h("p", {}, `Not known. ${reason}`) : merged === false ? h("p", {}, "Its commit isn't on the base branch yet.")
+    const what = merged === null ? h("p", {}, `Not known. ${reason}`) : merged === false ? h("p", {}, "Its commit isn't on the base branch yet.")
       : !reverts.length && !later.length && h("p", {}, "It landed, and no later commit is known to revert it or to change its files within 30 days.");
     return h("li", { class: "outcome" }, h("strong", {}, `${nebula} · phase ${phase}`), commit && h("p", { class: "meta" }, "Commit ", command(shortSha(commit))), what,
       reverts.length > 0 && [badge(...LABELS.reverted), h("p", {}, "A later commit takes this work back."), commits(reverts)],
