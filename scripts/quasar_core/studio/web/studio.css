@@ -421,6 +421,11 @@ dialog .project-select select { flex: 1; max-width: none; }
   .nebula-tabs a { gap: .25rem; padding: 0 .2rem; font-size: .85rem; }
   .nebula-tabs .count { min-width: 1.25rem; padding: 0 .3rem; font-size: .75rem; line-height: 1.25rem; }
 }
+/* The narrowest phones, where a scroll bar that takes up space leaves 305 of 320 pixels. */
+@media (max-width: 340px) {
+  .phone-brand .brand { gap: .35rem; font-size: .85rem; }
+  .phone-brand .server { padding-left: calc(48px + .35rem); }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

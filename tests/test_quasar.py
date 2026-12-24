@@ -3117,10 +3117,20 @@ class LivePage:
 
     def wait_for(self, expression, limit=20):
         deadline = time.monotonic() + limit
-        while not self.eval(expression):
+        while not self._now(expression):
             if time.monotonic() > deadline:
                 raise AssertionError(f"still false after {limit}s: {expression}")
             time.sleep(0.1)
+
+    def _now(self, expression):
+        """`eval` for `wait_for`: false while the page is being replaced by the next one, as after a
+        reload, when Chrome drops the question."""
+        try:
+            return self.eval(expression)
+        except AssertionError as e:
+            if any(words in str(e) for words in ("Inspected target navigated or closed", "Execution context was destroyed")):
+                return False
+            raise
 
 
 @unittest.skipUnless(CHROME, "no Chrome or Chromium found; set QUASAR_CHROME")

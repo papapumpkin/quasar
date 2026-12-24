@@ -692,6 +692,21 @@ class LookTests(PageCase):
                 self.assertEqual(self.problems(page, width), [])
                 self.press(page, "Search", ".top")
 
+    def test_w6_a_scroll_bar_that_takes_up_space_cuts_nothing_off(self):
+        # Macs lay theirs over the page, so without this only other systems would show it.
+        page = self.open(width=390)
+        page.eval("""(() => {
+            const bar = new CSSStyleSheet();
+            bar.replaceSync('::-webkit-scrollbar { width: 15px } html { overflow-y: scroll }');
+            document.adoptedStyleSheets = [bar];
+          })()""")
+        self.resize(page, 320)   # after the style, because a scroll bar already there may keep its look
+        page.wait_for("document.documentElement.clientWidth === 305")
+        for address in ("#/inbox", "#/nebulas", "#/new", "#/dream"):
+            with self.subTest(address=address):
+                self.go(page, address)
+                self.assertEqual(self.problems(page, 320), [])
+
     def test_w6_what_an_empty_studio_says_fits_a_phone(self):
         shutil.rmtree(self.neb.dir)
         page = self.open(width=320)
@@ -808,6 +823,8 @@ class LookTests(PageCase):
     def test_w8_reduced_motion_stops_every_animation(self):
         self.nebula("moving", "On its way", {"a": "running"})
         page = self.open()
+        # Said outright, because the machine's own setting counts otherwise, and CI's Macs reduce motion.
+        page.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]})
         page.wait_for("document.getAnimations().length > 0")
         page.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
         page.wait_for("document.getAnimations().length === 0")
