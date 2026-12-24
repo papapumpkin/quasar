@@ -299,14 +299,13 @@ class PageCase(WebCase):
                          ".filter((n) => n.checkVisibility()).map((n) => n.querySelector('strong').textContent)")
 
     def press(self, page, name, inside="body"):
-        """Click the visible control whose text or label starts with `name`."""
-        found = page.eval(f"""(() => {{
+        """Click the visible control whose text or label starts with `name`, once there is one."""
+        page.wait_for(f"""(() => {{
             const control = [...document.querySelectorAll({json.dumps(inside)} + ' :is({CONTROLS})')].find((n) =>
               n.checkVisibility() && (n.getAttribute('aria-label') ?? n.textContent).trim().startsWith({json.dumps(name)}));
             control?.click();
             return Boolean(control);
           }})()""")
-        self.assertTrue(found, name)
 
     def problems(self, page, width, inside="body"):
         """What scrolls sideways, and controls that are cut off or too low for a finger."""

@@ -461,7 +461,8 @@ class PlaceTests(SessionPageCase):
         self.wait_text(page, "Set up Open in Rex, once", ".session")
         self.press(page, "Rex / ", ".beside")   # the panel is behind this control on a phone
         self.type_into(page, "#session-link", "rex://session/half-pas")
-        page.eval("window.scrollTo(0, 250)")
+        page.wait_for("document.querySelectorAll('.phase').length === 3")
+        page.eval("window.dispatchEvent(new Event('wheel')); window.scrollTo(0, 250)")   # as a person scrolls
         self.assertEqual(page.eval("window.scrollY"), 250)
         there = "window.scrollY === 250 && document.querySelector('#session-link').value === 'rex://session/half-pas'"
         self.reload(page, there)

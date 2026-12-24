@@ -189,7 +189,7 @@ class RunScreenTests(RunPageCase):
         self.press(page, "Read the report", ".needs")
         page.wait_for(f"location.hash.endsWith('/evidence/backoff/defect-1') && document.querySelector('.record')?.textContent.includes('SPEC-DEFECT')")
         self.assertIn(EVIL, page.eval("document.querySelector('.record').textContent"))
-        self.assertIn("429 and 500 differ", self.text(page, ".needs"))
+        self.wait_text(page, "429 and 500 differ", ".needs")
         self.assertIsNotNone(page.eval("document.querySelector('.session')?.innerText ?? null"))
 
 

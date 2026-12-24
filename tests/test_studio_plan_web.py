@@ -68,6 +68,8 @@ class PlanPageCase(test_studio_plan.PlanCase, test_studio_sessions_web.SessionPa
 class PlanScreenTests(PlanPageCase):
     def test_l1_the_plan_at_a_glance_and_a_phase_one_step_away(self):
         page = self.open_tab()
+        self.wait_text(page, TITLE, ".pane")   # the parts of the page come from several answers
+        self.wait_text(page, "Draft", ".pane")
         shown = self.text(page, ".pane")
         for words in (TITLE, "Draft", "tried again a limited number of times", "Stop on every 4xx response.",
                       "upload.sh pretends to upload", "Limit the attempts of one upload", "After classify", "Depends on nothing"):
@@ -353,6 +355,7 @@ class ApprovalScreenTests(PlanPageCase):
         self.comment()
         revision = self.look()
         page = self.open_tab()
+        self.wait_text(page, "1 comment is still open.", ".approve")
         shown = self.text(page, ".approve")
         for words in (f"You approve version {revision[:8]}, the one on this page.", "running is a separate step", "1 comment is still open."):
             self.assertIn(words, shown)
@@ -374,6 +377,7 @@ class ApprovalScreenTests(PlanPageCase):
     def test_l8_a_version_changed_meanwhile_is_refused_and_shown(self):
         first = self.look()
         page = self.open_tab()
+        self.wait_text(page, "Approve plan", ".approve")
         # The page hears nothing of the change until after the click.
         page.eval("""window.realFetch = window.fetch; window.held = true;
             window.fetch = (path, options) => (window.held && options?.method !== 'POST'
