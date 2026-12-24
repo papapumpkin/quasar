@@ -54,6 +54,9 @@ export function changesScreen(route, studio) {
   const node = h("div", { class: "changes" }, refused, basis, list, none, approving.node);
   const usual = () => h("a", { class: "button", href: `${nebula.address}/changes` }, "Compare with your last review");
 
+  const uncompared = (title) => notice(title, h("p", {},
+    "An older Studio stored the version this compares with, without all of the plan's settings. Whether one of those changed isn't known."));
+
   function show({ from, to, basis: how, changes, facts_left_out: unsure = false }) {
     const same = from === to;
     swap(basis, [from, to, how], () => to && [{
@@ -64,9 +67,9 @@ export function changesScreen(route, studio) {
     keep(list, changes, (change) => change.section, entry);
     swap(none, [same, changes.length, to, unsure], () => {
       if (!to) return notice("Nothing to compare yet", h("p", {}, "The plan can't be read, or there is none yet."));
-      if (changes.length) return null;
+      if (changes.length) return unsure && uncompared("The settings are not compared");
       return same ? notice("No changes", h("p", {}, icon("check", "done"), " The plan is the version this compares with."))
-        : unsure ? notice("Nothing the plan's sections say has changed", h("p", {}, "An older Studio stored the version this compares with, without all of the plan's settings. Whether one of those changed isn't known."))
+        : unsure ? uncompared("Nothing the plan's sections say has changed")
         : notice("Nothing the plan says has changed", h("p", {}, "Only spacing or comments changed in its files."));
     });
     approving.onPage(to, how === "reviewed" && same);

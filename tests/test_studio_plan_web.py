@@ -92,8 +92,7 @@ class PlanScreenTests(PlanPageCase):
         self.assertNotIn("Approve plan", self.text(page))
         self.go(page, self.nebula_address(name="blank"), "document.querySelector('.plan .notice') !== null")
         test_studio_plan.studio_fixture.write_revision(blank, 1)   # the agent writes the plan
-        page.wait_for(PLAN)
-        self.assertNotIn("No plan yet", self.text(page))
+        page.wait_for(f"{PLAN} && !document.querySelector('main').innerText.includes('No plan yet')")   # two answers
 
     def test_l1_an_edit_appears_by_itself_and_keeps_what_is_open(self):
         self.look()

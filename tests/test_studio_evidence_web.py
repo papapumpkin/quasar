@@ -342,6 +342,21 @@ class RefusalTests(RunPageCase):
         self.go(page, there, test_studio_plan_web.CHANGES)
         self.assertEqual(page.eval("document.querySelector('.changes > .result').textContent"), "")
 
+    def test_settings_an_older_studio_did_not_store_are_not_called_unchanged(self):
+        page = self.open(self.nebula_address("plan"), test_studio_plan_web.PLAN)
+        (path,) = (store.studio_home() / "revisions" / self.project / NAME).glob("[0-9a-f]*.json")
+        kept = json.loads(path.read_text())
+        for section in kept["sections"]:
+            section.pop("form", None)
+        path.write_text(json.dumps(kept))
+        self.edit("nebula.md", "pr: none", "pr: single")
+        self.go(page, self.nebula_address("changes"), test_studio_plan_web.CHANGES)
+        self.wait_text(page, "Whether one of those changed isn't known.")
+        self.assertNotIn("Only spacing", self.text(page))
+        self.edit("nebula.md", "Use only", "Only use")
+        self.wait_text(page, "The settings are not compared")
+        self.assertEqual(page.eval("document.querySelector('.diffs').children.length"), 1)
+
     def test_a_heading_that_looks_like_a_phase_is_none(self):
         self.edit("nebula.md", "## Constraints", "## Phase 1: Background\nLong ago.\n\n## Constraints")
         page = self.open(self.nebula_address("plan"), test_studio_plan_web.PLAN)

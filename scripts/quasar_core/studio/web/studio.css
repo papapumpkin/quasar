@@ -376,6 +376,7 @@ dialog .project-select select { flex: 1; max-width: none; }
   .pane .screen-head h1 { flex: 1 1 10rem; }
   .mark a, .about a, .result a { display: inline-flex; align-items: center; min-height: 44px; }
   .approve .actions, .approve .actions > span, .approve .big, .approve .rex, .plan .button.big { width: 100%; }
+  .commands .muted { flex-basis: 100%; }
   .run > .actions > .button, .starting .big, .starting .rex, .starting .actions, .needs .button { width: 100%; }
   .starting .actions > span:not(:empty) { width: 100%; }
   .form > .button, .ways > .button { width: 100%; }
