@@ -26,7 +26,7 @@ from quasar_core.studio import watching
 EVERY = 2     # seconds between two looks for new revisions
 KEPT = 50     # the newest revisions kept; the reviewed one and those comments name stay too
 FACTS = "phase_facts"   # the generated section's id; no heading gives one with an underscore
-FACTS_FORM = 2          # of what that section lists; revisions stored in another form can't be compared by it
+FACTS_FORM = 3          # of what that section lists; revisions stored in another form can't be compared by it
 # The frontmatter that a section shows, with the kind of value it can show. Anything else is a fact.
 SHOWN = {"nebula": {"title": str, "base": str, "setup": list, "checks": list},
          "phase": {"id": str, "title": str, "depends_on": list, "checks": list, "proof": list}}
@@ -74,7 +74,7 @@ def _facts(page: dict) -> str:
 
 def _unshown(meta: dict, kind: str) -> list[str]:
     """The frontmatter that no section shows as it is, an entry each."""
-    return [f"`{key}`: " + (", ".join(f"`{v}`" for v in value) if isinstance(value, list) else f"`{value}`" if value else "")
+    return [f"`{key}`: " + (f"[{', '.join(f'`{v}`' for v in value)}]" if isinstance(value, list) else f"`{value}`" if value else "")
             for key, value in meta.items() if not (value and isinstance(value, SHOWN[kind].get(key, ())))]
 
 

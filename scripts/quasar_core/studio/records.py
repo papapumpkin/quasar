@@ -77,6 +77,18 @@ def numbers(folder: Path, parts: tuple[str, ...]) -> list[int] | None:
         os.close(fd)
 
 
+def phases(folder: Path, kind: str) -> list[str]:
+    """The phases that have a folder of this kind of record, a review or a defect."""
+    try:
+        fd = _open(folder, PLACES[kind]("", 0)[:1], os.O_DIRECTORY)
+    except OSError:
+        return []
+    try:
+        return sorted(name for name in os.listdir(fd) if core.NAME_RE.fullmatch(name))
+    finally:
+        os.close(fd)
+
+
 def parsed(folder: Path, parts: tuple[str, ...], parse):
     """`parse(the file's bytes)`, kept until the file changes: don't change the value."""
     key = folder, parts, parse

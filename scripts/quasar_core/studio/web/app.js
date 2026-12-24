@@ -4,6 +4,7 @@ import { read, Refused, send } from "/api.js";
 import { changesScreen } from "/changes.js";
 import { commentsScreen } from "/comments.js";
 import { keepTimes } from "/components.js";
+import { dreamScreen } from "/dream.js";
 import { onFilter, setFilter } from "/filter.js";
 import { evidenceScreen } from "/evidence.js";
 import { inboxScreen } from "/inbox.js";
@@ -23,15 +24,16 @@ import { Visit } from "/visit.js";
 
 const LOGIN = "#login=";
 
-// The screen of each route name; the others have a placeholder. A screen is made by
-// (route, studio) and is {page, project, heading, node, sources, update, leave}: the name of the
+// The screen of each route name; `show` deals with the others. A screen is made by
+// (route, studio) and is {page, project, heading, node, sources, update, leave, loaded}: the name of the
 // page and its project, the element that gets the focus, what to show, [address, {show(answer),
 // refuse(error), slow}] for each address of the server to keep asking, and what to do when the
-// filter changes and when the person goes elsewhere. The last two are optional. An answer that
+// filter changes and when the person goes elsewhere. The last three are optional: `loaded` is a
+// promise that a screen without sources settles once it has its content. An answer that
 // depends on Rex is `slow` where the screen has something else to show. `route.said` is what
 // `studio.go` had to say with the address.
 const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen, new: newScreen, sessions: sessionsScreen, plan: planScreen,
-  changes: changesScreen, comments: commentsScreen, run: runScreen };
+  changes: changesScreen, comments: commentsScreen, run: runScreen, dream: dreamScreen };
 
 // What screens may use besides their arguments.
 const studio = {
@@ -105,7 +107,10 @@ function show(route, { first }) {
     show(answer) { viewer.show(answer); heard(path); },
     refuse(error) { viewer.refuse?.(error); heard(path); },
   }));
-  if (!watching.length) router.settle(true);
+  if (!watching.length) {
+    const arrived = screen;
+    Promise.resolve(screen.loaded).then(() => { if (screen === arrived) router.settle(true); });
+  }
   if (!first) screen.heading.focus({ preventScroll: true });
   poller.now();
 }

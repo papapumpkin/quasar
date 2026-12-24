@@ -30,6 +30,7 @@ from quasar_core.studio import config
 # A module that registers routes must be imported here: the real server has only the routes of the
 # modules this process has loaded.
 from quasar_core.studio import comment_routes  # noqa: F401
+from quasar_core.studio import dream_routes  # noqa: F401
 from quasar_core.studio import inbox  # noqa: F401
 from quasar_core.studio import linker
 from quasar_core.studio import plan_routes  # noqa: F401

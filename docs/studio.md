@@ -58,6 +58,22 @@ Evidence is read from `ledger.jsonl`, `reviews/`, `defects/` and `proofs/`, and 
   approval that `land` carried over to a rebased commit isn't outdated.
 - The output of a failed check isn't kept, so only the commands that failed are shown.
 
+## Dream
+
+Dream shows the project's lessons file and the findings that reviews repeated. It is read when the
+screen opens and on Refresh, and nothing in it is matched by likeness.
+
+- A review or defect report that an entry's `why:` line names is an exact source. A failed review of
+  a nebula that the entry has only seen is a possible one, and is never counted.
+- Within one phase, a failed `D1` is the same finding in every review of one version of the phase's
+  spec. Anything else is the same only when its text is, without the `Catch:` part. A finding of two
+  or more reviews is listed unless an entry of the lessons file names all of them.
+- "Rejected in review" is a failed review, "Reverted after landing" a commit that reverts the work, and
+  "Changed later" a later commit to the same files, which is no proof of a bug. Git is asked only for
+  a finding that is opened, for 15 seconds at most.
+- A draft of an experiment is a text in `$QUASAR_HOME/studio/drafts/`. The person copies it to a
+  planning conversation. Studio sends it nowhere and starts nothing.
+
 ## Compatibility
 
 Checked with Rex 1.0.1 (API revision 31) on macOS and quasar 2.31.0. "Tested" means the command in

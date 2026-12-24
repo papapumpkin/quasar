@@ -25,7 +25,7 @@ export function planScreen(route, studio) {
   const review = h("p");
   const approving = approval(studio, nebula);
   const node = h("div", { class: "plan" }, absent, first, phaseGroup, restGroup, warnings, lost, review, approving.node);
-  let plan = null, edited = new Map(), dependencies = new Map();
+  let snapshot = null, plan = null, edited = new Map(), dependencies = new Map();
 
   // A section with its text, the mark that it changed, and the way to comment on it. `name` stands
   // for its title where that was said already.
@@ -101,7 +101,17 @@ export function planScreen(route, studio) {
       h("h3", {}, `Your unsent comment on ${draft.path}, which isn't in the plan any more`), writing.node), update() { writing.now(plan.revision); } };
   }
 
+  // The snapshot and the plan are asked for apart, so for a moment one may be newer than the other.
+  function drawAbsence() {
+    const empty = snapshot?.stage === "empty";
+    const missing = snapshot?.doc === null && (empty ? plan?.revision === null : !plan?.revision);
+    swap(absent, [missing, empty], () => missing && (empty
+      ? notice("No plan yet", h("p", {}, "This nebula has no plan yet. It appears here as your agent writes it."), howToStart())
+      : notice("The plan can't be read", h("p", {}, "The reason is above. Studio keeps looking, and shows the plan as soon as it can be read."))));
+  }
+
   function draw() {
+    drawAbsence();
     if (!plan) return;
     const top = plan.sections.filter((s) => !s.parent);
     const cards = top.filter((s) => s.card);
@@ -123,12 +133,10 @@ export function planScreen(route, studio) {
 
   return nebulaScreen(route, studio, {
     node, showSession: approving.showSession,
-    show(snapshot) {
+    show(next) {
+      snapshot = next;
       dependencies = new Map((snapshot.doc?.phases ?? []).map((p) => [`phase-${p.id}`,
         (p.deps.length ? `After ${p.deps.join(", ")}` : "Depends on nothing") + (p.lands ? "" : " · does not land")]));
-      swap(absent, [snapshot.stage, snapshot.doc !== null], () => snapshot.doc === null && (snapshot.stage === "empty"
-        ? notice("No plan yet", h("p", {}, "This nebula has no plan yet. It appears here as your agent writes it."), howToStart())
-        : notice("The plan can't be read", h("p", {}, "The reason is above. Studio keeps looking, and shows the plan as soon as it can be read."))));
       approving.show(snapshot);
       draw();
     },

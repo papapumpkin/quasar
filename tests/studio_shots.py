@@ -6,7 +6,7 @@ judge.
 
 It builds invented nebulas in a temporary QUASAR_HOME, opens each screen in headless Chrome,
 saves <screen>-<size>.png in DIR and prints what each picture shows. A screen registers with
-`screen(name, address)`; an address may name one of the sessions `build_sessions` makes."""
+`screen(name, address)`; an address may name one of the IDs `studio` gives."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_rex  # noqa: E402
 import studio_fixture  # noqa: E402
+import studio_lessons  # noqa: E402
 import studio_run  # noqa: E402
 import studio_world  # noqa: E402
 import test_quasar  # noqa: E402
@@ -36,6 +37,8 @@ from quasar_core import nebula_store  # noqa: E402
 from quasar_core import view  # noqa: E402
 from quasar_core.studio import auth  # noqa: E402
 from quasar_core.studio import config  # noqa: E402
+from quasar_core.studio import dream  # noqa: E402
+from quasar_core.studio import drafts  # noqa: E402
 from quasar_core.studio import revisions  # noqa: E402
 from quasar_core.studio import rex  # noqa: E402
 from quasar_core.studio import server  # noqa: E402
@@ -69,6 +72,9 @@ screen("decision", "#/n/quasar/spec-conflict/run", "document.querySelector('.nee
 screen("evidence", "#/n/orchestrator/upload-limits/evidence/backoff",
        "document.querySelector('.criterion.fail') !== null && document.querySelector('.session .explained').innerText.includes('without one')")
 screen("evidence-list", "#/evidence")
+screen("dream", "#/dream/quasar/L1", "document.querySelectorAll('.source').length > 3 && document.querySelector('.outcome') !== null && document.querySelector('.projects li') !== null")
+screen("dream-list", "#/dream", "document.querySelectorAll('main .item').length > 3 && document.querySelector('.projects li') !== null")
+screen("dream-draft", "#/dream/quasar/draft/{draft}", "document.querySelector('#draft')?.checkVisibility() === true")
 
 
 def build_nebulas(quasar: Path, orchestrator: Path) -> None:
@@ -119,6 +125,30 @@ def build_run(orchestrator: Path) -> None:
     run.review("backoff", sha, "fail", studio_run.FAILED)
 
 
+def build_dream(quasar: Path) -> str:
+    """Three finished nebulas whose reviews failed, what was learned from them and a draft: its ID."""
+    studio_run.commands(quasar)
+    phases = {"worker-queue": "retry", "lease-handoff": "handoff", "cron-scheduler": "expiry"}
+    made = {name: studio_world.nebula(quasar, name, f"The {name}", {phase: "passed"}, ago=240 * HOUR) for name, phase in phases.items()}
+    for name, phase in phases.items():
+        studio_lessons.start(made[name], phase)
+        studio_lessons.review(made[name], phase, 1, "D2 a lease that expired a second ago is still accepted. Catch: a test with a past expiry")
+        studio_lessons.land(made[name], phase, f"{phase}.py")
+    studio_lessons.review(made["cron-scheduler"], "expiry", 2, "D2 an expired lease is accepted when the clock moves back. Catch: a test with a moved clock")
+    studio_lessons.review(made["cron-scheduler"], "expiry", 3, "D1 the job runs twice")
+    studio_lessons.commit(quasar, "handoff.py", "changed\n", "Hand over the lease with its expiry")
+    studio_lessons.git(quasar, "revert", "--no-edit", made["worker-queue"].load_state()["phases"]["retry"]["commit"])
+    studio_lessons.write_lessons(quasar, "## Lessons\n- [L1] Lease expiry: test that a lease is refused once it has expired. "
+                                 "(seen: worker-queue, lease-handoff, cron-scheduler)\n"
+                                 + studio_lessons.why("worker-queue retry round 1", "lease-handoff handoff round 1", "cron-scheduler expiry round 1")
+                                 + "\n## Watching\n- [W1] Clocks that move back surprise schedulers. (seen: cron-scheduler)\n"
+                                 "\n## Ideas\n- [I1] A second reviewer who reads only the tests finds expiry bugs sooner | compare: "
+                                 "one reviewer, and one more who reads only tests (seen: cron-scheduler)\n")
+    project = config.project("quasar")
+    text = "Finding (I1): a second reviewer finds expiry bugs sooner\n\nCompare: one reviewer and two\nMeasure: rounds until the bug is found"
+    return drafts.create("shots-1", project, dream.findings(project)["findings"][2]["id"], text)["id"]
+
+
 def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[str, str]:
     """Sessions of both projects in a fake Rex. Returns the binding IDs that addresses may name."""
     quasar, orchestrator = config.projects()
@@ -142,7 +172,7 @@ def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[
 @contextlib.contextmanager
 def studio():
     """A Studio server in this process that shows invented nebulas and sessions: its address, its
-    sign-in, and the binding IDs that addresses may name."""
+    sign-in, and the IDs that addresses may name."""
     before = os.environ.get("QUASAR_HOME")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
@@ -158,12 +188,13 @@ def studio():
             kept = revisions.Revisions(snapshots)
             build_plan(repos[1], kept)
             build_run(repos[1])
+            draft = build_dream(repos[0])
             signing = auth.Auth()
             fake = fake_rex.install(work / "rex")
             agents = {name: {**agent, "argv": ["sh"]} for name, agent in rex.AGENTS.items()}
             provider = rex.Rex(fake.program, agents)
             bindings = sessions.Sessions(provider, store.studio_home() / "sessions.json")
-            made = build_sessions(fake, bindings)
+            made = {**build_sessions(fake, bindings), "draft": draft}
             httpd = server.make_server(types.SimpleNamespace(
                 config=config, auth=signing, snapshots=snapshots, rex=provider, sessions=bindings, revisions=kept,
                 secret="unused here"))

@@ -358,15 +358,19 @@ def _parse_state(data: bytes) -> dict:
     return state
 
 
-def _commit(neb, phase: str, entries: list[dict]) -> str | None:
-    """The phase's current commit: the one it passed with, else that of its latest check."""
+def read_state(neb) -> dict:
+    """The nebula's state.json; one without phases when there is none."""
     try:
-        state = records.parsed(neb.dir, ("state.json",), _parse_state)
+        return records.parsed(neb.dir, ("state.json",), _parse_state)
     except FileNotFoundError:
-        state = {"phases": {}}
+        return {"phases": {}}
     except OSError as e:
         raise StudioError("unavailable", f"the nebula's state.json {records.why(e)}") from None
-    known = state["phases"].get(phase, {})
+
+
+def _commit(neb, phase: str, entries: list[dict]) -> str | None:
+    """The phase's current commit: the one it passed with, else that of its latest check."""
+    known = read_state(neb)["phases"].get(phase, {})
     if known.get("status") == "passed" and known.get("commit"):
         return known["commit"]
     return next((e["sha"] for e in reversed(entries) if e["kind"] == "check"), None)

@@ -83,6 +83,8 @@ button:hover, .button:hover, select:hover { border-color: var(--action); }
 .motif.mark .jet { stroke-width: 5; stroke-dasharray: 0 10; }
 .motif.large { width: 240px; height: 113px; margin: -18px 0; }
 
+.motif.galaxy { width: 320px; height: 151px; margin: -10px 0; }
+
 /* The frame: sidebar and top bar */
 .shell { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
 .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem;
@@ -325,6 +327,23 @@ ol.items, .history { margin: 0; padding: 0; list-style: none; }
 .event-text { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .4rem; }
 .event-text > details { width: 100%; }
 
+/* Dream */
+.finding, .drafting { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+.finding:empty { display: none; }
+.finding .label { margin-bottom: .3rem; }
+.finding h2 { font-size: 1.9rem; line-height: 1.2; letter-spacing: -.01em; }
+.finding h2.long { font-size: 1.25rem; line-height: 1.4; }
+.finding section > .muted { margin-bottom: .6rem; }
+.source, .outcome { border-top: 1px solid var(--line); }
+.sources > :last-child, .outcomes > :last-child { border-bottom: 1px solid var(--line); }
+.source-link { display: flex; align-items: center; gap: .4rem 1rem; min-height: 56px; padding: .7rem .4rem; color: var(--text); text-decoration: none; }
+a.source-link:hover { background: var(--panel); }
+.marks { display: grid; justify-items: start; gap: .2rem; }
+.outcome { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; padding: .8rem .4rem; }
+.drafting > .big { width: 100%; }
+.drafting textarea { font-family: var(--mono); font-size: .95rem; }
+.refresh .result:empty { display: none; }
+
 dialog { width: min(24rem, calc(100vw - 2rem)); padding: 1rem; }
 dialog[open] { display: grid; gap: .6rem; }
 dialog::backdrop { background: var(--page); opacity: .8; }
@@ -358,6 +377,11 @@ dialog .project-select select { flex: 1; max-width: none; }
   .notice a, .screen > p > a, .item-text a { display: inline-flex; align-items: center; min-height: 44px; }
   .screen-head { gap: .5rem; }
   .motif.large { width: 170px; height: 80px; margin: -6px 0; flex: 0 1 170px; min-width: 90px; }
+  .drafting textarea { font-size: 16px; }
+  .finding h2 { font-size: 1.6rem; }
+  .source-link { flex-wrap: wrap; }
+  .source-link > .item-text { flex: 1 1 0; }
+  .source-link > .marks { order: 1; flex: 1 0 100%; padding-left: 2.35rem; }
   .group, .aside[open] { background: var(--panel); border: 1px solid var(--line); padding: 1rem 1rem .3rem; }
   .item, .item:hover { flex-wrap: wrap; margin: 0; padding: 0; background: none; border: 0; border-radius: 0; }
   .item + .item { border-top: 1px solid var(--line); }

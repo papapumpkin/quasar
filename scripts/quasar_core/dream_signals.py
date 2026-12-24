@@ -310,6 +310,21 @@ def phase_range(repo: Path, prev: str | None, commit: str) -> list[str]:
     return [commit]
 
 
+def landed_ranges(repo: Path, base_sha, states: dict[str, dict]) -> dict[str, list[str]]:
+    """Each landed phase's commits, from the commit of the phase landed before it, or from
+    `base_sha` for the first. `states` are the phases of state.json."""
+    by_index = {st.get("merge_index"): st.get("commit") for st in states.values()
+                if st.get("merge_index") is not None}
+    ranges: dict[str, list[str]] = {}
+    for pid, st in states.items():
+        index, commit = st.get("merge_index"), st.get("commit")
+        if index is None or st.get("landed", True) is False or not isinstance(commit, str):
+            continue
+        prev = base_sha if index == 1 else by_index.get(index - 1)
+        ranges[pid] = phase_range(repo, prev if isinstance(prev, str) else None, commit)
+    return ranges
+
+
 def changed_files(repo: Path, shas: list[str]) -> set[str]:
     files: set[str] = set()
     for sha in shas:
@@ -428,16 +443,7 @@ def nebula_signals(neb: Nebula, nebulas: set[str]) -> tuple[dict, list[dict]]:
     listed = [(p["id"], p["title"], p["lands"]) for p in files]
     listed += [(pid, pid, True) for pid in states if pid not in {p["id"] for p in files}]
 
-    # Each landed phase's commit range: from the commit of the phase landed before it.
-    by_index = {st.get("merge_index"): st.get("commit") for st in states.values()
-                if st.get("merge_index") is not None}
-    ranges: dict[str, list[str]] = {}
-    for pid, st in states.items():
-        index, commit = st.get("merge_index"), st.get("commit")
-        if index is None or st.get("landed", True) is False or not isinstance(commit, str):
-            continue
-        prev = state.get("base_sha") if index == 1 else by_index.get(index - 1)
-        ranges[pid] = phase_range(neb.repo, prev if isinstance(prev, str) else None, commit)
+    ranges = landed_ranges(neb.repo, state.get("base_sha"), states)
     all_ranges = {sha for shas in ranges.values() for sha in shas}
 
     phases = []

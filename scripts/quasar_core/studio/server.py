@@ -30,8 +30,8 @@ SEND_SECONDS = 60          # the longest an answer may take to go out
 COOKIE = "quasar_studio"
 COOKIE_SECONDS = 400 * 24 * 3600   # the longest browsers keep one; auth.py ends a session sooner
 WEB = Path(__file__).with_name("web")
-SCRIPTS = ("api", "app", "approve", "attach", "changes", "comments", "components", "compose", "decision",
-           "evidence", "filter", "frame", "graph", "inbox", "launch", "lists", "motif", "nebulas", "new", "phases", "places",
+SCRIPTS = ("api", "app", "approve", "attach", "changes", "comments", "components", "compose", "decision", "draft",
+           "dream", "dream-parts", "evidence", "filter", "finding", "frame", "graph", "inbox", "launch", "lists", "motif", "nebulas", "new", "phases", "places",
            "placeholder", "plan", "poller", "prose", "record", "results", "router", "run", "session-panel", "sessions",
            "shell", "start", "visit")
 STATIC = {

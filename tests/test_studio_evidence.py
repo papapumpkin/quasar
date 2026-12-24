@@ -553,10 +553,11 @@ class PlanLeftoverTests(test_studio_plan.PlanCase, test_studio_server.ServerCase
         for name, old, new, words in (
                 ("nebula.md", "pr: none", "pr: single", "`pr`: `single`"),
                 ("nebula.md", "pr: single", "pr: single\ntimeout: 900", "`timeout`: `900`"),
-                ("nebula.md", "pr: single", "pr: single\nsetup: []", "`setup`:"),
-                ("phases/02-backoff.md", "depends_on:", "proof_labels: [first, second]\ndepends_on:", "`proof_labels`: `first`, `second`"),
+                ("nebula.md", "pr: single", "pr: single\nsetup: []", "`setup`: []"),
+                ("phases/02-backoff.md", "depends_on:", "proof_labels: [first, second]\ndepends_on:", "`proof_labels`: [`first`, `second`]"),
                 ("phases/02-backoff.md", "depends_on:", "lands: true\ndepends_on:", "`lands`: `true`"),
-                ("phases/02-backoff.md", "depends_on:", "owner: nobody\ndepends_on:", "`owner`: `nobody`")):
+                ("phases/02-backoff.md", "depends_on:", "owner: nobody\ndepends_on:", "`owner`: `nobody`"),
+                ("phases/02-backoff.md", "owner: nobody", "owner: [nobody]", "`owner`: [`nobody`]")):
             with self.subTest(new=new):
                 self.post("/reviewed", {"revision": self.look()})
                 self.edit(name, old, new)

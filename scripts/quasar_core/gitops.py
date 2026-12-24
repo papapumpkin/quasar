@@ -3,13 +3,29 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from quasar_core import core
+
+
+_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("git_deadline", default=None)
+
+
+@contextlib.contextmanager
+def deadline(at: float):
+    """End every git command this thread runs meanwhile once time.monotonic() reaches `at`, with
+    subprocess.TimeoutExpired. Without this, git may take as long as it needs."""
+    token = _deadline.set(at)
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
 
 
 def run_git(*args: str, cwd: str | Path, env: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
@@ -21,6 +37,8 @@ def run_git(*args: str, cwd: str | Path, env: dict | None = None, **kwargs) -> s
     makes its file descriptors non-inheritable, so git still inherits only those
     made inheritable on purpose. A missing folder, or no git on that PATH, takes
     plain subprocess.run, which raises or fails as it always did."""
+    if (at := _deadline.get()) is not None:
+        kwargs.setdefault("timeout", max(0, at - time.monotonic()))
     exe = next((path for folder in os.get_exec_path(env)
                 if os.path.isfile(path := os.path.join(folder, "git")) and os.access(path, os.X_OK)),
                None)
