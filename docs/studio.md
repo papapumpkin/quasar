@@ -290,7 +290,7 @@ removes a link.
 
 ## Acceptance
 
-Tested on 2026-12-23: commit `3a0ed2db360fde421cc961f48ce821a0c3aa6802`,
+Tested on 2026-12-23: commit `6b22723b7b625b8b6a99161108536f5559a306f8`,
 after which only documentation changed, with quasar 2.32.0, Rex 1.0.1 (API revision 31), Chrome 159 and
 Python 3.15 on macOS, by `python3 tests/studio_accept.py`. Everything ran in temporary repositories.
 "Simulated" means that something stood in for Rex, an agent, a reviewer or a host.
