@@ -300,7 +300,7 @@ and no round of the server's background loops waits longer than 20 seconds for G
 
 ## Acceptance
 
-Tested on 2026-12-23: commit `8738aed3e1dfab4effdeb30fb4d9f33a51764180`,
+Tested on 2026-12-23: commit `e6eda81e34673719bad5cba1105ae585a45ace21`,
 after which only documentation changed, with quasar 2.32.0, Rex 1.0.1 (API revision 31), Chrome 159 and
 Python 3.15 on macOS, by `python3 tests/studio_accept.py`. Everything ran in temporary repositories.
 "Simulated" means that something stood in for Rex, an agent, a reviewer or a host.
