@@ -364,8 +364,10 @@ by `quasar.py` from your own machine, on a desktop or a phone. Its inbox shows w
 you, what stopped, what is running and what finished since you last looked; what can wait
 can be set aside until there is something new about it. A second list has every nebula with
 its stage. The page keeps itself current. Quasar works the same without it.
+[`docs/studio.md`](docs/studio.md) is its guide: starting it, using it from a phone, security,
+recovery, removing it, its limits and what was checked.
 
-Planning stays in your terminal, in [Rex](docs/studio.md). **New nebula** starts Claude Code or
+Planning stays in your terminal, in Rex. **New nebula** starts Claude Code or
 Codex in a new Rex session of a project, or attaches a session you already have. When the agent
 creates a nebula, Studio links it to that session and opens its plan. To get back to the terminal
 with one tap, on a phone too, copy the session's link in Rex once (*Copy Session Link*) and paste
@@ -1054,9 +1056,10 @@ started.
 Quasar Studio keeps its own files under `~/.quasar/studio/`: `config.json` (its projects,
 port and outside address), `auth.json` (sign-ins, as hashes), `server.json` (the running
 server and its secret), `prefs.json` (your last visit and what you set aside in the inbox),
-`requests.json` (which comments were sent), `runs.json` (which runs were handed to an agent),
+`sessions.json` (which Rex sessions belong to which nebulas), `requests.json` (which comments were sent), `runs.json` (which runs were handed to an agent),
 `studio.log` and lock files. `revisions/` holds the
-versions of each plan: the newest 50, the reviewed one and those that comments name.
+versions of each plan: the newest 50, the reviewed one and those that comments name. `drafts/`
+holds drafts of experiments.
 
 The ledger stays local, like everything here: it never goes into a pull request,
 a proof or the review page. The transcripts it points to stay where Claude Code
@@ -1349,6 +1352,12 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/studio/evidence.py` | What a phase's ledger, reports and proofs tell: its history, the result of each criterion, and what is damaged |
 | `scripts/quasar_core/studio/runs.py` | Handing an approved run to a waiting agent, once per approved version, in `runs.json` |
 | `scripts/quasar_core/studio/run_routes.py` | The routes for runs and evidence |
+| `scripts/quasar_core/studio/rex.py` | Asks Rex about hosts and sessions, and creates a session, with fixed commands and time limits |
+| `scripts/quasar_core/studio/sessions.py`, `session_routes.py` | Which Rex session belongs to which project and nebulas, in `sessions.json`, and the routes for sessions |
+| `scripts/quasar_core/studio/linker.py` | Links a new nebula to the session it was created in, by its `origin.json` |
+| `scripts/quasar_core/studio/revisions.py`, `watching.py` | Keeps each version of a plan it sees and tells what changed; `watching.py` is the loop of the server's threads |
+| `scripts/quasar_core/studio/plan_routes.py`, `comment_routes.py` | The routes for the plan, its changes and approval, and for comments |
+| `scripts/quasar_core/studio/dream.py`, `drafts.py`, `dream_routes.py` | Lessons and repeated findings with their sources, drafts of experiments, and their routes |
 | `scripts/quasar_core/skilleval/cli.py` | Skill evaluation's command line: the parser of every subcommand and `main` |
 | `scripts/quasar_core/skilleval/common.py` | Helpers the skill-eval commands share: input errors, atomic writes, stored paths, scrubbing, threads |
 | `scripts/quasar_core/skilleval/modelcall.py` | Model calls through `claude -p` in print mode, isolated from the caller's context, with an on-disk cache |

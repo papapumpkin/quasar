@@ -2,7 +2,7 @@
 """Pictures of Studio's screens at a desktop's and a phone's size, for a person or reviewer to
 judge.
 
-    python3 tests/studio_shots.py --out DIR SCREEN...
+    python3 tests/studio_shots.py --out DIR SCREEN...   # `all` for every screen
 
 It builds invented nebulas in a temporary QUASAR_HOME, opens each screen in headless Chrome,
 saves <screen>-<size>.png in DIR and prints what each picture shows. A screen registers with
@@ -214,15 +214,20 @@ def studio():
                 os.environ["QUASAR_HOME"] = before
 
 
-def take(page: test_quasar.LivePage, name: str, out: Path, made: dict[str, str]) -> None:
+def show(page: test_quasar.LivePage, name: str, made: dict[str, str], width: int, height: int) -> None:
+    """Bring the page to a screen, in a window of this size."""
     address, ready = SCREENS[name]
     address = address.format(**made)
+    page.send("Emulation.setDeviceMetricsOverride",
+              {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+    page.eval(f"""if (location.hash !== {address!r}) {{
+        document.querySelector('.screen').classList.add('old'); location.hash = {address!r}; }}""")
+    page.wait_for(f"!document.querySelector('.old') && ({ready})")
+
+
+def take(page: test_quasar.LivePage, name: str, out: Path, made: dict[str, str]) -> None:
     for size, (width, height) in SIZES.items():
-        page.send("Emulation.setDeviceMetricsOverride",
-                  {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
-        page.eval(f"""if (location.hash !== {address!r}) {{
-            document.querySelector('.screen').classList.add('old'); location.hash = {address!r}; }}""")
-        page.wait_for(f"!document.querySelector('.old') && ({ready})")
+        show(page, name, made, width, height)
         page.eval("window.scrollTo(0, 0); document.activeElement.blur()")
         data = base64.b64decode(page.send("Page.captureScreenshot", {"format": "png"})["data"])
         (out / f"{name}-{size}.png").write_bytes(data)
@@ -236,8 +241,8 @@ def take(page: test_quasar.LivePage, name: str, out: Path, made: dict[str, str])
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, required=True, help="the folder for the pictures")
-    parser.add_argument("screens", nargs="+", choices=sorted(SCREENS), metavar="SCREEN",
-                        help=f"one of {', '.join(sorted(SCREENS))}")
+    parser.add_argument("screens", nargs="+", choices=["all", *sorted(SCREENS)], metavar="SCREEN",
+                        help=f"all, or some of {', '.join(sorted(SCREENS))}")
     parser.add_argument("--light", action="store_true", help="the light scheme instead of the dark one")
     args = parser.parse_args(argv)
     if not test_quasar.CHROME:
@@ -252,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             page.send("Emulation.setEmulatedMedia", {"features": [
                 {"name": "prefers-color-scheme", "value": "light" if args.light else "dark"}]})
             page.wait_for("document.querySelector('main h1') !== null")
-            for name in args.screens:
+            for name in SCREENS if "all" in args.screens else args.screens:
                 take(page, name, args.out, made)
             case.doCleanups()
     finally:

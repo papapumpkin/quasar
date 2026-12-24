@@ -20,6 +20,8 @@ PASSED = {
     "backoff": "VERDICT: PASS\nCriteria:\n- [PASS] D1 `sh upload.sh 429` and `sh upload.sh 500` print three attempts: upload.sh:4\n"
                "- [PASS] D2 `sh upload.sh 404` prints one attempt: upload.sh:5\nProof: PASS: three attempts\n"
                "Blocking issues:\n- none\nSuggestions:\n- none\n",
+    "recovery": "VERDICT: PASS\nCriteria:\n- [PASS] D1 It says how to read the last status and when to try again: recovery.md\n"
+                "Proof: PASS: it prints the section\nBlocking issues:\n- none\nSuggestions:\n- none\n",
 }
 FAILED = """\
 VERDICT: FAIL

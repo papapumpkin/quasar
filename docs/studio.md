@@ -4,6 +4,168 @@ Quasar Studio is a small web application for reading and steering nebulas from y
 Quasar owns plans, approvals, reviews, evidence and runs. Rex owns the terminal processes. Studio
 owns navigation, presentation and its own preferences.
 
+Studio is a companion window, not a terminal. You talk to Claude Code or Codex in Rex, or in any other
+terminal, and Studio shows the plan beside it. Closing, stopping or removing Studio ends no session
+and no run, and quasar works the same without it.
+
+The commands in this document that begin with `quasar.py` are run by a test, in the order they are
+shown. Commands of other programs are marked as not run here.
+
+## Start
+
+`quasar.py` is `scripts/quasar.py` of the plugin. It needs Python 3 and Git, and a session in Rex needs
+Rex. In the folder of a repository, start Studio and add that repository:
+
+```sh
+quasar.py studio start            # starts the server, and opens a signed-in page
+quasar.py studio add              # shows this repository's nebulas
+quasar.py studio projects         # the projects shown, each with its ID
+quasar.py studio status           # does it run, and where?
+```
+
+The server goes on in the background, on port 47800 unless you choose another, until you stop it.
+Starting it again only opens the page. After the machine restarts, start it again.
+
+**Plan something new.** *New nebula* starts Claude Code or Codex in a new Rex session of the project.
+Describe the work there. When the agent creates the nebula, Studio links it to that session and
+opens the plan.
+
+**Link a session you have.** *New nebula*, then *Attach existing session*, lists the sessions Rex has.
+A nebula planned in another terminal is shown too. Its session panel offers the session it was planned
+in when Rex knows it, and *Choose a session* otherwise.
+
+**Get back to the terminal with one tap.** In Rex, open the session's menu and choose *Copy Session
+Link*. Paste it in the session panel in Studio, once for each session. *Open in Rex* then opens that
+session on the device you are on.
+
+**Approve, then start.** *Approve plan* starts nothing. To run an approved plan, press *Start the run*
+or start it in the terminal. Studio can hand the run over only to an agent that waits for it. The
+review page has to be open for that:
+
+```sh
+quasar.py view <name> --no-open   # serves the review page of a nebula, and prints its address
+quasar.py view <name> --wait      # what the agent runs to wait for comments or an approval
+```
+
+Without a waiting agent Studio shows the command to paste in the session.
+
+## Remote access
+
+Studio listens on `127.0.0.1` only. Nothing on your network can reach it, and that shouldn't change:
+don't forward its port on a router, and don't publish it with a tunnel that anybody can open. To reach
+it from another device, put an HTTPS proxy in front of it on a private network that you already run,
+such as Tailscale. This command is another program's and is not run here:
+
+```text
+tailscale serve --bg 47800        # not run here; "tailscale funnel" would make it public, so don't use that
+```
+
+Then tell Studio the address the proxy serves it at, `https://` and the name, with nothing after it:
+
+```sh
+quasar.py studio origin <origin>  # such as https://laptop.example.net
+quasar.py studio link             # one link for this machine, one for that address
+```
+
+The proxy must pass the `Host` header on unchanged, because Studio answers only its own addresses.
+Every browser signs in for itself, so being on the private network isn't enough to read anything.
+`quasar.py studio origin --clear` takes the address back.
+
+## Phone
+
+There are two ways. Neither was run here, because no phone can be reached from the machine the tests
+run on.
+
+1. **Through the private network.** Set up Remote access. Run `quasar.py studio link` on the machine,
+   and open the link for the `https://` address on the phone. It works once and for 10 minutes, so
+   make a new one for each device. The phone then stays signed in.
+2. **Through the Rex app.** Its changelog says that tapping a localhost link in a terminal forwards the
+   port and opens the page in the app. In a session on Studio's machine, run
+   `quasar.py studio link` and tap the link for `127.0.0.1`. Studio refuses the page if the app gives
+   it another port, because it answers only its own address.
+
+On a phone, *Runs* lists the nebulas. A nebula's session panel has *Open in Rex*, which needs the Rex
+app with the session's host saved in it, and the link you pasted once. The conversation goes on in
+the same session: Studio never makes a new one for it. It works while the machine is awake and online.
+
+## Security
+
+- **Who gets in.** A browser signs in with a link that works once, within 10 minutes. It stays signed
+  in until 30 days pass without a visit. Studio keeps only hashes of codes and sign-ins.
+- **What is refused.** A request for another host name, or from a page of another origin, gets 403.
+  One without a valid sign-in gets 401.
+- **What a signed-in browser can do.** Read the plans, reviews and evidence of the projects you added,
+  comment, approve, hand an approved run to a waiting agent, and create or attach sessions. It can't
+  type into a terminal, end a session, or give Studio a command or a path.
+- **What Studio trusts.** Browsers send cookies of `127.0.0.1` to every port, so another local server
+  you open in the same browser could use Studio's. Open only local servers you trust. When Studio
+  opens the browser itself, the link is briefly visible to other accounts on the machine; with
+  `--no-open` it is printed instead.
+- **Files.** Studio's own are in `$QUASAR_HOME/studio/` (`~/.quasar/studio/`), readable only by you.
+
+To sign out every browser and void the links nobody used yet, for example after losing a phone:
+
+```sh
+quasar.py studio sign-out
+quasar.py studio link             # and sign this browser in again
+```
+
+## Recovery
+
+| What happened | What to do |
+| --- | --- |
+| A browser is signed out, or a link was used or is too old | `quasar.py studio link` on the machine Studio runs on, and open the new link |
+| "port 47800 is in use by another program" | Start it on another port, as below. It is remembered. A proxy needs the new port too |
+| The page says "Not current" or doesn't load | Studio isn't answering. Look at `quasar.py studio status` and start it again. The page goes on by itself |
+| A session is "No longer exists" | It ended in Rex. The nebula and its history are unaffected. *Link another session*, or go on in any terminal |
+| "Host offline" or "Rex isn't answering" | Nothing is lost. Studio keeps asking, and shows the session again when it answers |
+| A start is "Not known if created" | Look in Rex. If the session is there, link it. Studio never creates it a second time |
+| A plan is "Not current since" a time | Its files can't be read, or are half written. The last version stays on the page and can't be approved. Correct the file the message names |
+| "The plan changed since you read it" | Nothing was approved. Read what changed, then approve the new version |
+| A run was handed over and no phase started | After 3 minutes *Hand over again* is offered. Or run the command in the session |
+
+```sh
+quasar.py studio stop
+quasar.py studio start --port 47900
+```
+
+Quasar's own commands work whether Studio runs or not:
+
+```sh
+quasar.py status <name>
+```
+
+`$QUASAR_HOME/studio/studio.log` has a line for each request, without addresses, codes or content.
+
+## Remove
+
+```sh
+quasar.py studio remove <project>   # stops showing one project; its nebulas stay
+quasar.py studio origin --clear     # forgets the outside address
+quasar.py studio uninstall          # lists what Studio's folder holds, and removes nothing
+quasar.py studio uninstall --yes    # stops Studio and deletes that folder
+```
+
+Nothing else is deleted: nebulas, their comments and history, and the sessions in Rex stay. A proxy
+is another program's, so stop it there. This is not run here:
+
+```text
+tailscale serve reset             # not run here; it removes everything this machine serves that way
+```
+
+## Limitations
+
+- Studio isn't a terminal and doesn't show one. Rex can't show a web page either, so on a desktop the
+  two are windows side by side. *Open companion window* makes a narrow one.
+- It shows the nebulas on its own machine only. A session on another host can be attached, but
+  not created, and its files aren't seen.
+- *Open in Rex* needs the link you copy from Rex, because the form of such links isn't documented.
+  Whether the app opened the right session is between the browser and Rex. Studio can't tell.
+- *Show in Rex on this Mac* works only with Remote Control turned on in the Rex app.
+- A question an agent asks in the terminal is answered there. Studio only leads to it.
+- Studio asks its server every two seconds. It sends no notifications.
+- Nothing was checked on an iPhone. See Acceptance.
+
 ## What owns what
 
 Functions are in `scripts/quasar_core/`.
