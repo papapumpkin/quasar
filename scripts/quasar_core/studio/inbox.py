@@ -129,7 +129,7 @@ def _short(text: str) -> str:
     return line if len(line) <= MAX_DETAIL else line[:MAX_DETAIL - 1].rstrip() + "…"
 
 
-def _read_all(services) -> tuple[list[dict], list[dict]]:
+def read_all(services) -> tuple[list[dict], list[dict]]:
     """(the snapshots of every project's nebulas, the projects that can't be read and why)"""
     snapshots, unavailable = [], []
     for project in services.config.projects():
@@ -149,7 +149,7 @@ def _inbox(request: server.Request) -> dict:
     now = time.time()
     prefs = preferences.load()   # before the snapshots: a key set aside meanwhile isn't judged by them
     projects = [{"id": p["id"], "label": p["label"]} for p in request.services.config.projects()]
-    snapshots, unavailable = _read_all(request.services)
+    snapshots, unavailable = read_all(request.services)
     preferences.forget(gone(snapshots, prefs, {p["id"] for p in projects}))
     return {"groups": items(snapshots, prefs, now), "set_aside": set_aside_items(snapshots, prefs),
             "projects": projects, "unavailable": unavailable, "at": times.utc(now)}

@@ -19,6 +19,7 @@ from quasar_core import core
 from quasar_core import nebula_store
 from quasar_core import review_doc
 from quasar_core import scheduler
+from quasar_core import spectext
 from quasar_core import view
 from quasar_core.studio import StudioError
 from quasar_core.studio import capture
@@ -117,7 +118,7 @@ class Snapshots:
         """The spec behind the snapshot `get` gives: its `revision`, `stale`, whether it was still
         `busy` changing, and its `page`, None when there is none to show. Being made from files held in
         memory, the page shows exactly what its fingerprint covers. It is that of
-        `review_doc.nebula_page` with the spec's `base` and `warnings`; don't change it."""
+        `review_doc.nebula_page` with the spec's `base`, `warnings` and `frontmatter`; don't change it."""
         with self._current(project_id, nebula) as entry:
             return {"revision": entry.snapshot["revision"], "stale": copy.copy(entry.snapshot["stale"]),
                     "busy": entry.busy, "page": entry.page}
@@ -328,8 +329,10 @@ class _Picture:
         return run
 
     def _build_page(self, open_comments: int) -> dict:
+        own = {pid: spectext.parse_frontmatter((self.neb.phases_dir / self.phases[pid]["file"]).read_text())[0]
+               for pid in self.order}
         self.page = {**review_doc.nebula_page(self.neb, open_comments), "base": self.meta.get("base"),
-                     "warnings": self.warnings}
+                     "warnings": self.warnings, "frontmatter": {"nebula": self.meta, "phases": own}}
         return self.page
 
     def snapshot(self) -> dict:

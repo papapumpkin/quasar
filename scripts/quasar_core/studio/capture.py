@@ -63,7 +63,7 @@ class Capture:
                 state = store.parse_json(data)
             except ValueError:
                 return "state.json isn't complete JSON; it may be half written"
-            if not _state_readable(state):
+            if not state_readable(state):
                 return "state.json doesn't hold a nebula's state"
             self.state = state
         if self.folder / "nebula.md" not in self.files.held and not self.empty:
@@ -76,7 +76,7 @@ class Capture:
         self._read_comments()
         data = self._optional(self.folder / "ledger.jsonl", "ledger")
         if data is not None:
-            self.events, _ = self._records(data, "ledger", _event_readable)
+            self.events, _ = self._records(data, "ledger", event_readable)
         for pid in phase_ids:
             for kind in ("reviews", "proofs"):
                 self._text(self.folder / kind / f"{pid}.md", f"{kind}/{pid}")
@@ -114,19 +114,7 @@ class Capture:
 
     def _records(self, data: bytes, part: str, readable) -> tuple[list[dict], list[str]]:
         """The readable JSON lines of `data`, parsed and as text. The rest are counted."""
-        records, lines, bad = [], [], 0
-        for line in data.decode(errors="replace").splitlines():
-            if not line.strip():
-                continue
-            try:
-                record = store.parse_json(line)
-            except ValueError:
-                record = None
-            if readable(record):
-                records.append(record)
-                lines.append(line)
-            else:
-                bad += 1
+        records, lines, bad = json_lines(data, readable)
         if bad:
             self._degrade(part, f"{bad} line{'' if bad == 1 else 's'} couldn't be read")
         return records, lines
@@ -190,7 +178,25 @@ def _settled_spec(root: Path, folder: Path) -> tuple[files.NebulaFiles, bool, st
         time.sleep(wait)
 
 
-def _state_readable(state) -> bool:
+def json_lines(data: bytes, readable) -> tuple[list[dict], list[str], int]:
+    """The JSON lines of `data` that `readable` accepts, parsed and as text, and how many others there are."""
+    records, lines, bad = [], [], 0
+    for line in data.decode(errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = store.parse_json(line)
+        except ValueError:
+            record = None
+        if readable(record):
+            records.append(record)
+            lines.append(line)
+        else:
+            bad += 1
+    return records, lines, bad
+
+
+def state_readable(state) -> bool:
     """Whether state.json has the shape quasar's readers rely on."""
     if not isinstance(state, dict) or not isinstance(state.get("phases"), dict):
         return False
@@ -205,7 +211,7 @@ def _counts_readable(counts) -> bool:
     return counts is None or (isinstance(counts, dict) and all(type(n) is int for n in counts.values()))
 
 
-def _event_readable(event) -> bool:
+def event_readable(event) -> bool:
     """Whether a ledger line is an event with the types the scheduler relies on."""
     if not isinstance(event, dict) or not all(
             isinstance(event.get(key), (str, type(None))) for key in ("event", "phase", "sha", "ts")):

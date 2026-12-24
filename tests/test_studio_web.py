@@ -411,8 +411,6 @@ class NavigationTests(PageCase):
                 page.eval(f"document.querySelector('main a[href=\"{item['href']}\"]').click()")
                 page.wait_for(f"document.querySelector('h1').textContent === {json.dumps(item['title'])}")
                 self.assertEqual(page.eval("location.hash"), item["href"])
-                if item["href"].split("/")[4] in ("run", "evidence"):
-                    self.assertIn("isn't available yet", self.text(page))
                 if item["phase"]:
                     page.wait_for("/^Phase \\d: /m.test(document.querySelector('.pane').innerText)")
 

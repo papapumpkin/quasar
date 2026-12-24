@@ -80,8 +80,9 @@ def comment(cid: str, *bodies: str, ago: float = 600, resolved: bool = False) ->
 def nebula(repo: Path, name: str, title: str, phases: dict[str, str], *, ago: float = 600,
            titles: dict[str, str] | None = None, notes: dict[str, str] | None = None, defects: int = 1,
            capped: str | None = None, approved: bool = False, comments: list[dict] = (),
-           goal: str = "Demonstrate one stage.") -> nebula_store.Nebula:
+           goal: str = "Demonstrate one stage.", after: dict[str, str] | None = None) -> nebula_store.Nebula:
     """Write a nebula whose phases, one after the other, have these statuses, or write it again.
+    `after` gives what phases depend on instead, such as "a, b".
     `capped` is a phase that failed as many reviews as the scheduler allows. A phase that has
     passed landed `ago` seconds ago. `phases` that are all pending give a draft."""
     neb = nebula_store.Nebula(name, repo)
@@ -89,7 +90,7 @@ def nebula(repo: Path, name: str, title: str, phases: dict[str, str], *, ago: fl
     (neb.dir / "nebula.md").write_text(SPEC.format(title=title, goal=goal))
     previous = ""
     for n, pid in enumerate(phases, 1):
-        text = PHASE.format(pid=pid, title=(titles or {}).get(pid, f"Phase {pid}"), after=previous)
+        text = PHASE.format(pid=pid, title=(titles or {}).get(pid, f"Phase {pid}"), after=(after or {}).get(pid, previous))
         (neb.phases_dir / f"{n:02d}-{pid}.md").write_text(text)
         previous = pid
     state, events = {"phases": {}}, []

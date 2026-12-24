@@ -7,14 +7,6 @@ import { shortRevision } from "/compose.js";
 import { isOpen, plural } from "/frame.js";
 import { openInRex } from "/session-panel.js";
 
-let refusal = "";   // why the last approval wasn't recorded, for the screen that shows what changed
-
-export function takeRefusal() {
-  const said = refusal;
-  refusal = "";
-  return said;
-}
-
 // `onPage(revision)` tells which version the page shows, `show` takes the nebula's snapshot and
 // `showSession` its session. With `marking` the version can also be marked as reviewed.
 export function approval(studio, nebula, { marking = false } = {}) {
@@ -48,9 +40,9 @@ export function approval(studio, nebula, { marking = false } = {}) {
       const { repeated } = await studio.send(`${nebula.path}/approve`, { revision });
       said.textContent = repeated ? "This version was approved before. Nothing was started." : "Approved. Nothing was started.";
     } catch (error) {
-      if (error.status === 409) {
-        refusal = `${sentence(error.message)} This is what changed since the version you read.`;
-        location.hash = `${nebula.address}/changes/${revision}`;
+      const changes = `${nebula.address}/changes/${revision}`;
+      if (error.status === 409 && node.isConnected && location.hash !== changes) {
+        studio.go(changes, `${sentence(error.message)} This is what changed since the version you read.`);
       }
       throw error;
     }

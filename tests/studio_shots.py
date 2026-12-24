@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_rex  # noqa: E402
 import studio_fixture  # noqa: E402
+import studio_run  # noqa: E402
 import studio_world  # noqa: E402
 import test_quasar  # noqa: E402
 from quasar_core import gitops  # noqa: E402
@@ -62,6 +63,12 @@ screen("waiting", "#/sessions/{waiting}", "document.querySelector('.waiting h2')
 screen("plan", "#/n/orchestrator/retry-policy/plan", "document.querySelectorAll('.phase').length === 3 && document.querySelector('.session dl').children.length > 0")
 screen("changes", "#/n/orchestrator/retry-policy/changes", "document.querySelector('.diff') !== null && document.querySelector('.session dl').children.length > 0")
 screen("comments", "#/n/orchestrator/retry-policy/comments", "document.querySelector('.remark .need') !== null && document.querySelector('.session dl').children.length > 0")
+screen("run", "#/n/quasar/challenger-replay/run", "document.querySelectorAll('.graph-node').length === 4 && document.querySelector('.session dl').children.length > 0")
+screen("start", "#/n/orchestrator/worker-retry/run", "document.querySelector('.starting .main') !== null && document.querySelector('.session .explained').innerText.includes('without one')")
+screen("decision", "#/n/quasar/spec-conflict/run", "document.querySelector('.needs') !== null && document.querySelector('.session .explained').innerText.includes('without one')")
+screen("evidence", "#/n/orchestrator/upload-limits/evidence/backoff",
+       "document.querySelector('.criterion.fail') !== null && document.querySelector('.session .explained').innerText.includes('without one')")
+screen("evidence-list", "#/evidence")
 
 
 def build_nebulas(quasar: Path, orchestrator: Path) -> None:
@@ -76,7 +83,9 @@ def build_nebulas(quasar: Path, orchestrator: Path) -> None:
     make(quasar, "lease-expiry", "Expire leases on time", {"expiry": "running", "recovery": "pending"},
          ago=3 * HOUR, capped="expiry", titles={"expiry": "Reject an expired lease"})
     make(quasar, "challenger-replay", "Challenger replay",
-         {"collect": "passed", "generalist": "passed", "challenger": "running", "compare": "pending"}, ago=240)
+         {"collect": "passed", "generalist": "passed", "challenger": "running", "compare": "pending"}, ago=240,
+         titles={"collect": "Collect cases", "generalist": "Generalist", "challenger": "Challenger", "compare": "Compare"},
+         after={"challenger": "collect", "compare": "generalist, challenger"})
     make(orchestrator, "worker-retry", "Retry a lost worker", {"detect": "pending"}, ago=5 * HOUR, approved=True)
     make(orchestrator, "cluster-rollout", "Cluster rollout", {"build": "passed", "ship": "passed"}, ago=26 * HOUR)
 
@@ -95,6 +104,19 @@ def build_plan(orchestrator: Path, kept: revisions.Revisions) -> None:
                      section_id="constraints", revision=seen)
     view.add_reply(neb, "c1", "It does now: three attempts in total.", author="agent")
     view.add_comment(neb, "Say what the person sees when it gives up.", "", "Goal", section_id="goal", revision=neb.fingerprint())
+
+
+def build_run(orchestrator: Path) -> None:
+    """A real run whose second phase passes its checks and fails its review."""
+    neb = nebula_store.Nebula("upload-limits", orchestrator)
+    neb.dir.mkdir(parents=True)
+    studio_fixture.write_revision(neb.dir, 2)
+    run = studio_run.Run(studio_run.commands(orchestrator), neb.name)
+    run.pass_phase("classify")
+    run.start("backoff")
+    sha = run.commit("backoff", "upload-defect.sh")
+    run.command("check", "backoff")
+    run.review("backoff", sha, "fail", studio_run.FAILED)
 
 
 def build_sessions(fake: fake_rex.FakeRex, bindings: sessions.Sessions) -> dict[str, str]:
@@ -135,6 +157,7 @@ def studio():
             snapshots = state.Snapshots()
             kept = revisions.Revisions(snapshots)
             build_plan(repos[1], kept)
+            build_run(repos[1])
             signing = auth.Auth()
             fake = fake_rex.install(work / "rex")
             agents = {name: {**agent, "argv": ["sh"]} for name, agent in rex.AGENTS.items()}

@@ -1,7 +1,7 @@
 // What changed in the plan, section by section, since the person last reviewed it or since any other
 // version that an address names.
 
-import { approval, takeRefusal } from "/approve.js";
+import { approval } from "/approve.js";
 import { badge, h, hiddenText, icon, keep, notice, sentence, swap } from "/components.js";
 import { shortRevision } from "/compose.js";
 import { nebulaOf, nebulaScreen, plural } from "/frame.js";
@@ -46,7 +46,7 @@ function entry({ path, kind }) {
 export function changesScreen(route, studio) {
   const nebula = nebulaOf(route);
   const [asked] = route.parts;
-  const refused = h("p", { class: "result", role: "alert" }, takeRefusal());
+  const refused = h("p", { class: "result", role: "alert" }, route.said);
   const basis = h("p", { class: "lead" });
   const list = h("div", { class: "diffs" });
   const none = h("div");
@@ -54,7 +54,7 @@ export function changesScreen(route, studio) {
   const node = h("div", { class: "changes" }, refused, basis, list, none, approving.node);
   const usual = () => h("a", { class: "button", href: `${nebula.address}/changes` }, "Compare with your last review");
 
-  function show({ from, to, basis: how, changes }) {
+  function show({ from, to, basis: how, changes, facts_left_out: unsure = false }) {
     const same = from === to;
     swap(basis, [from, to, how], () => to && [{
       reviewed: "Since your last review.",
@@ -62,10 +62,11 @@ export function changesScreen(route, studio) {
       asked: `Since version ${shortRevision(from)}.`,
     }[how], how === "asked" && usual()]);
     keep(list, changes, (change) => change.section, entry);
-    swap(none, [same, changes.length, to], () => {
+    swap(none, [same, changes.length, to, unsure], () => {
       if (!to) return notice("Nothing to compare yet", h("p", {}, "The plan can't be read, or there is none yet."));
       if (changes.length) return null;
       return same ? notice("No changes", h("p", {}, icon("check", "done"), " The plan is the version this compares with."))
+        : unsure ? notice("Nothing the plan's sections say has changed", h("p", {}, "An older Studio stored the version this compares with, without all of the plan's settings. Whether one of those changed isn't known."))
         : notice("Nothing the plan says has changed", h("p", {}, "Only spacing or comments changed in its files."));
     });
     approving.onPage(to, how === "reviewed" && same);

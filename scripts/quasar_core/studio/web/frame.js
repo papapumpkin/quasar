@@ -7,7 +7,7 @@ import { quasar } from "/motif.js";
 import { address } from "/router.js";
 import { sessionPanel } from "/session-panel.js";
 
-const TABS = [["plan", "Plan", "file"], ["changes", "Changes", "branch"], ["comments", "Comments", "comment"]];
+const TABS = [["plan", "Plan", "file"], ["changes", "Changes", "branch"], ["comments", "Comments", "comment"], ["run", "Run", "runs"]];
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const isOpen = (comment) => !comment.resolved;
@@ -19,7 +19,7 @@ export function nebulaOf({ project, nebula }) {
 }
 
 // A screen of the nebula in `route`, showing `node`. Optional: `show(snapshot)`, `showSession(session)`
-// and `sources` as a screen has them.
+// and `sources` as a screen has them. The evidence of a phase belongs to the tab Run.
 export function nebulaScreen(route, studio, { node, show, showSession, sources = [], leave }) {
   const nebula = nebulaOf(route);
   const title = heading(route.nebula);
@@ -28,7 +28,7 @@ export function nebulaScreen(route, studio, { node, show, showSession, sources =
   const panel = sessionPanel(studio, { project: nebula.project, name: nebula.name });
   const counts = Object.fromEntries(TABS.map(([name]) => [name, h("span", { class: "count", hidden: true })]));
   const tabs = h("nav", { class: "nebula-tabs", "aria-label": "Nebula" }, TABS.map(([name, words, sign]) =>
-    h("a", { href: `${nebula.address}/${name}`, "aria-current": route.name === name && "page" }, icon(sign), h("span", {}, words), counts[name])));
+    h("a", { href: `${nebula.address}/${name}`, "aria-current": route.name === name ? "page" : route.name === "evidence" && name === "run" && "true" }, icon(sign), h("span", {}, words), counts[name])));
   const count = (name, n, word) => swap(counts[name], n, () => n > 0 && [String(n), hiddenText(` ${n === 1 ? word : `${word}s`}`)]);
 
   function showNebula(snapshot) {

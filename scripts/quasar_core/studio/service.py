@@ -35,6 +35,7 @@ from quasar_core.studio import linker
 from quasar_core.studio import plan_routes  # noqa: F401
 from quasar_core.studio import revisions
 from quasar_core.studio import rex
+from quasar_core.studio import run_routes  # noqa: F401
 from quasar_core.studio import server
 from quasar_core.studio import session_routes  # noqa: F401
 from quasar_core.studio import sessions

@@ -10,7 +10,6 @@ import { prose, selectedIn } from "/prose.js";
 
 const FIRST = ["Decisions worth reviewing", "Goal", "Constraints", "Decisions"];
 const SIGNS = { Goal: "star", Constraints: "alert", Decisions: "check", "Decisions worth reviewing": "check" };
-const isPhase = (section) => section.id.startsWith("phase-") && /^Phase \d+: /.test(section.title);
 
 export function planScreen(route, studio) {
   const nebula = nebulaOf(route);
@@ -105,7 +104,7 @@ export function planScreen(route, studio) {
   function draw() {
     if (!plan) return;
     const top = plan.sections.filter((s) => !s.parent);
-    const cards = top.filter(isPhase);
+    const cards = top.filter((s) => s.card);
     const early = FIRST.flatMap((title) => top.filter((s) => s.title.toLowerCase() === title.toLowerCase()));
     const id = (section) => section.id;
     keep(first, early, id, (s) => part(s, "h2"));

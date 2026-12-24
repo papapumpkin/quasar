@@ -30,7 +30,7 @@ def _plan(request: server.Request) -> dict:
     if now is None:
         return {"revision": None, "sections": [], "warnings": []}
     return {"revision": now["revision"], "warnings": now["warnings"], "sections": [
-        {**{key: s[key] for key in ("id", "title", "path", "parent")}, "html": _shown(s)} for s in now["sections"]]}
+        {**{key: s[key] for key in ("id", "title", "path", "parent", "card")}, "html": _shown(s)} for s in now["sections"]]}
 
 
 def _changes(request: server.Request) -> dict:
@@ -44,8 +44,9 @@ def _changes(request: server.Request) -> dict:
         if start is None:   # nothing is stored yet, so there is nothing to compare with
             start = now and now["revision"]
         old = None if start is None else shelf.read(start)
-    found = revisions.changes(old["sections"], now["sections"]) if old and now else []
-    return {"from": start, "to": now and now["revision"], "basis": basis, "changes": found}
+    pair = (old["sections"], now["sections"]) if old and now else ([], [])
+    return {"from": start, "to": now and now["revision"], "basis": basis, "changes": revisions.changes(*pair),
+            **({} if revisions.facts_comparable(*pair) else {"facts_left_out": True})}
 
 
 def _section(request: server.Request) -> dict:

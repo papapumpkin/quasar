@@ -378,6 +378,13 @@ meanwhile. A comment remembers the version it was made on and says when the plan
 your agent gets it like one from `quasar view`. **Approve plan** approves the version on the page
 and nothing else: it is refused when the plan changed in between, and it never starts a run.
 
+**Run** starts an approved plan when you say so. If your agent waits in `quasar view`, Studio hands
+the run over to it, once; otherwise you get the command to paste in its session. The screen says
+"Running" only when a phase has started. It then shows how the phases depend on each other and what
+each waits for. **Evidence** puts a phase's checks beside its review, with the reviewer's words
+on each criterion, and keeps every earlier round, report and proof readable. Studio runs no check
+or review itself. When a phase needs a decision, you give it in the terminal.
+
 ```bash
 quasar.py studio start                      # start the server unless it runs, and open a signed-in page
 quasar.py studio start --port 47900         # use this port from now on (the first is 47800)
@@ -403,7 +410,7 @@ A browser sends the cookies of `127.0.0.1` to every port of that address. So ano
 local server you open in the same browser could see Studio's cookie and use it: only
 open local servers you trust, or sign out of Studio.
 
-Studio keeps its settings, sign-ins, session links, plan versions and log in `$QUASAR_HOME/studio/` (default
+Studio keeps its settings, sign-ins, session links, plan versions, run handovers and log in `$QUASAR_HOME/studio/` (default
 `~/.quasar/studio/`), readable only by you. `uninstall --yes` deletes that folder and
 nothing else.
 
@@ -1047,7 +1054,8 @@ started.
 Quasar Studio keeps its own files under `~/.quasar/studio/`: `config.json` (its projects,
 port and outside address), `auth.json` (sign-ins, as hashes), `server.json` (the running
 server and its secret), `prefs.json` (your last visit and what you set aside in the inbox),
-`requests.json` (which comments were sent), `studio.log` and lock files. `revisions/` holds the
+`requests.json` (which comments were sent), `runs.json` (which runs were handed to an agent),
+`studio.log` and lock files. `revisions/` holds the
 versions of each plan: the newest 50, the reviewed one and those that comments name.
 
 The ledger stays local, like everything here: it never goes into a pull request,
@@ -1337,6 +1345,10 @@ baseline. `skilleval.py <command> --help` has every flag.
 | `scripts/quasar_core/studio/state.py` | Studio's live, read-only snapshots of the projects' nebulas, with their stage and each phase's next action |
 | `scripts/quasar_core/studio/capture.py` | One reading of a nebula folder for a snapshot: waits for the spec to settle, tells half-written files, keeps damage to its own part |
 | `scripts/quasar_core/studio/files.py` | Reads a nebula folder's files into memory, never out of the project's folder, and tells when one changed |
+| `scripts/quasar_core/studio/records.py` | Opens a nebula's reports and proofs, never through a symlink, and gives their text in parts |
+| `scripts/quasar_core/studio/evidence.py` | What a phase's ledger, reports and proofs tell: its history, the result of each criterion, and what is damaged |
+| `scripts/quasar_core/studio/runs.py` | Handing an approved run to a waiting agent, once per approved version, in `runs.json` |
+| `scripts/quasar_core/studio/run_routes.py` | The routes for runs and evidence |
 | `scripts/quasar_core/skilleval/cli.py` | Skill evaluation's command line: the parser of every subcommand and `main` |
 | `scripts/quasar_core/skilleval/common.py` | Helpers the skill-eval commands share: input errors, atomic writes, stored paths, scrubbing, threads |
 | `scripts/quasar_core/skilleval/modelcall.py` | Model calls through `claude -p` in print mode, isolated from the caller's context, with an on-disk cache |

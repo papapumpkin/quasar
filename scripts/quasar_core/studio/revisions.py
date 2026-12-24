@@ -26,6 +26,10 @@ from quasar_core.studio import watching
 EVERY = 2     # seconds between two looks for new revisions
 KEPT = 50     # the newest revisions kept; the reviewed one and those comments name stay too
 FACTS = "phase_facts"   # the generated section's id; no heading gives one with an underscore
+FACTS_FORM = 2          # of what that section lists; revisions stored in another form can't be compared by it
+# The frontmatter that a section shows, with the kind of value it can show. Anything else is a fact.
+SHOWN = {"nebula": {"title": str, "base": str, "setup": list, "checks": list},
+         "phase": {"id": str, "title": str, "depends_on": list, "checks": list, "proof": list}}
 HEADING = re.compile(r"#{2,3} [^\n]*")
 
 
@@ -53,15 +57,25 @@ def content(page: dict) -> dict:
                          "path": s["path"], "parent": s["parent"], "card": card, "text": "\n\n".join(parts)})
     first = next((i for i, s in enumerate(sections) if s["card"]), len(sections))
     sections.insert(first, {"id": FACTS, "title": "Phase facts", "path": "Phase facts", "parent": None,
-                            "card": False, "text": _facts(page)})
+                            "card": False, "form": FACTS_FORM, "text": _facts(page)})
     return {"revision": page["fingerprint"], "sections": sections, "warnings": page["warnings"]}
 
 
 def _facts(page: dict) -> str:
     base = f"`{page['base']}`" if page["base"] else "not set, so the branch checked out when the run starts"
-    return "\n".join([f"- Base: {base}"] + [
-        f"- `{p['id']}`: {p['title']} · depends on {', '.join(f'`{d}`' for d in p['deps']) or 'none'} · "
-        + ("lands" if p["lands"] else "does not land") for p in page["phases"]])
+    given = page["frontmatter"]
+    lines = [f"- Base: {base}", *(f"- {fact}" for fact in _unshown(given["nebula"], "nebula"))]
+    for p in page["phases"]:
+        lines.append(f"- `{p['id']}`: {p['title']} · depends on {', '.join(f'`{d}`' for d in p['deps']) or 'none'} · "
+                     + ("lands" if p["lands"] else "does not land"))
+        lines += [f"  - {fact}" for fact in _unshown(given["phases"][p["id"]], "phase")]
+    return "\n".join(lines)
+
+
+def _unshown(meta: dict, kind: str) -> list[str]:
+    """The frontmatter that no section shows as it is, an entry each."""
+    return [f"`{key}`: " + (", ".join(f"`{v}`" for v in value) if isinstance(value, list) else f"`{value}`" if value else "")
+            for key, value in meta.items() if not (value and isinstance(value, SHOWN[kind].get(key, ())))]
 
 
 def _lines(section: dict) -> list[str]:
@@ -70,9 +84,17 @@ def _lines(section: dict) -> list[str]:
             if code or line.strip()]
 
 
+def facts_comparable(old: list[dict], new: list[dict]) -> bool:
+    """Whether both revisions list their facts in the same form."""
+    return len({s.get("form") for s in [*old, *new] if s["id"] == FACTS}) <= 1
+
+
 def changes(old: list[dict], new: list[dict]) -> list[dict]:
     """What differs between the sections of two revisions, in page order. A section taken out
-    stands after the one it followed. A phase's heading alone is no entry: Phase facts names it."""
+    stands after the one it followed. A phase's heading alone is no entry: Phase facts names it.
+    Facts are left out unless `facts_comparable`."""
+    if not facts_comparable(old, new):
+        old, new = ([s for s in sections if s["id"] != FACTS] for sections in (old, new))
     before, after = {s["id"]: s for s in old}, {s["id"]: s for s in new}
     order, previous = list(after), None
     for sid in before:

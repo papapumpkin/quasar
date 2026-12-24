@@ -5,15 +5,18 @@ import { changesScreen } from "/changes.js";
 import { commentsScreen } from "/comments.js";
 import { keepTimes } from "/components.js";
 import { onFilter, setFilter } from "/filter.js";
+import { evidenceScreen } from "/evidence.js";
 import { inboxScreen } from "/inbox.js";
 import { forgetLaunch } from "/launch.js";
 import { nebulasScreen } from "/nebulas.js";
 import { newScreen } from "/new.js";
-import { forgetPlaces } from "/places.js";
+import { currentAddress, forgetPlaces } from "/places.js";
 import { placeholderScreen } from "/placeholder.js";
 import { planScreen } from "/plan.js";
 import { Poller } from "/poller.js";
 import { Router } from "/router.js";
+import { resultsScreen } from "/results.js";
+import { runScreen } from "/run.js";
 import { sessionsScreen } from "/sessions.js";
 import { Shell, signedOutScreen } from "/shell.js";
 import { Visit } from "/visit.js";
@@ -25,13 +28,19 @@ const LOGIN = "#login=";
 // page and its project, the element that gets the focus, what to show, [address, {show(answer),
 // refuse(error), slow}] for each address of the server to keep asking, and what to do when the
 // filter changes and when the person goes elsewhere. The last two are optional. An answer that
-// depends on Rex is `slow` where the screen has something else to show.
+// depends on Rex is `slow` where the screen has something else to show. `route.said` is what
+// `studio.go` had to say with the address.
 const SCREENS = { inbox: inboxScreen, nebulas: nebulasScreen, new: newScreen, sessions: sessionsScreen, plan: planScreen,
-  changes: changesScreen, comments: commentsScreen };
+  changes: changesScreen, comments: commentsScreen, run: runScreen };
 
 // What screens may use besides their arguments.
 const studio = {
   visit: new Visit(),
+  // Go to another address, whose screen says `words` on this visit only.
+  go(address, words) {
+    carried = { address, words };
+    location.hash = address;
+  },
   name: (page) => shell.name(page, screen.project),
   say: (text) => shell.say(text),
   // An answer of the server asked for once. Throws what went wrong.
@@ -73,11 +82,15 @@ const poller = new Poller({ onStatus: (status) => shell.setStatus(status), onSig
 const router = new Router(show);
 let screen = null;
 let watching = [];
+let carried = null;    // what `studio.go` had to say
 let refusedLink = "";   // why the last sign-in link didn't work
 
 function show(route, { first }) {
   leave();
-  screen = (SCREENS[route?.name] ?? placeholderScreen)(route, studio);
+  const said = carried?.address === currentAddress() ? carried.words : "";
+  carried = null;
+  const make = route?.name === "evidence" ? (route.nebula ? evidenceScreen : resultsScreen) : SCREENS[route?.name] ?? placeholderScreen;
+  screen = make(route && { ...route, said }, studio);
   shell.arrive(route);
   shell.name(screen.page, screen.project);
   shell.main.replaceChildren(screen.node);

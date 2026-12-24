@@ -31,12 +31,32 @@ and starting are two acts, so approving calls `approve_nebula` only.
 Studio keeps each version of a spec it sees, named by the approval fingerprint, in
 `$QUASAR_HOME/studio/revisions/<project>/<nebula>/`. A version holds the sections of
 `review_doc.nebula_page` that are the spec: those that record a run have `spec` False there and are
-left out, so a run never looks like an edit. A generated section, "Phase facts", has the base and
-each phase's dependencies and whether it lands. Changes compares with the version last marked as
+left out, so a run never looks like an edit. A generated section, "Phase facts", has the base,
+each phase's dependencies and whether it lands, and every setting in the frontmatter that no other
+section shows. A version stored before those settings were part of it is compared without the facts.
+Changes compares with the version last marked as
 reviewed, or with the first one stored while none is.
 
 `comments.json` stays quasar's own. A comment made in Studio has one more field, `revision`: the
 version it was made on.
+
+## Runs and evidence
+
+Starting a run hands it to the agent that waits in `quasar view <name> --wait`. Studio saves the
+handover in `runs.json`, one for each approved version, before it queues the event, so that asking
+again, reloading or restarting Studio queues nothing more. Without a waiting agent nothing is
+written, and the person gets the command. Only a started phase counts as running. After 3 minutes
+without one the person can hand the run over again.
+
+Evidence is read from `ledger.jsonl`, `reviews/`, `defects/` and `proofs/`, and never written.
+
+- A proof belongs to the check that recorded its SHA-256. One that no longer matches is missing.
+- The ledger's verdict wins over a report that is missing, unreadable or says something else.
+- A criterion has a result only when the review numbered it (`D1`). Other lines are shown as not
+  linked to one.
+- A review of an earlier commit, or of an earlier version of the phase's spec, is marked as that. An
+  approval that `land` carried over to a rebased commit isn't outdated.
+- The output of a failed check isn't kept, so only the commands that failed are shown.
 
 ## Compatibility
 

@@ -108,7 +108,7 @@ class RevisionTests(PlanCase, test_studio_server.ServerCase):
         self.assertEqual((sorted(plan), plan["revision"]), (["revision", "sections", "warnings"], self.neb.fingerprint()))
         by_id = {s["id"]: s for s in plan["sections"]}
         for s in plan["sections"]:
-            self.assertEqual(sorted(s), ["html", "id", "parent", "path", "title"])
+            self.assertEqual(sorted(s), ["card", "html", "id", "parent", "path", "title"])
         self.assertIn("tried again a limited number of times", by_id["goal"]["html"])
         self.assertIn("<li>Stop on every 4xx response.</li>", by_id["constraints"]["html"])
         self.assertEqual((by_id["phase-backoff"]["title"], by_id["phase-backoff"]["parent"]),
@@ -559,7 +559,7 @@ class LinkerLeftoverTests(unittest.TestCase):
         watched = linker.Linker(None, types.SimpleNamespace(all=everything))
         with mock.patch.object(linker, "EVERY", 0.001):
             watched.watch(stopping, logged.append)
-        self.assertEqual((len(looks), logged), (3, ["Linker.link_new failed: KeyError"] * 3))
+        self.assertEqual((len(looks), logged), (3, ["Linker.link_new failed: KeyError"]))
 
 
 class DemoTests(unittest.TestCase):

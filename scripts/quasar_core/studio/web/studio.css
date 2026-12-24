@@ -216,6 +216,7 @@ summary::before { content: "▸"; margin-right: .5rem; }
 .stage-mark .badge { padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 10px; white-space: nowrap; }
 .pane .screen-head h1 { margin-right: 0; }
 .pane .motif { margin-left: auto; }
+.pane .motif.large { width: 170px; height: 80px; margin: -6px 0; }
 .errors { display: grid; gap: .4rem; }
 .errors p, .approve p { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
 .errors ul, .plain { list-style: disc; padding-left: 1.3rem; }
@@ -278,6 +279,52 @@ del { background: var(--removed); }
 .thread { display: grid; gap: .8rem; list-style: none; }
 .words { white-space: pre-wrap; }
 
+/* A run and its evidence */
+.run, .evidence { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+.run > :empty:not(.graph), .evidence > :empty { display: none; }
+.starting, .needs { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; padding: 1.3rem 1.4rem; }
+.needs .label { margin: 0; }
+.needs > .actions:empty { display: none; }
+.starting > :empty, .starting span:empty { display: none; }
+.needs h3 { font-size: 1.35rem; line-height: 1.25; }
+.run p > .icon, .evidence p > .icon { margin-right: .5rem; vertical-align: -.25em; }
+.summary { display: grid; gap: .4rem; }
+.commands { display: grid; gap: .5rem; }
+.commands li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem .5rem .5rem 1rem; background: var(--raised);
+               border: 1px solid var(--line); border-radius: 10px; }
+.commands code { flex: 1 1 12rem; min-width: 0; }
+.graph { min-width: 0; overflow: hidden; }
+.graph-room { position: relative; }
+.graph svg:not(.icon) { position: absolute; inset: 0; }
+.graph svg:not(.icon) path { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 5 5; }
+.graph svg:not(.icon) path.passed { stroke: var(--live); stroke-dasharray: none; }
+.graph-node { position: absolute; display: flex; align-items: center; gap: .5rem; padding: 0 .7rem; font: .9rem var(--mono);
+              background: var(--panel); border: 1px solid var(--action); border-radius: 10px; }
+.graph-node > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-node.dot { justify-content: center; padding: 0; background: var(--page); border-radius: 50%; }
+.graph > .meta { margin-top: .6rem; }
+.phase-list { margin-top: .4rem; }
+ol.items, .history { margin: 0; padding: 0; list-style: none; }
+.phase-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.phase-head h2 { flex: 1 1 14rem; min-width: 0; font-size: 1.35rem; line-height: 1.25; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: 1rem; }
+.result-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding: 1rem 1.2rem; }
+.result-card h2 .badge { font: 600 1.15rem var(--mono); }
+.failed { display: grid; gap: .3rem; }
+.criteria { display: grid; gap: .7rem; }
+.criterion { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding: 1rem 1.2rem; }
+.criterion.fail { border-color: var(--need); }
+.criterion-head { display: flex; align-items: center; gap: .8rem; }
+.criterion.fail .criterion-text { font-size: 1.15rem; font-weight: 600; }
+.said-of { padding: .7rem 1rem; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; }
+.record-box { min-width: 0; }
+.record { max-height: 32rem; overflow: auto; padding: .8rem 1rem; font: .85rem/1.5 var(--mono); white-space: pre-wrap; background: var(--raised);
+          border: 1px solid var(--line); border-radius: 10px; }
+.record-box > .result:empty, .record-box > .actions:empty { display: none; }
+.event { display: flex; gap: .9rem; padding: .9rem 0; border-top: 1px solid var(--line); }
+.event-text { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .4rem; }
+.event-text > details { width: 100%; }
+
 dialog { width: min(24rem, calc(100vw - 2rem)); padding: 1rem; }
 dialog[open] { display: grid; gap: .6rem; }
 dialog::backdrop { background: var(--page); opacity: .8; }
@@ -329,6 +376,8 @@ dialog .project-select select { flex: 1; max-width: none; }
   .pane .screen-head h1 { flex: 1 1 10rem; }
   .mark a, .about a, .result a { display: inline-flex; align-items: center; min-height: 44px; }
   .approve .actions, .approve .actions > span, .approve .big, .approve .rex, .plan .button.big { width: 100%; }
+  .run > .actions > .button, .starting .big, .starting .rex, .starting .actions, .needs .button { width: 100%; }
+  .starting .actions > span:not(:empty) { width: 100%; }
   .form > .button, .ways > .button { width: 100%; }
   .sessions > .item, .sessions > .item:hover { margin-bottom: .8rem; padding: .3rem 1rem 1rem; background: var(--panel); border: 1px solid var(--line);
                                                 border-radius: 14px; }
@@ -341,6 +390,11 @@ dialog .project-select select { flex: 1; max-width: none; }
               font: 600 .8rem var(--sans); text-decoration: none; }
   .tabs > .here { color: var(--on-action); background: var(--action-fill); }
   .tabs .count { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 1.25rem; padding: 0 .3rem; font-size: .75rem; line-height: 1.25rem; }
+}
+@media (max-width: 379.98px) {
+  .nebula-tabs { gap: 0; }
+  .nebula-tabs a { gap: .25rem; padding: 0 .2rem; font-size: .85rem; }
+  .nebula-tabs .count { min-width: 1.25rem; padding: 0 .3rem; font-size: .75rem; line-height: 1.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
