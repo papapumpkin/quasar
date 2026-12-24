@@ -7,6 +7,7 @@ review of a nebula that the entry has only seen."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -300,7 +301,7 @@ def _nebula_outcomes(project: dict, until: float, wanted: tuple[str, list[str]])
               if type(ph.get("merge_index")) is int and COMMIT.fullmatch(ph.get("commit") or "")}
     first = saved.get("base_sha")
     first = first if isinstance(first, str) and COMMIT.fullmatch(first) else None
-    there = ranges = None
+    looked = ranges = None
     found = []
     for phase in phases:
         ph = saved["phases"].get(phase)
@@ -310,15 +311,16 @@ def _nebula_outcomes(project: dict, until: float, wanted: tuple[str, list[str]])
                 found.append(_outcome(nebula, phase, commit if phase in states else None, reason))
                 continue
             with gitops.deadline(until):
-                if there is None:
-                    there = _commits_there(project, {first, *(state["commit"] for state in states.values())} - {None})
-                if reason := _not_in_git(project, saved.get("base"), commit, there):
+                if looked is None:
+                    looked = _look_up(Path(project["path"]), {first, *(state["commit"] for state in states.values())} - {None})
+                there, absent = looked
+                if reason := _not_in_git(project, saved.get("base"), commit, absent):
                     found.append(_outcome(nebula, phase, commit, reason))
                     continue
                 if ranges is None:
-                    ranges = dream_signals.landed_ranges(
-                        Path(project["path"]), first if first in there else None,
-                        {pid: state for pid, state in states.items() if state["commit"] in there}, check=True)
+                    ranges = _ranges(Path(project["path"]), first, states, there)
+                if phase not in ranges:
+                    raise core.QuasarError(f"git can't read the commits of {phase}")
                 told = dream_signals.outcome(Path(project["path"]), nebula, saved["base"], commit, ranges[phase],
                                              {sha for shas in ranges.values() for sha in shas}, check=True)
             found.append(_outcome(nebula, phase, commit, "Git couldn't tell." if told["merged"] is None else None, **told))
@@ -337,19 +339,41 @@ def _not_landed(ph: dict | None, landed: bool) -> str | None:
     return None if landed else "This phase hasn't landed."
 
 
-def _commits_there(project: dict, commits: set[str]) -> set[str]:
-    """Those of the commits that the repository has."""
-    told = gitops.git("cat-file", "--batch-check=%(objectname) %(objecttype)", cwd=project["path"],
-                      stdin="".join(f"{sha}\n" for sha in sorted(commits)))
-    return {line.removesuffix(" commit") for line in told.splitlines() if line.endswith(" commit")}
+def _look_up(repo: Path, commits: set[str]) -> tuple[set[str], set[str]]:
+    """(those of the commits that the repository has, those it doesn't have). One that git can't
+    read is in neither."""
+    def ask(asked: set[str]) -> tuple[set[str], str]:
+        done = gitops.run_git("cat-file", "--batch-check=%(objectname) %(objecttype)", cwd=repo, capture_output=True,
+                              text=True, input="".join(f"{sha}\n" for sha in sorted(asked)))
+        if done.returncode:
+            raise core.QuasarError("git can't look for commits")
+        return {line.removesuffix(" commit") for line in done.stdout.splitlines() if line.endswith(" commit")}, done.stderr
+
+    there, _ = ask(commits)
+    # Git calls a damaged object missing too, with success. Only its error message tells the two
+    # apart, so each is asked for by itself.
+    return there, {sha for sha in commits - there if not ask({sha})[1].strip()}
 
 
-def _not_in_git(project: dict, base, commit: str, there: set[str]) -> str | None:
+def _ranges(repo: Path, first: str | None, states: dict[str, dict], there: set[str]) -> dict[str, list[str]]:
+    """As dream_signals.landed_ranges, without the phases whose commits git can't read, so that
+    those hide no other."""
+    landed = {0: first, **{state["merge_index"]: state["commit"] for state in states.values()}}
+    ranges = {}
+    for pid, state in states.items():
+        before = landed.get(state["merge_index"] - 1)
+        if state["commit"] in there and state.get("landed", True) is not False:
+            with contextlib.suppress(core.QuasarError):
+                ranges[pid] = dream_signals.phase_range(repo, before if before in there else None, state["commit"], check=True)
+    return ranges
+
+
+def _not_in_git(project: dict, base, commit: str, absent: set[str]) -> str | None:
     if not isinstance(base, str) or not base:
         return "The branch the work was meant for isn't recorded."
     if not _has_branch(Path(project["path"]), base):
         return f"The repository has no branch {cut(base)}."
-    if commit not in there:
+    if commit in absent:
         return "The landed commit isn't in the repository any more."
     shared = gitops.run_git("merge-base", commit, gitops.branch_ref(base), cwd=project["path"], capture_output=True)
     # Git exits with 1 when there is no common commit, and with more when it fails.

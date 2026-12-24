@@ -66,6 +66,7 @@ class Acceptance:
     def __init__(self, work: Path, real: bool, browser: Browser):
         self.work, self.real, self.browser = work, real, browser
         self.failed = False
+        self.trouble = ""   # why the session couldn't be made
         self.fake = fake_rex.install(work / "bin")
         agent = work / "bin" / "claude"   # Studio only looks whether it is there
         agent.write_text("#!/bin/sh\n")
@@ -283,13 +284,15 @@ class Acceptance:
             if self.terminal.pid is None and (reason := self.unavailable()):
                 yield "blocked", reason
                 return
-            expect("the session was created", self.terminal.pid is not None)
+            expect(f"the session was created: {self.trouble}", self.terminal.pid is not None)
             yield from scenario()
         return run
 
     def open_terminal(self) -> None:
-        with contextlib.suppress(AssertionError, OSError, subprocess.TimeoutExpired):   # `with_terminal` says what this means
+        try:
             self.terminal.create()
+        except Exception as e:   # `with_terminal` says what this means for each scenario
+            self.trouble = f"{type(e).__name__}: {e}"
 
     def a7_session(self):
         world, terminal, repo = self.sessions, self.terminal, self.terminal.folder
@@ -426,7 +429,7 @@ class Acceptance:
         for what, one in alone.items():
             expect(f"{what} is the same: {one} and {watched[what]}", one == watched[what])
         expect("all phases passed", set(alone["phases"].values()) == {"passed"})
-        yield "pass", (f"start to land by commands alone, with Studio stopped and with a page open: the same {len(alone['phases'])} phases passed, "
+        yield "pass", (f"start to land by commands alone, with scripted commits and reviews, with Studio stopped and with a page open: the same {len(alone['phases'])} phases passed, "
                        f"{len(alone['reviews'])} reviews, {len(alone['ledger'])} ledger events in order, and landed tree {alone['tree'][:8]}")
 
     def commands_alone(self, world: World, watched: bool) -> dict:
@@ -538,7 +541,9 @@ class Acceptance:
             self.part("F6", self.f6)
         finally:
             try:
-                self.terminal.close()
+                if left := self.terminal.close():
+                    self.failed = True
+                    print(f"left behind: {left}", flush=True)
             finally:
                 self.browser.close_pages()
                 self.planning.stop()

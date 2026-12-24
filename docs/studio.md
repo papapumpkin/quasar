@@ -238,8 +238,10 @@ screen opens and on Refresh, and nothing in it is matched by likeness.
 
 ## Compatibility
 
-Checked with Rex 1.0.1 (API revision 31) on macOS and quasar 2.31.0. "Tested" means the command in
-the row was run for this table. Everything else is "proposed", including what only help text or a
+Checked with Rex 1.0.1 (API revision 31) on macOS. The rows were tested while Studio was being built,
+when quasar was at 2.31.0. The run in Acceptance used the same Rex and quasar 2.32.0, the first version
+with Studio. In the real Rex it asked for the hosts, and created, listed and inspected a session and read
+its process. The other rows about Rex weren't tried again. "Tested" means the command in the row was run for this table. Everything else is "proposed", including what only help text or a
 schema says.
 
 | Capability | Status | Command or source |

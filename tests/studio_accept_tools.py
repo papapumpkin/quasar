@@ -197,7 +197,9 @@ class Terminal:
     def __init__(self, world: World, folder: Path, real: bool):
         self.world, self.folder, self.real = world, folder, real
         self.key = f"quasar-accept-{uuid.uuid4()}"
+        self.label = f"quasar acceptance run {self.key[-12:]}"
         self.session_id = self.block_id = self.pid = None
+        self.asked = False   # whether Rex may have made the session
         self.seen: list[str] = []
 
     def rex(self, *argv: str) -> dict:
@@ -208,8 +210,9 @@ class Terminal:
 
     def create(self) -> None:
         options = {"command": ["sh", "-c", JOB], "cwd": str(self.folder)}
-        request = json.dumps({"idempotency_key": self.key, "label": "quasar acceptance run", "initial_windows": [
+        request = json.dumps({"idempotency_key": self.key, "label": self.label, "initial_windows": [
             {"layout": {"block": {"flavor": "com.superlogical.terminal.shell", "options": options}}}]})
+        self.asked = True
         try:
             made = self.rex("api", "call", "session.create", request)
         except (AssertionError, subprocess.TimeoutExpired):
@@ -223,16 +226,35 @@ class Terminal:
             expect("Rex's process is the job", self.pid == int((self.folder / "job.pid").read_text()))
 
     def process(self) -> int:
-        return self.rex("--autostart=false", "block", "call", "-b", self.block_id, "process")["child"]["pid"]
+        return self.program_of(self.block_id)["pid"]
+
+    def program_of(self, block_id: str) -> dict:
+        return self.rex("--autostart=false", "block", "call", "-b", block_id, "process")["child"]
+
+    def blocks_of(self, session_id: str) -> list[str]:
+        now = self.rex("--autostart=false", "session", "inspect", session_id, "--json")
+        return [b["block_id"] for w in now["windows"] for layer in w["layers"] for b in layer["blocks"]]
+
+    def listed(self) -> list[dict]:
+        return self.rex("--autostart=false", "ls", "--json")["sessions"]
+
+    def find(self) -> str | None:
+        """The session this run asked for, when Rex never told its ID: the only one with this run's
+        label whose one terminal is in this run's folder. A label alone proves nothing."""
+        named = [s["session_id"] for s in self.listed() if s["label"] == self.label]
+        mine = []
+        for session_id in named:
+            blocks = self.blocks_of(session_id)
+            if len(blocks) == 1 and os.path.samefile(self.program_of(blocks[0])["cwd"], self.folder):
+                mine.append(session_id)
+        return mine[0] if len(named) == len(mine) == 1 else None
 
     def lines(self) -> int:
         return len((self.folder / "job.log").read_text().splitlines()) if self.real else 0
 
     def check(self, after: str) -> None:
         """The session still has its one terminal, with the same process, which goes on."""
-        now = self.rex("--autostart=false", "session", "inspect", self.session_id, "--json")
-        blocks = [b["block_id"] for w in now["windows"] for layer in w["layers"] for b in layer["blocks"]]
-        expect(f"the session has its one terminal after {after}", (now["session_id"], blocks) == (self.session_id, [self.block_id]))
+        expect(f"the session has its one terminal after {after}", self.blocks_of(self.session_id) == [self.block_id])
         expect(f"the process ID is the same after {after}", self.process() == self.pid)
         if self.real:
             expect(f"the process runs after {after}", alive(self.pid))
@@ -240,8 +262,17 @@ class Terminal:
             wait_for(f"the job to go on after {after}", lambda: self.lines() > before)
         self.seen.append(after)
 
-    def close(self) -> None:
-        """End this session, and no other. The stand-in's goes with its folder."""
-        if self.real and self.session_id:
-            self.rex("api", "call", "session.destroy", json.dumps({"session_id": self.session_id}))
-            wait_for("the job to end", lambda: not alive(self.pid))
+    def close(self) -> str | None:
+        """End this session, and no other. Returns what the person has to look for when it isn't
+        certain that it ended. The stand-in's goes with its folder."""
+        if not self.real or not self.asked:
+            return None
+        try:
+            self.session_id = self.session_id or self.find()
+            if self.session_id:
+                self.rex("api", "call", "session.destroy", json.dumps({"session_id": self.session_id}))
+                wait_for("the session to end", lambda: all(s["session_id"] != self.session_id for s in self.listed()))
+                return None
+        except Exception:   # whatever it is, the session may still be there
+            pass
+        return f"a session of this run may still be in Rex; look for the label \"{self.label}\" there and close it"

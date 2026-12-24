@@ -4,6 +4,7 @@ experiments, and for their routes. The screens are in test_studio_dream_web.py.
 Run: python3 tests/run.py test_studio_dream"""
 
 import concurrent.futures
+import itertools
 import json
 import os
 import shutil
@@ -397,6 +398,55 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
                     self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
         (self.repo / ".git" / "refs" / "heads" / "gone").write_text("damaged\n")
         self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
+
+    def damaged(self, sha):
+        """Damage a commit's file, then forbid to read it, for a loop to try each."""
+        file = self.repo / ".git" / "objects" / sha[:2] / sha[2:]
+        whole = file.read_bytes()
+        file.chmod(0o600)
+        file.write_bytes(b"damaged")
+        yield "corrupt"
+        if os.geteuid():   # root reads a forbidden file
+            file.write_bytes(whole)
+            file.chmod(0)
+            yield "unreadable"
+
+    def test_d3_a_commit_git_cannot_read_is_not_called_gone(self):
+        self.land()
+        self.lease_lesson("worker-retry lease round 1")
+        for how in self.damaged(self.landed):
+            with self.subTest(how=how):
+                self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
+
+    def test_d3_a_commit_git_cannot_read_leaves_the_other_phases_known(self):
+        phases = ("lease", "renew", "drop")
+        minutes = itertools.count()
+
+        def next_minute():   # git goes by the times of commits when it decides how far to read
+            at = f"{1764590400 + 60 * next(minutes)} +0000"
+            return mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at})
+        for on_base in (False, True):
+            self.retry = self.make("worker-retry", dict.fromkeys(phases, "passed"))
+            for phase in phases:
+                start(self.retry, phase)
+                review(self.retry, phase, 1, "D1 it fails")
+                with next_minute():
+                    studio_lessons.land(self.retry, phase, f"{phase}-{on_base}.txt")
+                for n in range(10):   # git reads a few commits more than it is asked about
+                    with next_minute():
+                        studio_lessons.commit(self.repo, "other.txt", f"{on_base} {phase} {n}\n", "Something else")
+            self.lease_lesson(*(f"worker-retry {phase} round 1" for phase in phases))
+            saved = self.retry.load_state()
+            if not on_base:   # the phase was rebased, so its recorded commit is on no branch
+                saved["phases"]["lease"]["commit"] = studio_lessons.git(self.repo, "commit-tree", "-m", "Before the rebase", "HEAD^{tree}")
+            saved["phases"]["drop"]["commit"] = "b" * 40
+            self.retry.save_state(saved)
+            for how in self.damaged(saved["phases"]["lease"]["commit"]):
+                with self.subTest(on_base=on_base, how=how):
+                    lease, renew, drop = self.opened("L1")["outcomes"]
+                    self.assertEqual((lease["merged"], lease["reason"]), (None, "Git couldn't tell."))
+                    self.assertEqual((renew["merged"], renew["reason"]), (True, None))
+                    self.assertEqual(drop["reason"], "The landed commit isn't in the repository any more.")
 
     def test_d3_a_lost_commit_leaves_the_other_phases_known(self):
         self.retry = self.make("worker-retry", {"lease": "passed", "renew": "passed"})
