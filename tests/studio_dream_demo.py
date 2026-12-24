@@ -34,8 +34,8 @@ def build(repo: Path) -> None:
     for neb, phase in ((queue, "retry"), (lease, "handoff")):
         studio_lessons.start(neb, phase)
         studio_lessons.review(neb, phase, 1, "D2 an expired lease is still accepted. Catch: a test with a past expiry")
-    studio_lessons.review(lease, "handoff", 2, "D1 the lease is handed over twice. Catch: a test with two workers")
-    studio_lessons.review(lease, "handoff", 3, "D1 both workers hold the lease. Catch: a test with two workers")
+    studio_lessons.review(lease, "handoff", 2, "D1 the lease is handed over twice Catch: a test with two workers")
+    studio_lessons.review(lease, "handoff", 3, "D1 both workers hold the lease Catch: a test with two workers")
     first = studio_lessons.land(queue, "retry", "queue.py")
     studio_lessons.land(lease, "handoff", "lease.py")
     studio_lessons.commit(repo, "lease.py", "changed\n", "Log each handover")

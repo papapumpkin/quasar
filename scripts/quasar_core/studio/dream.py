@@ -31,7 +31,7 @@ MAX_TEXT = 1000         # characters of a lesson or message, far more than a wel
 OUTCOME_SECONDS = 15    # what git may take for all outcomes of a finding; the page waits 20
 SOURCE_OF = {"lessons": "lesson", "watching": "watching", "ideas": "idea"}
 EXACT = re.compile(r"(\S+) (\S+) (round|defect) ([0-9]+)")
-CATCH = re.compile(r"(.*[.!?][\"'`)\]]*\s+|\s*)Catch:(.*)", re.S)   # the last sentence that starts so
+CATCH = re.compile(r"(.*\s|)Catch:(.*)", re.S)   # the last one in an item, as agents/reviewer.md writes it
 FAIL = re.compile(r"\[FAIL\]\s*", re.I)
 COMMIT = re.compile(r"[0-9a-f]{40,64}")
 
