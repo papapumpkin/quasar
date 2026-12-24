@@ -2,7 +2,8 @@
 
 A nebula is a folder outside the repository, at
 `$QUASAR_HOME/<repo>-<hash>/<nebula-name>/` (`QUASAR_HOME` defaults to `~/.quasar`).
-`quasar.py dir <name>` prints it and creates it.
+`quasar.py dir <name>` prints it and creates it. In a Rex terminal, creating it also writes
+`origin.json`, which records that terminal's block ID so that Quasar Studio can find the session.
 
 ```
 <nebula-name>/

@@ -311,12 +311,15 @@ def load_comments(neb) -> list[dict]:
         return _read(neb)["comments"]
 
 
-def add_comment(neb, body, quote="", section="", author="you", section_id="") -> dict:
+def add_comment(neb, body, quote="", section="", author="you", section_id="", revision="") -> dict:
+    """`revision` is the fingerprint of the spec it was made on, where that is known."""
     comment = {"id": "", "quote": _text(quote, MAX_QUOTE, "the quoted text", required=False),
                "section": _text(section, 500, "the section", required=False),
                "section_id": _text(section_id, 200, "the section id", required=False),
                "resolved": False,
                "thread": [{"author": author, "at": _now(), "body": _text(body, MAX_BODY, "a comment")}]}
+    if revision:
+        comment["revision"] = _text(revision, 200, "the revision")
     with neb.lock():
         data = _read(neb)
         comment["id"] = f"c{data.get('next', 1)}"

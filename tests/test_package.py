@@ -36,7 +36,7 @@ MOVED |= {p.stem for p in (SCRIPTS / "quasar_core").glob("*.py") if p.stem != "_
 # Loaded only on first use: neither --help nor a core command may import them.
 LAZY = ("audit", "check_lint", "codex_agents", "dream_signals", "experiment", "judge", "judge_replay",
         "judge_setup", "ledger", "lessons", "sbx_git", "sbx_pilot", "sbx_runtime", "sbx_session",
-        "scheduler", "skilleval", "view")
+        "scheduler", "skilleval", "studio", "view")
 DOC_PATH = re.compile(r"scripts/[A-Za-z0-9_./-]+\.(?:py|html|json)")
 
 # Runs an entry script as `python3 <path> <args>` would, then writes its exit status

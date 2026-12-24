@@ -1,0 +1,10 @@
+{
+  "home": {
+    "label": "demo-laptop",
+    "endpoint": "unix:///work/rex/rex.sock",
+    "this_machine": true,
+    "reached": true
+  },
+  "hosts": [],
+  "warnings": []
+}

@@ -72,13 +72,15 @@ def fixed_hash(text: str) -> str:
 
 
 class Nebula:
-    def __init__(self, name: str, cwd: str | Path = "."):
+    def __init__(self, name: str, cwd: str | Path = ".", repo: str | Path | None = None):
+        """The nebula `name` of the repository `cwd` is in. A caller that knows the repository's
+        main working tree, as `gitops.repo_root` gives it, passes it as `repo`, and git isn't run."""
         if not core.NAME_RE.match(name):
             raise core.QuasarError(f"nebula name {name!r} must be lowercase letters, digits and '-'")
         if name in core.RESERVED:
             raise core.QuasarError(f"the name {name!r} is reserved for {name}; choose another nebula name")
         self.name = name
-        self.repo = gitops.repo_root(cwd)
+        self.repo = gitops.repo_root(cwd) if repo is None else Path(repo)
         self.dir = quasar_home() / repo_key(self.repo) / name
         self.phases_dir = self.dir / "phases"
         self.worktrees_dir = self.dir / "worktrees"

@@ -1,6 +1,6 @@
 """Commands that hand their work to a subsystem module, loaded on first use.
 
-view, comments, the judge commands, lessons, audit, experiment, next, signals,
+view, studio, comments, the judge commands, lessons, audit, experiment, next, signals,
 codex-agents, the preflights, judge-setup and judge-stop."""
 
 from __future__ import annotations
@@ -84,6 +84,11 @@ def cmd_view(args) -> int:
         import webbrowser
         webbrowser.open(live["url"])
     return 0
+
+
+def cmd_studio(args) -> int:
+    from quasar_core.studio import command
+    return command.run(args)
 
 
 def cmd_comments(args) -> int:
