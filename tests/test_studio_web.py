@@ -569,14 +569,17 @@ class LiveTests(PageCase):
     def test_w3_a_link_is_handled_before_routing(self):
         page = self.open()
         code = self.auth.new_code()
-        page.eval(f"location.hash = 'login={code}'")
-        page.wait_for("location.hash === '#/inbox' && document.querySelector('main .item') !== null")
+        self.follow(page, code)
         with self.assertRaises(Exception):
             self.auth.sign_in(code)   # it was used
         # A link that no longer works matters only to a browser that isn't signed in.
-        page.eval(f"location.hash = 'login={code}'")
-        page.wait_for("location.hash === '#/inbox' && document.querySelector('main .item') !== null")
+        self.follow(page, code)
         self.assertNotIn(code, page.eval("JSON.stringify(history.state) + location.href"))
+
+    def follow(self, page, code):
+        """Open a sign-in link in a page that shows the inbox, which stays there until Studio has answered."""
+        page.eval(f"document.querySelector('.screen').classList.add('old'); location.hash = 'login={code}'")
+        page.wait_for("!document.querySelector('.old') && location.hash === '#/inbox' && document.querySelector('main .item') !== null")
 
     def test_w3_the_poller_drops_old_answers_and_slows_down(self):
         page = self.open()
