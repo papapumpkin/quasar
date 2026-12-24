@@ -287,3 +287,50 @@ removes a link.
 | A session is gone | "No longer exists", with the choice to link another. The nebula and its history are unaffected |
 | A host is offline | The host by its label, marked offline with the reason. Its sessions are neither reported gone nor replaced by new ones |
 | A spec can't be read | The last version that could be read, marked stale with the time and the reason. With no earlier version, that the spec can't be read and why. It can't be approved in either case |
+
+## Acceptance
+
+Tested on 2026-12-23: commit `3a0ed2db360fde421cc961f48ce821a0c3aa6802`,
+after which only documentation changed, with quasar 2.32.0, Rex 1.0.1 (API revision 31), Chrome 159 and
+Python 3.15 on macOS, by `python3 tests/studio_accept.py`. Everything ran in temporary repositories.
+"Simulated" means that something stood in for Rex, an agent, a reviewer or a host.
+
+| Scenario | Result | What was seen |
+| --- | --- | --- |
+| A1 New nebula, and attaching | simulated | A double click made one session. Attaching one twice kept it and created nothing. A fake Rex answered |
+| A2 A first plan | simulated | A script wrote the plan in place of an agent. Its link to the session came from a fake Rex |
+| | pass | Studio showed the draft, with both of its rules, 3 seconds after it was written |
+| A3 The rules are clarified | simulated | A script made the edit |
+| | pass | Changes showed both rules replaced. The plan kept neither old one, and has a check for three attempts |
+| A4 An outdated approval | simulated | A script changed the plan while the page was open |
+| | pass | Approving the old version was refused, the difference was shown, and the comment kept its version |
+| A5 Approve, then start | pass | Approving queued no event and wrote no history |
+| | simulated | A script waited in place of an agent and was told to run once, though the request was repeated |
+| A6 A failed review beside passed checks | simulated | With a scripted coder and reviewer: expected 3, observed 4, then a corrected commit. The first review stayed readable |
+| A7 Back to the same session | simulated | While a host of the fake Rex was offline, its session was shown as that, not as gone |
+| | pass | In the real Rex, the same session, terminal and process after a refresh, a closed page and a restart of Studio |
+| | blocked | On a phone: no iPhone can be reached from the test machine. The steps are below |
+| A8 Dream | pass | Every source opened the review it names. A draft started nothing |
+| A9 Sizes, keyboard, hostile input | pass | Nothing cut off or covered at 1440, 390 and 320 px, markup shown as text, another origin refused |
+| A10 Studio stopped and removed | pass | In the real Rex, a job went on through stop, start and `uninstall --yes`. The nebula was unchanged |
+
+No agent was started: Claude Code and Codex were not run by these checks, and neither was the Rex app
+or a proxy.
+
+**A7 on a phone, by hand.** You need an iPhone with the Rex app, a host saved in it that is Studio's
+machine, and Remote access set up as above.
+
+1. On the computer, start a nebula with *New nebula*, say something to the agent, and note the session ID
+   that the session panel shows. Copy the session's link in Rex and save it in the panel.
+2. Run `quasar.py studio link`, open the link for the `https://` address on the phone, and close
+   Studio's page on the computer.
+3. On the phone, open *Runs* and choose the nebula. Open its session panel. It should show the same
+   session ID and *Live*.
+4. Tap *Open in Rex*. The same conversation should be there, with what you said in step 1, and no new
+   session in the list of Rex. Say something more.
+5. Go back to the browser. The same nebula should still be open, and a change the agent makes to the plan
+   should appear within a few seconds.
+6. Turn on the phone's flight mode, or put the computer to sleep. The page should say "Not current" with
+   the time of what it shows. Undo that. It should become current by itself.
+7. For the second way in Phone, run `quasar.py studio link` in a session in the Rex app and tap the
+   `127.0.0.1` link. Note whether Studio opens or refuses the address.
