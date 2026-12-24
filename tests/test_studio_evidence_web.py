@@ -28,6 +28,8 @@ NAME = studio_run.NAME
 EVIL = test_studio_sessions_web.EVIL
 RUN = "document.querySelectorAll('.phase-list .item').length > 0 && document.querySelector('.starting:not([hidden]) h2, .summary p') !== null"
 EVIDENCE = "document.querySelector('.result-card') !== null && document.querySelector('.phase-head h2') !== null"
+SESSION = "document.querySelector('.session dl').children.length > 0"   # its buttons come with it
+NO_SESSION = "document.querySelector('.session .explained').children.length > 0"
 REFUSED = "document.querySelector('.evidence .notice') !== null"
 FORK = {"collect": "passed", "generalist": "running", "challenger": "running", "compare": "pending"}
 
@@ -376,11 +378,12 @@ class RunLookTests(RunPageCase):
         view.record_approval(ready)
         self.nebula("capped", "Stop at the cap", {"a": "running", "b": "pending"}, capped="a")
         self.assertEqual(self.ask("POST", f"/api/nebulas/{self.project}/ready/run", {"revision": ready.fingerprint()})[0], 200)
-        return ((self.nebula_address("run"), RUN), (self.nebula_address("run", "replay"), "document.querySelector('.needs') !== null"),
-                (self.nebula_address("run", "ready"), "document.querySelector('.commands li') !== null"),
-                (self.nebula_address("run", "capped"), "document.querySelector('.needs') !== null"),
-                (self.nebula_address("evidence/backoff"), EVIDENCE + " && document.querySelector('.beside-main .rex') !== null"),
-                (self.nebula_address("evidence/generalist", "replay"), EVIDENCE + " && document.querySelector('.needs') !== null"),
+        needs = f"document.querySelector('.needs') !== null && {NO_SESSION}"
+        return ((self.nebula_address("run"), f"{RUN} && {SESSION}"), (self.nebula_address("run", "replay"), needs),
+                (self.nebula_address("run", "ready"), f"document.querySelector('.commands li') !== null && {NO_SESSION}"),
+                (self.nebula_address("run", "capped"), needs),
+                (self.nebula_address("evidence/backoff"), f"{EVIDENCE} && {SESSION}"),
+                (self.nebula_address("evidence/generalist", "replay"), f"{EVIDENCE} && {needs}"),
                 ("#/evidence", "document.querySelector('main .item') !== null"))
 
     def test_e12_nothing_is_cut_off_and_the_colours_are_listed(self):
