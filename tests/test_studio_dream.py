@@ -43,10 +43,10 @@ class DreamCase:
         self.retry = self.make("worker-retry", {"lease": "passed"})
         start(self.retry, "lease")
         review(self.retry, "lease", 1, "D1 an expired lease is accepted. Catch: a test with a past expiry")
-        review(self.retry, "lease", 2, "D1 a lease from yesterday still counts Catch: a clock in the test")
+        review(self.retry, "lease", 2, "D1 a lease from yesterday still counts. Catch: a clock in the test")
         self.handoff = self.make("job-handoff", {"queue": "passed"})
         start(self.handoff, "queue")
-        review(self.handoff, "queue", 1, "D2 the lease isn't renewed", blocking=("queue.py:3 swallows errors Catch: a lint rule",))
+        review(self.handoff, "queue", 1, "D2 the lease isn't renewed", blocking=("queue.py:3 swallows errors. Catch: a lint rule",))
         review(self.handoff, "queue", 2, verdict="pass")
 
     def make(self, name, phases, repo=None):
@@ -123,7 +123,7 @@ class FindingsTests(DreamCase, test_studio_server.ServerCase):
         (got,) = self.reviews()
         self.assertEqual((got["occurrences"], got["round_count"], got["seen_in"]), (1, 2, ["worker-retry"]))
         self.assertRegex(got["id"], r"^r-[0-9a-f]{12}$")
-        self.assertEqual((got["title"], got["catch"]), ("a lease from yesterday still counts", "a clock in the test"))
+        self.assertEqual((got["title"], got["catch"]), ("a lease from yesterday still counts.", "a clock in the test"))
         self.assertEqual(self.sources(got, "exact"), [("worker-retry", "lease", "round", 1), ("worker-retry", "lease", "round", 2)])
         self.assertIn("a past expiry", got["sources"][0]["excerpt"])
 
@@ -142,23 +142,38 @@ class FindingsTests(DreamCase, test_studio_server.ServerCase):
         neb = self.make("older", {"a": "passed"})
         (neb.dir / "ledger.jsonl").write_text("")
         start(neb, "a", None)
-        review(neb, "a", 1, "D1 one thing")
+        review(neb, "a", 1, "D1 one thing.")
         review(neb, "a", 2, "D1 another thing")
         self.assertEqual(len(self.reviews()), 1)
-        review(neb, "a", 3, "D1  One thing Catch: a test")
+        review(neb, "a", 3, "D1  One thing. Catch: a test")
         self.assertEqual([s["round"] for s in self.reviews()[0]["sources"]], [1, 3])
 
     def test_d2_other_items_are_the_same_only_by_their_text(self):
         neb = self.make("texts", {"a": "passed", "b": "passed"})
         for phase in ("a", "b"):
             start(neb, phase)
-        review(neb, "a", 1, "Contracts: the name is wrong Catch: a grep", blocking=("a.py:3 leaks a file. Catch: a test",), proof="FAIL: nothing shown")
+        review(neb, "a", 1, "Contracts: the name is wrong. Catch: a grep", blocking=("a.py:3 leaks a file. Catch: a test",), proof="FAIL: nothing shown")
         start(neb, "a", "2")
         review(neb, "a", 2, "Contracts: the name is still wrong", blocking=("A.py:3   leaks a\n  file.",), proof="FAIL: nothing shown")
         review(neb, "b", 1, "Contracts: the name is wrong")   # another phase
         review(neb, "b", 2, blocking=("a.py:3 leaks a file.",))
         mine = [f for f in self.reviews() if f["seen_in"] == ["texts"]]
         self.assertEqual([(f["title"], f["round_count"], f["catch"]) for f in mine], [("A.py:3 leaks a file.", 2, None)])
+
+    def test_d2_only_a_sentence_that_starts_with_catch_is_that_part(self):
+        neb = self.make("words", {"a": "passed"})
+        start(neb, "a")
+        for text, title, catch in (
+                ("it fails. Catch: a test", "it fails.", "a test"), ("it fails (twice.) Catch: a\n  test", "it fails (twice.)", "a test"),
+                ("a `Catch:` in the middle", "a `Catch:` in the middle", None), ("the part Catch: is read", "the part Catch: is read", None),
+                ("it fails. catch: this", "it fails. catch: this", None), ("it fails.Catch: this", "it fails.Catch: this", None),
+                ("no Catch: here. Catch: a test. Then more", "no Catch: here.", "a test. Then more")):
+            with self.subTest(text=text):
+                number = 1 + len(list((neb.dir / "reviews" / "a").glob("*.md")))
+                review(neb, "a", number, f"D{number} {text}")
+                review(neb, "a", number + 1, f"D{number} {text}")
+                (got,) = [f for f in self.reviews() if f["seen_in"] == ["words"] and f["sources"][0]["round"] == number]
+                self.assertEqual((got["title"], got["catch"]), (title, catch))
 
     def test_d2_a_lesson_that_names_the_rounds_stands_for_the_finding(self):
         (before,) = self.reviews()
@@ -262,7 +277,7 @@ class FindingsTests(DreamCase, test_studio_server.ServerCase):
         for name in ("transcript.jsonl", "reviews/lease/transcript.jsonl", "comments.json"):
             (self.retry.dir / name).write_text(json.dumps({"text": "MARKER-TRANSCRIPT"}))
         studio_lessons.log(self.retry, {"event": "agent", "phase": "lease", "transcript": "MARKER-PATH"})
-        review(self.retry, "lease", 3, "D1 " + "very long " * 200 + "Catch: " + "a test " * 200)
+        review(self.retry, "lease", 3, "D1 " + "very long " * 200 + "text. Catch: " + "a test " * 200)
         studio_lessons.defect(self.retry, "lease", 1, "Why: " + "word " * 500)
         self.lease_lesson("worker-retry lease round 1", "worker-retry lease defect 1")
         self.draft()
@@ -290,7 +305,7 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
     def fake_git(self, script):
         """A `git` earlier on the PATH, for a `with` statement; "$REAL" is the real one."""
         folder = self.repo.parent / "fake-git"
-        folder.mkdir()
+        folder.mkdir(exist_ok=True)
         (folder / "git").write_text(f"#!/bin/sh\nREAL='{shutil.which('git')}'\n{script}\n")
         (folder / "git").chmod(0o755)
         return mock.patch.dict(os.environ, {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"})
@@ -363,6 +378,39 @@ class OutcomeTests(DreamCase, test_studio_server.ServerCase):
                     (phase,) = dream_signals.nebula_signals(self.retry, {"worker-retry"})[0]["phases"]
                     self.assertEqual(phase["outcome"]["reverts"], [])   # the dreamer's signals raise nothing, as before
             self.assertEqual(len(self.outcome()["follow_ups"]), 1)
+
+    def test_d3_git_that_fails_to_look_does_not_say_that_nothing_is_there(self):
+        self.land()
+        good = self.retry.load_state()
+        landed = {**good, "phases": {"lease": {**good["phases"]["lease"], "commit": "b" * 40}}}
+        for state, command, missing in ((landed, "cat-file", "The landed commit isn't in the repository any more."),
+                                        ({**good, "base": "gone"}, "show-ref", "The repository has no branch gone.")):
+            with self.subTest(command=command):
+                self.retry.save_state(state)
+                self.assertEqual(self.outcome()["reason"], missing)
+                with self.fake_git('for word; do [ "$word" = "$FAILS" ] && exit 128; done\nexec "$REAL" "$@"'), \
+                        mock.patch.dict(os.environ, {"FAILS": command}):
+                    self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
+        (self.repo / ".git" / "refs" / "heads" / "gone").write_text("damaged\n")
+        self.assertEqual(self.outcome()["reason"], "Git couldn't tell.")
+
+    def test_d3_a_lost_commit_leaves_the_other_phases_known(self):
+        self.retry = self.make("worker-retry", {"lease": "passed", "renew": "passed"})
+        for phase in ("lease", "renew"):
+            start(self.retry, phase)
+            review(self.retry, phase, 1, "D1 it fails")
+            studio_lessons.land(self.retry, phase, f"{phase}.txt")
+        self.lease_lesson("worker-retry lease round 1", "worker-retry renew round 1")
+        studio_lessons.commit(self.repo, "renew.txt", "changed\n", "Tidy the renewal")
+        good = self.retry.load_state()
+        lost = {**good, "phases": {**good["phases"], "lease": {**good["phases"]["lease"], "commit": "b" * 40}}}
+        for state, known in ((good, [True, True]), (lost, [False, True]), ({**good, "base_sha": "c" * 40}, [True, True])):
+            with self.subTest(known=known):
+                self.retry.save_state(state)
+                lease, renew = self.opened("L1")["outcomes"]
+                self.assertEqual([lease["merged"] is True, renew["merged"] is True], known)
+                self.assertEqual(lease["reason"], None if known[0] else "The landed commit isn't in the repository any more.")
+                self.assertEqual([c["subject"] for c in renew["follow_ups"]], ["Tidy the renewal"])
 
     def test_git_has_no_deadline_outside_its_context(self):
         with gitops.deadline(0), self.assertRaises(subprocess.TimeoutExpired):

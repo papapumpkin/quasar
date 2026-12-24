@@ -31,7 +31,7 @@ MAX_TEXT = 1000         # characters of a lesson or message, far more than a wel
 OUTCOME_SECONDS = 15    # what git may take for all outcomes of a finding; the page waits 20
 SOURCE_OF = {"lessons": "lesson", "watching": "watching", "ideas": "idea"}
 EXACT = re.compile(r"(\S+) (\S+) (round|defect) ([0-9]+)")
-CATCH = re.compile(r"(.*)\bcatch:(.*)", re.I | re.S)   # the last one in an item
+CATCH = re.compile(r"(.*[.!?][\"'`)\]]*\s+|\s*)Catch:(.*)", re.S)   # the last sentence that starts so
 FAIL = re.compile(r"\[FAIL\]\s*", re.I)
 COMMIT = re.compile(r"[0-9a-f]{40,64}")
 
@@ -300,18 +300,25 @@ def _nebula_outcomes(project: dict, until: float, wanted: tuple[str, list[str]])
               if type(ph.get("merge_index")) is int and COMMIT.fullmatch(ph.get("commit") or "")}
     first = saved.get("base_sha")
     first = first if isinstance(first, str) and COMMIT.fullmatch(first) else None
-    ranges = None
+    there = ranges = None
     found = []
     for phase in phases:
         ph = saved["phases"].get(phase)
         commit = ph and ph.get("commit")
         try:
-            if reason := _not_landed(ph, phase in states) or _not_in_git(project, saved.get("base"), commit, until):
+            if reason := _not_landed(ph, phase in states):
                 found.append(_outcome(nebula, phase, commit if phase in states else None, reason))
                 continue
             with gitops.deadline(until):
+                if there is None:
+                    there = _commits_there(project, {first, *(state["commit"] for state in states.values())} - {None})
+                if reason := _not_in_git(project, saved.get("base"), commit, there):
+                    found.append(_outcome(nebula, phase, commit, reason))
+                    continue
                 if ranges is None:
-                    ranges = dream_signals.landed_ranges(Path(project["path"]), first, states, check=True)
+                    ranges = dream_signals.landed_ranges(
+                        Path(project["path"]), first if first in there else None,
+                        {pid: state for pid, state in states.items() if state["commit"] in there}, check=True)
                 told = dream_signals.outcome(Path(project["path"]), nebula, saved["base"], commit, ranges[phase],
                                              {sha for shas in ranges.values() for sha in shas}, check=True)
             found.append(_outcome(nebula, phase, commit, "Git couldn't tell." if told["merged"] is None else None, **told))
@@ -330,14 +337,30 @@ def _not_landed(ph: dict | None, landed: bool) -> str | None:
     return None if landed else "This phase hasn't landed."
 
 
-def _not_in_git(project: dict, base, commit: str, until: float) -> str | None:
+def _commits_there(project: dict, commits: set[str]) -> set[str]:
+    """Those of the commits that the repository has."""
+    told = gitops.git("cat-file", "--batch-check=%(objectname) %(objecttype)", cwd=project["path"],
+                      stdin="".join(f"{sha}\n" for sha in sorted(commits)))
+    return {line.removesuffix(" commit") for line in told.splitlines() if line.endswith(" commit")}
+
+
+def _not_in_git(project: dict, base, commit: str, there: set[str]) -> str | None:
     if not isinstance(base, str) or not base:
         return "The branch the work was meant for isn't recorded."
-    with gitops.deadline(until):
-        if not gitops.branch_exists(Path(project["path"]), base):
-            return f"The repository has no branch {cut(base)}."
-        if gitops.run_git("cat-file", "-e", f"{commit}^{{commit}}", cwd=project["path"], capture_output=True).returncode:
-            return "The landed commit isn't in the repository any more."
-        shared = gitops.run_git("merge-base", commit, gitops.branch_ref(base), cwd=project["path"], capture_output=True)
+    if not _has_branch(Path(project["path"]), base):
+        return f"The repository has no branch {cut(base)}."
+    if commit not in there:
+        return "The landed commit isn't in the repository any more."
+    shared = gitops.run_git("merge-base", commit, gitops.branch_ref(base), cwd=project["path"], capture_output=True)
     # Git exits with 1 when there is no common commit, and with more when it fails.
     return None if shared.returncode != 1 else f"The branch {cut(base)} shares no history with the landed commit."
+
+
+def _has_branch(repo: Path, base: str) -> bool:
+    if gitops.branch_exists(repo, base):
+        return True
+    # That is False also when git failed. Only this command, new in git 2.43, tells the two apart.
+    looked = gitops.run_git("show-ref", "--exists", gitops.branch_ref(base), cwd=repo, capture_output=True)
+    if looked.returncode != 2:
+        raise core.QuasarError(f"git can't tell whether there is a branch {base}")
+    return False

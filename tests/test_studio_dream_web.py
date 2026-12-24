@@ -212,7 +212,7 @@ class DraftScreenTests(DreamPageCase):
         lines = self.value(page).split("\n")
         self.assertEqual(lines[:5], [f"Finding (L1): {LEASE}", "", "Sources:",
                                      "- worker-retry, phase lease, review 1: D1 an expired lease is accepted. Catch: a test with a past expiry",
-                                     "- Possible source: worker-retry, phase lease, review 2: D1 a lease from yesterday still counts Catch: a clock in the test"])
+                                     "- Possible source: worker-retry, phase lease, review 2: D1 a lease from yesterday still counts. Catch: a clock in the test"])
         self.assertEqual(len([line for line in lines if "phase" in line]), 10)
         self.assertEqual(lines[13:], ["- and 4 more in Studio", "", "Compare: ", "Measure: "])
         self.assertEqual(len(self.drafts()["drafts"]), 1)
