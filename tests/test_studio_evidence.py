@@ -541,7 +541,7 @@ class StartTests(EvidenceCase):
         with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as spawned:
             self.post("/run", {"revision": self.neb.fingerprint(), "command": f"touch {marker}", "commands": [f"touch {marker}"], "phase": "classify"})
             self.evidence("classify")
-        self.assertEqual({Path(c.args[0][0]).name for c in spawned.call_args_list}, {"git"})   # which repository this is
+        spawned.assert_not_called()
         self.assertFalse(marker.exists())
         for path in ("/phases/classify/evidence", "/phases/classify/check", "/phases/classify/review", "/phases/classify/land"):
             self.assertRefused(self.ask("POST", self.api + path, {}), 404, "not-found")
