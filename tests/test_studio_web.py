@@ -603,10 +603,11 @@ class LiveTests(PageCase):
           answer(4, { name: 'an earlier number', boot: 'b', seq: 6 }); await pause();
           poller.now(); await pause();
           answer(5, { name: 'another boot', boot: 'c', seq: 1 }); await pause();
-          const later = window.setTimeout;
-          window.setTimeout = (what, ms) => { if (ms >= 1000) delays.push(ms); return later(what, ms); };
-          for (let n = 6; n < 11; n++) { poller.now(); await pause(); waiting[n].fail(new TypeError()); await pause(); }
-          poller.now(); await pause(); answer(11, { name: 'back' }); await pause();
+          const later = window.setTimeout, due = {};   // by timer, because the page's own poller sets some too
+          window.setTimeout = (what, ms) => { const timer = later(what, ms); due[timer] = ms; return timer; };
+          const planned = () => delays.push(due[poller.timer]);
+          for (let n = 6; n < 11; n++) { poller.now(); await pause(); waiting[n].fail(new TypeError()); await pause(); planned(); }
+          poller.now(); await pause(); answer(11, { name: 'back' }); await pause(); planned();
           window.setTimeout = later; window.fetch = real; poller.stop();
           return { shown, delays };
         })()""")
